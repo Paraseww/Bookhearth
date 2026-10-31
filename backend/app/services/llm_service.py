@@ -1,251 +1,803 @@
 import os
 import re
 import json
+import time
+import logging
 from typing import Dict, Any, List, Optional
+import httpx
 from dotenv import load_dotenv
 
-# Load .env file
+logger = logging.getLogger("ai_gateway")
+
+# Load environment variables
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+load_dotenv(os.path.join(BASE_DIR, "backend", ".env"))
 load_dotenv()
 
-class LLMService:
-    def __init__(self, api_key: Optional[str] = None):
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
-        self.model_name = "gemini-1.5-flash"
-        self._init_client()
 
-    def _init_client(self):
-        self.client = None
-        if self.api_key and len(self.api_key.strip()) > 5:
-            try:
-                from google import genai
-                self.client = genai.Client(api_key=self.api_key.strip())
-            except Exception as e:
-                print(f"[LLMService] Failed to initialize Gemini Client: {e}")
-                self.client = None
+def _safe_json_parse(raw_text: str) -> Optional[Dict[str, Any]]:
+    """Safely extracts JSON from LLM output, parsing code fences or raw objects."""
+    if not raw_text:
+        return None
+    raw = raw_text.strip()
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+
+    # Strip code block fences
+    cleaned = re.sub(r'^```(?:json)?\s*', '', raw, flags=re.IGNORECASE)
+    cleaned = re.sub(r'\s*```$', '', cleaned)
+    try:
+        return json.loads(cleaned.strip())
+    except json.JSONDecodeError:
+        pass
+
+    # Extract first outer {...} match
+    match = re.search(r'(\{[\s\S]*\})', raw)
+    if match:
+        try:
+            return json.loads(match.group(1))
+        except json.JSONDecodeError:
+            pass
+
+    return None
+
+
+# ==============================================================
+# OpenMaus-Style Model Providers Directory
+# ==============================================================
+
+POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
+    "gemini": {
+        "name": "Google Gemini",
+        "vendor": "Google AI Studio",
+        "category": "Major Frontier Providers",
+        "default_base_url": "https://generativelanguage.googleapis.com",
+        "default_model": "gemini-1.5-flash",
+        "popular_models": [
+            "gemini-1.5-flash",
+            "gemini-1.5-pro",
+            "gemini-2.0-flash-exp"
+        ],
+        "auth_url": "https://aistudio.google.com/app/apikey",
+        "env_var": "GEMINI_API_KEY",
+        "description": "1,500 free requests/day with sub-second latency via Google AI Studio"
+    },
+    "anthropic": {
+        "name": "Claude",
+        "vendor": "Anthropic",
+        "category": "Major Frontier Providers",
+        "default_base_url": "https://api.anthropic.com/v1",
+        "default_model": "claude-3-5-sonnet-20241022",
+        "popular_models": [
+            "claude-3-5-sonnet-20241022",
+            "claude-3-5-haiku-20241022",
+            "claude-3-opus-20240229"
+        ],
+        "auth_url": "https://console.anthropic.com/settings/keys",
+        "env_var": "ANTHROPIC_API_KEY",
+        "description": "Gold standard for dialogue, character nuance, and literary audio scripts"
+    },
+    "openai": {
+        "name": "ChatGPT",
+        "vendor": "OpenAI",
+        "category": "Major Frontier Providers",
+        "default_base_url": "https://api.openai.com/v1",
+        "default_model": "gpt-4o-mini",
+        "popular_models": [
+            "gpt-4o-mini",
+            "gpt-4o",
+            "o1-mini"
+        ],
+        "auth_url": "https://platform.openai.com/api-keys",
+        "env_var": "OPENAI_API_KEY",
+        "description": "Industry standard general-purpose intelligence and reasoning"
+    },
+    "groq": {
+        "name": "Groq",
+        "vendor": "Groq Cloud",
+        "category": "High-Speed Inference",
+        "default_base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+        "popular_models": [
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "mixtral-8x7b-32768"
+        ],
+        "auth_url": "https://console.groq.com/keys",
+        "env_var": "GROQ_API_KEY",
+        "description": "Ultra-fast inference (500+ tokens/sec) for instantaneous script cleaning"
+    },
+    "deepseek": {
+        "name": "DeepSeek",
+        "vendor": "DeepSeek AI",
+        "category": "Major Frontier Providers",
+        "default_base_url": "https://api.deepseek.com/v1",
+        "default_model": "deepseek-chat",
+        "popular_models": [
+            "deepseek-chat",
+            "deepseek-reasoner"
+        ],
+        "auth_url": "https://platform.deepseek.com/api_keys",
+        "env_var": "DEEPSEEK_API_KEY",
+        "description": "Exceptional reasoning and language quality at fraction-of-a-cent pricing"
+    },
+    "mistral": {
+        "name": "Mistral (API)",
+        "vendor": "Mistral AI",
+        "category": "Major Frontier Providers",
+        "default_base_url": "https://api.mistral.ai/v1",
+        "default_model": "mistral-small-latest",
+        "popular_models": [
+            "mistral-small-latest",
+            "mistral-large-latest",
+            "codestral-latest"
+        ],
+        "auth_url": "https://console.mistral.ai/api-keys/",
+        "env_var": "MISTRAL_API_KEY",
+        "description": "High efficiency European frontier intelligence models"
+    },
+    "openrouter": {
+        "name": "OpenRouter",
+        "vendor": "OpenRouter",
+        "category": "High-Speed & Router APIs",
+        "default_base_url": "https://openrouter.ai/api/v1",
+        "default_model": "meta-llama/llama-3.3-70b-instruct",
+        "popular_models": [
+            "meta-llama/llama-3.3-70b-instruct",
+            "anthropic/claude-3.5-sonnet",
+            "deepseek/deepseek-chat",
+            "google/gemini-flash-1.5"
+        ],
+        "auth_url": "https://openrouter.ai/keys",
+        "env_var": "OPENROUTER_API_KEY",
+        "description": "Single key access to hundreds of open-source and frontier models"
+    },
+    "xai": {
+        "name": "xAI (Grok)",
+        "vendor": "xAI",
+        "category": "Major Frontier Providers",
+        "default_base_url": "https://api.x.ai/v1",
+        "default_model": "grok-beta",
+        "popular_models": [
+            "grok-beta",
+            "grok-2-vision-1212"
+        ],
+        "auth_url": "https://console.x.ai/",
+        "env_var": "XAI_API_KEY",
+        "description": "High-capacity frontier model by xAI"
+    },
+    "moonshot": {
+        "name": "Moonshot AI (Kimi)",
+        "vendor": "Moonshot AI",
+        "category": "Major Frontier Providers",
+        "default_base_url": "https://api.moonshot.cn/v1",
+        "default_model": "moonshot-v1-8k",
+        "popular_models": [
+            "moonshot-v1-8k",
+            "moonshot-v1-32k",
+            "moonshot-v1-128k"
+        ],
+        "auth_url": "https://platform.moonshot.cn/console/api-keys",
+        "env_var": "MOONSHOT_API_KEY",
+        "description": "Ultra-long context specialist for entire books"
+    },
+    "openai-compat": {
+        "name": "Other (OpenAI-compatible)",
+        "vendor": "openai-compat",
+        "category": "OpenAI-Compatible & Custom",
+        "default_base_url": "https://api.openai.com/v1",
+        "default_model": "custom-model",
+        "popular_models": [
+            "custom-model",
+            "gpt-4o",
+            "llama-3.3-70b",
+            "mistral-large"
+        ],
+        "auth_url": "https://platform.openai.com/",
+        "env_var": "CUSTOM_OPENAI_API_KEY",
+        "description": "Connect any custom OpenAI-compatible API endpoint, proxy, or gateway"
+    }
+}
+
+
+# ==============================================================
+# Universal Multi-Provider AI Gateway
+# ==============================================================
+
+class UniversalAIGateway:
+    """
+    OpenMaus-style Universal Model Gateway supporting Frontier APIs,
+    High-Speed LPUs (Groq, OpenRouter), and OpenAI-Compatible Custom Endpoints.
+    """
+
+    def __init__(self):
+        # Active provider & model
+        self.active_provider_id = os.getenv("AI_PROVIDER", "gemini").lower().strip()
+        if self.active_provider_id not in POPULAR_PROVIDERS:
+            self.active_provider_id = "gemini"
+
+        default_info = POPULAR_PROVIDERS[self.active_provider_id]
+        self.active_model = os.getenv("AI_MODEL", default_info["default_model"]).strip()
+        self.active_base_url = os.getenv("AI_BASE_URL", default_info["default_base_url"]).strip()
+
+        # Cache of API keys
+        self.api_keys: Dict[str, str] = {}
+        self._load_keys_from_env()
+
+    def _load_keys_from_env(self):
+        for pid, pdata in POPULAR_PROVIDERS.items():
+            env_name = pdata.get("env_var")
+            if env_name:
+                key_val = os.getenv(env_name, "").strip()
+                if key_val:
+                    self.api_keys[pid] = key_val
+
+        if os.getenv("AI_API_KEY"):
+            self.api_keys[self.active_provider_id] = os.getenv("AI_API_KEY", "").strip()
+
+    @property
+    def model_name(self) -> str:
+        return self.active_model
 
     def is_configured(self) -> bool:
-        """Returns True if a valid Gemini API key is configured."""
-        return self.client is not None and bool(self.api_key)
+        key = self.get_api_key(self.active_provider_id)
+        return bool(key and len(key) > 5)
 
-    def set_api_key(self, api_key: str):
-        """Allows dynamically updating or setting the API key."""
-        self.api_key = api_key.strip()
-        self._init_client()
+    def get_api_key(self, provider_id: str) -> str:
+        return self.api_keys.get(provider_id, "").strip()
+
+    def set_api_key(self, api_key: str, provider_id: Optional[str] = None):
+        pid = (provider_id or self.active_provider_id).lower().strip()
+        if pid in POPULAR_PROVIDERS:
+            self.api_keys[pid] = api_key.strip()
+            self._persist_to_env(pid, api_key=api_key.strip())
+
+    def set_provider(self, provider_id: str) -> bool:
+        pid = provider_id.lower().strip()
+        if pid in POPULAR_PROVIDERS:
+            self.active_provider_id = pid
+            info = POPULAR_PROVIDERS[pid]
+            self.active_model = info["default_model"]
+            self.active_base_url = info["default_base_url"]
+            self._persist_to_env(pid, provider=pid, model=self.active_model, base_url=self.active_base_url)
+            return True
+        return False
+
+    def update_model_config(self, provider: str, model: Optional[str] = None, api_key: Optional[str] = None, base_url: Optional[str] = None) -> Dict[str, Any]:
+        pid = provider.lower().strip()
+        if pid not in POPULAR_PROVIDERS:
+            pid = "gemini"
+
+        self.active_provider_id = pid
+        info = POPULAR_PROVIDERS[pid]
+        self.active_model = (model or info["default_model"]).strip()
+        self.active_base_url = (base_url or info["default_base_url"]).strip()
+
+        if api_key is not None:
+            self.api_keys[pid] = api_key.strip()
+
+        self._persist_to_env(
+            pid,
+            provider=self.active_provider_id,
+            model=self.active_model,
+            base_url=self.active_base_url,
+            api_key=self.api_keys.get(pid, "")
+        )
+
+        return self.get_status()
+
+    def _persist_to_env(self, provider_id: str, **kwargs):
+        env_paths = [
+            os.path.join(BASE_DIR, ".env"),
+            os.path.join(BASE_DIR, "backend", ".env")
+        ]
+
+        updates = {}
+        if "provider" in kwargs:
+            updates["AI_PROVIDER"] = kwargs["provider"]
+        if "model" in kwargs:
+            updates["AI_MODEL"] = kwargs["model"]
+        if "base_url" in kwargs:
+            updates["AI_BASE_URL"] = kwargs["base_url"]
+        if "api_key" in kwargs:
+            env_var = POPULAR_PROVIDERS.get(provider_id, {}).get("env_var")
+            if env_var:
+                updates[env_var] = kwargs["api_key"]
+
+        for path in env_paths:
+            try:
+                lines = []
+                if os.path.exists(path):
+                    with open(path, "r", encoding="utf-8") as f:
+                        lines = f.readlines()
+
+                line_map = {}
+                for line in lines:
+                    if "=" in line:
+                        k, v = line.split("=", 1)
+                        line_map[k.strip()] = v.strip()
+
+                for k, v in updates.items():
+                    line_map[k] = v
+
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    for k, v in line_map.items():
+                        f.write(f"{k}={v}\n")
+            except Exception as e:
+                logger.error(f"Error persisting .env to {path}: {e}")
+
+    def get_status(self) -> Dict[str, Any]:
+        provider_list = []
+        for pid, pdata in POPULAR_PROVIDERS.items():
+            key = self.get_api_key(pid)
+            has_key = bool(key and len(key) > 5)
+            is_active = (pid == self.active_provider_id)
+            
+            if has_key:
+                status = "connected"
+                account_summary = "1 key connected · Active" if is_active else "1 key connected"
+            elif pid in ["gemini", "anthropic"]:
+                status = "sign_in_required"
+                account_summary = "Sign-in required"
+            else:
+                status = "needs_setup"
+                account_summary = "Needs setup"
+
+            provider_list.append({
+                "id": pid,
+                "name": pdata["name"],
+                "vendor": pdata["vendor"],
+                "category": pdata["category"],
+                "status": status,
+                "configured": has_key,
+                "is_active": is_active,
+                "default_base_url": pdata["default_base_url"],
+                "default_model": pdata["default_model"],
+                "popular_models": pdata["popular_models"],
+                "auth_url": pdata["auth_url"],
+                "description": pdata["description"],
+                "account_summary": account_summary
+            })
+
+        return {
+            "active_provider": self.active_provider_id,
+            "active_model": self.active_model,
+            "active_base_url": self.active_base_url,
+            "configured": self.is_configured(),
+            "model": self.active_model,
+            "providers": provider_list,
+            "available_providers": provider_list
+        }
+
+    # ==============================================================
+    # Universal Model Dispatcher (HTTP / SDK)
+    # ==============================================================
+
+    def verify_connection(self, provider: str, model: Optional[str] = None, api_key: Optional[str] = None, base_url: Optional[str] = None) -> Dict[str, Any]:
+        pid = provider.lower().strip()
+        target_model = model or POPULAR_PROVIDERS.get(pid, {}).get("default_model", "gemini-1.5-flash")
+        target_key = api_key or self.get_api_key(pid)
+        target_base_url = base_url or POPULAR_PROVIDERS.get(pid, {}).get("default_base_url", "")
+
+        if not target_key:
+            return {
+                "success": False,
+                "latency_ms": None,
+                "message": f"API key is missing for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)}. Please paste your key to connect.",
+                "provider": pid,
+                "model": target_model
+            }
+
+        t0 = time.time()
+        try:
+            res_text = self._dispatch_completion(
+                provider_id=pid,
+                model=target_model,
+                api_key=target_key,
+                base_url=target_base_url,
+                system_prompt="You are a health check assistant.",
+                user_prompt="Respond with the single word 'OK'."
+            )
+            elapsed = round((time.time() - t0) * 1000.0, 1)
+            return {
+                "success": True,
+                "latency_ms": elapsed,
+                "message": f"Successfully connected to {pid} ({target_model}) in {elapsed}ms.",
+                "provider": pid,
+                "model": target_model
+            }
+        except Exception as e:
+            elapsed = round((time.time() - t0) * 1000.0, 1)
+            return {
+                "success": False,
+                "latency_ms": elapsed,
+                "message": f"Connection failed: {str(e)}",
+                "provider": pid,
+                "model": target_model
+            }
+
+    def _dispatch_completion(
+        self,
+        provider_id: str,
+        model: str,
+        api_key: str,
+        base_url: str,
+        system_prompt: str,
+        user_prompt: str,
+        json_mode: bool = False
+    ) -> str:
+        """Dispatches completion request across Gemini, Anthropic, or OpenAI-compatible endpoints."""
+        
+        # 1. Google Gemini via google-genai SDK
+        if provider_id == "gemini":
+            from google import genai
+            from google.genai import types
+            client = genai.Client(api_key=api_key)
+            full_prompt = f"{system_prompt}\n\n{user_prompt}".strip()
+            cfg = types.GenerateContentConfig(response_mime_type="application/json") if json_mode else None
+            response = client.models.generate_content(
+                model=model,
+                contents=full_prompt,
+                config=cfg
+            )
+            return response.text.strip() if response.text else ""
+
+        # 2. Anthropic Claude API
+        elif provider_id == "anthropic":
+            url = f"{base_url.rstrip('/')}/messages"
+            headers = {
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "Content-Type": "application/json"
+            }
+            body = {
+                "model": model,
+                "max_tokens": 4096,
+                "system": system_prompt,
+                "messages": [{"role": "user", "content": user_prompt}],
+                "temperature": 0.2
+            }
+            with httpx.Client(timeout=45.0) as client:
+                resp = client.post(url, headers=headers, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+                return data["content"][0]["text"].strip()
+
+        # 3. Universal OpenAI-Compatible REST (OpenAI, OpenRouter, Groq, DeepSeek, xAI, Mistral, Moonshot, Custom)
+        else:
+            url = f"{base_url.rstrip('/')}/chat/completions"
+            headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            }
+            if provider_id == "openrouter":
+                headers["HTTP-Referer"] = "https://github.com/intelligent-pdf-audiobook"
+                headers["X-Title"] = "Intelligent PDF to Audiobook"
+
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ]
+            body = {
+                "model": model,
+                "messages": messages,
+                "temperature": 0.2
+            }
+            if json_mode and provider_id in ["openai", "groq", "deepseek", "mistral", "xai"]:
+                body["response_format"] = {"type": "json_object"}
+
+            with httpx.Client(timeout=45.0) as client:
+                resp = client.post(url, headers=headers, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+                return data["choices"][0]["message"]["content"].strip()
+
+    # ==============================================================
+    # Pillar 1: Metadata Detective
+    # ==============================================================
 
     def refine_book_metadata(self, cover_text: str, default_title: str = "Unknown", default_author: str = "Unknown") -> Dict[str, Any]:
-        """
-        Pillar 1: Metadata Detective
-        Analyzes cover and front matter text to determine Title, Subtitle, Author, and Genre.
-        """
+        pid = self.active_provider_id
         if not self.is_configured():
             return {
                 "title": default_title,
                 "subtitle": "",
                 "author": default_author,
                 "genre": "General",
-                "ai_enhanced": False
+                "one_sentence_description": "Configure an API key in Settings to analyze cover metadata with AI.",
+                "ai_enhanced": False,
+                "provider": pid,
+                "model": self.active_model,
+                "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
-        prompt = f"""You are an expert library cataloger and document analyst.
-Inspect the following text extracted from the first pages (cover, title page, and copyright) of a book:
+        sys_prompt = "You are an expert library cataloger. Output ONLY valid JSON."
+        user_prompt = f"""Inspect this cover and title page text:
 ---
-{cover_text[:3000]}
+{cover_text[:4000]}
 ---
-
-Extract the following information in valid JSON format:
+Return ONLY valid JSON with this exact schema:
 {{
   "title": "Exact Main Book Title",
   "subtitle": "Subtitle if present (or empty string)",
-  "author": "Real Author Name(s) with credentials like Ph.D. if mentioned (e.g. John Gray, Ph.D.)",
-  "genre": "Estimated Book Genre (e.g. Relationships & Self-Help, Fiction, Science, Business)",
+  "author": "Real Author Name(s) with credentials like Ph.D. if mentioned",
+  "genre": "Estimated Book Genre (e.g. Relationships, Science, Fiction, Business)",
   "one_sentence_description": "A punchy 1-sentence summary of what this book is about."
-}}
-Output ONLY the raw JSON object. Do not include markdown code fences or conversational text."""
+}}"""
 
         try:
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=prompt
+            raw = self._dispatch_completion(
+                provider_id=pid,
+                model=self.active_model,
+                api_key=self.get_api_key(pid),
+                base_url=self.active_base_url,
+                system_prompt=sys_prompt,
+                user_prompt=user_prompt,
+                json_mode=True
             )
-            raw_text = response.text.strip()
-            # Clean markdown fences if present
-            raw_text = re.sub(r'^```json\s*', '', raw_text)
-            raw_text = re.sub(r'\s*```$', '', raw_text)
-            data = json.loads(raw_text)
-            data["ai_enhanced"] = True
-            return data
+            data = _safe_json_parse(raw)
+            if data and "title" in data:
+                data["ai_enhanced"] = True
+                data["provider"] = pid
+                data["model"] = self.active_model
+                return data
         except Exception as e:
-            print(f"[LLMService] Metadata refinement error: {e}")
+            logger.error(f"Metadata refinement failed ({e})")
             return {
                 "title": default_title,
                 "subtitle": "",
                 "author": default_author,
                 "genre": "General",
+                "one_sentence_description": "",
                 "ai_enhanced": False,
+                "provider": pid,
+                "model": self.active_model,
                 "error": str(e)
             }
+
+        return {
+            "title": default_title,
+            "subtitle": "",
+            "author": default_author,
+            "genre": "General",
+            "one_sentence_description": "",
+            "ai_enhanced": False,
+            "provider": pid,
+            "model": self.active_model,
+            "error": "Failed to parse structured JSON from model."
+        }
+
+    # ==============================================================
+    # Pillar 2: Audio Script Doctor (with Smart Chunking)
+    # ==============================================================
+
+    def _chunk_text(self, text: str, max_chunk_chars: int = 8000) -> List[str]:
+        if len(text) <= max_chunk_chars:
+            return [text]
+
+        paragraphs = text.split("\n\n")
+        chunks: List[str] = []
+        current_chunk: List[str] = []
+        current_len = 0
+
+        for p in paragraphs:
+            p_len = len(p)
+            if current_len + p_len + 2 > max_chunk_chars and current_chunk:
+                chunks.append("\n\n".join(current_chunk))
+                current_chunk = [p]
+                current_len = p_len
+            else:
+                current_chunk.append(p)
+                current_len += p_len + 2
+
+        if current_chunk:
+            chunks.append("\n\n".join(current_chunk))
+
+        return chunks
 
     def clean_audio_script(self, chapter_text: str, chapter_title: str = "") -> Dict[str, Any]:
-        """
-        Pillar 2: Audio Script Doctor
-        Rewrites print chapter text into a 100% faithful, spoken-word audiobook script.
-        """
+        pid = self.active_provider_id
         if not self.is_configured():
-            # Graceful fallback: clean citations and hyphens via regex
             return {
-                "clean_script": self._heuristic_script_clean(chapter_text),
+                "clean_script": chapter_text,
+                "original_word_count": len(chapter_text.split()),
+                "cleaned_word_count": len(chapter_text.split()),
                 "ai_enhanced": False,
-                "message": "Processed with rule-based cleaner. Add Gemini API key for human-grade narration rewriting."
+                "provider": pid,
+                "model": self.active_model,
+                "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
-        prompt = f"""You are an expert audiobook narration director.
-Rewrite the following book chapter into a natural spoken-word narration script for a professional voice actor:
----
-CHAPTER TITLE: {chapter_title}
-RAW CHAPTER TEXT:
-{chapter_text[:25000]}
----
+        chunks = self._chunk_text(chapter_text, max_chunk_chars=8000)
+        cleaned_chunks: List[str] = []
 
-STRICT NARRATION RULES:
-1. FAITHFULNESS: Retain 100% of the author's narrative, words, dialogue, and ideas. DO NOT summarize, condense, or omit paragraphs.
-2. AUDIO DE-NOISING: Strip out citation markers (e.g., [1], [14-16], (Smith et al., 2021)), footnotes, orphan page numbers, and running headers.
-3. SPOKEN PRONUNCIATION: Disambiguate abbreviations based on context (e.g., 'St. Jude' -> 'Saint Jude', 'Baker St.' -> 'Baker Street', 'No.' -> 'Number').
-4. LISTS & BULLETS: Convert numbered lists and bullets into smooth conversational speech (e.g., '1.' -> 'First:', '2.' -> 'Second:').
-5. HYPHENS: Fix words awkwardly broken by line wraps.
-6. OUTPUT: Return ONLY the cleaned narration script text. No meta commentary or intro."""
+        sys_prompt = "You are an expert audiobook narration script doctor."
+        rule_prompt = """STRICT NARRATION RULES:
+1. Retain 100% of the author's narrative, words, dialogue, and ideas. Do not summarize or omit paragraphs.
+2. Strip citation markers ([1], [14-16], (Smith et al., 2021)), footnotes, orphan page numbers, and running headers.
+3. Spoken pronunciation: Disambiguate abbreviations (e.g. 'St. Jude' -> 'Saint Jude', 'Baker St.' -> 'Baker Street', 'Dr.' -> 'Doctor', 'No.' -> 'Number').
+4. Convert numbered lists and bullets into smooth conversational speech ('1.' -> 'First:', '2.' -> 'Second:').
+5. Output ONLY the cleaned narration script text. No meta commentary."""
 
-        try:
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=prompt
-            )
-            return {
-                "clean_script": response.text.strip(),
-                "ai_enhanced": True
-            }
-        except Exception as e:
-            print(f"[LLMService] Script Doctor error: {e}")
-            return {
-                "clean_script": self._heuristic_script_clean(chapter_text),
-                "ai_enhanced": False,
-                "error": str(e)
-            }
+        ai_enhanced = True
+        error_msg = None
+
+        for chunk in chunks:
+            user_prompt = f"CHAPTER: {chapter_title}\n\nRAW TEXT:\n{chunk}\n\n{rule_prompt}"
+            try:
+                cleaned = self._dispatch_completion(
+                    provider_id=pid,
+                    model=self.active_model,
+                    api_key=self.get_api_key(pid),
+                    base_url=self.active_base_url,
+                    system_prompt=sys_prompt,
+                    user_prompt=user_prompt,
+                    json_mode=False
+                )
+                cleaned_chunks.append(cleaned if len(cleaned) > 20 else chunk)
+            except Exception as e:
+                logger.error(f"Script doctor chunk failed: {e}")
+                cleaned_chunks.append(chunk)
+                ai_enhanced = False
+                error_msg = str(e)
+
+        full_cleaned = "\n\n".join(cleaned_chunks).strip()
+        orig_words = len(chapter_text.split())
+        clean_words = len(full_cleaned.split())
+
+        return {
+            "clean_script": full_cleaned,
+            "original_word_count": orig_words,
+            "cleaned_word_count": clean_words,
+            "ai_enhanced": ai_enhanced,
+            "provider": pid,
+            "model": self.active_model,
+            "error": error_msg
+        }
+
+    # ==============================================================
+    # Pillar 4: Study Companion
+    # ==============================================================
 
     def summarize_chapter(self, chapter_title: str, chapter_text: str) -> Dict[str, Any]:
-        """
-        Pillar 4: Study Companion
-        Generates a 2-minute executive summary and 3-5 high-yield key takeaways.
-        """
+        pid = self.active_provider_id
         if not self.is_configured():
             return {
-                "summary": "AI summary requires a Gemini API key.",
-                "takeaways": [],
-                "ai_enhanced": False
+                "quick_summary": "",
+                "key_takeaways": [],
+                "discussion_question": "",
+                "ai_enhanced": False,
+                "provider": pid,
+                "model": self.active_model,
+                "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
-        prompt = f"""You are a master study coach.
-Analyze the following book chapter and provide an executive summary and high-yield takeaways:
----
+        sys_prompt = "You are a master study coach. Output ONLY valid JSON."
+        user_prompt = f"""Analyze this chapter:
 CHAPTER: {chapter_title}
 TEXT:
-{chapter_text[:25000]}
----
+{chapter_text[:20000]}
 
-Return a valid JSON object with this exact structure:
+Return valid JSON with this schema:
 {{
-  "quick_summary": "A clear, engaging 2-to-3 paragraph summary explaining the key ideas in this chapter (suitable to be read aloud in 2 minutes).",
+  "quick_summary": "Engaging 2-to-3 paragraph executive summary suitable to be read aloud in 2 minutes.",
   "key_takeaways": [
-    "First crucial insight or lesson",
-    "Second crucial insight or lesson",
-    "Third crucial insight or lesson"
+    "First crucial insight",
+    "Second crucial insight",
+    "Third crucial insight"
   ],
-  "discussion_question": "One thought-provoking question to test comprehension or spark self-reflection."
-}}
-Output ONLY raw JSON."""
+  "discussion_question": "One thought-provoking question to test comprehension."
+}}"""
 
         try:
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=prompt
+            raw = self._dispatch_completion(
+                provider_id=pid,
+                model=self.active_model,
+                api_key=self.get_api_key(pid),
+                base_url=self.active_base_url,
+                system_prompt=sys_prompt,
+                user_prompt=user_prompt,
+                json_mode=True
             )
-            raw = response.text.strip()
-            raw = re.sub(r'^```json\s*', '', raw)
-            raw = re.sub(r'\s*```$', '', raw)
-            data = json.loads(raw)
-            data["ai_enhanced"] = True
-            return data
+            data = _safe_json_parse(raw)
+            if data and "quick_summary" in data:
+                data["ai_enhanced"] = True
+                data["provider"] = pid
+                data["model"] = self.active_model
+                return data
         except Exception as e:
-            print(f"[LLMService] Summarize error: {e}")
+            logger.error(f"Summarize failed: {e}")
             return {
-                "summary": "Failed to generate summary.",
-                "takeaways": [],
+                "quick_summary": "",
+                "key_takeaways": [],
+                "discussion_question": "",
                 "ai_enhanced": False,
+                "provider": pid,
+                "model": self.active_model,
                 "error": str(e)
             }
+
+        return {
+            "quick_summary": "",
+            "key_takeaways": [],
+            "discussion_question": "",
+            "ai_enhanced": False,
+            "provider": pid,
+            "model": self.active_model,
+            "error": "Failed to parse JSON summary from model."
+        }
+
+    # ==============================================================
+    # Pillar 3: Casting Director
+    # ==============================================================
 
     def cast_dialogue_segments(self, chapter_text: str) -> Dict[str, Any]:
-        """
-        Pillar 3: Casting Director (Cinematic Multi-Voice Story Mode)
-        Splits text into speaker-tagged dialogue turns (narrator, character A, character B) with gender.
-        """
+        pid = self.active_provider_id
         if not self.is_configured():
             return {
-                "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
                 "characters": [],
-                "ai_enhanced": False
+                "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
+                "ai_enhanced": False,
+                "provider": pid,
+                "model": self.active_model,
+                "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
-        prompt = f"""You are an audio drama casting director.
-Analyze the following story excerpt and segment it into narration vs character dialogues:
----
+        sys_prompt = "You are an audio drama casting director. Output ONLY valid JSON."
+        user_prompt = f"""Segment this text into sequential narrator description vs character dialogue turns:
 TEXT:
 {chapter_text[:12000]}
----
 
-Return a valid JSON object:
+Return valid JSON:
 {{
   "characters": [
-    {{ "name": "character_name_lowercase", "gender": "male" or "female" }}
+    {{ "name": "character_name", "gender": "male" or "female" or "neutral" }}
   ],
   "segments": [
-    {{ "speaker": "narrator", "text": "narrative description text" }},
-    {{ "speaker": "character_name", "gender": "male" or "female", "text": "spoken dialogue" }}
+    {{ "speaker": "narrator", "gender": "neutral", "text": "description" }},
+    {{ "speaker": "character_name", "gender": "male" or "female", "text": "dialogue quote" }}
   ]
-}}
-STRICT RULES:
-- Every piece of text must be preserved in exact sequential order.
-- 'speaker' must be 'narrator' for scenic text or the specific character name for spoken quotes.
-- Output ONLY raw JSON."""
+}}"""
 
         try:
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=prompt
+            raw = self._dispatch_completion(
+                provider_id=pid,
+                model=self.active_model,
+                api_key=self.get_api_key(pid),
+                base_url=self.active_base_url,
+                system_prompt=sys_prompt,
+                user_prompt=user_prompt,
+                json_mode=True
             )
-            raw = response.text.strip()
-            raw = re.sub(r'^```json\s*', '', raw)
-            raw = re.sub(r'\s*```$', '', raw)
-            data = json.loads(raw)
-            data["ai_enhanced"] = True
-            return data
+            data = _safe_json_parse(raw)
+            if data and "segments" in data:
+                data["ai_enhanced"] = True
+                data["provider"] = pid
+                data["model"] = self.active_model
+                return data
         except Exception as e:
-            print(f"[LLMService] Casting error: {e}")
+            logger.error(f"Casting failed: {e}")
             return {
-                "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
                 "characters": [],
+                "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
                 "ai_enhanced": False,
+                "provider": pid,
+                "model": self.active_model,
                 "error": str(e)
             }
 
-    def _heuristic_script_clean(self, text: str) -> str:
-        """Rule-based text cleaner for when LLM API key is not configured."""
-        # Strip citation brackets like [1], [12, 13]
-        text = re.sub(r'\[\s*\d+(?:\s*,\s*\d+)*\s*\]', '', text)
-        # Clean URLs
-        text = re.sub(r'https?://\S+', 'link in text', text)
-        # Clean bullet lists
-        text = re.sub(r'(?m)^\s*[\•\*\–\—]\s*', '• ', text)
-        # Clean excessive linebreaks
-        text = re.sub(r'\n{3,}', '\n\n', text)
-        return text.strip()
+        return {
+            "characters": [],
+            "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
+            "ai_enhanced": False,
+            "provider": pid,
+            "model": self.active_model,
+            "error": "Failed to parse JSON cast segments from model."
+        }
 
+
+LLMService = UniversalAIGateway
