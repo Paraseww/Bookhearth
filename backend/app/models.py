@@ -1,5 +1,5 @@
-from pydantic import BaseModel
-from typing import List, Optional
+from pydantic import BaseModel, Field
+from typing import List, Optional, Dict, Any
 
 class Chapter(BaseModel):
     id: str
@@ -11,12 +11,16 @@ class Chapter(BaseModel):
     estimated_listening_minutes: float
     preview_text: str
     text: Optional[str] = None
+    clean_script: Optional[str] = None
 
 class BookMetadata(BaseModel):
     book_id: str
     filename: str
     title: str
+    subtitle: Optional[str] = ""
     author: Optional[str] = "Unknown"
+    genre: Optional[str] = "General"
+    description: Optional[str] = ""
     total_pages: int
     total_chapters: int
 
@@ -25,3 +29,102 @@ class UploadResponse(BaseModel):
     book: BookMetadata
     chapters: List[Chapter]
 
+class RefineMetadataResponse(BaseModel):
+    title: str
+    subtitle: Optional[str] = ""
+    author: Optional[str] = "Unknown"
+    genre: Optional[str] = "General"
+    one_sentence_description: Optional[str] = ""
+    ai_enhanced: bool = False
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    error: Optional[str] = None
+
+class CleanScriptResponse(BaseModel):
+    clean_script: str
+    original_word_count: int
+    cleaned_word_count: int
+    ai_enhanced: bool = False
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    message: Optional[str] = None
+    error: Optional[str] = None
+
+class ChapterSummaryResponse(BaseModel):
+    quick_summary: str
+    key_takeaways: List[str]
+    discussion_question: Optional[str] = ""
+    ai_enhanced: bool = False
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    error: Optional[str] = None
+
+class CastCharacter(BaseModel):
+    name: str
+    gender: str = "neutral"
+
+class DialogueSegment(BaseModel):
+    speaker: str
+    gender: Optional[str] = "neutral"
+    text: str
+
+class CastingResponse(BaseModel):
+    characters: List[CastCharacter]
+    segments: List[DialogueSegment]
+    ai_enhanced: bool = False
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    error: Optional[str] = None
+
+# ==============================================================
+# OpenMaus-Style Multi-Provider Model Configuration Schemas
+# ==============================================================
+
+class ModelProviderInfo(BaseModel):
+    id: str
+    name: str
+    vendor: str
+    category: str
+    status: str  # "needs_setup", "sign_in_required", "connected"
+    configured: bool
+    is_active: bool
+    default_base_url: str
+    default_model: str
+    popular_models: List[str]
+    auth_url: str
+    description: str
+    account_summary: Optional[str] = None
+
+class ModelConfigResponse(BaseModel):
+    active_provider: str
+    active_model: str
+    active_base_url: str
+    configured: bool
+    providers: List[ModelProviderInfo]
+
+class UpdateModelConfigRequest(BaseModel):
+    provider: str
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+
+class VerifyConnectionRequest(BaseModel):
+    provider: str
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+
+class VerifyConnectionResponse(BaseModel):
+    success: bool
+    latency_ms: Optional[float] = None
+    message: str
+    provider: str
+    model: str
+
+# Legacy compatibility schemas
+class ApiKeyRequest(BaseModel):
+    api_key: str
+    provider: Optional[str] = "gemini"
+
+class ProviderChangeRequest(BaseModel):
+    provider: str
