@@ -184,6 +184,20 @@ POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
         "env_var": "MOONSHOT_API_KEY",
         "description": "Ultra-long context specialist for entire books"
     },
+    "cerebras": {
+        "name": "Cerebras",
+        "vendor": "Cerebras Cloud",
+        "category": "High-Speed Inference",
+        "default_base_url": "https://api.cerebras.ai/v1",
+        "default_model": "llama3.1-70b",
+        "popular_models": [
+            "llama3.1-70b",
+            "llama3.1-8b"
+        ],
+        "auth_url": "https://cloud.cerebras.ai/",
+        "env_var": "CEREBRAS_API_KEY",
+        "description": "Ultra-fast wafer-scale cluster inference engine"
+    },
     "openai-compat": {
         "name": "Other (OpenAI-compatible)",
         "vendor": "openai-compat",
