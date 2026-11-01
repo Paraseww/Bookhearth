@@ -2,24 +2,26 @@ import os
 import shutil
 import re
 from typing import Dict, Any, List, Optional
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, Response
 from app.models import (
     UploadResponse, Chapter, BookMetadata,
     RefineMetadataResponse, CleanScriptResponse,
     ChapterSummaryResponse, CastingResponse,
     ModelConfigResponse, UpdateModelConfigRequest,
     VerifyConnectionRequest, VerifyConnectionResponse,
-    ApiKeyRequest, ProviderChangeRequest
+    ApiKeyRequest, ProviderChangeRequest,
+    VoiceInfo, VoicesResponse, SynthesizeRequest, SynthesizeResponse
 )
 from app.services.pdf_service import PDFService
 from app.services.llm_service import UniversalAIGateway, LLMService
+from app.services.tts_service import TTSService, DEFAULT_VOICE, SUPPORTED_VOICES
 
 app = FastAPI(
     title="Intelligent PDF-to-Audiobook API",
-    description="Universal AI Gateway with OpenMaus-style dynamic model and provider routing.",
-    version="2.1.0"
+    description="Universal AI Gateway with OpenMaus-style dynamic model routing and Neural Voice Synthesis.",
+    version="3.0.0"
 )
 
 # CORS configuration
@@ -43,6 +45,22 @@ os.makedirs(AUDIO_DIR, exist_ok=True)
 books_db: Dict[str, Dict[str, Any]] = {}
 pdf_service = PDFService(storage_dir=STORAGE_DIR)
 llm_service = UniversalAIGateway()
+tts_service = TTSService(audio_dir=AUDIO_DIR)
+
+
+
+def stream_file_range(filepath: str, start: int, end: int, chunk_size: int = 64 * 1024):
+    """Yields byte chunks for HTTP Range partial content streaming."""
+    with open(filepath, "rb") as f:
+        f.seek(start)
+        remaining = (end - start) + 1
+        while remaining > 0:
+            read_size = min(chunk_size, remaining)
+            data = f.read(read_size)
+            if not data:
+                break
+            remaining -= len(data)
+            yield data
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -61,7 +79,7 @@ async def home_test_ui():
     </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
-    <div class="max-w-6xl mx-auto px-4 py-8">
+    <div class="max-w-6xl mx-auto px-4 py-8 pb-32">
         <!-- Header -->
         <div class="flex flex-wrap items-center justify-between border-b border-slate-800 pb-6 mb-8 gap-4">
             <div>
@@ -119,11 +137,14 @@ async def home_test_ui():
                     <p id="bookDescription" class="text-xs text-slate-400 mt-2.5 leading-relaxed hidden bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/80"></p>
                 </div>
 
-                <h3 class="text-xs uppercase tracking-wider font-bold text-slate-400 mb-3">Sections & Chapters</h3>
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-xs uppercase tracking-wider font-bold text-slate-400">Sections & Chapters</h3>
+                    <span class="text-[11px] text-slate-500">Click 🎧 to listen</span>
+                </div>
                 <div id="chapterList" class="space-y-2 max-h-[500px] overflow-y-auto pr-1"></div>
             </div>
 
-            <!-- Chapter Reader & LLM Toolbar -->
+            <!-- Chapter Reader & Audio/LLM Toolbar -->
             <div class="md:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
                 <div>
                     <div class="flex flex-wrap items-center justify-between border-b border-slate-800 pb-4 mb-4 gap-2">
@@ -133,8 +154,11 @@ async def home_test_ui():
                             <div id="chapterStats" class="text-xs text-slate-400 mt-1"></div>
                         </div>
                         
-                        <!-- 4 Cognitive Pillars Toolbar -->
+                        <!-- Audio Listening & Cognitive Pillars Toolbar -->
                         <div class="flex flex-wrap items-center gap-2">
+                            <button onclick="playCurrentChapter()" id="btnListenActive" title="Listen to this chapter with single narrator voice" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white rounded-lg transition border border-emerald-500/50 flex items-center gap-1.5 shadow-md shadow-emerald-600/30">
+                                <span id="btnListenIcon">🎧</span> <span id="btnListenText">Listen</span>
+                            </button>
                             <button onclick="runScriptDoctor()" title="Audio Script Doctor (strips citations, resolves abbreviations, conversational lists)" class="px-3 py-1.5 bg-indigo-600/90 hover:bg-indigo-600 text-xs font-semibold rounded-lg transition border border-indigo-500/50 flex items-center gap-1.5 shadow-sm">
                                 <span>🩺</span> Script Doctor
                             </button>
@@ -188,6 +212,78 @@ async def home_test_ui():
             </div>
         </div>
     </div>
+
+    <!-- Persistent Neural Audio Player Bar (Chunk 3) -->
+    <div id="playerBar" class="fixed bottom-0 left-0 right-0 bg-[#0f1015]/95 backdrop-blur-md border-t border-[#27282d] p-3 px-4 sm:px-6 shadow-2xl z-40 transition-transform duration-300 translate-y-full">
+        <audio id="audioElement" preload="metadata"></audio>
+        <div class="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
+            <!-- Track & Voice Info -->
+            <div class="flex items-center gap-3 w-full md:w-1/4 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-purple-600 flex items-center justify-center text-white shrink-0 shadow-md">
+                    <span id="playerDiscIcon" class="text-base">🎧</span>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <h4 id="playerChapterTitle" class="text-xs font-bold text-slate-100 truncate">No Chapter Playing</h4>
+                    <div class="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 truncate">
+                        <span id="playerBookTitle" class="truncate">Select a chapter</span>
+                        <span>•</span>
+                        <span id="playerVoiceBadge" class="text-indigo-400 font-medium shrink-0">Christopher</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center Controls & Scrubber -->
+            <div class="flex flex-col items-center gap-1 w-full md:w-1/2">
+                <!-- Controls (Rewind 15s, Play/Pause, Forward 15s) -->
+                <div class="flex items-center gap-3">
+                    <button onclick="skipAudio(-15)" title="Skip backward 15 seconds" class="p-1.5 text-slate-400 hover:text-slate-200 transition text-xs flex items-center gap-0.5">
+                        <span>⏪</span> <span class="text-[10px] font-mono">15s</span>
+                    </button>
+                    <button id="mainPlayBtn" onclick="togglePlayPause()" title="Play / Pause" class="w-9 h-9 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shadow-lg shadow-indigo-600/40 transition">
+                        <span id="mainPlayIcon" class="text-sm">▶</span>
+                    </button>
+                    <button onclick="skipAudio(15)" title="Skip forward 15 seconds" class="p-1.5 text-slate-400 hover:text-slate-200 transition text-xs flex items-center gap-0.5">
+                        <span class="text-[10px] font-mono">15s</span> <span>⏩</span>
+                    </button>
+                </div>
+
+                <!-- Scrubber line -->
+                <div class="flex items-center gap-2 w-full text-[11px] font-mono text-slate-400">
+                    <span id="currentTimeDisplay" class="w-10 text-right">00:00</span>
+                    <input type="range" id="seekScrubber" min="0" max="100" value="0" step="0.1" class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500 hover:accent-indigo-400 transition" oninput="onScrubInput()" onchange="onScrubChange()">
+                    <span id="durationDisplay" class="w-10">00:00</span>
+                </div>
+            </div>
+
+            <!-- Right: Voice Dropdown, Speed Pill, Volume -->
+            <div class="flex items-center justify-end gap-2 w-full md:w-1/4">
+                <!-- Voice Selector Dropdown -->
+                <select id="voiceSelect" onchange="onVoiceChange()" class="bg-[#1c1d23] border border-[#2e3038] text-slate-300 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-indigo-500 font-medium cursor-pointer">
+                    <option value="en-US-ChristopherNeural">🎙️ Christopher (US)</option>
+                    <option value="en-US-JennyNeural">🎙️ Jenny (US)</option>
+                    <option value="en-US-GuyNeural">🎙️ Guy (US)</option>
+                    <option value="en-GB-RyanNeural">🎙️ Ryan (UK)</option>
+                    <option value="en-GB-SoniaNeural">🎙️ Sonia (UK)</option>
+                </select>
+
+                <!-- Speed Button (Cycles 0.75x -> 1.0x -> 1.25x -> 1.5x -> 2.0x) -->
+                <button id="speedBtn" onclick="cycleSpeed()" title="Playback speed" class="px-2.5 py-1.5 bg-[#1c1d23] border border-[#2e3038] hover:border-indigo-500 text-slate-300 hover:text-white text-xs font-mono font-semibold rounded-xl transition">
+                    1.0x
+                </button>
+
+                <!-- Audio Volume / Mute -->
+                <button id="muteBtn" onclick="toggleMute()" title="Mute / Unmute" class="p-1.5 text-slate-400 hover:text-slate-200 transition text-xs">
+                    🔊
+                </button>
+
+                <!-- Download Audio Link -->
+                <a id="downloadAudioLink" href="#" download="" title="Download MP3" class="hidden p-1.5 text-slate-400 hover:text-slate-200 transition text-xs">
+                    ⬇️
+                </a>
+            </div>
+        </div>
+    </div>
+
 
     <!-- OpenMaus-Style Universal Model & Provider Modal -->
     <div id="modelModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
@@ -547,16 +643,27 @@ async def home_test_ui():
             const list = document.getElementById('chapterList');
             list.innerHTML = '';
             data.chapters.forEach((ch, idx) => {
-                const item = document.createElement('button');
-                item.className = `w-full text-left p-3 rounded-xl transition border border-slate-800 hover:border-slate-700 bg-slate-950/60 hover:bg-slate-800 flex flex-col gap-1 ${idx === 0 ? 'border-indigo-500/50 bg-slate-800' : ''}`;
+                const item = document.createElement('div');
+                item.className = `w-full text-left p-3 rounded-xl transition border border-slate-800 hover:border-slate-700 bg-slate-950/60 hover:bg-slate-800 flex items-center justify-between gap-2 group cursor-pointer ${idx === 0 ? 'border-indigo-500/50 bg-slate-800' : ''}`;
+                item.id = `chapter-row-${ch.id}`;
+                item.onclick = (e) => {
+                    if (!e.target.closest('.listen-btn-trigger')) {
+                        selectChapter(ch, item);
+                    }
+                };
                 item.innerHTML = `
-                    <span class="text-xs font-semibold text-indigo-400">${ch.title}</span>
-                    <div class="flex justify-between items-center text-[11px] text-slate-400">
-                        <span>p. ${ch.start_page}–${ch.end_page}</span>
-                        <span>⏱️ ~${ch.estimated_listening_minutes} mins</span>
+                    <div class="min-w-0 flex-1">
+                        <span class="text-xs font-semibold text-indigo-400 truncate block">${ch.title}</span>
+                        <div class="flex justify-between items-center text-[11px] text-slate-400 mt-1">
+                            <span>p. ${ch.start_page}–${ch.end_page}</span>
+                            <span>⏱️ ~${ch.estimated_listening_minutes} mins</span>
+                        </div>
                     </div>
+                    <button type="button" onclick="playChapterById('${ch.id}', event)" title="Listen to this section" class="listen-btn-trigger shrink-0 px-2.5 py-1.5 rounded-lg bg-[#1c1d23] hover:bg-emerald-600 text-slate-300 hover:text-white text-xs border border-[#2e3038] hover:border-emerald-500 transition shadow-sm flex items-center gap-1">
+                        <span id="ch-listen-icon-${ch.id}">🎧</span>
+                        <span class="text-[10px] font-semibold hidden sm:inline">Play</span>
+                    </button>
                 `;
-                item.onclick = () => selectChapter(ch, item);
                 list.appendChild(item);
             });
 
@@ -567,8 +674,9 @@ async def home_test_ui():
 
         function selectChapter(ch, element) {
             currentChapter = ch;
-            document.querySelectorAll('#chapterList button').forEach(b => b.classList.remove('border-indigo-500/50', 'bg-slate-800'));
-            if (element) element.classList.add('border-indigo-500/50', 'bg-slate-800');
+            document.querySelectorAll('#chapterList > div').forEach(b => b.classList.remove('border-indigo-500/50', 'bg-slate-800'));
+            const targetEl = element || document.getElementById(`chapter-row-${ch.id}`);
+            if (targetEl) targetEl.classList.add('border-indigo-500/50', 'bg-slate-800');
 
             document.getElementById('activeChapterTitle').innerText = ch.title;
             document.getElementById('chapterStats').innerHTML = `
@@ -578,6 +686,17 @@ async def home_test_ui():
             switchViewTab('original');
             document.getElementById('summaryCard').classList.add('hidden');
             document.getElementById('castingCard').classList.add('hidden');
+
+            // Sync listen button state in header
+            const btnText = document.getElementById('btnListenText');
+            const btnIcon = document.getElementById('btnListenIcon');
+            if (currentAudioChapterId === ch.id && audioElement && !audioElement.paused) {
+                if (btnText) btnText.innerText = 'Pause';
+                if (btnIcon) btnIcon.innerText = '⏸';
+            } else {
+                if (btnText) btnText.innerText = 'Listen';
+                if (btnIcon) btnIcon.innerText = '🎧';
+            }
         }
 
         function switchViewTab(mode) {
@@ -741,6 +860,259 @@ async def home_test_ui():
             const ind = document.getElementById('llmIndicator');
             document.getElementById('llmIndicatorText').innerText = msg;
             setTimeout(() => ind.classList.add('hidden'), 3500);
+        }
+
+        // ==========================================================
+        // Neural Audio Player Engine (Chunk 3)
+        // ==========================================================
+        let currentAudioChapterId = null;
+        let currentSpeed = 1.0;
+        let selectedVoice = "en-US-ChristopherNeural";
+        let isSeeking = false;
+        let isSynthesizing = false;
+        const audioElement = document.getElementById('audioElement');
+
+        function formatTime(sec) {
+            if (!sec || isNaN(sec)) return "00:00";
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        async function loadSupportedVoices() {
+            try {
+                const res = await fetch('/api/voices');
+                const data = await res.json();
+                const sel = document.getElementById('voiceSelect');
+                if (sel && data.voices) {
+                    sel.innerHTML = '';
+                    data.voices.forEach(v => {
+                        const opt = document.createElement('option');
+                        opt.value = v.id;
+                        opt.innerText = `🎙️ ${v.name} (${v.locale.replace('en-', '')})`;
+                        if (v.id === selectedVoice) opt.selected = true;
+                        sel.appendChild(opt);
+                    });
+                }
+            } catch (e) {
+                console.error("Failed to load voices", e);
+            }
+        }
+        loadSupportedVoices();
+
+        async function playCurrentChapter() {
+            if (!currentChapter) return;
+            // If already playing this chapter, toggle pause/play
+            if (currentAudioChapterId === currentChapter.id && audioElement.src) {
+                togglePlayPause();
+                return;
+            }
+            playChapterById(currentChapter.id);
+        }
+
+        async function playChapterById(chapterId, event) {
+            if (event) event.stopPropagation();
+            if (!currentBookData) return;
+
+            const ch = currentBookData.chapters.find(c => c.id === chapterId);
+            if (!ch) return;
+
+            selectChapter(ch);
+            currentAudioChapterId = chapterId;
+
+            const playerBar = document.getElementById('playerBar');
+            playerBar.classList.remove('translate-y-full');
+
+            const disc = document.getElementById('playerDiscIcon');
+            const mainPlayIcon = document.getElementById('mainPlayIcon');
+            const listenBtnText = document.getElementById('btnListenText');
+            const listenBtnIcon = document.getElementById('btnListenIcon');
+            const chListenIcon = document.getElementById(`ch-listen-icon-${chapterId}`);
+
+            isSynthesizing = true;
+            if (mainPlayIcon) mainPlayIcon.innerText = '⏳';
+            if (disc) disc.innerText = '⏳';
+            if (listenBtnText) listenBtnText.innerText = 'Synthesizing...';
+            if (listenBtnIcon) listenBtnIcon.innerText = '⏳';
+            if (chListenIcon) chListenIcon.innerText = '⏳';
+
+            document.getElementById('playerChapterTitle').innerText = ch.title;
+            document.getElementById('playerBookTitle').innerText = currentBookData.book.title;
+            const voiceShort = selectedVoice.split('-')[2] ? selectedVoice.split('-')[2].replace('Neural', '') : selectedVoice;
+            document.getElementById('playerVoiceBadge').innerText = voiceShort;
+
+            showIndicator(`🎙️ Synthesizing neural narration (${voiceShort})...`);
+
+            try {
+                const res = await fetch(`/api/books/${currentBookData.book.book_id}/chapters/${chapterId}/synthesize`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        voice: selectedVoice,
+                        speed: currentSpeed,
+                        use_clean_script: true
+                    })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.detail || 'Synthesis failed');
+                }
+
+                const data = await res.json();
+                const audioUrl = data.audio_url;
+
+                const dlLink = document.getElementById('downloadAudioLink');
+                if (dlLink) {
+                    dlLink.href = audioUrl;
+                    dlLink.download = `${ch.title}.mp3`;
+                    dlLink.classList.remove('hidden');
+                }
+
+                audioElement.src = audioUrl;
+                audioElement.playbackRate = currentSpeed;
+                await audioElement.play();
+
+                if (data.cached) {
+                    hideIndicator(`⚡ Instant playback (cached): ${ch.title}`);
+                } else {
+                    hideIndicator(`✅ High-fidelity audio ready: ${ch.title}`);
+                }
+
+                if ('mediaSession' in navigator) {
+                    navigator.mediaSession.metadata = new MediaMetadata({
+                        title: ch.title,
+                        artist: currentBookData.book.author && currentBookData.book.author !== 'Unknown' ? currentBookData.book.author : 'Neural Narrator',
+                        album: currentBookData.book.title
+                    });
+                    navigator.mediaSession.setActionHandler('play', () => audioElement.play());
+                    navigator.mediaSession.setActionHandler('pause', () => audioElement.pause());
+                    navigator.mediaSession.setActionHandler('seekbackward', () => skipAudio(-15));
+                    navigator.mediaSession.setActionHandler('seekforward', () => skipAudio(15));
+                }
+            } catch (err) {
+                alert(`Speech synthesis error: ${err.message}`);
+                hideIndicator(`❌ Speech synthesis error: ${err.message}`);
+                if (mainPlayIcon) mainPlayIcon.innerText = '▶';
+                if (disc) disc.innerText = '🎧';
+                if (listenBtnText) listenBtnText.innerText = 'Listen';
+                if (listenBtnIcon) listenBtnIcon.innerText = '🎧';
+                if (chListenIcon) chListenIcon.innerText = '🎧';
+            } finally {
+                isSynthesizing = false;
+            }
+        }
+
+        function togglePlayPause() {
+            if (!audioElement.src || !currentAudioChapterId) {
+                if (currentChapter) {
+                    playChapterById(currentChapter.id);
+                }
+                return;
+            }
+
+            if (audioElement.paused) {
+                audioElement.play();
+            } else {
+                audioElement.pause();
+            }
+        }
+
+        function skipAudio(seconds) {
+            if (!audioElement.src) return;
+            audioElement.currentTime = Math.max(0, Math.min(audioElement.duration || 0, audioElement.currentTime + seconds));
+        }
+
+        const SPEEDS = [0.75, 1.0, 1.25, 1.5, 2.0];
+        function cycleSpeed() {
+            let idx = SPEEDS.indexOf(currentSpeed);
+            if (idx === -1) idx = 1;
+            currentSpeed = SPEEDS[(idx + 1) % SPEEDS.length];
+            if (audioElement) audioElement.playbackRate = currentSpeed;
+            document.getElementById('speedBtn').innerText = `${currentSpeed}x`;
+        }
+
+        function onVoiceChange() {
+            const sel = document.getElementById('voiceSelect');
+            selectedVoice = sel.value;
+            const voiceShort = selectedVoice.split('-')[2] ? selectedVoice.split('-')[2].replace('Neural', '') : selectedVoice;
+            document.getElementById('playerVoiceBadge').innerText = voiceShort;
+            if (currentAudioChapterId && !audioElement.paused) {
+                playChapterById(currentAudioChapterId);
+            }
+        }
+
+        function onScrubInput() {
+            isSeeking = true;
+            const val = parseFloat(document.getElementById('seekScrubber').value);
+            document.getElementById('currentTimeDisplay').innerText = formatTime(val);
+        }
+
+        function onScrubChange() {
+            const val = parseFloat(document.getElementById('seekScrubber').value);
+            audioElement.currentTime = val;
+            isSeeking = false;
+        }
+
+        function toggleMute() {
+            audioElement.muted = !audioElement.muted;
+            document.getElementById('muteBtn').innerText = audioElement.muted ? '🔇' : '🔊';
+        }
+
+        audioElement.addEventListener('play', () => {
+            document.getElementById('mainPlayIcon').innerText = '⏸';
+            document.getElementById('playerDiscIcon').innerText = '🎵';
+            document.getElementById('btnListenIcon').innerText = '⏸';
+            document.getElementById('btnListenText').innerText = 'Pause';
+            updateChapterPlayIcons(true);
+        });
+
+        audioElement.addEventListener('pause', () => {
+            document.getElementById('mainPlayIcon').innerText = '▶';
+            document.getElementById('playerDiscIcon').innerText = '🎧';
+            document.getElementById('btnListenIcon').innerText = '🎧';
+            document.getElementById('btnListenText').innerText = 'Listen';
+            updateChapterPlayIcons(false);
+        });
+
+        audioElement.addEventListener('timeupdate', () => {
+            if (!isSeeking && audioElement.duration) {
+                document.getElementById('seekScrubber').value = audioElement.currentTime;
+                document.getElementById('currentTimeDisplay').innerText = formatTime(audioElement.currentTime);
+            }
+        });
+
+        audioElement.addEventListener('loadedmetadata', () => {
+            document.getElementById('seekScrubber').max = audioElement.duration;
+            document.getElementById('durationDisplay').innerText = formatTime(audioElement.duration);
+        });
+
+        audioElement.addEventListener('ended', () => {
+            document.getElementById('mainPlayIcon').innerText = '▶';
+            document.getElementById('btnListenIcon').innerText = '🎧';
+            document.getElementById('btnListenText').innerText = 'Listen';
+            updateChapterPlayIcons(false);
+            if (currentBookData && currentAudioChapterId) {
+                const idx = currentBookData.chapters.findIndex(c => c.id === currentAudioChapterId);
+                if (idx >= 0 && idx < currentBookData.chapters.length - 1) {
+                    const next = currentBookData.chapters[idx + 1];
+                    playChapterById(next.id);
+                }
+            }
+        });
+
+        function updateChapterPlayIcons(isPlaying) {
+            if (!currentBookData) return;
+            currentBookData.chapters.forEach(c => {
+                const iconSpan = document.getElementById(`ch-listen-icon-${c.id}`);
+                if (iconSpan) {
+                    if (c.id === currentAudioChapterId) {
+                        iconSpan.innerText = isPlaying ? '⏸' : '▶';
+                    } else {
+                        iconSpan.innerText = '🎧';
+                    }
+                }
+            });
         }
     </script>
 </body>
@@ -917,6 +1289,8 @@ async def cast_dialogue(book_id: str, chapter_id: str):
     chapter = chapters[chapter_id]
     text_to_cast = chapter.clean_script or chapter.text or chapter.preview_text
     result = llm_service.cast_dialogue_segments(text_to_cast)
+    # Cache cast result in book entry for instant reuse by cinematic synthesizer
+    books_db[book_id].setdefault("cast_cache", {})[chapter_id] = result
     return CastingResponse(**result)
 
 
@@ -938,3 +1312,118 @@ async def get_chapter(book_id: str, chapter_id: str):
     if chapter_id not in chapters:
         raise HTTPException(status_code=404, detail="Chapter not found")
     return chapters[chapter_id]
+
+
+# ==============================================================
+# Neural Voice Synthesis & Audio Streaming Endpoints (Chunk 3)
+# ==============================================================
+
+@app.get("/api/voices", response_model=VoicesResponse)
+async def get_supported_voices():
+    """Returns curated list of high-quality neural voices."""
+    return VoicesResponse(
+        voices=tts_service.get_supported_voices(),
+        default_voice=DEFAULT_VOICE
+    )
+
+
+@app.post("/api/books/{book_id}/chapters/{chapter_id}/synthesize", response_model=SynthesizeResponse)
+async def synthesize_chapter_audio(
+    book_id: str,
+    chapter_id: str,
+    req: Optional[SynthesizeRequest] = None
+):
+    """
+    Synthesizes speech for the chapter using edge-tts.
+    Prioritizes AI clean script if available, falls back to raw text.
+    Uses deterministic caching in storage/audio/ for instant re-listening.
+    """
+    if book_id not in books_db:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    chapters = books_db[book_id]["chapters"]
+    if chapter_id not in chapters:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+        
+    chapter = chapters[chapter_id]
+    request_data = req or SynthesizeRequest()
+    
+    # Text prioritization: narration script -> full text -> preview -> title
+    if request_data.use_clean_script and chapter.clean_script:
+        text_to_speak = chapter.clean_script
+    else:
+        text_to_speak = chapter.text or chapter.preview_text or chapter.title
+
+    if not text_to_speak.strip():
+        raise HTTPException(status_code=400, detail="Chapter has no readable text to synthesize")
+
+    try:
+        result = await tts_service.synthesize_chapter(
+            book_id=book_id,
+            chapter_id=chapter_id,
+            text=text_to_speak,
+            voice=request_data.voice or DEFAULT_VOICE,
+            speed=request_data.speed or 1.0
+        )
+        return SynthesizeResponse(**result)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Voice synthesis error: {str(e)}")
+
+
+@app.get("/api/audio/{filename}")
+async def stream_audio_file(filename: str, request: Request):
+    """
+    HTTP Range partial-content streaming endpoint for neural audiobook MP3s.
+    Enables seeking, scrubbing, and fast browser audio playback.
+    """
+    safe_filename = os.path.basename(filename)
+    filepath = os.path.join(AUDIO_DIR, safe_filename)
+
+    if not os.path.exists(filepath) or not os.path.isfile(filepath):
+        raise HTTPException(status_code=404, detail="Audio file not found")
+
+    file_size = os.path.getsize(filepath)
+    range_header = request.headers.get("range")
+
+    if range_header:
+        # Range header format: bytes=start-end
+        range_match = re.match(r"bytes=(\d+)-(\d*)", range_header.strip())
+        if not range_match:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
+
+        start_str, end_str = range_match.groups()
+        start = int(start_str)
+        end = int(end_str) if end_str else file_size - 1
+
+        if start >= file_size or end >= file_size or start > end:
+            return Response(
+                status_code=416,
+                headers={"Content-Range": f"bytes */{file_size}"}
+            )
+
+        content_length = (end - start) + 1
+        headers = {
+            "Content-Range": f"bytes {start}-{end}/{file_size}",
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(content_length),
+            "Content-Type": "audio/mpeg",
+        }
+        return StreamingResponse(
+            stream_file_range(filepath, start, end),
+            status_code=206,
+            headers=headers
+        )
+    else:
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(file_size),
+            "Content-Type": "audio/mpeg",
+        }
+        return StreamingResponse(
+            stream_file_range(filepath, 0, file_size - 1),
+            status_code=200,
+            headers=headers
+        )
+
+
+

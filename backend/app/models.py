@@ -128,3 +128,40 @@ class ApiKeyRequest(BaseModel):
 
 class ProviderChangeRequest(BaseModel):
     provider: str
+
+# ==============================================================
+# Neural Voice Synthesis Schemas (Chunk 3)
+# ==============================================================
+
+class VoiceInfo(BaseModel):
+    id: str
+    name: str
+    gender: str
+    locale: str
+    style: Optional[str] = ""
+    description: Optional[str] = ""
+
+class VoicesResponse(BaseModel):
+    voices: List[VoiceInfo]
+    default_voice: str
+
+class SynthesizeRequest(BaseModel):
+    voice: Optional[str] = "en-US-ChristopherNeural"
+    speed: Optional[float] = 1.0
+    use_clean_script: Optional[bool] = True
+
+class SynthesizeResponse(BaseModel):
+    success: bool
+    audio_url: str
+    filename: str
+    cached: bool
+    voice: str
+    speed: float
+    file_size_bytes: int
+    estimated_duration_seconds: float
+    chapter_id: str
+    book_id: str
+    error: Optional[str] = None
+
+
+
