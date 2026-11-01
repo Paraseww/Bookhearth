@@ -12,16 +12,19 @@ from app.models import (
     ModelConfigResponse, UpdateModelConfigRequest,
     VerifyConnectionRequest, VerifyConnectionResponse,
     ApiKeyRequest, ProviderChangeRequest,
-    VoiceInfo, VoicesResponse, SynthesizeRequest, SynthesizeResponse
+    VoiceInfo, VoicesResponse, SynthesizeRequest, SynthesizeResponse,
+    CharacterVoiceAssignment, CastMembersResponse,
+    CinematicSynthesizeRequest, CinematicSynthesizeResponse
 )
 from app.services.pdf_service import PDFService
 from app.services.llm_service import UniversalAIGateway, LLMService
 from app.services.tts_service import TTSService, DEFAULT_VOICE, SUPPORTED_VOICES
+from app.services.cinematic_service import CinematicService
 
 app = FastAPI(
     title="Intelligent PDF-to-Audiobook API",
-    description="Universal AI Gateway with OpenMaus-style dynamic model routing and Neural Voice Synthesis.",
-    version="3.0.0"
+    description="Universal AI Gateway with OpenMaus-style dynamic model routing, Neural Voice Synthesis, and Cinematic Full-Cast Audio.",
+    version="3.5.0"
 )
 
 # CORS configuration
@@ -46,7 +49,7 @@ books_db: Dict[str, Dict[str, Any]] = {}
 pdf_service = PDFService(storage_dir=STORAGE_DIR)
 llm_service = UniversalAIGateway()
 tts_service = TTSService(audio_dir=AUDIO_DIR)
-
+cinematic_service = CinematicService(tts_service=tts_service)
 
 
 def stream_file_range(filepath: str, start: int, end: int, chunk_size: int = 64 * 1024):
@@ -159,6 +162,9 @@ async def home_test_ui():
                             <button onclick="playCurrentChapter()" id="btnListenActive" title="Listen to this chapter with single narrator voice" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white rounded-lg transition border border-emerald-500/50 flex items-center gap-1.5 shadow-md shadow-emerald-600/30">
                                 <span id="btnListenIcon">🎧</span> <span id="btnListenText">Listen</span>
                             </button>
+                            <button onclick="playCinematicChapter()" id="btnCinematicActive" title="Listen with full-cast cinematic voices (characters voiced by distinct male and female voice actors)" class="px-3.5 py-1.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-xs font-semibold text-white rounded-lg transition border border-pink-500/50 flex items-center gap-1.5 shadow-md shadow-pink-600/30">
+                                <span id="btnCinematicIcon">🎭</span> <span id="btnCinematicText">Full-Cast Drama</span>
+                            </button>
                             <button onclick="runScriptDoctor()" title="Audio Script Doctor (strips citations, resolves abbreviations, conversational lists)" class="px-3 py-1.5 bg-indigo-600/90 hover:bg-indigo-600 text-xs font-semibold rounded-lg transition border border-indigo-500/50 flex items-center gap-1.5 shadow-sm">
                                 <span>🩺</span> Script Doctor
                             </button>
@@ -187,13 +193,26 @@ async def home_test_ui():
                         <div id="discussionCard" class="pt-2 border-t border-purple-950/80 text-xs text-purple-300 italic"></div>
                     </div>
 
-                    <!-- Casting Director Card -->
+                    <!-- Casting Director Card (Chunk 5 Interactive Voice Studio) -->
                     <div id="castingCard" class="hidden mb-4 p-4 rounded-xl bg-slate-950 border border-pink-900/50 text-sm shadow-inner">
-                        <div class="flex items-center justify-between mb-2">
-                            <span class="text-xs font-bold text-pink-400 uppercase tracking-wider">🎭 Casting Director: Character Roles & Dialogue</span>
-                            <button onclick="document.getElementById('castingCard').classList.add('hidden')" class="text-xs text-slate-500 hover:text-slate-300">✕</button>
+                        <div class="flex flex-wrap items-center justify-between mb-2 gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-bold text-pink-400 uppercase tracking-wider">🎭 Casting Director: Character Voice Studio</span>
+                                <span id="castStatsBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-pink-950/80 border border-pink-700/60 text-pink-300 font-medium"></span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="playCinematicChapter()" class="px-3 py-1 bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white text-xs font-bold rounded-lg shadow-sm flex items-center gap-1 transition">
+                                    <span>🎬</span> Play Full Cast
+                                </button>
+                                <button type="button" onclick="document.getElementById('castingCard').classList.add('hidden')" class="text-xs text-slate-500 hover:text-slate-300 p-1">✕</button>
+                            </div>
                         </div>
-                        <div id="castMembers" class="flex flex-wrap gap-2 mb-3"></div>
+                        <p class="text-xs text-slate-400 mb-2.5">Neural voices are automatically assigned by character gender. You can customize any actor below:</p>
+                        <div id="castMembers" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 mb-3"></div>
+                        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                            <span>Dialogue Script Turns Preview</span>
+                            <span id="castTurnsBadge" class="text-[10px] text-indigo-400"></span>
+                        </div>
                         <div id="dialogueBreakdown" class="max-h-48 overflow-y-auto space-y-1.5 text-xs pr-1"></div>
                     </div>
 
@@ -812,7 +831,14 @@ async def home_test_ui():
             }
         }
 
-        // Pillar 3: Casting Director
+        let customVoiceOverrides = {};
+
+        function updateCharVoice(charName, voiceId) {
+            customVoiceOverrides[charName] = voiceId;
+            showIndicator(`🎙️ Assigned ${charName} to ${voiceId.split('-')[2] || voiceId}`);
+        }
+
+        // Pillar 3: Casting Director (Chunk 5 Interactive Voice Studio)
         async function runCasting() {
             if (!currentChapter) return;
             showIndicator(`🎭 Casting Director: Tagging character dialogues via ${serverConfig.active_model}...`);
@@ -824,29 +850,115 @@ async def home_test_ui():
                     openModelModal();
                     return;
                 }
-                
+
+                // Fetch automated voice casting recommendations
+                const assignRes = await fetch(`/api/books/${currentBookData.book.book_id}/chapters/${currentChapter.id}/cast-assignment?narrator_voice=${selectedVoice}`);
+                const assignData = await assignRes.json();
+                const availableVoices = assignData.available_voices || [];
+                const assignedChars = assignData.characters || [];
+
+                document.getElementById('castStatsBadge').innerText = `${assignedChars.length} characters detected`;
+                document.getElementById('castTurnsBadge').innerText = `${data.segments.length} dialogue turns`;
+
                 const membersDiv = document.getElementById('castMembers');
                 membersDiv.innerHTML = '';
-                (data.characters || []).forEach(c => {
-                    const badge = document.createElement('span');
-                    badge.className = `px-2 py-0.5 rounded-full text-[11px] font-semibold border ${c.gender === 'female' ? 'bg-pink-950/80 border-pink-700 text-pink-300' : c.gender === 'male' ? 'bg-blue-950/80 border-blue-700 text-blue-300' : 'bg-slate-800 border-slate-700 text-slate-300'}`;
-                    badge.innerText = `👤 ${c.name} (${c.gender})`;
-                    membersDiv.appendChild(badge);
+
+                assignedChars.forEach(c => {
+                    const card = document.createElement('div');
+                    card.className = 'p-2.5 rounded-xl bg-[#1c1d23] border border-[#2e3038] flex flex-col gap-1.5 shadow-sm';
+
+                    let optionsHtml = '';
+                    availableVoices.forEach(v => {
+                        const isSel = (customVoiceOverrides[c.character_name] || c.voice_id) === v.id;
+                        optionsHtml += `<option value="${v.id}" ${isSel ? 'selected' : ''}>${v.name}</option>`;
+                    });
+
+                    card.innerHTML = `
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-100 truncate">${c.character_name}</span>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded-md font-semibold ${c.gender === 'female' ? 'bg-pink-950/80 text-pink-300 border border-pink-700/60' : c.gender === 'male' ? 'bg-blue-950/80 text-blue-300 border border-blue-700/60' : 'bg-slate-800 text-slate-300 border border-slate-700'}">${c.gender}</span>
+                        </div>
+                        <select onchange="updateCharVoice('${c.character_name}', this.value)" class="w-full bg-[#141519] border border-[#2e3038] text-[11px] text-slate-200 rounded-lg p-1.5 font-medium focus:border-pink-500 cursor-pointer">
+                            ${optionsHtml}
+                        </select>
+                    `;
+                    membersDiv.appendChild(card);
                 });
 
                 const breakdownDiv = document.getElementById('dialogueBreakdown');
                 breakdownDiv.innerHTML = '';
-                (data.segments || []).slice(0, 12).forEach(s => {
+                (data.segments || []).slice(0, 16).forEach(s => {
                     const row = document.createElement('div');
-                    row.className = `p-2 rounded-lg border text-xs ${s.speaker === 'narrator' ? 'border-slate-800 bg-slate-900/60 text-slate-400' : 'border-indigo-800/60 bg-indigo-950/40 text-indigo-200'}`;
-                    row.innerHTML = `<span class="font-bold uppercase tracking-wider text-[10px] ${s.speaker === 'narrator' ? 'text-slate-500' : 'text-indigo-400'}">${s.speaker}:</span> ${s.text}`;
+                    row.className = `p-2 rounded-lg border text-xs ${s.speaker.toLowerCase() === 'narrator' ? 'border-slate-800 bg-slate-900/60 text-slate-400' : 'border-pink-800/60 bg-pink-950/40 text-pink-200'}`;
+                    row.innerHTML = `<span class="font-bold uppercase tracking-wider text-[10px] ${s.speaker.toLowerCase() === 'narrator' ? 'text-slate-500' : 'text-pink-400'}">${s.speaker}:</span> ${s.text}`;
                     breakdownDiv.appendChild(row);
                 });
 
                 document.getElementById('castingCard').classList.remove('hidden');
-                hideIndicator(`🎭 Cast identified: ${data.characters.length} characters, ${data.segments.length} dialogue turns.`);
+                hideIndicator(`🎭 Cast identified: ${assignedChars.length} characters, ${data.segments.length} dialogue turns.`);
             } catch(e) {
                 hideIndicator('Error casting story dialogue.');
+            }
+        }
+
+        async function playCinematicChapter() {
+            if (!currentChapter || !currentBookData) return;
+            const icon = document.getElementById('btnCinematicIcon');
+            const text = document.getElementById('btnCinematicText');
+            const playerBar = document.getElementById('playerBar');
+
+            playerBar.classList.remove('translate-y-full');
+            if (icon) icon.innerText = '⏳';
+            if (text) text.innerText = 'Casting...';
+            document.getElementById('mainPlayIcon').innerText = '⏳';
+
+            showIndicator(`🎭 Casting Director: Synthesizing full-cast cinematic drama...`);
+
+            try {
+                const res = await fetch(`/api/books/${currentBookData.book.book_id}/chapters/${currentChapter.id}/cinematic-synthesize`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        narrator_voice: selectedVoice,
+                        speed: currentSpeed,
+                        voice_overrides: customVoiceOverrides
+                    })
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.detail || 'Cinematic synthesis failed');
+                }
+
+                const data = await res.json();
+                audioElement.src = data.audio_url;
+                audioElement.playbackRate = currentSpeed;
+                currentAudioChapterId = currentChapter.id;
+                await audioElement.play();
+
+                document.getElementById('playerChapterTitle').innerText = `🎭 ${currentChapter.title}`;
+                document.getElementById('playerBookTitle').innerText = currentBookData.book.title;
+                document.getElementById('playerVoiceBadge').innerText = `Full-Cast (${data.characters_count} Actors)`;
+
+                if (data.cached) {
+                    hideIndicator(`⚡ Instant playback (cached drama): ${currentChapter.title}`);
+                } else {
+                    hideIndicator(`🎬 Full-cast drama ready: ${data.characters_count} actors, ${data.total_dialogue_turns} dialogue turns!`);
+                }
+
+                if ('mediaSession' in navigator) {
+                    navigator.mediaSession.metadata = new MediaMetadata({
+                        title: `${currentChapter.title} (Cinematic Drama)`,
+                        artist: `Full-Cast Ensemble (${data.characters_count} Voices)`,
+                        album: currentBookData.book.title
+                    });
+                }
+            } catch (err) {
+                alert(`Cinematic synthesis error: ${err.message}`);
+                hideIndicator(`❌ Cinematic synthesis error: ${err.message}`);
+            } finally {
+                if (icon) icon.innerText = '🎭';
+                if (text) text.innerText = 'Full-Cast Drama';
             }
         }
 
@@ -1425,5 +1537,110 @@ async def stream_audio_file(filename: str, request: Request):
             headers=headers
         )
 
+
+# ==============================================================
+# Cinematic Multi-Voice Drama Endpoints (Chunk 5)
+# ==============================================================
+
+@app.get("/api/books/{book_id}/chapters/{chapter_id}/cast-assignment")
+async def get_chapter_cast_assignment(
+    book_id: str,
+    chapter_id: str,
+    narrator_voice: Optional[str] = DEFAULT_VOICE
+):
+    """
+    Returns detected characters with automatic gender-based voice assignments.
+    Provides candidate voices for user customization in the UI.
+    """
+    if book_id not in books_db:
+        raise HTTPException(status_code=404, detail="Book not found")
+    chapters = books_db[book_id]["chapters"]
+    if chapter_id not in chapters:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+
+    chapter = chapters[chapter_id]
+    cast_cache = books_db[book_id].get("cast_cache", {}).get(chapter_id)
+    if cast_cache is None:
+        text_to_cast = chapter.clean_script or chapter.text or chapter.preview_text
+        cast_cache = llm_service.cast_dialogue_segments(text_to_cast)
+        books_db[book_id].setdefault("cast_cache", {})[chapter_id] = cast_cache
+
+    characters = cast_cache.get("characters", [])
+    voice_map = cinematic_service.assign_character_voices(
+        characters,
+        narrator_voice=narrator_voice or DEFAULT_VOICE
+    )
+
+    return {
+        "chapter_id": chapter_id,
+        "book_id": book_id,
+        "narrator_voice": narrator_voice or DEFAULT_VOICE,
+        "total_segments": len(cast_cache.get("segments", [])),
+        "characters": list(voice_map.values()),
+        "available_voices": SUPPORTED_VOICES
+    }
+
+
+@app.post("/api/books/{book_id}/chapters/{chapter_id}/cinematic-synthesize", response_model=CinematicSynthesizeResponse)
+async def synthesize_cinematic_chapter_audio(
+    book_id: str,
+    chapter_id: str,
+    req: Optional[CinematicSynthesizeRequest] = None
+):
+    """
+    Synthesizes full-cast cinematic drama audiobook track.
+    Identifies characters, casts distinct male/female neural voices,
+    and stitches individual dialogue turns into a seamless audio production.
+    """
+    if book_id not in books_db:
+        raise HTTPException(status_code=404, detail="Book not found")
+    chapters = books_db[book_id]["chapters"]
+    if chapter_id not in chapters:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+
+    chapter = chapters[chapter_id]
+    req = req or CinematicSynthesizeRequest()
+    narrator_voice = req.narrator_voice or DEFAULT_VOICE
+
+    # 1. Retrieve or run dialogue casting
+    cast_cache = books_db[book_id].get("cast_cache", {}).get(chapter_id)
+    if cast_cache is None:
+        text_to_cast = chapter.clean_script or chapter.text or chapter.preview_text
+        if not text_to_cast.strip():
+            raise HTTPException(status_code=400, detail="Chapter has no readable text")
+        cast_cache = llm_service.cast_dialogue_segments(text_to_cast)
+        books_db[book_id].setdefault("cast_cache", {})[chapter_id] = cast_cache
+
+    segments = cast_cache.get("segments", [])
+    characters = cast_cache.get("characters", [])
+
+    # If no dialogue turns were detected, fall back to single narrator segment
+    if not segments:
+        text_to_read = chapter.clean_script or chapter.text or chapter.preview_text
+        segments = [{"speaker": "Narrator", "gender": "neutral", "text": text_to_read}]
+        characters = [{"name": "Narrator", "gender": "neutral"}]
+
+    # 2. Assign voices with optional overrides
+    voice_dict = cinematic_service.assign_character_voices(
+        characters=characters,
+        narrator_voice=narrator_voice,
+        voice_overrides=req.voice_overrides
+    )
+    # Mapping of name -> voice_id
+    speaker_to_voice = {name: data["voice_id"] for name, data in voice_dict.items()}
+    speaker_to_voice["narrator"] = narrator_voice
+    speaker_to_voice["Narrator"] = narrator_voice
+
+    try:
+        result = await cinematic_service.synthesize_cinematic_chapter(
+            book_id=book_id,
+            chapter_id=chapter_id,
+            segments=segments,
+            character_voices=speaker_to_voice,
+            speed=req.speed or 1.0
+        )
+        return CinematicSynthesizeResponse(**result)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Cinematic multi-voice synthesis failed: {str(e)}")
 
 

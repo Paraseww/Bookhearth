@@ -163,5 +163,40 @@ class SynthesizeResponse(BaseModel):
     book_id: str
     error: Optional[str] = None
 
+# ==============================================================
+# Cinematic Multi-Voice Drama Schemas (Chunk 5)
+# ==============================================================
+
+class CharacterVoiceAssignment(BaseModel):
+    character_name: str
+    gender: str
+    voice_id: str
+    voice_name: str
+
+class CastMembersResponse(BaseModel):
+    characters: List[CharacterVoiceAssignment]
+    narrator_voice: str
+    total_segments: int
+
+class CinematicSynthesizeRequest(BaseModel):
+    narrator_voice: Optional[str] = "en-US-ChristopherNeural"
+    speed: Optional[float] = 1.0
+    voice_overrides: Optional[Dict[str, str]] = None  # character_name -> voice_id
+
+class CinematicSynthesizeResponse(BaseModel):
+    success: bool
+    audio_url: str
+    filename: str
+    cached: bool
+    mode: str = "cinematic"
+    speed: float
+    file_size_bytes: int
+    estimated_duration_seconds: float
+    chapter_id: str
+    book_id: str
+    character_voices: Dict[str, str]
+    total_dialogue_turns: int
+    characters_count: int
+    error: Optional[str] = None
 
 
