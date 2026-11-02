@@ -135,3 +135,4 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
     </header>
   );
 };
+
