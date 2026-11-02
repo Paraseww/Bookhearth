@@ -1,326 +1,366 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Header } from '@/components/Header';
-import { PdfUploader } from '@/components/PdfUploader';
-import { BookOverview } from '@/components/BookOverview';
-import { ChapterList } from '@/components/ChapterList';
-import { ReaderView } from '@/components/ReaderView';
+import { KindleNavbar } from '@/components/KindleNavbar';
+import { KindleReader } from '@/components/KindleReader';
+import { KindleAudioRibbon } from '@/components/KindleAudioRibbon';
+import { KindleLibrary } from '@/components/KindleLibrary';
+import { KindleTocDrawer } from '@/components/KindleTocDrawer';
+import { KindleNotesDrawer } from '@/components/KindleNotesDrawer';
+import { KindleDisplayModal, KindleDisplaySettings } from '@/components/KindleDisplayModal';
 import { VoiceStudio } from '@/components/VoiceStudio';
 import { AiGatewayModal } from '@/components/AiGatewayModal';
-import { AudioPlayerBar } from '@/components/AudioPlayerBar';
+
 import {
   BookMetadata,
   Chapter,
   VoiceInfo,
   ModelConfigResponse,
+  StudySummary,
 } from '@/lib/types';
 import {
   getModelConfig,
   getVoices,
   synthesizeChapter,
   cinematicSynthesize,
+  getSummary,
+  cleanScript,
 } from '@/lib/api';
-import { Sparkles, Zap } from 'lucide-react';
+
+const DEFAULT_SETTINGS: KindleDisplaySettings = {
+  theme: 'dark',
+  font: 'serif',
+  fontSize: 18,
+  lineHeight: 1.8,
+  maxWidth: 720,
+};
 
 export default function Home() {
-  const [metadata, setMetadata] = useState<BookMetadata | null>(null);
+  // Navigation: 'library' or 'reader'
+  const [currentView, setCurrentView] = useState<'library' | 'reader'>('library');
+
+  // Book & Chapter state
+  const [libraryBooks, setLibraryBooks] = useState<BookMetadata[]>([]);
+  const [activeBook, setActiveBook] = useState<BookMetadata | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [activeChapter, setActiveChapter] = useState<Chapter | null>(null);
 
-  // Playback state
-  const [playingChapter, setPlayingChapter] = useState<Chapter | null>(null);
+  // Kindle Display Settings (Vision mode, font, size)
+  const [displaySettings, setDisplaySettings] = useState<KindleDisplaySettings>(DEFAULT_SETTINGS);
+
+  // Audio Playback state
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackMode, setPlaybackMode] = useState<'narrator' | 'cinematic'>('narrator');
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
-  const [synthesisNotification, setSynthesisNotification] = useState<string | null>(null);
 
   // Configuration state
   const [modelConfig, setModelConfig] = useState<ModelConfigResponse | null>(null);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string>('en-US-ChristopherNeural');
-  const [backendOnline, setBackendOnline] = useState<boolean>(false);
 
-  // Modals state
-  const [isModelModalOpen, setIsModelModalOpen] = useState<boolean>(false);
-  const [isVoiceStudioOpen, setIsVoiceStudioOpen] = useState<boolean>(false);
+  // Drawers & Modals
+  const [isTocOpen, setIsTocOpen] = useState(false);
+  const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
+  const [isNotesOpen, setIsNotesOpen] = useState(false);
+  const [isVoiceStudioOpen, setIsVoiceStudioOpen] = useState(false);
+  const [isGatewayOpen, setIsGatewayOpen] = useState(false);
 
+  // Study Notes & Script Doctor
+  const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
+  const [isLoadingSummary, setIsLoadingSummary] = useState(false);
+  const [isLoadingScriptDoctor, setIsLoadingScriptDoctor] = useState(false);
+  const [useCleanScript, setUseCleanScript] = useState(false);
+
+  // Initialize display settings from localStorage & fetch models/voices
   useEffect(() => {
-    // Initial fetch of config and voices
-    const initializeApp = async () => {
+    try {
+      const saved = localStorage.getItem('echo_kindle_settings');
+      if (saved) {
+        setDisplaySettings(JSON.parse(saved));
+      }
+    } catch (e) {
+      console.warn('Could not read saved settings:', e);
+    }
+
+    const init = async () => {
       try {
-        const configData = await getModelConfig();
-        setModelConfig(configData);
-        setBackendOnline(true);
-      } catch (err) {
-        console.warn('Backend currently offline or unreachable:', err);
-        setBackendOnline(false);
+        const config = await getModelConfig();
+        setModelConfig(config);
+      } catch (e) {
+        console.warn('Backend currently offline or unreachable:', e);
       }
 
       try {
-        const voiceData = await getVoices();
-        setVoices(voiceData);
-        if (voiceData.length > 0) {
-          setSelectedVoice(voiceData[0].id);
+        const v = await getVoices();
+        setVoices(v);
+        if (v.length > 0) {
+          setSelectedVoice(v[0].id);
         }
-      } catch (err) {
-        console.warn('Could not load voices:', err);
+      } catch (e) {
+        console.warn('Could not load voices:', e);
       }
     };
 
-    initializeApp();
+    init();
   }, []);
+
+  const handleUpdateDisplaySettings = (updated: KindleDisplaySettings) => {
+    setDisplaySettings(updated);
+    try {
+      localStorage.setItem('echo_kindle_settings', JSON.stringify(updated));
+    } catch (e) {
+      console.warn('Could not save settings:', e);
+    }
+  };
 
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {
     const book = data.metadata;
     if (book && !book.id && book.book_id) {
       book.id = book.book_id;
     }
-    setMetadata(book);
+    setActiveBook(book);
     setChapters(data.chapters || []);
+
+    // Add to library list if not present
+    setLibraryBooks((prev) => {
+      const exists = prev.some((b) => (b.id || b.book_id) === (book.id || book.book_id));
+      if (!exists) return [book, ...prev];
+      return prev;
+    });
+
     if (data.chapters && data.chapters.length > 0) {
       setActiveChapter(data.chapters[0]);
     }
+    setCurrentView('reader');
   };
 
-  const currentBookId = metadata ? metadata.id || metadata.book_id || '' : '';
-
-  const handlePlayNarrator = async (chapter: Chapter) => {
-    if (!currentBookId) return;
-    setIsSynthesizing(true);
-    setSynthesisNotification(`Synthesizing narration with ${selectedVoice.split('-')[2] || 'Neural Voice'}...`);
-
-    try {
-      const res = await synthesizeChapter(currentBookId, chapter.id, selectedVoice, 1.0);
-      setPlayingChapter(chapter);
-      setPlaybackMode('narrator');
-      setAudioUrl(res.audio_url);
-      setIsPlaying(true);
-
-      const notice = res.cached ? '⚡ Instant playback (deterministic audio cache hit)' : '✓ Chapter synthesis complete';
-      setSynthesisNotification(notice);
-      setTimeout(() => setSynthesisNotification(null), 4000);
-    } catch (err: any) {
-      alert(err.message || 'Speech synthesis failed.');
-      setSynthesisNotification(null);
-    } finally {
-      setIsSynthesizing(false);
-    }
+  const handleOpenBook = (book: BookMetadata) => {
+    setActiveBook(book);
+    setCurrentView('reader');
   };
 
-  const handlePlayCinematic = async (chapter: Chapter) => {
-    if (!currentBookId) return;
-    setIsSynthesizing(true);
-    setSynthesisNotification('AI Casting Director analyzing turns & synthesizing full cast drama...');
-
-    try {
-      const res = await cinematicSynthesize(currentBookId, chapter.id, {}, 1.0, selectedVoice);
-      setPlayingChapter(chapter);
-      setPlaybackMode('cinematic');
-      setAudioUrl(res.audio_url);
-      setIsPlaying(true);
-
-      const notice = res.cached
-        ? '⚡ Instant playback (deterministic drama track cache hit)'
-        : `✓ Full-cast drama ready (${res.characters_count} actors, ${res.total_dialogue_turns} turns)`;
-      setSynthesisNotification(notice);
-      setTimeout(() => setSynthesisNotification(null), 4000);
-    } catch (err: any) {
-      alert(err.message || 'Full-cast synthesis failed.');
-      setSynthesisNotification(null);
-    } finally {
-      setIsSynthesizing(false);
-    }
-  };
-
-  const handlePlayCinematicWithOverrides = async (
-    chapter: Chapter,
-    voiceAssignments: Record<string, string>
-  ) => {
-    if (!currentBookId) return;
-    setIsSynthesizing(true);
-    setSynthesisNotification('Synthesizing customized full-cast drama track...');
-
-    try {
-      const res = await cinematicSynthesize(currentBookId, chapter.id, voiceAssignments, 1.0, selectedVoice);
-      setPlayingChapter(chapter);
-      setPlaybackMode('cinematic');
-      setAudioUrl(res.audio_url);
-      setIsPlaying(true);
-      setIsVoiceStudioOpen(false);
-
-      const notice = res.cached
-        ? '⚡ Instant playback (deterministic drama track cache hit)'
-        : `✓ Full-cast drama synthesized with ${res.characters_count} custom actors`;
-      setSynthesisNotification(notice);
-      setTimeout(() => setSynthesisNotification(null), 4000);
-    } catch (err: any) {
-      alert(err.message || 'Customized cinematic synthesis failed.');
-      setSynthesisNotification(null);
-    } finally {
-      setIsSynthesizing(false);
-    }
-  };
-
-  const handleChapterPlayFromList = (chapter: Chapter, mode: 'narrator' | 'cinematic') => {
+  const handleSelectChapter = (chapter: Chapter) => {
     setActiveChapter(chapter);
-    if (mode === 'cinematic') {
-      handlePlayCinematic(chapter);
+    setAudioUrl(null);
+    setIsPlaying(false);
+    setChapterSummary(null);
+  };
+
+  const getBookId = () => {
+    return activeBook?.id || activeBook?.book_id || '';
+  };
+
+  const handlePlayNarrator = async () => {
+    const bId = getBookId();
+    if (!bId || !activeChapter) return;
+
+    setIsSynthesizing(true);
+    try {
+      const res = await synthesizeChapter(bId, activeChapter.id, selectedVoice, 1.0);
+      setAudioUrl(res.audio_url);
+      setIsPlaying(true);
+    } catch (err: any) {
+      alert(err.message || 'Speech synthesis failed');
+    } finally {
+      setIsSynthesizing(false);
+    }
+  };
+
+  const handlePlayCinematic = async (voiceOverrides: Record<string, string> = {}) => {
+    const bId = getBookId();
+    if (!bId || !activeChapter) return;
+
+    setIsSynthesizing(true);
+    try {
+      const res = await cinematicSynthesize(bId, activeChapter.id, voiceOverrides, 1.0, selectedVoice);
+      setAudioUrl(res.audio_url);
+      setIsPlaying(true);
+    } catch (err: any) {
+      alert(err.message || 'Cinematic synthesis failed');
+    } finally {
+      setIsSynthesizing(false);
+    }
+  };
+
+  const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
+    setPlaybackMode(newMode);
+    if (newMode === 'cinematic') {
+      handlePlayCinematic();
     } else {
-      handlePlayNarrator(chapter);
+      handlePlayNarrator();
     }
   };
 
-  const handleNextChapter = () => {
-    if (!playingChapter || chapters.length === 0) return;
-    const currentIndex = chapters.findIndex((c) => c.id === playingChapter.id);
-    if (currentIndex >= 0 && currentIndex < chapters.length - 1) {
-      const next = chapters[currentIndex + 1];
-      setActiveChapter(next);
+  const handlePlayPause = () => {
+    if (!audioUrl) {
       if (playbackMode === 'cinematic') {
-        handlePlayCinematic(next);
+        handlePlayCinematic();
       } else {
-        handlePlayNarrator(next);
+        handlePlayNarrator();
       }
+    } else {
+      setIsPlaying(!isPlaying);
     }
   };
 
-  const handlePreviousChapter = () => {
-    if (!playingChapter || chapters.length === 0) return;
-    const currentIndex = chapters.findIndex((c) => c.id === playingChapter.id);
-    if (currentIndex > 0) {
-      const prev = chapters[currentIndex - 1];
-      setActiveChapter(prev);
-      if (playbackMode === 'cinematic') {
-        handlePlayCinematic(prev);
-      } else {
-        handlePlayNarrator(prev);
-      }
+  const handleGenerateSummary = async () => {
+    const bId = getBookId();
+    if (!bId || !activeChapter) return;
+
+    setIsLoadingSummary(true);
+    try {
+      const res = await getSummary(bId, activeChapter.id);
+      setChapterSummary(res);
+    } catch (err: any) {
+      alert(err.message || 'Failed to generate summary');
+    } finally {
+      setIsLoadingSummary(false);
     }
   };
 
-  const handleChapterUpdated = (updated: Chapter) => {
-    setChapters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    if (activeChapter?.id === updated.id) {
-      setActiveChapter(updated);
+  const handleRunScriptDoctor = async () => {
+    const bId = getBookId();
+    if (!bId || !activeChapter) return;
+
+    setIsLoadingScriptDoctor(true);
+    try {
+      const res = await cleanScript(bId, activeChapter.id);
+      const updatedChapter = {
+        ...activeChapter,
+        clean_script: res.clean_script,
+        cleaned_text: res.clean_script,
+      };
+      setActiveChapter(updatedChapter);
+      setChapters((prev) =>
+        prev.map((c) => (c.id === updatedChapter.id ? updatedChapter : c))
+      );
+      setUseCleanScript(true);
+    } catch (err: any) {
+      alert(err.message || 'Failed to run script doctor');
+    } finally {
+      setIsLoadingScriptDoctor(false);
     }
   };
+
+  // Dynamic Theme Styling
+  const themeClass =
+    displaySettings.theme === 'dark'
+      ? 'bg-[#121316] text-[#DDD7CE]'
+      : displaySettings.theme === 'sepia'
+      ? 'bg-[#F4ECD8] text-[#3D3222]'
+      : 'bg-[#FBF8F1] text-[#2C2621]';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0F17] text-slate-100 pb-36">
-      {/* Brand Header */}
-      <Header
-        modelConfig={modelConfig}
-        onOpenModelModal={() => setIsModelModalOpen(true)}
-        backendOnline={backendOnline}
-      />
+    <div className={`min-h-screen flex flex-col transition-colors duration-200 ${themeClass}`}>
+      {currentView === 'library' ? (
+        /* The Kindle Bookshelf */
+        <KindleLibrary
+          books={libraryBooks}
+          activeBook={activeBook}
+          activeChapter={activeChapter}
+          onOpenBook={handleOpenBook}
+          onResumeReading={() => setCurrentView('reader')}
+          onUploadSuccess={handleUploadSuccess}
+          theme={displaySettings.theme}
+          onOpenGateway={() => setIsGatewayOpen(true)}
+          activeModelName={modelConfig?.active_model}
+        />
+      ) : (
+        /* The Kindle Distraction-Free Reader Canvas */
+        <>
+          {/* Whisper-quiet Top Header */}
+          <KindleNavbar
+            theme={displaySettings.theme}
+            bookTitle={activeBook?.title}
+            chapterTitle={activeChapter?.title}
+            onBackToLibrary={() => setCurrentView('library')}
+            onOpenToc={() => setIsTocOpen(true)}
+            onOpenDisplay={() => setIsDisplayModalOpen(true)}
+            onOpenVoiceStudio={() => setIsVoiceStudioOpen(true)}
+            onOpenNotes={() => setIsNotesOpen(true)}
+            onOpenGateway={() => setIsGatewayOpen(true)}
+            activeModelName={modelConfig?.active_model}
+          />
 
-      {/* Notification Toast */}
-      {synthesisNotification && (
-        <div className="fixed top-20 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-indigo-950/90 border border-indigo-500/50 text-indigo-200 text-xs shadow-2xl backdrop-blur-md animate-in slide-in-from-top duration-300">
-          <Zap className="w-4 h-4 text-cyan-400 shrink-0" />
-          <span>{synthesisNotification}</span>
-        </div>
+          {/* Central Editorial Reading Column */}
+          <KindleReader
+            chapter={activeChapter}
+            settings={displaySettings}
+            useCleanScript={useCleanScript}
+            onToggleScriptMode={() => setUseCleanScript(!useCleanScript)}
+          />
+
+          {/* Floating Audible Immersion Ribbon */}
+          <KindleAudioRibbon
+            currentChapter={activeChapter}
+            bookTitle={activeBook?.title || 'Echo Book'}
+            bookAuthor={activeBook?.author || 'Echo'}
+            audioUrl={audioUrl}
+            isPlaying={isPlaying}
+            onPlayPause={handlePlayPause}
+            voices={voices}
+            selectedVoice={selectedVoice}
+            onVoiceChange={(v) => setSelectedVoice(v)}
+            mode={playbackMode}
+            onToggleMode={handleToggleAudioMode}
+            isSynthesizing={isSynthesizing}
+            theme={displaySettings.theme}
+          />
+        </>
       )}
 
-      {/* Main App Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8 w-full flex-1 space-y-8">
-        {!metadata ? (
-          /* Empty State: Hero & PDF Uploader */
-          <div className="max-w-3xl mx-auto py-10 sm:py-16 space-y-8 text-center">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-semibold mb-4">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Next-Gen Intelligent Audiobook Engine</span>
-              </div>
-              <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
-                Turn any book into an{' '}
-                <span className="bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400 bg-clip-text text-transparent">
-                  immersive audio drama.
-                </span>
-              </h2>
-              <p className="text-slate-400 text-sm sm:text-base mt-4 max-w-xl mx-auto leading-relaxed">
-                Echo analyzes PDF bookmarks, strips academic citations, casts male and female
-                characters with distinct voice actors, and streams high-fidelity neural audio.
-              </p>
-            </div>
+      {/* Table of Contents Slide-Out Drawer */}
+      <KindleTocDrawer
+        isOpen={isTocOpen}
+        onClose={() => setIsTocOpen(false)}
+        chapters={chapters}
+        activeChapterId={activeChapter?.id || null}
+        onSelectChapter={handleSelectChapter}
+        theme={displaySettings.theme}
+      />
 
-            <PdfUploader onUploadSuccess={handleUploadSuccess} />
-          </div>
-        ) : (
-          /* Active Book View */
-          <div className="space-y-6 animate-in fade-in duration-300">
-            {/* Book Overview Banner */}
-            <BookOverview
-              metadata={metadata}
-              onMetadataUpdated={(updated) => setMetadata(updated)}
-            />
+      {/* Aa Display Settings Modal */}
+      <KindleDisplayModal
+        isOpen={isDisplayModalOpen}
+        onClose={() => setIsDisplayModalOpen(false)}
+        settings={displaySettings}
+        onChange={handleUpdateDisplaySettings}
+      />
 
-            {/* Reader Grid: Chapter Playlist & Reader / Script Studio */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Column: Chapter List */}
-              <div className="lg:col-span-4 h-full">
-                <ChapterList
-                  chapters={chapters}
-                  activeChapterId={activeChapter?.id || null}
-                  onSelectChapter={(ch) => setActiveChapter(ch)}
-                  onPlayChapter={handleChapterPlayFromList}
-                  playingChapterId={playingChapter?.id || null}
-                  isPlaying={isPlaying}
-                />
-              </div>
-
-              {/* Right Column: Chapter Reader & Tools */}
-              <div className="lg:col-span-8 h-full">
-                <ReaderView
-                  chapter={activeChapter}
-                  bookId={currentBookId}
-                  onPlayNarrator={handlePlayNarrator}
-                  onPlayCinematic={handlePlayCinematic}
-                  onOpenVoiceStudio={() => setIsVoiceStudioOpen(true)}
-                  onChapterUpdated={handleChapterUpdated}
-                  isSynthesizing={isSynthesizing}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
+      {/* Study Companion Notes Drawer */}
+      <KindleNotesDrawer
+        isOpen={isNotesOpen}
+        onClose={() => setIsNotesOpen(false)}
+        chapter={activeChapter}
+        summary={chapterSummary}
+        isLoadingSummary={isLoadingSummary}
+        onGenerateSummary={handleGenerateSummary}
+        isLoadingScriptDoctor={isLoadingScriptDoctor}
+        onRunScriptDoctor={handleRunScriptDoctor}
+        theme={displaySettings.theme}
+      />
 
       {/* Voice Casting Studio Modal */}
       <VoiceStudio
         isOpen={isVoiceStudioOpen}
         onClose={() => setIsVoiceStudioOpen(false)}
         chapter={activeChapter}
-        bookId={currentBookId}
+        bookId={getBookId()}
         voices={voices}
-        onPlayCinematicWithOverrides={handlePlayCinematicWithOverrides}
+        onPlayCinematicWithOverrides={(chapter, overrides) => {
+          handlePlayCinematic(overrides);
+          setIsVoiceStudioOpen(false);
+        }}
         isSynthesizing={isSynthesizing}
       />
 
-      {/* AI Gateway Settings Modal (OpenMaus Hub) */}
+      {/* Universal AI Gateway Settings Modal */}
       <AiGatewayModal
-        isOpen={isModelModalOpen}
-        onClose={() => setIsModelModalOpen(false)}
+        isOpen={isGatewayOpen}
+        onClose={() => setIsGatewayOpen(false)}
         config={modelConfig}
         onConfigUpdated={(updated) => setModelConfig(updated)}
-      />
-
-      {/* Persistent Audio Player Bar with Web MediaSession */}
-      <AudioPlayerBar
-        currentChapter={playingChapter}
-        bookTitle={metadata?.title || 'Echo Audiobook'}
-        bookAuthor={metadata?.author || 'Echo'}
-        audioUrl={audioUrl}
-        isPlaying={isPlaying}
-        onPlayPause={() => setIsPlaying(!isPlaying)}
-        onPreviousChapter={handlePreviousChapter}
-        onNextChapter={handleNextChapter}
-        voices={voices}
-        selectedVoice={selectedVoice}
-        onVoiceChange={(v) => setSelectedVoice(v)}
-        mode={playbackMode}
       />
     </div>
   );

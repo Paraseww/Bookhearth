@@ -1,0 +1,242 @@
+'use client';
+
+import React, { useRef, useState } from 'react';
+import {
+  BookOpen,
+  Plus,
+  Clock,
+  User,
+  Sparkles,
+  UploadCloud,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  Play,
+} from 'lucide-react';
+import { BookMetadata, Chapter } from '@/lib/types';
+import { uploadPdf } from '@/lib/api';
+import { KindleTheme } from './KindleDisplayModal';
+
+interface KindleLibraryProps {
+  books: BookMetadata[];
+  activeBook: BookMetadata | null;
+  activeChapter: Chapter | null;
+  onOpenBook: (book: BookMetadata) => void;
+  onResumeReading: () => void;
+  onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }) => void;
+  theme: KindleTheme;
+  onOpenGateway: () => void;
+  activeModelName?: string;
+}
+
+export const KindleLibrary: React.FC<KindleLibraryProps> = ({
+  books,
+  activeBook,
+  activeChapter,
+  onOpenBook,
+  onResumeReading,
+  onUploadSuccess,
+  theme,
+  onOpenGateway,
+  activeModelName,
+}) => {
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const isDark = theme === 'dark';
+  const isSepia = theme === 'sepia';
+
+  const cardBg = isDark
+    ? 'bg-[#181B22] border-[#262B37] text-[#DDD7CE]'
+    : isSepia
+    ? 'bg-[#EFE5CD] border-[#DCCCA7] text-[#3D3222]'
+    : 'bg-[#F5ECE0] border-[#E3D3BE] text-[#2C2621]';
+
+  const cardHover = isDark
+    ? 'hover:border-amber-500/60 hover:bg-[#1E232D]'
+    : isSepia
+    ? 'hover:border-[#966733] hover:bg-[#E8DCBF]'
+    : 'hover:border-[#966733] hover:bg-[#EFE2D2]';
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      await processFile(e.target.files[0]);
+    }
+  };
+
+  const processFile = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      setError('Please choose a valid PDF file.');
+      return;
+    }
+
+    setError(null);
+    setIsUploading(true);
+    setUploadStatus('Importing book & segmenting chapters...');
+
+    try {
+      const result = await uploadPdf(file);
+      setUploadStatus(`Ready! Extracted ${result.chapters?.length || 0} chapters.`);
+      onUploadSuccess({
+        metadata: result.book,
+        chapters: result.chapters,
+      });
+    } catch (err: any) {
+      setError(err.message || 'Failed to import PDF');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-6 sm:px-10 py-10 w-full animate-in fade-in duration-300">
+      {/* Library Header */}
+      <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-6 mb-8">
+        <div>
+          <span className="text-[11px] font-bold uppercase tracking-widest opacity-50 block mb-1">
+            Echo Literary Reader
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Your Bookshelf</h1>
+        </div>
+
+        {/* AI Gateway Switcher Pill */}
+        <button
+          onClick={onOpenGateway}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-1.5 transition ${cardBg} ${cardHover}`}
+          title="Universal AI Gateway"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+          <span>{activeModelName || 'AI Hub'}</span>
+        </button>
+      </div>
+
+      {/* Continue Reading Feature Card (Kindle Style) */}
+      {activeBook && (
+        <div
+          onClick={onResumeReading}
+          className={`cursor-pointer rounded-3xl border p-6 sm:p-8 mb-10 transition-all shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-6 ${cardBg} ${cardHover}`}
+        >
+          <div className="flex items-start gap-5">
+            {/* Spine / Mini Cover */}
+            <div className="w-16 h-24 rounded-2xl bg-gradient-to-br from-amber-600/30 to-amber-900/40 border border-amber-500/30 flex items-center justify-center shrink-0 shadow-md">
+              <BookOpen className="w-8 h-8 text-amber-500" />
+            </div>
+
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20 inline-block mb-1.5">
+                Currently Reading
+              </span>
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight">{activeBook.title}</h2>
+              <p className="text-xs opacity-70 mt-1 flex items-center gap-1.5">
+                <User className="w-3 h-3" />
+                <span>{activeBook.author || 'Author Unknown'}</span>
+                <span>•</span>
+                <span>{activeBook.total_chapters} Chapters</span>
+              </p>
+              {activeChapter && (
+                <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-2">
+                  Resume: {activeChapter.title}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onResumeReading();
+            }}
+            className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-md shadow-amber-600/30 flex items-center gap-2 transition shrink-0"
+          >
+            <Play className="w-4 h-4 fill-white" />
+            <span>Resume Reading</span>
+          </button>
+        </div>
+      )}
+
+      {/* Books Grid */}
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-bold uppercase tracking-wider opacity-70">
+            Books in Library
+          </h3>
+          <span className="text-xs opacity-50">
+            {books.length} {books.length === 1 ? 'Book' : 'Books'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+          {/* 1. Add Book Card (Dropzone) */}
+          <div
+            onClick={() => !isUploading && fileInputRef.current?.click()}
+            className={`cursor-pointer rounded-2xl border-2 border-dashed p-6 text-center flex flex-col items-center justify-center transition min-h-[220px] ${cardBg} ${cardHover}`}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            {isUploading ? (
+              <Loader2 className="w-8 h-8 animate-spin text-amber-500 mb-2" />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-2">
+                <Plus className="w-5 h-5" />
+              </div>
+            )}
+            <span className="text-xs font-bold block">
+              {isUploading ? 'Importing...' : 'Add PDF Book'}
+            </span>
+            <span className="text-[10px] opacity-60 block mt-1">Up to 150MB</span>
+
+            {uploadStatus && (
+              <span className="text-[10px] text-emerald-500 mt-2 block font-medium">
+                {uploadStatus}
+              </span>
+            )}
+            {error && (
+              <span className="text-[10px] text-rose-500 mt-2 block font-medium">
+                {error}
+              </span>
+            )}
+          </div>
+
+          {/* Existing Books */}
+          {books.map((book) => {
+            const isSelected = activeBook?.id === book.id || activeBook?.book_id === book.book_id;
+
+            return (
+              <div
+                key={book.id || book.book_id}
+                onClick={() => onOpenBook(book)}
+                className={`group cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between min-h-[220px] shadow-sm ${cardBg} ${cardHover} ${
+                  isSelected ? 'ring-2 ring-amber-500' : ''
+                }`}
+              >
+                <div>
+                  {/* Book Cover Mock (Kindle 2:3 ratio) */}
+                  <div className="w-full h-28 rounded-xl bg-gradient-to-br from-amber-600/20 via-black/10 to-transparent border border-black/10 dark:border-white/10 flex items-center justify-center mb-3 group-hover:scale-[1.02] transition">
+                    <BookOpen className="w-8 h-8 text-amber-600 dark:text-amber-400 opacity-80" />
+                  </div>
+
+                  <h4 className="text-xs font-bold line-clamp-2 leading-snug">{book.title}</h4>
+                  <p className="text-[11px] opacity-60 truncate mt-1">
+                    {book.author || 'Author Unknown'}
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-black/5 dark:border-white/5 text-[10px] opacity-50 flex items-center justify-between mt-2">
+                  <span>{book.total_chapters || 0} chs</span>
+                  <span>{book.total_pages || 0} pages</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

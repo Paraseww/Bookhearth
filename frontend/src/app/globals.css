@@ -1,71 +1,56 @@
+@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --background: #0B0F17;
-  --foreground: #F1F5F9;
+  --kindle-dark-bg: #121316;
+  --kindle-dark-surface: #1B1D22;
+  --kindle-dark-surface-hover: #24272E;
+  --kindle-dark-text: #DDD7CE;
+  --kindle-dark-muted: #8E8981;
+  --kindle-dark-border: #272B33;
+
+  --kindle-light-bg: #FBF8F1;
+  --kindle-light-surface: #F3ECE0;
+  --kindle-light-surface-hover: #EBE3D4;
+  --kindle-light-text: #2C2621;
+  --kindle-light-muted: #786E65;
+  --kindle-light-border: #E5DCCE;
+
+  --kindle-sepia-bg: #F4ECD8;
+  --kindle-sepia-surface: #E8DFC7;
+  --kindle-sepia-surface-hover: #DED3B8;
+  --kindle-sepia-text: #3D3222;
+  --kindle-sepia-muted: #7E6D56;
+  --kindle-sepia-border: #DBCFAD;
 }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  overflow-x: hidden;
-}
-
-/* Custom sleek scrollbar */
+/* Custom scrollbars that blend invisibly like an e-reader */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0E121B;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #232B3E;
+  background: rgba(140, 140, 140, 0.25);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3B4663;
+  background: rgba(140, 140, 140, 0.45);
 }
 
-/* Audio wave animation */
-@keyframes soundwave {
-  0%, 100% {
-    height: 4px;
-  }
-  50% {
-    height: 18px;
-  }
+/* Typography classes */
+.font-bookerly {
+  font-family: 'Lora', Georgia, 'Times New Roman', serif;
 }
 
-.animate-wave-1 {
-  animation: soundwave 1.1s ease-in-out infinite;
+.font-reader-sans {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 }
-.animate-wave-2 {
-  animation: soundwave 0.8s ease-in-out infinite 0.2s;
-}
-.animate-wave-3 {
-  animation: soundwave 1.3s ease-in-out infinite 0.4s;
-}
-.animate-wave-4 {
-  animation: soundwave 0.9s ease-in-out infinite 0.1s;
-}
-
-/* Glow effects */
-.glow-primary {
-  box-shadow: 0 0 25px -5px rgba(99, 102, 241, 0.35);
-}
-
-.glow-cyan {
-  box-shadow: 0 0 25px -5px rgba(6, 182, 212, 0.35);
-}
-
-.glow-pink {
-  box-shadow: 0 0 25px -5px rgba(236, 72, 153, 0.35);
-}
-

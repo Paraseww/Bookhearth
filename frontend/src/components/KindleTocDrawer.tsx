@@ -1,0 +1,135 @@
+'use client';
+
+import React, { useState } from 'react';
+import { X, Search, Clock, CheckCircle } from 'lucide-react';
+import { Chapter } from '@/lib/types';
+import { KindleTheme } from './KindleDisplayModal';
+
+interface KindleTocDrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  chapters: Chapter[];
+  activeChapterId: string | null;
+  onSelectChapter: (chapter: Chapter) => void;
+  theme: KindleTheme;
+}
+
+export const KindleTocDrawer: React.FC<KindleTocDrawerProps> = ({
+  isOpen,
+  onClose,
+  chapters,
+  activeChapterId,
+  onSelectChapter,
+  theme,
+}) => {
+  const [query, setQuery] = useState('');
+
+  if (!isOpen) return null;
+
+  const isDark = theme === 'dark';
+  const isSepia = theme === 'sepia';
+
+  const drawerBg = isDark
+    ? 'bg-[#15171B] border-[#252A34] text-[#DDD7CE]'
+    : isSepia
+    ? 'bg-[#F1E8D2] border-[#DECFA9] text-[#3D3222]'
+    : 'bg-[#F7F1E4] border-[#E3D7C3] text-[#2C2621]';
+
+  const itemHover = isDark
+    ? 'hover:bg-[#1E222A]'
+    : isSepia
+    ? 'hover:bg-[#E8DCBF]'
+    : 'hover:bg-[#ECE0CD]';
+
+  const activeItem = isDark
+    ? 'bg-[#212733] text-amber-400 font-bold border-l-2 border-amber-400'
+    : isSepia
+    ? 'bg-[#E3D4B0] text-[#784B16] font-bold border-l-2 border-[#966733]'
+    : 'bg-[#E6D7BE] text-[#694212] font-bold border-l-2 border-[#966733]';
+
+  const inputBg = isDark
+    ? 'bg-[#0E0F12] border-[#252A34] text-slate-200 placeholder-slate-500'
+    : isSepia
+    ? 'bg-[#EAE0C7] border-[#DECFA9] text-[#2A2114] placeholder-[#8C7A65]'
+    : 'bg-[#EFE5D4] border-[#DFD3BF] text-[#1E1914] placeholder-[#8A7D6E]';
+
+  const filtered = chapters.filter((c) =>
+    c.title.toLowerCase().includes(query.toLowerCase())
+  );
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-stretch justify-start bg-black/50 backdrop-blur-[2px] animate-in fade-in duration-150"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-sm sm:max-w-md h-full border-r p-6 shadow-2xl flex flex-col transition-all ${drawerBg}`}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between pb-4 border-b border-black/10 dark:border-white/10 mb-4">
+          <div>
+            <h3 className="text-base font-bold tracking-tight">Table of Contents</h3>
+            <span className="text-xs opacity-60">{chapters.length} Sections in this Book</span>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Search Input */}
+        <div className="relative mb-4">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
+          <input
+            type="text"
+            placeholder="Search chapters..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className={`w-full pl-8 pr-3 py-2 rounded-xl text-xs border focus:outline-none transition ${inputBg}`}
+          />
+        </div>
+
+        {/* Chapters Scroll List */}
+        <div className="flex-1 overflow-y-auto space-y-1 pr-1">
+          {filtered.map((chapter) => {
+            const isActive = chapter.id === activeChapterId;
+            const minutes = Math.max(1, Math.round((chapter.word_count || 1000) / 150));
+
+            return (
+              <div
+                key={chapter.id}
+                onClick={() => {
+                  onSelectChapter(chapter);
+                  onClose();
+                }}
+                className={`p-3 rounded-xl cursor-pointer transition flex items-start justify-between gap-3 text-xs ${
+                  isActive ? activeItem : itemHover
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-medium truncate">{chapter.title}</h4>
+                  <div className="flex items-center gap-2 mt-1 opacity-60 text-[11px]">
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-2.5 h-2.5" />
+                      ~{minutes}m
+                    </span>
+                    <span>•</span>
+                    <span>
+                      p. {chapter.start_page}
+                      {chapter.end_page !== chapter.start_page ? `-${chapter.end_page}` : ''}
+                    </span>
+                  </div>
+                </div>
+
+                {isActive && <CheckCircle className="w-4 h-4 shrink-0 text-amber-500 mt-1" />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
