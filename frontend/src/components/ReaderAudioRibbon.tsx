@@ -8,14 +8,12 @@ import {
   RotateCw,
   Headphones,
   Theater,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { Chapter, VoiceInfo } from '@/lib/types';
 import { getAudioStreamUrl } from '@/lib/api';
-import { KindleTheme } from './KindleDisplayModal';
+import { ReaderTheme } from './ReaderDisplayModal';
 
-interface KindleAudioRibbonProps {
+interface ReaderAudioRibbonProps {
   currentChapter: Chapter | null;
   bookTitle: string;
   bookAuthor: string;
@@ -28,10 +26,10 @@ interface KindleAudioRibbonProps {
   mode: 'narrator' | 'cinematic';
   onToggleMode: (mode: 'narrator' | 'cinematic') => void;
   isSynthesizing: boolean;
-  theme: KindleTheme;
+  theme: ReaderTheme;
 }
 
-export const KindleAudioRibbon: React.FC<KindleAudioRibbonProps> = ({
+export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   currentChapter,
   bookTitle,
   bookAuthor,
@@ -50,7 +48,6 @@ export const KindleAudioRibbon: React.FC<KindleAudioRibbonProps> = ({
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
-  const [isMuted, setIsMuted] = useState<boolean>(false);
 
   const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
@@ -203,11 +200,11 @@ export const KindleAudioRibbon: React.FC<KindleAudioRibbonProps> = ({
               </button>
             </div>
 
-            {/* Signature Kindle metric */}
+            {/* Remaining Time */}
             <span className="text-xs font-mono opacity-70">
               {duration > 0
                 ? `${remainingMinutes} min left in chapter`
-                : 'Audible Immersion Reading'}
+                : 'Immersion Reading'}
             </span>
           </div>
 

@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Echo | Kindle-Grade Intelligent Audiobook Reader',
-  description: 'A distraction-free Kindle reading and listening sanctuary with neural voice synthesis and cinematic full-cast drama.',
+  title: 'Echo | Intelligent Audiobook Reader & Literary Sanctuary',
+  description: 'A distraction-free reading and listening sanctuary with neural voice synthesis and cinematic full-cast drama.',
   icons: {
     icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="%232C2621"/><path d="M35 50 Q50 30 65 50 Q50 70 35 50 Z" fill="%23FBF8F1"/></svg>',
   },

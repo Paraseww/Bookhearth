@@ -7,12 +7,11 @@ import {
   Sparkles,
   Theater,
   BookOpen,
-  Sliders,
 } from 'lucide-react';
-import { KindleTheme } from './KindleDisplayModal';
+import { ReaderTheme } from './ReaderDisplayModal';
 
-interface KindleNavbarProps {
-  theme: KindleTheme;
+interface ReaderNavbarProps {
+  theme: ReaderTheme;
   bookTitle?: string;
   chapterTitle?: string;
   onBackToLibrary: () => void;
@@ -24,7 +23,7 @@ interface KindleNavbarProps {
   activeModelName?: string;
 }
 
-export const KindleNavbar: React.FC<KindleNavbarProps> = ({
+export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   theme,
   bookTitle,
   chapterTitle,
@@ -102,7 +101,7 @@ export const KindleNavbar: React.FC<KindleNavbarProps> = ({
           <button
             onClick={onOpenVoiceStudio}
             className={`p-2 rounded-xl transition ${buttonClass}`}
-            title="Cast Drama Studio (X-Ray Voice Actors)"
+            title="Cast Drama Studio (Voice Actors)"
           >
             <Theater className="w-4 h-4" />
           </button>

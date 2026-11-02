@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { KindleNavbar } from '@/components/KindleNavbar';
-import { KindleReader } from '@/components/KindleReader';
-import { KindleAudioRibbon } from '@/components/KindleAudioRibbon';
-import { KindleLibrary } from '@/components/KindleLibrary';
-import { KindleTocDrawer } from '@/components/KindleTocDrawer';
-import { KindleNotesDrawer } from '@/components/KindleNotesDrawer';
-import { KindleDisplayModal, KindleDisplaySettings } from '@/components/KindleDisplayModal';
+import { ReaderNavbar } from '@/components/ReaderNavbar';
+import { ReaderCanvas } from '@/components/ReaderCanvas';
+import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
+import { EchoBookshelf } from '@/components/EchoBookshelf';
+import { ReaderTocDrawer } from '@/components/ReaderTocDrawer';
+import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
+import { ReaderDisplayModal, ReaderDisplaySettings } from '@/components/ReaderDisplayModal';
 import { VoiceStudio } from '@/components/VoiceStudio';
 import { AiGatewayModal } from '@/components/AiGatewayModal';
 
@@ -27,7 +27,7 @@ import {
   cleanScript,
 } from '@/lib/api';
 
-const DEFAULT_SETTINGS: KindleDisplaySettings = {
+const DEFAULT_SETTINGS: ReaderDisplaySettings = {
   theme: 'dark',
   font: 'serif',
   fontSize: 18,
@@ -45,8 +45,8 @@ export default function Home() {
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [activeChapter, setActiveChapter] = useState<Chapter | null>(null);
 
-  // Kindle Display Settings (Vision mode, font, size)
-  const [displaySettings, setDisplaySettings] = useState<KindleDisplaySettings>(DEFAULT_SETTINGS);
+  // Display Settings (Vision mode, font, size)
+  const [displaySettings, setDisplaySettings] = useState<ReaderDisplaySettings>(DEFAULT_SETTINGS);
 
   // Audio Playback state
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -75,7 +75,7 @@ export default function Home() {
   // Initialize display settings from localStorage & fetch models/voices
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('echo_kindle_settings');
+      const saved = localStorage.getItem('echo_reader_settings');
       if (saved) {
         setDisplaySettings(JSON.parse(saved));
       }
@@ -105,10 +105,10 @@ export default function Home() {
     init();
   }, []);
 
-  const handleUpdateDisplaySettings = (updated: KindleDisplaySettings) => {
+  const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
     try {
-      localStorage.setItem('echo_kindle_settings', JSON.stringify(updated));
+      localStorage.setItem('echo_reader_settings', JSON.stringify(updated));
     } catch (e) {
       console.warn('Could not save settings:', e);
     }
@@ -254,8 +254,8 @@ export default function Home() {
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-200 ${themeClass}`}>
       {currentView === 'library' ? (
-        /* The Kindle Bookshelf */
-        <KindleLibrary
+        /* The Bookshelf View */
+        <EchoBookshelf
           books={libraryBooks}
           activeBook={activeBook}
           activeChapter={activeChapter}
@@ -267,10 +267,10 @@ export default function Home() {
           activeModelName={modelConfig?.active_model}
         />
       ) : (
-        /* The Kindle Distraction-Free Reader Canvas */
+        /* Distraction-Free Reader Canvas */
         <>
           {/* Whisper-quiet Top Header */}
-          <KindleNavbar
+          <ReaderNavbar
             theme={displaySettings.theme}
             bookTitle={activeBook?.title}
             chapterTitle={activeChapter?.title}
@@ -284,15 +284,15 @@ export default function Home() {
           />
 
           {/* Central Editorial Reading Column */}
-          <KindleReader
+          <ReaderCanvas
             chapter={activeChapter}
             settings={displaySettings}
             useCleanScript={useCleanScript}
             onToggleScriptMode={() => setUseCleanScript(!useCleanScript)}
           />
 
-          {/* Floating Audible Immersion Ribbon */}
-          <KindleAudioRibbon
+          {/* Floating Immersion Audio Ribbon */}
+          <ReaderAudioRibbon
             currentChapter={activeChapter}
             bookTitle={activeBook?.title || 'Echo Book'}
             bookAuthor={activeBook?.author || 'Echo'}
@@ -311,7 +311,7 @@ export default function Home() {
       )}
 
       {/* Table of Contents Slide-Out Drawer */}
-      <KindleTocDrawer
+      <ReaderTocDrawer
         isOpen={isTocOpen}
         onClose={() => setIsTocOpen(false)}
         chapters={chapters}
@@ -321,7 +321,7 @@ export default function Home() {
       />
 
       {/* Aa Display Settings Modal */}
-      <KindleDisplayModal
+      <ReaderDisplayModal
         isOpen={isDisplayModalOpen}
         onClose={() => setIsDisplayModalOpen(false)}
         settings={displaySettings}
@@ -329,7 +329,7 @@ export default function Home() {
       />
 
       {/* Study Companion Notes Drawer */}
-      <KindleNotesDrawer
+      <ReaderNotesDrawer
         isOpen={isNotesOpen}
         onClose={() => setIsNotesOpen(false)}
         chapter={activeChapter}

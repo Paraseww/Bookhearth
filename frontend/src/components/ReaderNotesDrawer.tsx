@@ -3,9 +3,9 @@
 import React from 'react';
 import { X, Sparkles, BookOpen, Stethoscope, Loader2, HelpCircle } from 'lucide-react';
 import { StudySummary, Chapter } from '@/lib/types';
-import { KindleTheme } from './KindleDisplayModal';
+import { ReaderTheme } from './ReaderDisplayModal';
 
-interface KindleNotesDrawerProps {
+interface ReaderNotesDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   chapter: Chapter | null;
@@ -14,10 +14,10 @@ interface KindleNotesDrawerProps {
   onGenerateSummary: () => void;
   isLoadingScriptDoctor: boolean;
   onRunScriptDoctor: () => void;
-  theme: KindleTheme;
+  theme: ReaderTheme;
 }
 
-export const KindleNotesDrawer: React.FC<KindleNotesDrawerProps> = ({
+export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   isOpen,
   onClose,
   chapter,
@@ -62,7 +62,7 @@ export const KindleNotesDrawer: React.FC<KindleNotesDrawerProps> = ({
         <div className="flex items-center justify-between pb-4 border-b border-black/10 dark:border-white/10 mb-4">
           <div className="flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-amber-500" />
-            <h3 className="text-base font-bold tracking-tight">Kindle Study Companion</h3>
+            <h3 className="text-base font-bold tracking-tight">Echo Study Companion</h3>
           </div>
           <button
             onClick={onClose}

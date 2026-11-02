@@ -5,26 +5,26 @@
 @tailwind utilities;
 
 :root {
-  --kindle-dark-bg: #121316;
-  --kindle-dark-surface: #1B1D22;
-  --kindle-dark-surface-hover: #24272E;
-  --kindle-dark-text: #DDD7CE;
-  --kindle-dark-muted: #8E8981;
-  --kindle-dark-border: #272B33;
+  --echo-dark-bg: #121316;
+  --echo-dark-surface: #1B1D22;
+  --echo-dark-surface-hover: #24272E;
+  --echo-dark-text: #DDD7CE;
+  --echo-dark-muted: #8E8981;
+  --echo-dark-border: #272B33;
 
-  --kindle-light-bg: #FBF8F1;
-  --kindle-light-surface: #F3ECE0;
-  --kindle-light-surface-hover: #EBE3D4;
-  --kindle-light-text: #2C2621;
-  --kindle-light-muted: #786E65;
-  --kindle-light-border: #E5DCCE;
+  --echo-light-bg: #FBF8F1;
+  --echo-light-surface: #F3ECE0;
+  --echo-light-surface-hover: #EBE3D4;
+  --echo-light-text: #2C2621;
+  --echo-light-muted: #786E65;
+  --echo-light-border: #E5DCCE;
 
-  --kindle-sepia-bg: #F4ECD8;
-  --kindle-sepia-surface: #E8DFC7;
-  --kindle-sepia-surface-hover: #DED3B8;
-  --kindle-sepia-text: #3D3222;
-  --kindle-sepia-muted: #7E6D56;
-  --kindle-sepia-border: #DBCFAD;
+  --echo-sepia-bg: #F4ECD8;
+  --echo-sepia-surface: #E8DFC7;
+  --echo-sepia-surface-hover: #DED3B8;
+  --echo-sepia-text: #3D3222;
+  --echo-sepia-muted: #7E6D56;
+  --echo-sepia-border: #DBCFAD;
 }
 
 /* Custom scrollbars that blend invisibly like an e-reader */

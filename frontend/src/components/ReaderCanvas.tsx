@@ -2,16 +2,16 @@
 
 import React from 'react';
 import { Chapter } from '@/lib/types';
-import { KindleDisplaySettings } from './KindleDisplayModal';
+import { ReaderDisplaySettings } from './ReaderDisplayModal';
 
-interface KindleReaderProps {
+interface ReaderCanvasProps {
   chapter: Chapter | null;
-  settings: KindleDisplaySettings;
+  settings: ReaderDisplaySettings;
   useCleanScript: boolean;
   onToggleScriptMode: () => void;
 }
 
-export const KindleReader: React.FC<KindleReaderProps> = ({
+export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
   settings,
   useCleanScript,

@@ -3,18 +3,18 @@
 import React, { useState } from 'react';
 import { X, Search, Clock, CheckCircle } from 'lucide-react';
 import { Chapter } from '@/lib/types';
-import { KindleTheme } from './KindleDisplayModal';
+import { ReaderTheme } from './ReaderDisplayModal';
 
-interface KindleTocDrawerProps {
+interface ReaderTocDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   chapters: Chapter[];
   activeChapterId: string | null;
   onSelectChapter: (chapter: Chapter) => void;
-  theme: KindleTheme;
+  theme: ReaderTheme;
 }
 
-export const KindleTocDrawer: React.FC<KindleTocDrawerProps> = ({
+export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   isOpen,
   onClose,
   chapters,

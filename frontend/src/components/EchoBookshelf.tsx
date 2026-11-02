@@ -4,32 +4,28 @@ import React, { useRef, useState } from 'react';
 import {
   BookOpen,
   Plus,
-  Clock,
   User,
   Sparkles,
-  UploadCloud,
   Loader2,
-  CheckCircle2,
-  AlertCircle,
   Play,
 } from 'lucide-react';
 import { BookMetadata, Chapter } from '@/lib/types';
 import { uploadPdf } from '@/lib/api';
-import { KindleTheme } from './KindleDisplayModal';
+import { ReaderTheme } from './ReaderDisplayModal';
 
-interface KindleLibraryProps {
+interface EchoBookshelfProps {
   books: BookMetadata[];
   activeBook: BookMetadata | null;
   activeChapter: Chapter | null;
   onOpenBook: (book: BookMetadata) => void;
   onResumeReading: () => void;
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }) => void;
-  theme: KindleTheme;
+  theme: ReaderTheme;
   onOpenGateway: () => void;
   activeModelName?: string;
 }
 
-export const KindleLibrary: React.FC<KindleLibraryProps> = ({
+export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   books,
   activeBook,
   activeChapter,
@@ -92,7 +88,7 @@ export const KindleLibrary: React.FC<KindleLibraryProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto px-6 sm:px-10 py-10 w-full animate-in fade-in duration-300">
-      {/* Library Header */}
+      {/* Bookshelf Header */}
       <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-6 mb-8">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-widest opacity-50 block mb-1">
@@ -112,7 +108,7 @@ export const KindleLibrary: React.FC<KindleLibraryProps> = ({
         </button>
       </div>
 
-      {/* Continue Reading Feature Card (Kindle Style) */}
+      {/* Continue Reading Feature Card */}
       {activeBook && (
         <div
           onClick={onResumeReading}
@@ -217,7 +213,7 @@ export const KindleLibrary: React.FC<KindleLibraryProps> = ({
                 }`}
               >
                 <div>
-                  {/* Book Cover Mock (Kindle 2:3 ratio) */}
+                  {/* Book Cover Mock (2:3 ratio) */}
                   <div className="w-full h-28 rounded-xl bg-gradient-to-br from-amber-600/20 via-black/10 to-transparent border border-black/10 dark:border-white/10 flex items-center justify-center mb-3 group-hover:scale-[1.02] transition">
                     <BookOpen className="w-8 h-8 text-amber-600 dark:text-amber-400 opacity-80" />
                   </div>

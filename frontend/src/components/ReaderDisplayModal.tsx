@@ -1,27 +1,27 @@
 'use client';
 
 import React from 'react';
-import { X, Moon, Sun, BookOpen, Type, AlignLeft } from 'lucide-react';
+import { X, Moon, Sun, BookOpen } from 'lucide-react';
 
-export type KindleTheme = 'dark' | 'light' | 'sepia';
-export type KindleFont = 'serif' | 'sans';
+export type ReaderTheme = 'dark' | 'light' | 'sepia';
+export type ReaderFont = 'serif' | 'sans';
 
-export interface KindleDisplaySettings {
-  theme: KindleTheme;
-  font: KindleFont;
+export interface ReaderDisplaySettings {
+  theme: ReaderTheme;
+  font: ReaderFont;
   fontSize: number; // 14 to 26
   lineHeight: number; // 1.5, 1.8, 2.1
   maxWidth: number; // 640, 740, 860
 }
 
-interface KindleDisplayModalProps {
+interface ReaderDisplayModalProps {
   isOpen: boolean;
   onClose: () => void;
-  settings: KindleDisplaySettings;
-  onChange: (updated: KindleDisplaySettings) => void;
+  settings: ReaderDisplaySettings;
+  onChange: (updated: ReaderDisplaySettings) => void;
 }
 
-export const KindleDisplayModal: React.FC<KindleDisplayModalProps> = ({
+export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
   isOpen,
   onClose,
   settings,
@@ -135,7 +135,7 @@ export const KindleDisplayModal: React.FC<KindleDisplayModalProps> = ({
                 settings.font === 'sans' ? buttonActive : buttonInactive
               }`}
             >
-              Kindle Sans
+              Clean Sans
             </button>
           </div>
         </div>
