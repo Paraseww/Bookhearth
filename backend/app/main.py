@@ -5,6 +5,7 @@ from typing import Dict, Any, List, Optional
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, Response
+from fastapi.staticfiles import StaticFiles
 from app.models import (
     UploadResponse, Chapter, BookMetadata,
     RefineMetadataResponse, CleanScriptResponse,
@@ -66,7 +67,7 @@ def stream_file_range(filepath: str, start: int, end: int, chunk_size: int = 64 
             yield data
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/legacy-ui", response_class=HTMLResponse)
 async def home_test_ui():
     """Universal AI Gateway Dashboard with OpenMaus-Style Model and Provider Selection."""
     return """<!DOCTYPE html>
@@ -1644,3 +1645,11 @@ async def synthesize_cinematic_chapter_audio(
         raise HTTPException(status_code=500, detail=f"Cinematic multi-voice synthesis failed: {str(e)}")
 
 
+# Serve Next.js Echo frontend static build (unified single-server architecture)
+FRONTEND_OUT_DIR = os.path.join(os.path.dirname(BASE_DIR), "frontend", "out")
+if os.path.exists(FRONTEND_OUT_DIR):
+    app.mount("/", StaticFiles(directory=FRONTEND_OUT_DIR, html=True), name="echo-frontend")
+else:
+    @app.get("/", response_class=HTMLResponse)
+    async def fallback_home():
+        return await home_test_ui()
