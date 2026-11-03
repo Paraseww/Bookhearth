@@ -127,6 +127,28 @@ class TTSService:
         filepath = os.path.join(self.audio_dir, filename)
         return filename, filepath
 
+    @staticmethod
+    def _is_subheading_line(text: str) -> bool:
+        t = text.strip()
+        if len(t) < 3 or len(t) > 75:
+            return False
+        if t.endswith(('.', '!', '?', ':', ';', ',')):
+            return False
+        if t.startswith(('"', "'", '[', '|')):
+            return False
+        alpha = re.sub(r'[^a-zA-Z]', '', t)
+        if len(alpha) >= 4 and alpha == alpha.upper():
+            return True
+        if re.match(r'^\d+\.\s+[A-Z]', t):
+            words = t.split()[1:]
+            if words and sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.5:
+                return True
+        words = t.split()
+        if 2 <= len(words) <= 10:
+            if sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.55:
+                return True
+        return False
+
     def prepare_text_for_speech(self, text: str) -> str:
         """
         Normalizes and prepares text specifically for natural neural TTS prosody.
@@ -151,10 +173,12 @@ class TTSService:
 
         # Normalize unicode whitespace & invisible characters
         t = re.sub(r'[\xa0\u202f\u0231]', ' ', t)
-        # Normalize single quotes and apostrophes (including modifier prime \u02b9, \u0202, \u0207)
-        t = re.sub(r'[\u2018\u2019\u201a\u201b\u02b9\u0027\u2032\u0202\u0207]', "'", t)
+        # Normalize single quotes and apostrophes (including modifier prime \u02b9, \u02bc, \u02bd, \u2032\u2035)
+        t = re.sub(r'[\u2018\u2019\u201a\u201b\u02b9\u02bc\u02bd\u2032\u2035\u0202\u0207\u0060\u00b4\u0027]', "'", t)
         t = re.sub(r"'+", "'", t)
-        t = re.sub(r'[\u201c\u201d\u201e\u201f\u0208\u0203\u01f0]', '"', t)
+        # Normalize curly quotes, double primes, modifier letter double primes, and guillemets
+        t = re.sub(r'[\u201c\u201d\u201e\u201f\u02ba\u2033\u2036\u00ab\u00bb\u0208\u0203\u01f0]', '"', t)
+        t = re.sub(r'"+', '"', t)
         # Normalize periods
         t = re.sub(r'[\u01ef\u022e]', '.', t)
         # Normalize replacement character (common PDF encoding glitch for dashes)
@@ -179,6 +203,22 @@ class TTSService:
             if not lines:
                 continue
 
+            # Handle Markdown table conversion to speech-friendly sentences
+            if any(line.strip().startswith('|') for line in lines):
+                speech_rows = []
+                for line in lines:
+                    if line.startswith('|') and line.endswith('|'):
+                        cells = [c.strip() for c in line.strip('|').split('|') if c.strip()]
+                        if cells:
+                            row_text = '. '.join(c.rstrip('.') for c in cells) + '.'
+                            speech_rows.append(row_text)
+                    else:
+                        speech_rows.append(line)
+                table_speech = ' '.join(speech_rows)
+                if table_speech:
+                    cleaned_paras.append(table_speech)
+                continue
+
             # Strip isolated page numbers
             if len(lines) == 1 and lines[0].isdigit():
                 continue
@@ -195,7 +235,63 @@ class TTSService:
             if joined:
                 cleaned_paras.append(joined)
 
-        return '\n\n'.join(cleaned_paras)
+        fused_paras = self._fuse_page_break_paragraphs(cleaned_paras)
+        return '\n\n'.join(fused_paras)
+
+    @classmethod
+    def _fuse_page_break_paragraphs(cls, paras: List[str]) -> List[str]:
+        """
+        Fuses paragraphs and sentences that were artificially severed across PDF page breaks,
+        guaranteeing continuous speech prosody without mid-sentence pauses.
+        """
+        if not paras:
+            return []
+
+        TERMINAL_PUNCTUATION = ('.', '!', '?', ':', '—', '–', '-', '...', '…')
+        TERMINAL_QUOTE_SUFFIXES = ('."', '!"', '?"', ':"', '.\'', '!\'', '?"', '!"', '..."', '…"')
+
+        fused: List[str] = []
+        for p in paras:
+            p_clean = p.strip()
+            if not p_clean:
+                continue
+
+            if not fused:
+                fused.append(p_clean)
+                continue
+
+            prev = fused[-1]
+
+            is_prev_caption = prev.startswith('[') and prev.endswith(']')
+            is_curr_caption = p_clean.startswith('[') and p_clean.endswith(']')
+            is_curr_list = bool(re.match(r'^(?:\d+\.|\*|-|•)\s+', p_clean))
+            is_prev_subheading = cls._is_subheading_line(prev)
+            is_curr_subheading = cls._is_subheading_line(p_clean)
+
+            ends_with_terminal = (
+                prev.endswith(TERMINAL_PUNCTUATION) or
+                prev.endswith(TERMINAL_QUOTE_SUFFIXES) or
+                prev.endswith('."') or prev.endswith('?"') or prev.endswith('!"') or
+                prev.endswith('.\'') or prev.endswith('?\'') or prev.endswith('!\'')
+            )
+
+            starts_with_lower = p_clean[0].islower() if p_clean else False
+            hyphen_match = re.search(r'(\b[a-zA-Z]+)-$', prev)
+
+            should_fuse = False
+            if not is_prev_caption and not is_curr_caption and not is_curr_list and not is_prev_subheading and not is_curr_subheading:
+                if hyphen_match:
+                    fused[-1] = prev[:-1] + p_clean
+                    continue
+                elif starts_with_lower or not ends_with_terminal:
+                    should_fuse = True
+
+            if should_fuse:
+                fused[-1] = f"{prev} {p_clean}"
+            else:
+                fused.append(p_clean)
+
+        return fused
 
     def split_text_into_chunks(self, text: str, max_chunk_chars: int = 2500) -> List[str]:
         """

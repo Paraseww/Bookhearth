@@ -127,9 +127,9 @@ class PDFService:
             return ' '
         if code in (522, 0x020a):
             return '• '
-        if code in (520, 0x0208, 515, 0x0203, 496, 0x01f0):
+        if code in (520, 0x0208, 515, 0x0203, 496, 0x01f0, 698, 0x02ba, 8243, 0x2033, 8246, 0x2036):
             return '"'
-        if code in (514, 519, 0x0202, 0x0207):
+        if code in (514, 519, 0x0202, 0x0207, 697, 0x02b9, 8242, 0x2032, 8245, 0x2035):
             return "'"
         if code in (495, 558, 0x01ef, 0x022e):
             return '.'
@@ -164,29 +164,130 @@ class PDFService:
     def _decode_corrupted_span(cls, text: str) -> str:
         return ''.join(cls._decode_corrupted_char(c) for c in text)
 
+    @staticmethod
+    def _is_subheading_line(text: str) -> bool:
+        t = text.strip()
+        if len(t) < 3 or len(t) > 75:
+            return False
+        if t.endswith(('.', '!', '?', ':', ';', ',')):
+            return False
+        if t.startswith(('"', "'", '[', '|')):
+            return False
+        alpha = re.sub(r'[^a-zA-Z]', '', t)
+        if len(alpha) >= 4 and alpha == alpha.upper():
+            return True
+        if re.match(r'^\d+\.\s+[A-Z]', t):
+            words = t.split()[1:]
+            if words and sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.5:
+                return True
+        words = t.split()
+        if 2 <= len(words) <= 10:
+            if sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.55:
+                return True
+        return False
+
     def _extract_page_text(self, page: fitz.Page) -> str:
         """
-        Extracts text from a page, automatically repairing shifted font encoding anomalies
-        found in corrupted PDF fonts (e.g. subset TrueType fonts without standard ToUnicode tables).
+        Extracts text from a page, automatically repairing shifted font encoding anomalies,
+        detecting side-by-side multi-column comparison tables, and isolating section subheadings.
         """
         d = page.get_text('dict')
-        page_lines = []
+        page_blocks = []
         for block in d.get('blocks', []):
-            if block.get('type') == 0:  # text block
-                for line in block.get('lines', []):
-                    line_parts = []
-                    for span in line.get('spans', []):
-                        text = span.get('text', '')
-                        if self._is_corrupted_font_span(text):
-                            text = self._decode_corrupted_span(text)
-                        line_parts.append(text)
-                    line_text = ''.join(line_parts)
-                    if line_text:
-                        page_lines.append(line_text)
-                page_lines.append('')  # paragraph boundary between blocks
-        if not page_lines:
+            if block.get('type') != 0:
+                continue
+
+            # Group lines by vertical Y position (within 3.5 points) to detect side-by-side columns
+            rows = []
+            for line in block.get('lines', []):
+                y0 = line['bbox'][1]
+                x0 = line['bbox'][0]
+                line_parts = []
+                for span in line.get('spans', []):
+                    text = span.get('text', '')
+                    if self._is_corrupted_font_span(text):
+                        text = self._decode_corrupted_span(text)
+                    line_parts.append(text)
+                line_text = ''.join(line_parts).strip()
+                if not line_text:
+                    continue
+
+                matched_row = None
+                for row in rows:
+                    if abs(row['y'] - y0) <= 3.5:
+                        matched_row = row
+                        break
+                if matched_row:
+                    matched_row['cells'].append((x0, line_text))
+                else:
+                    rows.append({'y': y0, 'cells': [(x0, line_text)]})
+
+            if not rows:
+                continue
+
+            # Group rows into chunks: table chunks vs text chunks
+            chunks = []
+            current_chunk = []
+            current_type = None
+
+            for r in rows:
+                cells = r['cells']
+                is_multi = len(cells) > 1
+                is_indented_single = len(cells) == 1 and cells[0][0] > 150
+
+                if is_multi or (is_indented_single and current_type == 'table'):
+                    r_type = 'table'
+                else:
+                    r_type = 'text'
+
+                if r_type != current_type:
+                    if current_chunk:
+                        chunks.append((current_type, current_chunk))
+                    current_chunk = [r]
+                    current_type = r_type
+                else:
+                    current_chunk.append(r)
+
+            if current_chunk:
+                chunks.append((current_type, current_chunk))
+
+            for c_type, c_rows in chunks:
+                if c_type == 'table':
+                    if any(len(r['cells']) > 1 for r in c_rows):
+                        table_lines = []
+                        prev_row_cells = None
+                        for r in c_rows:
+                            sorted_cells = sorted(r['cells'], key=lambda x: x[0])
+                            # If single cell indented (wrapped cell in column 2), append to prev row
+                            if len(sorted_cells) == 1 and sorted_cells[0][0] > 150 and table_lines and prev_row_cells and len(prev_row_cells) > 1:
+                                wrapped_text = self._clean_string(sorted_cells[0][1])
+                                prev_row_cells[-1] = f"{prev_row_cells[-1]} {wrapped_text}"
+                                table_lines[-1] = "| " + " | ".join(prev_row_cells) + " |"
+                            else:
+                                prev_row_cells = [self._clean_string(c[1]) for c in sorted_cells]
+                                table_lines.append("| " + " | ".join(prev_row_cells) + " |")
+                        page_blocks.append("\n".join(table_lines))
+                    else:
+                        c_type = 'text'
+
+                if c_type == 'text':
+                    current_group = []
+                    for r in c_rows:
+                        for cell in sorted(r['cells'], key=lambda x: x[0]):
+                            clean_l = self._clean_string(cell[1])
+                            if self._is_subheading_line(clean_l):
+                                if current_group:
+                                    page_blocks.append("\n".join(current_group))
+                                    current_group = []
+                                page_blocks.append(clean_l)
+                            else:
+                                current_group.append(clean_l)
+                    if current_group:
+                        page_blocks.append("\n".join(current_group))
+
+        if not page_blocks:
             return page.get_text("text")
-        return '\n'.join(page_lines)
+        return '\n\n'.join(page_blocks)
 
     LIGATURE_MAP = {
         '\ufb00': 'ff',
@@ -223,10 +324,11 @@ class PDFService:
         # Normalize non-breaking and invisible whitespace to regular space
         text = re.sub(r'[\xa0\u202f\u0231]', ' ', text)
         # Normalize single quotes and apostrophes (including modifier letter prime \u02b9, \u0202, \u0207)
-        text = re.sub(r'[\u2018\u2019\u201a\u201b\u02b9\u0027\u2032\u0202\u0207]', "'", text)
+        text = re.sub(r'[\u2018\u2019\u201a\u201b\u02b9\u02bc\u02bd\u2032\u2035\u0202\u0207\u0060\u00b4\u0027]', "'", text)
         text = re.sub(r"'+", "'", text)
-        # Normalize curly quotes and double quotes
-        text = re.sub(r'[\u201c\u201d\u201e\u201f\u0208\u0203\u01f0]', '"', text)
+        # Normalize curly quotes, double primes, modifier letter double primes, and guillemets
+        text = re.sub(r'[\u201c\u201d\u201e\u201f\u02ba\u2033\u2036\u00ab\u00bb\u0208\u0203\u01f0]', '"', text)
+        text = re.sub(r'"+', '"', text)
         # Normalize period variants
         text = re.sub(r'[\u01ef\u022e]', '.', text)
         # Normalize replacement character (common PDF encoding glitch for dashes)
@@ -279,7 +381,17 @@ class PDFService:
         cleaned_paras = []
 
         for p in raw_paras:
-            lines = [l.strip() for l in p.split('\n') if l.strip()]
+            p_strip = p.strip()
+            if not p_strip:
+                continue
+
+            # If it's a table block, preserve its internal newlines
+            if any(line.strip().startswith('|') for line in p_strip.split('\n')):
+                table_lines = [l.strip() for l in p_strip.split('\n') if l.strip()]
+                cleaned_paras.append('\n'.join(table_lines))
+                continue
+
+            lines = [l.strip() for l in p_strip.split('\n') if l.strip()]
             if not lines:
                 continue
 
@@ -293,13 +405,82 @@ class PDFService:
             if not lines:
                 continue
 
-            # Join lines within the paragraph with a single space (unwrapping visual wraps)
+            # Join lines within normal paragraph with a single space (unwrapping visual wraps)
             joined = ' '.join(lines)
             joined = re.sub(r'[ \t]+', ' ', joined).strip()
             if joined:
                 cleaned_paras.append(joined)
 
-        return '\n\n'.join(cleaned_paras)
+        fused_paras = self._fuse_page_break_paragraphs(cleaned_paras)
+        return '\n\n'.join(fused_paras)
+
+    @classmethod
+    def _fuse_page_break_paragraphs(cls, paras: List[str]) -> List[str]:
+        """
+        Fuses paragraphs and sentences that were artificially severed across PDF page breaks.
+        Re-attaches hyphenated split words, joins split table rows across pages,
+        and preserves subheadings without merging them into body text.
+        """
+        if not paras:
+            return []
+
+        TERMINAL_PUNCTUATION = ('.', '!', '?', ':', '—', '–', '-', '...', '…')
+        TERMINAL_QUOTE_SUFFIXES = ('."', '!"', '?"', ':"', '.\'', '!\'', '?"', '!"', '..."', '…"')
+
+        fused: List[str] = []
+        for p in paras:
+            p_clean = p.strip()
+            if not p_clean:
+                continue
+
+            if not fused:
+                fused.append(p_clean)
+                continue
+
+            prev = fused[-1]
+
+            is_prev_table = any(l.strip().startswith('|') for l in prev.split('\n'))
+            is_curr_table = any(l.strip().startswith('|') for l in p_clean.split('\n'))
+
+            # Table continuation across page boundary: merge them into one continuous table!
+            if is_prev_table and is_curr_table:
+                fused[-1] = f"{prev}\n{p_clean}"
+                continue
+
+            if is_prev_table or is_curr_table:
+                fused.append(p_clean)
+                continue
+
+            is_prev_caption = prev.startswith('[') and prev.endswith(']')
+            is_curr_caption = p_clean.startswith('[') and p_clean.endswith(']')
+            is_curr_list = bool(re.match(r'^(?:\d+\.|\*|-|•)\s+', p_clean))
+            is_prev_subheading = cls._is_subheading_line(prev)
+            is_curr_subheading = cls._is_subheading_line(p_clean)
+
+            ends_with_terminal = (
+                prev.endswith(TERMINAL_PUNCTUATION) or
+                prev.endswith(TERMINAL_QUOTE_SUFFIXES) or
+                prev.endswith('."') or prev.endswith('?"') or prev.endswith('!"') or
+                prev.endswith('.\'') or prev.endswith('?\'') or prev.endswith('!\'')
+            )
+
+            starts_with_lower = p_clean[0].islower() if p_clean else False
+            hyphen_match = re.search(r'(\b[a-zA-Z]+)-$', prev)
+
+            should_fuse = False
+            if not is_prev_caption and not is_curr_caption and not is_curr_list and not is_prev_subheading and not is_curr_subheading:
+                if hyphen_match:
+                    fused[-1] = prev[:-1] + p_clean
+                    continue
+                elif starts_with_lower or not ends_with_terminal:
+                    should_fuse = True
+
+            if should_fuse:
+                fused[-1] = f"{prev} {p_clean}"
+            else:
+                fused.append(p_clean)
+
+        return fused
 
     def _scan_for_chapter_headings(self, doc: fitz.Document) -> List[Dict[str, Any]]:
         """

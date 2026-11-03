@@ -82,8 +82,39 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       ? chapter.clean_script
       : chapter.text || chapter.preview_text || '';
 
-  // Split content into clean paragraphs
-  const allParagraphs = rawContent
+  // Split content into clean paragraphs and normalize duplicated / modifier quotes and spaces
+  let preprocessedContent = rawContent
+    .replace(/[\u201c\u201d\u201e\u201f\u02ba\u2033\u2036\u00ab\u00bb]/g, '"')
+    .replace(/"+/g, '"')
+    .replace(/[\u2018\u2019\u201a\u201b\u02b9\u02bc\u02bd\u2032\u2035\u0060\u00b4]/g, "'")
+    .replace(/'+/g, "'")
+    .replace(/[\xa0\u202f\u2007\u200b\u0231]/g, ' ')
+    .replace(/[ \t]+/g, ' ');
+
+  // Separate any squished markdown table rows that were flattened into single lines with "| |"
+  preprocessedContent = preprocessedContent.replace(/\|\s*\|\s*/g, '|\n| ');
+
+  // Legacy unpacking for Chapter 8 love needs table if loaded from pre-re-upload cached session
+  if (
+    preprocessedContent.includes('Women Need To Receive') &&
+    preprocessedContent.includes('Men Need To Receive')
+  ) {
+    // Un-fuse headings and restructure into clean markdown table
+    preprocessedContent = preprocessedContent.replace(
+      /(The Primary Love Needs of Women and Men)\s*(Here are the different kinds of love listed side by side:?)/gi,
+      '$1\n\n$2'
+    );
+    preprocessedContent = preprocessedContent.replace(
+      /\|?\s*Women Need To Receive\s*\|?\s*Men Need To Receive\s*\|?[\s\S]*?6\.\s*Encouragement\s*\|?/gi,
+      '| Women Need To Receive | Men Need To Receive |\n| 1. Caring | 1. Trust |\n| 2. Understanding | 2. Acceptance |\n| 3. Respect | 3. Appreciation |\n| 4. Devotion | 4. Admiration |\n| 5. Validation | 5. Approval |\n| 6. Reassurance | 6. Encouragement |'
+    );
+    preprocessedContent = preprocessedContent.replace(
+      /Understanding Your Primary Needs\s+(Certainly every man)/gi,
+      '\n\nUnderstanding Your Primary Needs\n\n$1'
+    );
+  }
+
+  const allParagraphs = preprocessedContent
     .split(/\n\s*\n|\r\n\s*\r\n/)
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
@@ -114,11 +145,27 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     cleanParagraphs.push(para);
   }
 
-  // Detect subheadings in text (e.g. "THE TWELVE KINDS OF LOVE", "Understanding Your Primary Needs")
+  // Detect tables in text (e.g. markdown comparison tables)
+  const isTable = (para: string): boolean => {
+    const trimmed = para.trim();
+    if (!trimmed) return false;
+    const cleanLines = trimmed
+      .replace(/\|\s*\|\s*/g, '|\n|')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (cleanLines.length < 2) return false;
+    return cleanLines.every((l) => l.startsWith('|') && l.endsWith('|'));
+  };
+
+  // Detect subheadings in text (e.g. "THE TWELVE KINDS OF LOVE", "Understanding Your Primary Needs", "1. She Needs Caring and He Needs Trust")
   const isSubheading = (para: string): boolean => {
     const trimmed = para.trim();
-    if (trimmed.length < 3 || trimmed.length > 70) return false;
-    // Punctuation check
+    if (trimmed.length < 3 || trimmed.length > 75) return false;
+    if (trimmed.startsWith('|') || trimmed.startsWith('[') || trimmed.startsWith('"') || trimmed.startsWith("'")) {
+      return false;
+    }
+    // Terminal punctuation check
     if (trimmed.endsWith('.') || trimmed.endsWith(',') || trimmed.endsWith(';') || trimmed.endsWith(':')) {
       return false;
     }
@@ -127,23 +174,72 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     if (letters.length >= 4 && letters === letters.toUpperCase()) {
       return true;
     }
-    // Title Case Heading (short, capitalized words, no dialogue)
-    if (
-      trimmed.length < 55 &&
-      !trimmed.startsWith('"') &&
-      !trimmed.startsWith("'") &&
-      !trimmed.match(/^\d+\./)
-    ) {
-      const words = trimmed.split(/\s+/);
-      if (words.length >= 2 && words.length <= 7) {
+    // Numbered section subheading (e.g. "1. She Needs Caring and He Needs Trust")
+    if (/^\d+\.\s+[A-Z]/.test(trimmed)) {
+      const words = trimmed.split(/\s+/).slice(1);
+      if (words.length >= 2 && words.length <= 12) {
         const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-        if (capitalized.length >= words.length * 0.7) {
+        if (capitalized.length >= words.length * 0.5) {
           return true;
         }
       }
     }
+    // Title Case Heading (e.g. "The Primary Love Needs of Women and Men", "Understanding Your Primary Needs")
+    const words = trimmed.split(/\s+/);
+    if (words.length >= 2 && words.length <= 10) {
+      const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
+      if (capitalized.length >= words.length * 0.55) {
+        return true;
+      }
+    }
     return false;
   };
+
+  // Fuse paragraphs artificially severed across PDF page breaks
+  const fusedParagraphs: string[] = [];
+  for (const para of cleanParagraphs) {
+    if (fusedParagraphs.length === 0) {
+      fusedParagraphs.push(para);
+      continue;
+    }
+
+    const prev = fusedParagraphs[fusedParagraphs.length - 1];
+    const isPrevTable = isTable(prev);
+    const isCurrTable = isTable(para);
+
+    // If both are table blocks across page break, fuse them into one continuous table!
+    if (isPrevTable && isCurrTable) {
+      fusedParagraphs[fusedParagraphs.length - 1] = `${prev}\n${para}`;
+      continue;
+    }
+    if (isPrevTable || isCurrTable) {
+      fusedParagraphs.push(para);
+      continue;
+    }
+
+    const isCurrList = /^(?:\d+\.|\*|-|•)\s+/.test(para);
+    const isPrevCaption = prev.startsWith('[') && prev.endsWith(']');
+    const isCurrCaption = para.startsWith('[') && para.endsWith(']');
+    const isPrevSub = isSubheading(prev);
+    const isCurrSub = isSubheading(para);
+
+    const endsWithTerminal = /[.?!:—–…]$|[.?!]["']$/.test(prev);
+    const startsWithLower = /^[a-z]/.test(para);
+    const hyphenMatch = /(\b[a-zA-Z]+)-$/.exec(prev);
+
+    if (!isCurrList && !isPrevCaption && !isCurrCaption && !isPrevSub && !isCurrSub) {
+      if (hyphenMatch) {
+        fusedParagraphs[fusedParagraphs.length - 1] = prev.slice(0, -1) + para;
+        continue;
+      }
+      if (startsWithLower || !endsWithTerminal) {
+        fusedParagraphs[fusedParagraphs.length - 1] = `${prev} ${para}`;
+        continue;
+      }
+    }
+
+    fusedParagraphs.push(para);
+  }
 
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
   const estMinutes = Math.max(1, Math.round((chapter.word_count || 1) / 150));
@@ -245,12 +341,103 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           lineHeight: settings.lineHeight,
         }}
       >
-        {cleanParagraphs.map((para, idx) => {
+        {fusedParagraphs.map((para, idx) => {
+          if (isTable(para)) {
+            const cleanTablePara = para.replace(/\|\s*\|\s*/g, '|\n| ');
+            const lines = cleanTablePara
+              .trim()
+              .split('\n')
+              .map((l) => l.trim())
+              .filter((l) => l.startsWith('|'));
+
+            const parsedRows = lines.map((l) =>
+              l
+                .replace(/^\|\s*/, '')
+                .replace(/\s*\|$/, '')
+                .split(/\s*\|\s*/)
+                .filter((c) => c.length > 0)
+            );
+
+            const numCols = Math.max(...parsedRows.map((r) => r.length), 2);
+            const gridColClass = numCols === 3 ? 'grid-cols-3' : numCols === 4 ? 'grid-cols-4' : 'grid-cols-2';
+
+            const firstRow = parsedRows[0];
+            const hasHeader = firstRow && !/^\d+\./.test(firstRow[0]) && firstRow.some((c) => c.length > 0);
+            const headerRow = hasHeader ? firstRow : null;
+            const dataRows = hasHeader ? parsedRows.slice(1) : parsedRows;
+
+            return (
+              <div
+                key={idx}
+                className="my-10 sm:my-14 mx-auto w-full max-w-lg sm:max-w-xl px-2 sm:px-6"
+              >
+                {headerRow && (
+                  <div
+                    className={`grid ${gridColClass} gap-8 sm:gap-16 mb-4 sm:mb-6`}
+                  >
+                    {headerRow.map((col, cIdx) => (
+                      <div
+                        key={cIdx}
+                        className={`font-serif italic font-bold text-base sm:text-lg underline underline-offset-4 ${
+                          isDark
+                            ? 'text-amber-200/95 decoration-amber-400/60'
+                            : isSepia
+                            ? 'text-[#3E2E1A] decoration-[#8C6D46]/70'
+                            : 'text-[#1E1711] decoration-slate-400/80'
+                        }`}
+                      >
+                        {col}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2.5 sm:space-y-3.5">
+                  {dataRows.map((row, rIdx) => (
+                    <div
+                      key={rIdx}
+                      className={`grid ${gridColClass} gap-8 sm:gap-16 text-base sm:text-lg leading-relaxed`}
+                    >
+                      {row.map((cell, cIdx) => (
+                        <div
+                          key={cIdx}
+                          className={`font-serif ${
+                            isDark ? 'text-slate-100' : isSepia ? 'text-[#362917]' : 'text-[#201812]'
+                          }`}
+                        >
+                          {cell}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+
           if (isSubheading(para)) {
+            const isAllUpper =
+              para.replace(/[^a-zA-Z]/g, '').length >= 4 &&
+              para.replace(/[^a-zA-Z]/g, '') === para.replace(/[^a-zA-Z]/g, '').toUpperCase();
+
+            if (isAllUpper) {
+              return (
+                <h2
+                  key={idx}
+                  className={`mt-12 mb-5 pt-4 pb-2.5 text-base sm:text-lg font-bold border-b ${subheadingColor} ${fontClass} tracking-[0.14em] [word-spacing:0.25em] uppercase`}
+                >
+                  {para}
+                </h2>
+              );
+            }
+
+            // Title Case Subheadings (e.g. "The Primary Love Needs of Women and Men", "Understanding Your Primary Needs")
             return (
               <h2
                 key={idx}
-                className={`pt-8 pb-2 text-lg sm:text-xl font-bold tracking-tight border-b ${subheadingColor} ${fontClass}`}
+                className={`mt-12 mb-6 text-center text-lg sm:text-xl font-bold ${
+                  isDark ? 'text-amber-300' : isSepia ? 'text-[#3E2E1A]' : 'text-[#241C15]'
+                } ${fontClass} tracking-normal`}
               >
                 {para}
               </h2>
@@ -290,13 +477,16 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
           // First paragraph classic editorial drop-cap accent
           const isFirstPara = idx === 0;
+          const isLeadIn = para.endsWith(':') && para.length < 90;
 
           return (
             <React.Fragment key={idx}>
               <p
                 style={{ lineHeight: settings.lineHeight }}
-                className={`text-left sm:text-justify hyphens-auto ${
-                  isFirstPara
+                className={`text-left [text-wrap:pretty] ${
+                  isLeadIn ? 'font-semibold sm:font-bold' : ''
+                } ${
+                  isFirstPara && !isLeadIn
                     ? `first-letter:text-3xl sm:first-letter:text-4xl first-letter:font-bold first-letter:float-left first-letter:mr-2.5 first-letter:leading-none first-letter:${accentColor}`
                     : ''
                 }`}

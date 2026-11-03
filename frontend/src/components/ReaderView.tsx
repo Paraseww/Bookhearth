@@ -99,10 +99,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const currentText =
+  const rawText =
     activeTab === 'cleaned' && cleanedTextContent
       ? cleanedTextContent
-      : chapter.text || chapter.preview_text;
+      : chapter.text || chapter.preview_text || '';
+
+  const currentText = rawText
+    .replace(/[\u201c\u201d\u201e\u201f\u02ba\u2033\u2036\u00ab\u00bb]/g, '"')
+    .replace(/"+/g, '"')
+    .replace(/[\u2018\u2019\u201a\u201b\u02b9\u02bc\u02bd\u2032\u2035\u0060\u00b4]/g, "'")
+    .replace(/'+/g, "'");
 
   return (
     <div className="rounded-3xl bg-gradient-to-b from-[#131722] to-[#0e121b] border border-slate-800/90 p-6 shadow-xl flex flex-col h-[750px]">
