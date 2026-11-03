@@ -48,21 +48,27 @@ class PDFService:
             # Extract text from page range (1-indexed to 0-indexed)
             chapter_text = self._extract_text_for_range(doc, start_p, end_p)
             word_count = len(chapter_text.split())
+            chapter_images = self._extract_images_for_range(doc, start_p, end_p, book_id)
             
             # Average narration speed is ~150 words per minute
             est_minutes = round(word_count / 150.0, 1)
             preview = chapter_text[:250].strip() + ("..." if len(chapter_text) > 250 else "")
 
+            ch_match = re.search(r'\bchapter\s+(\d+)\b', sec["title"], re.IGNORECASE)
+            ch_num = int(ch_match.group(1)) if ch_match else None
+
             chapter = Chapter(
                 id=f"{book_id}_ch_{idx + 1}",
                 index=idx + 1,
+                chapter_number=ch_num,
                 title=sec["title"],
                 start_page=start_p,
                 end_page=end_p,
                 word_count=word_count,
                 estimated_listening_minutes=est_minutes,
                 preview_text=preview,
-                text=chapter_text
+                text=chapter_text,
+                images=chapter_images
             )
             chapters.append(chapter)
 
@@ -114,16 +120,186 @@ class PDFService:
 
         return sections
 
+    @staticmethod
+    def _decode_corrupted_char(c: str) -> str:
+        code = ord(c)
+        if code in (561, 0x0231):
+            return ' '
+        if code in (522, 0x020a):
+            return '• '
+        if code in (520, 0x0208, 515, 0x0203, 496, 0x01f0):
+            return '"'
+        if code in (514, 519, 0x0202, 0x0207):
+            return "'"
+        if code in (495, 558, 0x01ef, 0x022e):
+            return '.'
+        if code in (499, 0x01f3):
+            return '...'
+        if code in (501, 0x01f5, 529, 0x0211):
+            return '?'
+        if code in (531, 0x0213):
+            return '!'
+        if code in (530, 0x0212, 507, 0x01fb):
+            return '-'
+        if code in (527, 0x020f):
+            return ';'
+        if code in (526, 0x020e):
+            return ':'
+        # Uppercase: codes 3..28 -> A..Z (ASCII 65..90)
+        if 3 <= code <= 28:
+            return chr(code + 62)
+        # Lowercase: codes 138..163 -> a..z (ASCII 97..122)
+        if 138 <= code <= 163:
+            return chr(code - 41)
+        return c
+
+    @classmethod
+    def _is_corrupted_font_span(cls, text: str) -> bool:
+        if '\u0231' in text:
+            return True
+        shifted = sum(1 for c in text if (138 <= ord(c) <= 159) or (3 <= ord(c) <= 28 and ord(c) not in (9, 10, 13)))
+        return shifted >= 2
+
+    @classmethod
+    def _decode_corrupted_span(cls, text: str) -> str:
+        return ''.join(cls._decode_corrupted_char(c) for c in text)
+
+    def _extract_page_text(self, page: fitz.Page) -> str:
+        """
+        Extracts text from a page, automatically repairing shifted font encoding anomalies
+        found in corrupted PDF fonts (e.g. subset TrueType fonts without standard ToUnicode tables).
+        """
+        d = page.get_text('dict')
+        page_lines = []
+        for block in d.get('blocks', []):
+            if block.get('type') == 0:  # text block
+                for line in block.get('lines', []):
+                    line_parts = []
+                    for span in line.get('spans', []):
+                        text = span.get('text', '')
+                        if self._is_corrupted_font_span(text):
+                            text = self._decode_corrupted_span(text)
+                        line_parts.append(text)
+                    line_text = ''.join(line_parts)
+                    if line_text:
+                        page_lines.append(line_text)
+                page_lines.append('')  # paragraph boundary between blocks
+        if not page_lines:
+            return page.get_text("text")
+        return '\n'.join(page_lines)
+
+    LIGATURE_MAP = {
+        '\ufb00': 'ff',
+        '\ufb01': 'fi',
+        '\ufb02': 'fl',
+        '\ufb03': 'ffi',
+        '\ufb04': 'ffl',
+        '\ufb05': 'ft',
+        '\ufb06': 'st',
+        'œ': 'oe',
+        'Œ': 'OE',
+        'æ': 'ae',
+        'Æ': 'AE',
+    }
+
     def _clean_string(self, text: str) -> str:
-        """Normalizes unicode hyphens, spaces, and quotes to standard ASCII-friendly characters."""
-        # Normalize soft hyphens and unicode dashes/hyphens first so consecutive hyphens become a single '-'
-        text = re.sub(r'[-\xad\u2010\u2011\u2012\u2013\u2014\u2015\u2212]+', '-', text)
+        """
+        Normalizes unicode hyphens, spaces, quotes, and ligatures to standard ASCII-friendly characters.
+        Strips invisible zero-width characters and soft hyphens.
+        """
+        if not text:
+            return ""
+
+        # Decompose typographic ligatures
+        for lig, repl in self.LIGATURE_MAP.items():
+            if lig in text:
+                text = text.replace(lig, repl)
+
+        # Strip invisible non-printing characters & soft hyphens
+        text = re.sub(r'[\xad\u200b\u200c\u200d\u200e\u200f\ufeff]', '', text)
+
+        # Normalize unicode dashes & hyphens
+        text = re.sub(r'[-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]+', '-', text)
         # Normalize non-breaking and invisible whitespace to regular space
-        text = re.sub(r'[\xa0\u200b\u202f\u200e\u200f]', ' ', text)
-        # Normalize curly quotes
-        text = re.sub(r'[\u2018\u2019\u201a\u201b]', "'", text)
-        text = re.sub(r'[\u201c\u201d\u201e\u201f]', '"', text)
+        text = re.sub(r'[\xa0\u202f\u0231]', ' ', text)
+        # Normalize single quotes and apostrophes (including modifier letter prime \u02b9, \u0202, \u0207)
+        text = re.sub(r'[\u2018\u2019\u201a\u201b\u02b9\u0027\u2032\u0202\u0207]', "'", text)
+        text = re.sub(r"'+", "'", text)
+        # Normalize curly quotes and double quotes
+        text = re.sub(r'[\u201c\u201d\u201e\u201f\u0208\u0203\u01f0]', '"', text)
+        # Normalize period variants
+        text = re.sub(r'[\u01ef\u022e]', '.', text)
+        # Normalize replacement character (common PDF encoding glitch for dashes)
+        text = text.replace('\ufffd', ' - ')
+        # Collapse multiple horizontal spaces
+        text = re.sub(r'[ \t]+', ' ', text)
         return text
+
+    def clean_and_reflow_text(self, raw_text: str) -> str:
+        """
+        Cleans and reflows PDF text into natural paragraphs.
+        Unwraps lines within paragraphs so speech flows smoothly without awkward line-end pauses,
+        de-hyphenates broken words, fuses drop caps, and formats visual captions.
+        """
+        if not raw_text:
+            return ""
+
+        t = self._clean_string(raw_text)
+
+        # De-hyphenate line wraps (e.g. 'differ-\nences' -> 'differences')
+        t = re.sub(r'(\b[a-zA-Z]+)-\s*\n\s*([a-zA-Z]+\b)', r'\1\2', t)
+
+        # Normalize line breaks
+        t = t.replace('\r\n', '\n').replace('\r', '\n')
+
+        # Drop-cap fusion: Connect isolated drop-cap letters to the beginning of the word
+        # (e.g. "O  nce upon a time" -> "Once upon a time", "W hen Feelings" -> "When Feelings")
+        # Excludes standalone words 'I' and 'A' unless followed by short grammatical fragments (e.g. 'I n' -> 'In')
+        t = re.sub(r'(?m)^([B-HJ-Z])\s+([a-z]{2,}\b)', r'\1\2', t)
+        t = re.sub(r'([.?!]\s+)([B-HJ-Z])\s+([a-z]{2,}\b)', r'\1\2\3', t)
+        t = re.sub(r'(?m)^([IA])\s+([a-z]{1,2}\b)', r'\1\2', t)
+        t = re.sub(r'([.?!]\s+)([IA])\s+([a-z]{1,2}\b)', r'\1\2\3', t)
+
+        # Format visual captions into distinct editorial elements
+        def _caption_repl(m):
+            prefix = m.group(1).title()
+            num = f" {m.group(2)}" if m.group(2) else ""
+            desc = m.group(3).strip()
+            return f"\n\n[{prefix}{num}: {desc}]\n\n"
+
+        t = re.sub(
+            r'(?m)^\s*(Figure|Fig\.|Illustration|Photo|Chart|Diagram|Table)\s*([0-9A-Za-z.\-]+)?[:.\-–—]\s*([^\n]+)$',
+            _caption_repl,
+            t,
+            flags=re.IGNORECASE
+        )
+
+        # Split into potential paragraphs by double newline or blank lines
+        raw_paras = re.split(r'\n\s*\n+', t)
+        cleaned_paras = []
+
+        for p in raw_paras:
+            lines = [l.strip() for l in p.split('\n') if l.strip()]
+            if not lines:
+                continue
+
+            # Strip standalone page numbers (e.g. '11' on its own line/block)
+            if len(lines) == 1 and lines[0].isdigit():
+                continue
+            if lines and lines[0].isdigit() and len(lines[0]) <= 4:
+                lines = lines[1:]
+            if lines and lines[-1].isdigit() and len(lines[-1]) <= 4:
+                lines = lines[:-1]
+            if not lines:
+                continue
+
+            # Join lines within the paragraph with a single space (unwrapping visual wraps)
+            joined = ' '.join(lines)
+            joined = re.sub(r'[ \t]+', ' ', joined).strip()
+            if joined:
+                cleaned_paras.append(joined)
+
+        return '\n\n'.join(cleaned_paras)
 
     def _scan_for_chapter_headings(self, doc: fitz.Document) -> List[Dict[str, Any]]:
         """
@@ -137,7 +313,7 @@ class PDFService:
         found_sections = []
 
         for page_num in range(doc.page_count):
-            text = doc[page_num].get_text("text")
+            text = self._extract_page_text(doc[page_num])
             # Normalize whitespace, hyphens, and quotes
             text = self._clean_string(text)
             lines = [re.sub(r'\s+', ' ', l).strip() for l in text.split("\n") if l.strip()]
@@ -225,11 +401,48 @@ class PDFService:
         """
         extracted_text = []
         for p in range(start_page - 1, min(end_page, doc.page_count)):
-            page_text = doc[p].get_text("text")
+            page_text = self._extract_page_text(doc[p])
             if page_text:
                 extracted_text.append(page_text.strip())
 
         raw_joined = "\n\n".join(extracted_text)
-        cleaned = self._clean_string(raw_joined)
-        cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+        cleaned = self.clean_and_reflow_text(raw_joined)
         return cleaned.strip()
+
+    def _extract_images_for_range(self, doc: fitz.Document, start_page: int, end_page: int, book_id: str) -> List[str]:
+        """
+        Extracts legitimate visual illustrations and diagrams from the page range,
+        filtering out tiny tracking pixels or spacers.
+        """
+        images_dir = os.path.join(self.storage_dir, "images", book_id)
+        os.makedirs(images_dir, exist_ok=True)
+        extracted_urls = []
+        seen_xrefs = set()
+
+        for p in range(start_page - 1, min(end_page, doc.page_count)):
+            try:
+                page = doc[p]
+                for img_idx, img_info in enumerate(page.get_images(full=True)):
+                    xref = img_info[0]
+                    if xref in seen_xrefs:
+                        continue
+                    seen_xrefs.add(xref)
+
+                    base_img = doc.extract_image(xref)
+                    w = base_img.get("width", 0)
+                    h = base_img.get("height", 0)
+                    # Filter out tiny tracking/spacer pixels (must be at least 45x45)
+                    if w < 45 or h < 45:
+                        continue
+
+                    ext = base_img.get("ext", "png")
+                    filename = f"p{p + 1}_img{img_idx}_{w}x{h}.{ext}"
+                    file_path = os.path.join(images_dir, filename)
+                    with open(file_path, "wb") as f_img:
+                        f_img.write(base_img["image"])
+
+                    extracted_urls.append(f"/api/storage/images/{book_id}/{filename}")
+            except Exception:
+                continue
+
+        return extracted_urls

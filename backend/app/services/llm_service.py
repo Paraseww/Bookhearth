@@ -635,7 +635,8 @@ Return ONLY valid JSON with this exact schema:
 2. Strip citation markers ([1], [14-16], (Smith et al., 2021)), footnotes, orphan page numbers, and running headers.
 3. Spoken pronunciation: Disambiguate abbreviations (e.g. 'St. Jude' -> 'Saint Jude', 'Baker St.' -> 'Baker Street', 'Dr.' -> 'Doctor', 'No.' -> 'Number').
 4. Convert numbered lists and bullets into smooth conversational speech ('1.' -> 'First:', '2.' -> 'Second:').
-5. Output ONLY the cleaned narration script text. No meta commentary."""
+5. Format in natural, continuous sentences within paragraphs without mid-sentence line breaks, so audio narration flows smoothly.
+6. Output ONLY the cleaned narration script text. No meta commentary."""
 
         ai_enhanced = True
         error_msg = None

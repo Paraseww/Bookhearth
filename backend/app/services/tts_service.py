@@ -79,10 +79,44 @@ class TTSService:
         percentage = round((clamped - 1.0) * 100)
         return f"+{percentage}%" if percentage >= 0 else f"{percentage}%"
 
+    LIGATURE_MAP = {
+        '\ufb00': 'ff',
+        '\ufb01': 'fi',
+        '\ufb02': 'fl',
+        '\ufb03': 'ffi',
+        '\ufb04': 'ffl',
+        '\ufb05': 'ft',
+        '\ufb06': 'st',
+        'œ': 'oe',
+        'Œ': 'OE',
+        'æ': 'ae',
+        'Æ': 'AE',
+    }
+
+    ABBREVIATIONS = (
+        'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'vs',
+        'etc', 'e.g', 'i.e', 'fig', 'al', 'st', 'a.m', 'p.m',
+        'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'
+    )
+
+    def _split_into_sentences(self, para: str) -> List[str]:
+        """
+        Splits a paragraph into natural sentences while protecting common abbreviations
+        (Dr., Mr., Mrs., vs., e.g., etc.) from causing premature breaks.
+        """
+        protected = para
+        for abbr in self.ABBREVIATIONS:
+            escaped = re.escape(abbr)
+            protected = re.sub(rf'\b({escaped})\.', r'\1@_DOT_@', protected, flags=re.I)
+
+        raw_sentences = re.split(r"(?<=[.?!])[\"']?\s+", protected)
+        sentences = [s.replace('@_DOT_@', '.').strip() for s in raw_sentences if s.strip()]
+        return sentences if sentences else [para]
+
     def generate_cache_key(self, text: str, voice: str, speed: float) -> str:
         """Generates a deterministic SHA-256 hash key for content, voice, and speed."""
         normalized_text = re.sub(r"\s+", " ", text).strip()
-        data = f"{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
+        data = f"v4:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
         return hashlib.sha256(data).hexdigest()[:16]
 
     def get_cache_filepath(self, book_id: str, chapter_id: str, text: str, voice: str, speed: float) -> str:
@@ -93,32 +127,104 @@ class TTSService:
         filepath = os.path.join(self.audio_dir, filename)
         return filename, filepath
 
+    def prepare_text_for_speech(self, text: str) -> str:
+        """
+        Normalizes and prepares text specifically for natural neural TTS prosody.
+        - Decomposes typographic ligatures (fi, fl, ffi, etc.).
+        - Strips soft hyphens and invisible non-printing characters.
+        - Normalizes unicode quotes, modifier primes, and non-breaking spaces.
+        - Resolves hyphenated words broken across line wraps (e.g. 'differ-\\nences' -> 'differences').
+        - Unwraps lines within paragraphs into continuous sentences so the narrator never pauses mid-sentence.
+        - Preserves clean paragraph breaks with '\\n\\n' for natural cadence between paragraphs.
+        - Transforms bracketed visual cues into natural spoken prose (e.g. '[Illustration: Map]' -> 'Illustration: Map.').
+        """
+        if not text:
+            return ""
+
+        # Decompose typographic ligatures
+        for lig, repl in self.LIGATURE_MAP.items():
+            if lig in text:
+                text = text.replace(lig, repl)
+
+        # Strip invisible non-printing characters & soft hyphens
+        t = re.sub(r'[\xad\u200b\u200c\u200d\u200e\u200f\ufeff]', '', text)
+
+        # Normalize unicode whitespace & invisible characters
+        t = re.sub(r'[\xa0\u202f\u0231]', ' ', t)
+        # Normalize single quotes and apostrophes (including modifier prime \u02b9, \u0202, \u0207)
+        t = re.sub(r'[\u2018\u2019\u201a\u201b\u02b9\u0027\u2032\u0202\u0207]', "'", t)
+        t = re.sub(r"'+", "'", t)
+        t = re.sub(r'[\u201c\u201d\u201e\u201f\u0208\u0203\u01f0]', '"', t)
+        # Normalize periods
+        t = re.sub(r'[\u01ef\u022e]', '.', t)
+        # Normalize replacement character (common PDF encoding glitch for dashes)
+        t = t.replace('\ufffd', ' - ')
+        # Normalize dashes/hyphens
+        t = re.sub(r'[-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]+', '-', t)
+        # De-hyphenate line wraps: 'word-\nwrap' -> 'wordwrap'
+        t = re.sub(r'(\b[a-zA-Z]+)-\s*\n\s*([a-zA-Z]+\b)', r'\1\2', t)
+
+        # Transform bracketed visual captions to spoken text
+        t = re.sub(r'\[(Figure|Illustration|Photo|Chart|Diagram|Table)\s*([^\]]+)\]', r'\1: \2.', t)
+
+        # Standardize newlines
+        t = t.replace('\r\n', '\n').replace('\r', '\n')
+
+        # Split into potential paragraphs by double newlines or blank lines
+        raw_paras = re.split(r'\n\s*\n+', t)
+        cleaned_paras = []
+
+        for p in raw_paras:
+            lines = [l.strip() for l in p.split('\n') if l.strip()]
+            if not lines:
+                continue
+
+            # Strip isolated page numbers
+            if len(lines) == 1 and lines[0].isdigit():
+                continue
+            if lines and lines[0].isdigit() and len(lines[0]) <= 4:
+                lines = lines[1:]
+            if lines and lines[-1].isdigit() and len(lines[-1]) <= 4:
+                lines = lines[:-1]
+            if not lines:
+                continue
+
+            # Join lines within the paragraph with a single space (unwrapping visual wraps)
+            joined = ' '.join(lines)
+            joined = re.sub(r'[ \t]+', ' ', joined).strip()
+            if joined:
+                cleaned_paras.append(joined)
+
+        return '\n\n'.join(cleaned_paras)
+
     def split_text_into_chunks(self, text: str, max_chunk_chars: int = 2500) -> List[str]:
         """
-        Splits chapter text into natural sentence/paragraph chunks.
-        Never splits in the middle of words or sentences to maintain natural speech prosody.
+        Splits chapter text into natural sentence and paragraph chunks.
+        Guarantees that speech NEVER breaks mid-sentence and that sentences within
+        a chunk flow naturally without artificial newline pauses.
+        Uses abbreviation-aware sentence boundary protection (Dr., Mr., vs., etc.).
         """
-        text = text.strip()
-        if not text:
+        clean_text = self.prepare_text_for_speech(text)
+        if not clean_text:
             return []
-        if len(text) <= max_chunk_chars:
-            return [text]
+        if len(clean_text) <= max_chunk_chars:
+            return [clean_text]
 
         chunks: List[str] = []
-        # Split on paragraph breaks first
-        paragraphs = text.split("\n")
+        paragraphs = [p.strip() for p in re.split(r'\n\s*\n+', clean_text) if p.strip()]
         current_chunk = ""
 
         for para in paragraphs:
-            para = para.strip()
+            # Guarantee no internal newlines within a single paragraph
+            para = re.sub(r'\s*\n\s*', ' ', para)
+            para = re.sub(r'[ \t]+', ' ', para).strip()
             if not para:
                 continue
 
-            # If a single paragraph is longer than max_chunk_chars, split on sentence boundaries
+            # If a single paragraph is longer than max_chunk_chars, split on protected sentence boundaries
             if len(para) > max_chunk_chars:
-                sentences = re.split(r"(?<=[.?!])\s+", para)
+                sentences = self._split_into_sentences(para)
                 for sentence in sentences:
-                    sentence = sentence.strip()
                     if not sentence:
                         continue
                     if len(current_chunk) + len(sentence) + 1 > max_chunk_chars:
@@ -128,7 +234,7 @@ class TTSService:
                     else:
                         current_chunk = f"{current_chunk} {sentence}".strip() if current_chunk else sentence
             else:
-                if len(current_chunk) + len(para) + 1 > max_chunk_chars:
+                if len(current_chunk) + len(para) + 2 > max_chunk_chars:
                     if current_chunk:
                         chunks.append(current_chunk.strip())
                     current_chunk = para
@@ -164,15 +270,20 @@ class TTSService:
         if not text or not text.strip():
             raise ValueError("No text provided for audio synthesis.")
 
+        # Prepare and reflow text for smooth, natural speech prosody
+        prepared_text = self.prepare_text_for_speech(text)
+        if not prepared_text.strip():
+            raise ValueError("No text provided for audio synthesis.")
+
         selected_voice = voice if voice and voice in self.voice_map else DEFAULT_VOICE
         rate_str = self.speed_to_rate_str(speed)
 
-        filename, filepath = self.get_cache_filepath(book_id, chapter_id, text, selected_voice, speed)
+        filename, filepath = self.get_cache_filepath(book_id, chapter_id, prepared_text, selected_voice, speed)
 
         # 1. Check Deterministic Cache Hit
         if os.path.exists(filepath) and os.path.getsize(filepath) > 0:
             file_size = os.path.getsize(filepath)
-            word_count = len(text.split())
+            word_count = len(prepared_text.split())
             estimated_duration = round((word_count / 150) * 60 / max(0.5, speed), 1)
 
             return {
@@ -189,9 +300,9 @@ class TTSService:
             }
 
         # 2. Smart Chunking for Long Chapters
-        chunks = self.split_text_into_chunks(text, max_chunk_chars=2500)
+        chunks = self.split_text_into_chunks(prepared_text, max_chunk_chars=2500)
         if not chunks:
-            chunks = [text]
+            chunks = [prepared_text]
 
         # 3. Synthesize Chunks and Stream into Cache File
         temp_filepath = filepath + ".tmp"
@@ -208,7 +319,7 @@ class TTSService:
             os.rename(temp_filepath, filepath)
 
             file_size = os.path.getsize(filepath)
-            word_count = len(text.split())
+            word_count = len(prepared_text.split())
             estimated_duration = round((word_count / 150) * 60 / max(0.5, speed), 1)
 
             return {

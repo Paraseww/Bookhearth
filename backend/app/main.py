@@ -42,8 +42,13 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORAGE_DIR = os.path.join(BASE_DIR, "storage")
 UPLOAD_DIR = os.path.join(STORAGE_DIR, "uploads")
 AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
+IMAGES_DIR = os.path.join(STORAGE_DIR, "images")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(AUDIO_DIR, exist_ok=True)
+os.makedirs(IMAGES_DIR, exist_ok=True)
+
+# Mount static image directory for reader illustrations
+app.mount("/api/storage/images", StaticFiles(directory=IMAGES_DIR), name="extracted_images")
 
 # In-memory store & services
 books_db: Dict[str, Dict[str, Any]] = {}

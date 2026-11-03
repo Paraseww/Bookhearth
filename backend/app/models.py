@@ -12,6 +12,8 @@ class Chapter(BaseModel):
     preview_text: str
     text: Optional[str] = None
     clean_script: Optional[str] = None
+    chapter_number: Optional[int] = None
+    images: Optional[List[str]] = Field(default_factory=list)
 
 class BookMetadata(BaseModel):
     book_id: str

@@ -120,7 +120,7 @@ class CinematicService:
             normalized_text = re.sub(r"\s+", " ", text).strip()
             content_parts.append(f"{speaker}:{voice}:{normalized_text}")
 
-        raw_key = f"cinematic:{speed:.2f}:" + "||".join(content_parts)
+        raw_key = f"cinematic:v3:{speed:.2f}:" + "||".join(content_parts)
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
 
     def get_cinematic_cache_filepath(
@@ -192,10 +192,22 @@ class CinematicService:
                     # Look up character voice or fall back to narrator
                     voice_id = character_voices.get(speaker, character_voices.get("narrator", DEFAULT_VOICE))
 
-                    # Synthesize segment
-                    seg_bytes = await self.tts.synthesize_chunk(text, voice_id, rate_str)
-                    if seg_bytes:
-                        f_out.write(seg_bytes)
+                    # Prepare and reflow text for smooth, natural speech prosody
+                    clean_text = self.tts.prepare_text_for_speech(text)
+                    if not clean_text:
+                        continue
+
+                    # Synthesize segment (chunking if unexpectedly long)
+                    if len(clean_text) > 2500:
+                        seg_chunks = self.tts.split_text_into_chunks(clean_text, max_chunk_chars=2500)
+                        for sc in seg_chunks:
+                            seg_bytes = await self.tts.synthesize_chunk(sc, voice_id, rate_str)
+                            if seg_bytes:
+                                f_out.write(seg_bytes)
+                    else:
+                        seg_bytes = await self.tts.synthesize_chunk(clean_text, voice_id, rate_str)
+                        if seg_bytes:
+                            f_out.write(seg_bytes)
 
             # Atomic rename once stitching completes
             if os.path.exists(filepath):
