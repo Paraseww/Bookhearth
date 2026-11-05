@@ -2,7 +2,7 @@ import pymupdf as fitz
 import re
 import uuid
 import os
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 from app.models import Chapter, BookMetadata
 
 class PDFService:
@@ -47,15 +47,17 @@ class PDFService:
             
             # Extract text from page range (1-indexed to 0-indexed)
             chapter_text = self._extract_text_for_range(doc, start_p, end_p)
+            ch_match = re.search(r'\bchapter\s+(\d+)\b', sec["title"], re.IGNORECASE)
+            ch_num = int(ch_match.group(1)) if ch_match else None
+
+            # Clean redundant chapter title from start of body text
+            chapter_text = self.clean_leading_chapter_title(sec["title"], ch_num, chapter_text)
             word_count = len(chapter_text.split())
             chapter_images = self._extract_images_for_range(doc, start_p, end_p, book_id)
             
             # Average narration speed is ~150 words per minute
             est_minutes = round(word_count / 150.0, 1)
             preview = chapter_text[:250].strip() + ("..." if len(chapter_text) > 250 else "")
-
-            ch_match = re.search(r'\bchapter\s+(\d+)\b', sec["title"], re.IGNORECASE)
-            ch_num = int(ch_match.group(1)) if ch_match else None
 
             chapter = Chapter(
                 id=f"{book_id}_ch_{idx + 1}",
@@ -413,6 +415,119 @@ class PDFService:
 
         fused_paras = self._fuse_page_break_paragraphs(cleaned_paras)
         return '\n\n'.join(fused_paras)
+
+    @classmethod
+    def clean_leading_chapter_title(cls, title: str, ch_num: Optional[int], text: str) -> str:
+        """
+        Removes redundant chapter numbers and title headings that repeat at the start of chapter body text.
+        Handles:
+        - Multiline titles (e.g. 'Chapter 2 Mr. Fix-It and the' / 'Home-Improvement Committee')
+        - Single-line titles (e.g. 'Chapter 1: The Cosmic Journey')
+        - Prefixed section titles (e.g. 'Introduction Welcome to...', 'Acknowledgments I thank my wife...')
+        - Standalone chapter indicators (e.g. 'Chapter 1')
+        """
+        if not text or not text.strip():
+            return ""
+
+        paras = [p.strip() for p in text.split('\n\n') if p.strip()]
+        if not paras:
+            return ""
+
+        def norm(s: str) -> str:
+            return re.sub(r'[^a-z0-9]', '', s.lower())
+
+        title_norm = norm(title or '')
+        # Extract subtitle if any (e.g. 'Chapter 2: Subtitle' -> 'Subtitle')
+        sub_match = re.search(r'^(?:chapter\s+\d+|part\s+[ivx\d]+)\s*[:\-–—]\s*(.+)$', title or '', re.I)
+        sub_title = sub_match.group(1).strip() if sub_match else (title or '')
+        sub_norm = norm(sub_title)
+
+        ch_label = f"chapter {ch_num}" if ch_num else ""
+        ch_label_norm = norm(ch_label)
+
+        # Target combinations representing valid titles
+        target_combinations = {
+            title_norm,
+            sub_norm,
+            ch_label_norm + sub_norm,
+            ch_label_norm,
+        }
+        target_combinations = {t for t in target_combinations if t}
+
+        # Step 1: Handle inline prefix on the first paragraph
+        # e.g. "Acknowledgments I thank...", "Introduction Welcome to...", "Chapter 2: Echoes of the Stars Every..."
+        first_p = paras[0]
+        prefix_targets = [
+            title,
+            sub_title,
+            ch_label,
+            "Introduction",
+            "Acknowledgments",
+            "Acknowledgements",
+            "Preface",
+            "Prologue",
+            "Epilogue",
+            "Foreword",
+            "Dedication",
+            "Conclusion",
+            "Afterword",
+        ]
+        prefix_targets = sorted({t for t in prefix_targets if t and len(t) >= 3}, key=len, reverse=True)
+
+        for target in prefix_targets:
+            pattern = r'^' + re.escape(target) + r'[\s:\-–—]+'
+            m = re.match(pattern, first_p, re.IGNORECASE)
+            if m:
+                remainder = first_p[m.end():].strip()
+                if remainder and (remainder[0].isupper() or remainder[0] in '"\'“”‘' or remainder[0].isdigit()):
+                    paras[0] = remainder
+                    first_p = remainder
+                    break
+
+        # Step 2: Handle leading paragraphs that match or piece together the title
+        removed_count = 0
+        accum_norm = ''
+
+        for i in range(min(6, len(paras))):
+            p = paras[i]
+            p_norm = norm(p)
+            if not p_norm:
+                removed_count = i + 1
+                continue
+
+            # Skip standalone page numbers or "Page X"
+            if re.match(r'^\d{1,4}$', p) or re.match(r'^page\s+\d+$', p, re.I):
+                removed_count = i + 1
+                continue
+
+            new_accum = accum_norm + p_norm
+
+            is_title_match = (
+                new_accum in target_combinations or
+                p_norm in target_combinations or
+                bool(re.match(r'^chapter\d+$', p_norm)) or
+                bool(re.match(r'^(part|section)\d+$', p_norm))
+            )
+
+            is_prefix = (
+                any(t.startswith(new_accum) and len(new_accum) < len(t) for t in [title_norm, ch_label_norm + sub_norm, sub_norm]) and
+                not re.search(r'[.?!]["\'”’]?$', p) and
+                len(p) < 150
+            )
+
+            if is_title_match:
+                removed_count = i + 1
+                accum_norm = new_accum
+                if new_accum in [title_norm, ch_label_norm + sub_norm, sub_norm]:
+                    break # Entire title fully matched
+            elif is_prefix:
+                accum_norm = new_accum
+                removed_count = i + 1
+            else:
+                break
+
+        paras = paras[removed_count:]
+        return '\n\n'.join(paras)
 
     @classmethod
     def _fuse_page_break_paragraphs(cls, paras: List[str]) -> List[str]:

@@ -119,31 +119,127 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     .map((p) => p.trim())
     .filter((p) => p.length > 0);
 
-  // Deduplicate redundant chapter number / title at the beginning of the body text
-  const cleanParagraphs: string[] = [];
-  let isLeadingTitle = true;
+  // Normalize string for fuzzy comparison (remove punctuation, lowercase, collapse spaces)
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-  for (const para of allParagraphs) {
-    if (isLeadingTitle) {
-      const lower = para.toLowerCase().trim();
-      const titleLower = chapter.title.toLowerCase().trim();
-      const mainLower = mainTitle.toLowerCase().trim();
-      const eyebrowLower = eyebrow.toLowerCase().trim();
+  const fullTitleNorm = norm(chapter.title || '');
+  const mainTitleNorm = norm(mainTitle || '');
+  const eyebrowNorm = norm(eyebrow || '');
+  const chNum = chapter.chapter_number || chapter.index;
+  const chLabelNorm = chNum ? norm(`chapter ${chNum}`) : '';
+  const chFullNorm = chNum && mainTitle ? norm(`chapter ${chNum} ${mainTitle}`) : '';
+  const eyebrowMainNorm = norm(`${eyebrow} ${mainTitle}`);
 
-      if (
-        lower === titleLower ||
-        lower === mainLower ||
-        lower === eyebrowLower ||
-        lower === `chapter ${chapter.chapter_number || chapter.index}` ||
-        lower.match(/^chapter\s+\d+$/i) ||
-        lower.match(/^chapter\s+\d+\s*[:\-–—]\s*/i)
-      ) {
-        continue; // Skip duplicate title lines at start of text
+  // Target sets that represent chapter header identifiers
+  const targetCombinations = new Set(
+    [
+      fullTitleNorm,
+      mainTitleNorm,
+      eyebrowNorm,
+      chLabelNorm,
+      chFullNorm,
+      eyebrowMainNorm,
+    ].filter(Boolean)
+  );
+
+  // Targets for inline prefix stripping (e.g. "Acknowledgments I thank...", "Introduction A week after...")
+  const prefixTargets = [
+    chapter.title,
+    mainTitle,
+    eyebrow,
+    (chapter.title || '').replace(/^chapter\s+\d+\s*[:\-–—]\s*/i, ''),
+    'Acknowledgments',
+    'Acknowledgements',
+    'Introduction',
+    'Preface',
+    'Prologue',
+    'Epilogue',
+    'Dedication',
+    'Foreword',
+    'Afterword',
+    'Conclusion',
+  ]
+    .filter((t): t is string => Boolean(t && t.length >= 3))
+    .sort((a, b) => b.length - a.length);
+
+  const candidateParagraphs = [...allParagraphs];
+
+  // Scenario A: Check if the first paragraph starts with an inline section title prefix
+  if (candidateParagraphs.length > 0) {
+    const firstP = candidateParagraphs[0];
+    for (const target of prefixTargets) {
+      const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`^${escaped}[\\s:\\-–—]+`, 'i');
+      const match = firstP.match(regex);
+      if (match) {
+        const remainder = firstP.slice(match[0].length).trim();
+        if (remainder && /^[A-Z0-9"“'‘]/.test(remainder)) {
+          candidateParagraphs[0] = remainder;
+          break;
+        }
       }
-      isLeadingTitle = false;
     }
-    cleanParagraphs.push(para);
   }
+
+  // Scenario B: Deduplicate standalone or split lines that make up the title / chapter label
+  let removedCount = 0;
+  let accumNorm = '';
+
+  for (let i = 0; i < Math.min(6, candidateParagraphs.length); i++) {
+    const p = candidateParagraphs[i].trim();
+    const pNorm = norm(p);
+
+    if (!pNorm) {
+      removedCount = i + 1;
+      continue;
+    }
+
+    // Filter out standalone page numbers (e.g. "15", "Page 15")
+    if (/^\d{1,4}$/.test(p) || /^page\s+\d+$/i.test(p)) {
+      removedCount = i + 1;
+      continue;
+    }
+
+    const newAccum = accumNorm + pNorm;
+
+    const isExactMatch =
+      targetCombinations.has(newAccum) ||
+      targetCombinations.has(pNorm) ||
+      /^chapter\d+$/i.test(pNorm) ||
+      /^(part|section)\d+$/i.test(pNorm);
+
+    const isPrefixOfAny = [
+      fullTitleNorm,
+      chFullNorm,
+      eyebrowMainNorm,
+      mainTitleNorm,
+    ].some((t) => t && t.startsWith(newAccum) && newAccum.length < t.length);
+
+    const isSentenceEnding = /[.?!]["'”’]?$/.test(p);
+    const isCandidatePrefix = isPrefixOfAny && !isSentenceEnding && p.length < 150;
+
+    if (isExactMatch) {
+      removedCount = i + 1;
+      accumNorm = newAccum;
+      if (
+        newAccum === fullTitleNorm ||
+        newAccum === chFullNorm ||
+        newAccum === eyebrowMainNorm ||
+        newAccum === mainTitleNorm
+      ) {
+        break; // Full title completely consumed
+      }
+    } else if (isCandidatePrefix) {
+      accumNorm = newAccum;
+      removedCount = i + 1;
+    } else {
+      break; // Reached real body prose
+    }
+  }
+
+  const cleanParagraphs = candidateParagraphs
+    .slice(removedCount)
+    .filter((p) => !/^\d{1,4}$/.test(p.trim()) && !/^page\s+\d+$/i.test(p.trim()));
 
   // Detect tables in text (e.g. markdown comparison tables)
   const isTable = (para: string): boolean => {
@@ -271,6 +367,27 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       : settings.lineHeight >= 2.0
       ? 'space-y-8'
       : 'space-y-6';
+
+  const dropCapColorClass = isDark
+    ? 'first-letter:text-white'
+    : isSepia
+    ? 'first-letter:text-[#3D3222]'
+    : 'first-letter:text-[#1E1711]';
+
+  const dropCapThemeClass = isDark
+    ? 'drop-cap-dark'
+    : isSepia
+    ? 'drop-cap-sepia'
+    : 'drop-cap-light';
+
+  // Identify the first actual narrative body paragraph for the classic publishing drop-cap
+  const firstProseIndex = fusedParagraphs.findIndex(
+    (p) =>
+      !isTable(p) &&
+      !isSubheading(p) &&
+      !(p.startsWith('[') && p.endsWith(']')) &&
+      !(p.endsWith(':') && p.length < 90)
+  );
 
   return (
     <main
@@ -473,10 +590,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           const showExtractedImages =
             chapter.images &&
             chapter.images.length > 0 &&
-            idx === Math.min(1, cleanParagraphs.length - 1);
+            idx === Math.min(1, fusedParagraphs.length - 1);
 
-          // First paragraph classic editorial drop-cap accent
-          const isFirstPara = idx === 0;
+          // Opening body paragraph classic editorial drop-cap accent
+          const isDropCapPara = idx === firstProseIndex;
           const isLeadIn = para.endsWith(':') && para.length < 90;
 
           return (
@@ -486,8 +603,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                 className={`text-left [text-wrap:pretty] ${
                   isLeadIn ? 'font-semibold sm:font-bold' : ''
                 } ${
-                  isFirstPara && !isLeadIn
-                    ? `first-letter:text-3xl sm:first-letter:text-4xl first-letter:font-bold first-letter:float-left first-letter:mr-2.5 first-letter:leading-none first-letter:${accentColor}`
+                  isDropCapPara && !isLeadIn
+                    ? `book-drop-cap ${dropCapThemeClass} first-letter:text-5xl sm:first-letter:text-6xl first-letter:font-serif first-letter:font-bold first-letter:float-left first-letter:mr-3 sm:first-letter:mr-3.5 first-letter:leading-[0.82] first-letter:mt-1 first-letter:uppercase ${dropCapColorClass}`
                     : ''
                 }`}
               >

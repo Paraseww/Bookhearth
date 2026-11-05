@@ -54,3 +54,37 @@
 .font-reader-sans {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 }
+
+/* Editorial Book Drop-Cap: Classic publishing initial letter */
+.book-drop-cap::first-letter {
+  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-size: 3.25rem;
+  line-height: 0.82;
+  float: left;
+  font-weight: 700;
+  margin-right: 0.75rem;
+  margin-top: 0.18rem;
+  padding-top: 0.05rem;
+  text-transform: uppercase;
+}
+
+@media (min-width: 640px) {
+  .book-drop-cap::first-letter {
+    font-size: 3.75rem;
+    margin-right: 0.85rem;
+    margin-top: 0.22rem;
+  }
+}
+
+.drop-cap-dark::first-letter {
+  color: #FFFFFF; /* Pure white */
+}
+
+.drop-cap-sepia::first-letter {
+  color: #3D3222; /* Classic dark sepia book text */
+}
+
+.drop-cap-light::first-letter {
+  color: #1E1711; /* Deep charcoal book text */
+}
+
