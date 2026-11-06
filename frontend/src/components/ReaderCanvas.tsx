@@ -257,7 +257,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   // Detect subheadings in text (e.g. "THE TWELVE KINDS OF LOVE", "Understanding Your Primary Needs", "1. She Needs Caring and He Needs Trust")
   const isSubheading = (para: string): boolean => {
     const trimmed = para.trim();
-    if (trimmed.length < 3 || trimmed.length > 75) return false;
+    if (trimmed.length < 3 || trimmed.length > 130) return false;
     if (trimmed.startsWith('|') || trimmed.startsWith('[') || trimmed.startsWith('"') || trimmed.startsWith("'")) {
       return false;
     }
@@ -322,6 +322,27 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const endsWithTerminal = /[.?!:—–…]$|[.?!]["']$/.test(prev);
     const startsWithLower = /^[a-z]/.test(para);
     const hyphenMatch = /(\b[a-zA-Z]+)-$/.exec(prev);
+
+    // Multi-line all-uppercase subheadings fusion (e.g. "TEN COMMON COMPLAINTS THAT ARE EASILY" + "MISINTERPRETED")
+    const isPrevAllUpper =
+      isPrevSub &&
+      prev.replace(/[^a-zA-Z]/g, '').length >= 4 &&
+      prev.replace(/[^a-zA-Z]/g, '') === prev.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
+      !/^\d+\./.test(prev.trim());
+    const isCurrAllUpper =
+      !/[.?!:;]$/.test(para.trim()) &&
+      para.replace(/[^a-zA-Z]/g, '').length >= 3 &&
+      para.replace(/[^a-zA-Z]/g, '') === para.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
+      !/^\d+\./.test(para.trim());
+
+    if (isPrevAllUpper && isCurrAllUpper && !endsWithTerminal) {
+      if (hyphenMatch) {
+        fusedParagraphs[fusedParagraphs.length - 1] = `${prev.slice(0, -1)}${para}`;
+      } else {
+        fusedParagraphs[fusedParagraphs.length - 1] = `${prev} ${para}`;
+      }
+      continue;
+    }
 
     if (!isCurrList && !isPrevCaption && !isCurrCaption && !isPrevSub && !isCurrSub) {
       if (hyphenMatch) {
@@ -497,7 +518,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                         key={cIdx}
                         className={`font-serif italic font-bold text-base sm:text-lg underline underline-offset-4 ${
                           isDark
-                            ? 'text-amber-200/95 decoration-amber-400/60'
+                            ? 'text-white decoration-slate-400/60'
                             : isSepia
                             ? 'text-[#3E2E1A] decoration-[#8C6D46]/70'
                             : 'text-[#1E1711] decoration-slate-400/80'

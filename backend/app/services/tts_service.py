@@ -130,7 +130,7 @@ class TTSService:
     @staticmethod
     def _is_subheading_line(text: str) -> bool:
         t = text.strip()
-        if len(t) < 3 or len(t) > 75:
+        if len(t) < 3 or len(t) > 130:
             return False
         if t.endswith(('.', '!', '?', ':', ';', ',')):
             return False
@@ -277,6 +277,29 @@ class TTSService:
 
             starts_with_lower = p_clean[0].islower() if p_clean else False
             hyphen_match = re.search(r'(\b[a-zA-Z]+)-$', prev)
+
+            # Multi-line all-uppercase subheadings fusion across visual line breaks / page breaks
+            is_prev_all_upper = (
+                is_prev_subheading and
+                len(re.sub(r'[^a-zA-Z]', '', prev)) >= 4 and
+                re.sub(r'[^a-zA-Z]', '', prev).isupper() and
+                not re.match(r'^\d+\.', prev) and
+                not ends_with_terminal
+            )
+            is_curr_all_upper = (
+                is_curr_subheading and
+                len(re.sub(r'[^a-zA-Z]', '', p_clean)) >= 3 and
+                re.sub(r'[^a-zA-Z]', '', p_clean).isupper() and
+                not re.match(r'^\d+\.', p_clean) and
+                not p_clean.endswith(('.', '!', '?', ':', ';'))
+            )
+
+            if is_prev_all_upper and is_curr_all_upper:
+                if hyphen_match:
+                    fused[-1] = f"{prev[:-1]}{p_clean}"
+                else:
+                    fused[-1] = f"{prev} {p_clean}"
+                continue
 
             should_fuse = False
             if not is_prev_caption and not is_curr_caption and not is_curr_list and not is_prev_subheading and not is_curr_subheading:
