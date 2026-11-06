@@ -265,6 +265,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     if (trimmed.endsWith('.') || trimmed.endsWith(',') || trimmed.endsWith(';') || trimmed.endsWith(':')) {
       return false;
     }
+    // Letter closings/sign-offs (e.g. "Love, Samantha", "With love, Lesley")
+    if (/^(?:Love|With love|Sincerely|Yours truly),\s+[A-Z]/i.test(trimmed)) {
+      return false;
+    }
+    // Explicit step headings (e.g. "Step 1: Motivation", "Step 2: Practice")
+    if (/^Step\s+\d+:\s+[A-Za-z]/i.test(trimmed)) {
+      return true;
+    }
     // All Uppercase Heading (e.g. "THE TWELVE KINDS OF LOVE")
     const letters = trimmed.replace(/[^a-zA-Z]/g, '');
     if (letters.length >= 4 && letters === letters.toUpperCase()) {
@@ -275,17 +283,26 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       const words = trimmed.split(/\s+/).slice(1);
       if (words.length >= 2 && words.length <= 12) {
         const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-        if (capitalized.length >= words.length * 0.5) {
+        if (capitalized.length >= words.length * 0.45) {
           return true;
         }
       }
     }
     // Title Case Heading (e.g. "The Primary Love Needs of Women and Men", "Understanding Your Primary Needs")
     const words = trimmed.split(/\s+/);
-    if (words.length >= 2 && words.length <= 10) {
-      const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-      if (capitalized.length >= words.length * 0.55) {
-        return true;
+    if (words.length >= 2 && words.length <= 12) {
+      const connectives = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'for', 'nor', 'on', 'at', 'to', 'from', 'by', 'in', 'of', 'into', 'with', 'without']);
+      const contentWords = words.filter((w) => !connectives.has(w.toLowerCase()));
+      if (contentWords.length > 0) {
+        const capitalized = contentWords.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
+        if (capitalized.length >= contentWords.length * 0.7) {
+          return true;
+        }
+      } else {
+        const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
+        if (capitalized.length >= words.length * 0.55) {
+          return true;
+        }
       }
     }
     return false;
@@ -335,7 +352,19 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       para.replace(/[^a-zA-Z]/g, '') === para.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
       !/^\d+\./.test(para.trim());
 
-    if (isPrevAllUpper && isCurrAllUpper && !endsWithTerminal) {
+    // Also fuse wrapped title-case subheadings across adjacent lines
+    const isPrevTitle =
+      isPrevSub &&
+      prev.replace(/[^a-zA-Z]/g, '') !== prev.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
+      !/^\d+\./.test(prev.trim()) &&
+      !endsWithTerminal;
+    const isCurrTitle =
+      isCurrSub &&
+      para.replace(/[^a-zA-Z]/g, '') !== para.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
+      !/^\d+\./.test(para.trim()) &&
+      !/[.?!:;]$/.test(para.trim());
+
+    if ((isPrevAllUpper && isCurrAllUpper && !endsWithTerminal) || (isPrevTitle && isCurrTitle && prev.length + para.length < 110)) {
       if (hyphenMatch) {
         fusedParagraphs[fusedParagraphs.length - 1] = `${prev.slice(0, -1)}${para}`;
       } else {

@@ -136,16 +136,29 @@ class TTSService:
             return False
         if t.startswith(('"', "'", '[', '|')):
             return False
+        # Letter closings/sign-offs (e.g. "Love, Samantha", "With love, Lesley")
+        if re.match(r'^(?:Love|With love|Sincerely|Yours truly),\s+[A-Z]', t, re.I):
+            return False
+        # Explicit step headings (e.g. "Step 1: Motivation", "Step 2: Practice")
+        if re.match(r'^Step\s+\d+:\s+[A-Za-z]', t, re.I):
+            return True
         alpha = re.sub(r'[^a-zA-Z]', '', t)
         if len(alpha) >= 4 and alpha == alpha.upper():
             return True
         if re.match(r'^\d+\.\s+[A-Z]', t):
             words = t.split()[1:]
-            if words and sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.5:
+            if words and sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.45:
                 return True
         words = t.split()
-        if 2 <= len(words) <= 10:
-            if sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.55:
+        if 2 <= len(words) <= 12:
+            # Exclude short common English connectives / prepositions from capitalization requirement
+            CONNECTIVES = {'a', 'an', 'the', 'and', 'but', 'or', 'for', 'nor', 'on', 'at', 'to', 'from', 'by', 'in', 'of', 'into', 'with', 'without'}
+            content_words = [w for w in words if w.lower() not in CONNECTIVES]
+            if content_words:
+                cap_count = sum(1 for w in content_words if w and w[0].isupper())
+                if cap_count >= len(content_words) * 0.7:
+                    return True
+            elif sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.55:
                 return True
         return False
 
@@ -294,7 +307,21 @@ class TTSService:
                 not p_clean.endswith(('.', '!', '?', ':', ';'))
             )
 
-            if is_prev_all_upper and is_curr_all_upper:
+            # Also fuse wrapped title-case subheadings across adjacent lines
+            is_prev_title = (
+                is_prev_subheading and
+                not prev.replace(' ', '').isupper() and
+                not re.match(r'^\d+\.', prev) and
+                not ends_with_terminal
+            )
+            is_curr_title = (
+                is_curr_subheading and
+                not p_clean.replace(' ', '').isupper() and
+                not re.match(r'^\d+\.', p_clean) and
+                not p_clean.endswith(('.', '!', '?', ':', ';'))
+            )
+
+            if (is_prev_all_upper and is_curr_all_upper) or (is_prev_title and is_curr_title and len(prev) + len(p_clean) < 110):
                 if hyphen_match:
                     fused[-1] = f"{prev[:-1]}{p_clean}"
                 else:

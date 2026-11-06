@@ -175,35 +175,58 @@ class PDFService:
             return False
         if t.startswith(('"', "'", '[', '|')):
             return False
+        # Letter closings/sign-offs (e.g. "Love, Samantha", "With love, Lesley")
+        if re.match(r'^(?:Love|With love|Sincerely|Yours truly),\s+[A-Z]', t, re.I):
+            return False
+        # Explicit step headings (e.g. "Step 1: Motivation", "Step 2: Practice")
+        if re.match(r'^Step\s+\d+:\s+[A-Za-z]', t, re.I):
+            return True
         alpha = re.sub(r'[^a-zA-Z]', '', t)
         if len(alpha) >= 4 and alpha == alpha.upper():
             return True
         if re.match(r'^\d+\.\s+[A-Z]', t):
             words = t.split()[1:]
-            if words and sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.5:
+            if words and sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.45:
                 return True
         words = t.split()
-        if 2 <= len(words) <= 10:
-            if sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.55:
+        if 2 <= len(words) <= 12:
+            # Exclude short common English connectives / prepositions from capitalization requirement
+            CONNECTIVES = {'a', 'an', 'the', 'and', 'but', 'or', 'for', 'nor', 'on', 'at', 'to', 'from', 'by', 'in', 'of', 'into', 'with', 'without'}
+            content_words = [w for w in words if w.lower() not in CONNECTIVES]
+            if content_words:
+                cap_count = sum(1 for w in content_words if w and w[0].isupper())
+                if cap_count >= len(content_words) * 0.7:
+                    return True
+            elif sum(1 for w in words if w and w[0].isupper()) >= len(words) * 0.55:
                 return True
         return False
 
     def _extract_page_text(self, page: fitz.Page) -> str:
         """
         Extracts text from a page, automatically repairing shifted font encoding anomalies,
-        detecting side-by-side multi-column comparison tables, and isolating section subheadings.
+        detecting side-by-side multi-column comparison tables across blocks, and isolating section subheadings.
         """
         d = page.get_text('dict')
-        page_blocks = []
-        for block in d.get('blocks', []):
-            if block.get('type') != 0:
+        raw_blocks = [b for b in d.get('blocks', []) if b.get('type') == 0]
+        if not raw_blocks:
+            return page.get_text("text")
+
+        # Sort blocks by vertical reading position
+        raw_blocks.sort(key=lambda b: b['bbox'][1])
+
+        # Collect lines across blocks, filtering out bottom page numbers
+        all_lines = []
+        for b in raw_blocks:
+            y_bot = b['bbox'][1]
+            b_text = "".join("".join(s.get("text", "") for s in l.get("spans", [])) for l in b.get("lines", [])).strip()
+            # Strip standalone footer page numbers
+            if y_bot > 790 and b_text.isdigit():
                 continue
 
-            # Group lines by vertical Y position (within 3.5 points) to detect side-by-side columns
-            rows = []
-            for line in block.get('lines', []):
+            for line in b.get('lines', []):
                 y0 = line['bbox'][1]
                 x0 = line['bbox'][0]
+                x1 = line['bbox'][2]
                 line_parts = []
                 for span in line.get('spans', []):
                     text = span.get('text', '')
@@ -213,100 +236,161 @@ class PDFService:
                 line_text = ''.join(line_parts).strip()
                 if not line_text:
                     continue
+                all_lines.append({
+                    'y': y0,
+                    'x0': x0,
+                    'x1': x1,
+                    'text': line_text
+                })
 
-                matched_row = None
-                for row in rows:
-                    if abs(row['y'] - y0) <= 3.5:
-                        matched_row = row
-                        break
-                if matched_row:
-                    matched_row['cells'].append((x0, line_text))
+        if not all_lines:
+            return ""
+
+        # Group lines by vertical Y position (within 3.5 points) to detect side-by-side columns
+        rows = []
+        for l in all_lines:
+            y0 = l['y']
+            matched_row = None
+            for row in rows:
+                if abs(row['y'] - y0) <= 3.5:
+                    matched_row = row
+                    break
+            if matched_row:
+                matched_row['cells'].append((l['x0'], l['x1'], l['text']))
+            else:
+                rows.append({'y': y0, 'cells': [(l['x0'], l['x1'], l['text'])]})
+
+        rows.sort(key=lambda r: r['y'])
+
+        # For each row, consolidate cells that are parts of the same column (gap < 16 pt)
+        processed_rows = []
+        for r in rows:
+            sorted_cells = sorted(r['cells'], key=lambda c: c[0])
+            merged_cells = []
+            for c_x0, c_x1, c_text in sorted_cells:
+                if not merged_cells:
+                    merged_cells.append({'x0': c_x0, 'x1': c_x1, 'text': c_text})
                 else:
-                    rows.append({'y': y0, 'cells': [(x0, line_text)]})
-
-            if not rows:
-                continue
-
-            # Group rows into chunks: table chunks vs text chunks
-            chunks = []
-            current_chunk = []
-            current_type = None
-
-            for r in rows:
-                cells = r['cells']
-                is_multi = len(cells) > 1
-                is_indented_single = len(cells) == 1 and cells[0][0] > 150
-
-                if is_multi or (is_indented_single and current_type == 'table'):
-                    r_type = 'table'
-                else:
-                    r_type = 'text'
-
-                if r_type != current_type:
-                    if current_chunk:
-                        chunks.append((current_type, current_chunk))
-                    current_chunk = [r]
-                    current_type = r_type
-                else:
-                    current_chunk.append(r)
-
-            if current_chunk:
-                chunks.append((current_type, current_chunk))
-
-            for c_type, c_rows in chunks:
-                if c_type == 'table':
-                    if any(len(r['cells']) > 1 for r in c_rows):
-                        table_lines = []
-                        prev_row_cells = None
-                        for r in c_rows:
-                            sorted_cells = sorted(r['cells'], key=lambda x: x[0])
-                            # If single cell indented (wrapped cell in column 2), append to prev row
-                            if len(sorted_cells) == 1 and sorted_cells[0][0] > 150 and table_lines and prev_row_cells and len(prev_row_cells) > 1:
-                                wrapped_text = self._clean_string(sorted_cells[0][1])
-                                prev_row_cells[-1] = f"{prev_row_cells[-1]} {wrapped_text}"
-                                table_lines[-1] = "| " + " | ".join(prev_row_cells) + " |"
-                            else:
-                                prev_row_cells = [self._clean_string(c[1]) for c in sorted_cells]
-                                table_lines.append("| " + " | ".join(prev_row_cells) + " |")
-                        page_blocks.append("\n".join(table_lines))
+                    prev_c = merged_cells[-1]
+                    # If gap is very small (< 16 pt), it's part of the same cell/column
+                    if (c_x0 - prev_c['x1']) < 16:
+                        prev_c['text'] = f"{prev_c['text']} {c_text}".strip()
+                        prev_c['x1'] = max(prev_c['x1'], c_x1)
                     else:
-                        c_type = 'text'
+                        merged_cells.append({'x0': c_x0, 'x1': c_x1, 'text': c_text})
+            processed_rows.append({'y': r['y'], 'cells': [(c['x0'], c['text']) for c in merged_cells]})
 
-                if c_type == 'text':
-                    current_group = []
+        # Group rows into chunks: table chunks vs text chunks
+        chunks = []
+        current_chunk = []
+        current_type = None
+
+        for r in processed_rows:
+            cells = r['cells']
+            is_multi = len(cells) > 1
+            is_indented_single = len(cells) == 1 and cells[0][0] > 150
+
+            if is_multi or (is_indented_single and current_type == 'table'):
+                r_type = 'table'
+            else:
+                r_type = 'text'
+
+            if r_type != current_type:
+                if current_chunk:
+                    chunks.append((current_type, current_chunk))
+                current_chunk = [r]
+                current_type = r_type
+            else:
+                current_chunk.append(r)
+
+        if current_chunk:
+            chunks.append((current_type, current_chunk))
+
+        page_blocks = []
+        for c_type, c_rows in chunks:
+            if c_type == 'table':
+                if any(len(r['cells']) > 1 for r in c_rows):
+                    table_lines = []
+                    prev_row_cells = None
                     for r in c_rows:
-                        for cell in sorted(r['cells'], key=lambda x: x[0]):
-                            clean_l = self._clean_string(cell[1])
-                            if self._is_subheading_line(clean_l):
+                        sorted_cells = sorted(r['cells'], key=lambda x: x[0])
+                        # If single cell indented (wrapped cell in column 2/3), append to prev row
+                        if len(sorted_cells) == 1 and sorted_cells[0][0] > 150 and table_lines and prev_row_cells and len(prev_row_cells) > 1:
+                            wrapped_text = self._clean_string(sorted_cells[0][1])
+                            prev_row_cells[-1] = f"{prev_row_cells[-1]} {wrapped_text}"
+                            table_lines[-1] = "| " + " | ".join(prev_row_cells) + " |"
+                        else:
+                            prev_row_cells = [self._clean_string(c[1]) for c in sorted_cells]
+                            table_lines.append("| " + " | ".join(prev_row_cells) + " |")
+                    # If page_blocks already has a table at the end, fuse them!
+                    if page_blocks and page_blocks[-1].startswith('|') and page_blocks[-1].endswith('|'):
+                        page_blocks[-1] = f"{page_blocks[-1]}\n" + "\n".join(table_lines)
+                    else:
+                        page_blocks.append("\n".join(table_lines))
+                else:
+                    c_type = 'text'
+
+            if c_type == 'text':
+                current_group = []
+                for r in c_rows:
+                    for cell in sorted(r['cells'], key=lambda x: x[0]):
+                        clean_l = self._clean_string(cell[1])
+                        # Check for run-in numbered headings (e.g. "4. Venusians Say Yes Even When the Score Is Uneven Men don't realize...")
+                        run_in_m = re.match(r'^(\d+\.\s+[A-Z][a-zA-Z\s]{4,60}?(?:\.|\b))\s+([A-Z][a-z].+)$', clean_l)
+                        if run_in_m:
+                            potential_head = run_in_m.group(1).rstrip('.')
+                            remainder_text = run_in_m.group(2)
+                            if self._is_subheading_line(potential_head):
                                 if current_group:
                                     page_blocks.append("\n".join(current_group))
                                     current_group = []
-                                # Fuse wrapped all-uppercase subheadings across adjacent lines
-                                is_curr_upper = (
-                                    len(re.sub(r'[^a-zA-Z]', '', clean_l)) >= 3 and
-                                    re.sub(r'[^a-zA-Z]', '', clean_l).isupper() and
-                                    not re.match(r'^\d+\.', clean_l)
-                                )
-                                prev_b = page_blocks[-1] if page_blocks else ""
-                                is_prev_upper = (
-                                    bool(prev_b) and
-                                    self._is_subheading_line(prev_b) and
-                                    len(re.sub(r'[^a-zA-Z]', '', prev_b)) >= 4 and
-                                    re.sub(r'[^a-zA-Z]', '', prev_b).isupper() and
-                                    not re.match(r'^\d+\.', prev_b) and
-                                    not prev_b.endswith(('.', '!', '?', ':', ';'))
-                                )
-                                if is_curr_upper and is_prev_upper:
-                                    if prev_b.endswith('-'):
-                                        page_blocks[-1] = f"{prev_b[:-1]}{clean_l}"
-                                    else:
-                                        page_blocks[-1] = f"{prev_b} {clean_l}"
+                                page_blocks.append(potential_head)
+                                clean_l = remainder_text
+
+                        if self._is_subheading_line(clean_l):
+                            if current_group:
+                                page_blocks.append("\n".join(current_group))
+                                current_group = []
+                            # Fuse wrapped all-uppercase subheadings across adjacent lines
+                            is_curr_upper = (
+                                len(re.sub(r'[^a-zA-Z]', '', clean_l)) >= 3 and
+                                re.sub(r'[^a-zA-Z]', '', clean_l).isupper() and
+                                not re.match(r'^\d+\.', clean_l)
+                            )
+                            prev_b = page_blocks[-1] if page_blocks else ""
+                            is_prev_upper = (
+                                bool(prev_b) and
+                                self._is_subheading_line(prev_b) and
+                                len(re.sub(r'[^a-zA-Z]', '', prev_b)) >= 4 and
+                                re.sub(r'[^a-zA-Z]', '', prev_b).isupper() and
+                                not re.match(r'^\d+\.', prev_b) and
+                                not prev_b.endswith(('.', '!', '?', ':', ';'))
+                            )
+                            # Also fuse wrapped title-case subheadings across adjacent lines
+                            is_curr_title = not is_curr_upper and not clean_l.endswith(('.', '!', '?', ':', ';'))
+                            is_prev_title = (
+                                bool(prev_b) and
+                                self._is_subheading_line(prev_b) and
+                                not prev_b.replace(' ', '').isupper() and
+                                not prev_b.endswith(('.', '!', '?', ':', ';')) and
+                                not re.match(r'^\d+\.', prev_b)
+                            )
+                            if is_curr_upper and is_prev_upper:
+                                if prev_b.endswith('-'):
+                                    page_blocks[-1] = f"{prev_b[:-1]}{clean_l}"
                                 else:
-                                    page_blocks.append(clean_l)
+                                    page_blocks[-1] = f"{prev_b} {clean_l}"
+                            elif is_curr_title and is_prev_title and (len(prev_b) + len(clean_l) < 110):
+                                if prev_b.endswith('-'):
+                                    page_blocks[-1] = f"{prev_b[:-1]}{clean_l}"
+                                else:
+                                    page_blocks[-1] = f"{prev_b} {clean_l}"
                             else:
-                                current_group.append(clean_l)
-                    if current_group:
-                        page_blocks.append("\n".join(current_group))
+                                page_blocks.append(clean_l)
+                        else:
+                            current_group.append(clean_l)
+                if current_group:
+                    page_blocks.append("\n".join(current_group))
 
         if not page_blocks:
             return page.get_text("text")
@@ -619,7 +703,21 @@ class PDFService:
                 not p_clean.endswith(('.', '!', '?', ':', ';'))
             )
 
-            if is_prev_all_upper and is_curr_all_upper:
+            # Also fuse wrapped title-case subheadings across adjacent lines
+            is_prev_title = (
+                is_prev_subheading and
+                not prev.replace(' ', '').isupper() and
+                not re.match(r'^\d+\.', prev) and
+                not ends_with_terminal
+            )
+            is_curr_title = (
+                is_curr_subheading and
+                not p_clean.replace(' ', '').isupper() and
+                not re.match(r'^\d+\.', p_clean) and
+                not p_clean.endswith(('.', '!', '?', ':', ';'))
+            )
+
+            if (is_prev_all_upper and is_curr_all_upper) or (is_prev_title and is_curr_title and len(prev) + len(p_clean) < 110):
                 if hyphen_match:
                     fused[-1] = f"{prev[:-1]}{p_clean}"
                 else:
