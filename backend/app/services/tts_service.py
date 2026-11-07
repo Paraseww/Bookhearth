@@ -204,12 +204,16 @@ class TTSService:
         # Transform bracketed visual captions to spoken text
         t = re.sub(r'\[(Figure|Illustration|Photo|Chart|Diagram|Table)\s*([^\]]+)\]', r'\1: \2.', t)
 
+        # Split inlined list items that were flattened: e.g. "Sentence. 2. Next item"
+        t = re.sub(r'([.?!]["\'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+[A-Z])', r'\1\n\n', t)
+
         # Standardize newlines
         t = t.replace('\r\n', '\n').replace('\r', '\n')
 
         # Split into potential paragraphs by double newlines or blank lines
         raw_paras = re.split(r'\n\s*\n+', t)
         cleaned_paras = []
+        LIST_RE = re.compile(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+')
 
         for p in raw_paras:
             lines = [l.strip() for l in p.split('\n') if l.strip()]
@@ -242,11 +246,22 @@ class TTSService:
             if not lines:
                 continue
 
-            # Join lines within the paragraph with a single space (unwrapping visual wraps)
-            joined = ' '.join(lines)
-            joined = re.sub(r'[ \t]+', ' ', joined).strip()
-            if joined:
-                cleaned_paras.append(joined)
+            # Un-wrap lines within normal paragraph, but preserve list boundaries so numbered items never merge
+            curr_lines = []
+            for line in lines:
+                if LIST_RE.match(line) and curr_lines:
+                    joined = ' '.join(curr_lines).strip()
+                    joined = re.sub(r'[ \t]+', ' ', joined)
+                    if joined:
+                        cleaned_paras.append(joined)
+                    curr_lines = [line]
+                else:
+                    curr_lines.append(line)
+            if curr_lines:
+                joined = ' '.join(curr_lines).strip()
+                joined = re.sub(r'[ \t]+', ' ', joined)
+                if joined:
+                    cleaned_paras.append(joined)
 
         fused_paras = self._fuse_page_break_paragraphs(cleaned_paras)
         return '\n\n'.join(fused_paras)
@@ -277,7 +292,11 @@ class TTSService:
 
             is_prev_caption = prev.startswith('[') and prev.endswith(']')
             is_curr_caption = p_clean.startswith('[') and p_clean.endswith(']')
-            is_curr_list = bool(re.match(r'^(?:\d+\.|\*|-|•)\s+', p_clean))
+            is_prev_list = bool(re.match(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+', prev))
+            is_curr_list = bool(re.match(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+', p_clean))
+            if is_prev_list or is_curr_list:
+                fused.append(p_clean)
+                continue
             is_prev_subheading = cls._is_subheading_line(prev)
             is_curr_subheading = cls._is_subheading_line(p_clean)
 

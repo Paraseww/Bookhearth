@@ -94,6 +94,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   // Separate any squished markdown table rows that were flattened into single lines with "| |"
   preprocessedContent = preprocessedContent.replace(/\|\s*\|\s*/g, '|\n| ');
 
+  // Split inlined list items that were flattened: e.g. "Sentence. 2. Next item"
+  preprocessedContent = preprocessedContent.replace(/([.?!]["'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+[A-Z])/g, '$1\n\n');
+
   // Legacy unpacking for Chapter 8 love needs table if loaded from pre-re-upload cached session
   if (
     preprocessedContent.includes('Women Need To Receive') &&
@@ -330,7 +333,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       continue;
     }
 
-    const isCurrList = /^(?:\d+\.|\*|-|•)\s+/.test(para);
+    const isPrevList = /^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+/.test(prev);
+    const isCurrList = /^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+/.test(para);
+    if (isPrevList || isCurrList) {
+      fusedParagraphs.push(para);
+      continue;
+    }
     const isPrevCaption = prev.startsWith('[') && prev.endsWith(']');
     const isCurrCaption = para.startsWith('[') && para.endsWith(']');
     const isPrevSub = isSubheading(prev);
@@ -641,6 +649,26 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             chapter.images &&
             chapter.images.length > 0 &&
             idx === Math.min(1, fusedParagraphs.length - 1);
+
+          // Dedicated clean list item block (e.g. "1. Caring", "• Don't nag me", "2. Don't try to help...")
+          const listMatch = para.trim().match(/^(\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+([\s\S]+)$/);
+          if (listMatch) {
+            const marker = listMatch[1];
+            const content = listMatch[2];
+            return (
+              <div key={idx} className="flex items-baseline gap-3 sm:gap-4 my-2 sm:my-2.5 pl-1 sm:pl-3">
+                <span className={`font-mono text-sm sm:text-base font-bold select-none flex-shrink-0 ${accentColor}`}>
+                  {marker}
+                </span>
+                <p
+                  style={{ lineHeight: settings.lineHeight }}
+                  className="text-base sm:text-lg leading-relaxed flex-1 text-left [text-wrap:pretty]"
+                >
+                  {content}
+                </p>
+              </div>
+            );
+          }
 
           // Opening body paragraph classic editorial drop-cap accent
           const isDropCapPara = idx === firstProseIndex;

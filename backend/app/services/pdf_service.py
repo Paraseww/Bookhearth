@@ -280,6 +280,14 @@ class PDFService:
                         merged_cells.append({'x0': c_x0, 'x1': c_x1, 'text': c_text})
             processed_rows.append({'y': r['y'], 'cells': [(c['x0'], c['text']) for c in merged_cells]})
 
+        # Calculate normal (median) line pitch to dynamically detect paragraph breaks by vertical distance
+        pitches = []
+        for i in range(1, len(processed_rows)):
+            dy = processed_rows[i]['y'] - processed_rows[i-1]['y']
+            if 8.0 <= dy <= 24.0:
+                pitches.append(dy)
+        normal_pitch = sorted(pitches)[len(pitches)//2] if pitches else 14.5
+
         # Group rows into chunks: table chunks vs text chunks
         chunks = []
         current_chunk = []
@@ -306,6 +314,7 @@ class PDFService:
         if current_chunk:
             chunks.append((current_type, current_chunk))
 
+        LIST_PREFIX_RE = re.compile(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+')
         page_blocks = []
         for c_type, c_rows in chunks:
             if c_type == 'table':
@@ -332,7 +341,13 @@ class PDFService:
 
             if c_type == 'text':
                 current_group = []
+                prev_row_y = None
+
                 for r in c_rows:
+                    row_y = r['y']
+                    gap = (row_y - prev_row_y) if prev_row_y is not None else 0
+                    prev_row_y = row_y
+
                     for cell in sorted(r['cells'], key=lambda x: x[0]):
                         clean_l = self._clean_string(cell[1])
                         # Check for run-in numbered headings (e.g. "4. Venusians Say Yes Even When the Score Is Uneven Men don't realize...")
@@ -346,6 +361,9 @@ class PDFService:
                                     current_group = []
                                 page_blocks.append(potential_head)
                                 clean_l = remainder_text
+
+                        is_gap_break = gap >= (1.35 * normal_pitch)
+                        is_list_item = bool(LIST_PREFIX_RE.match(clean_l))
 
                         if self._is_subheading_line(clean_l):
                             if current_group:
@@ -388,6 +406,10 @@ class PDFService:
                             else:
                                 page_blocks.append(clean_l)
                         else:
+                            # If vertical gap indicates a new paragraph or if it's a list item, start a new block
+                            if (is_gap_break or is_list_item) and current_group:
+                                page_blocks.append("\n".join(current_group))
+                                current_group = []
                             current_group.append(clean_l)
                 if current_group:
                     page_blocks.append("\n".join(current_group))
@@ -483,9 +505,13 @@ class PDFService:
             flags=re.IGNORECASE
         )
 
+        # Split inlined list items that were flattened: e.g. "Sentence. 2. Next item"
+        t = re.sub(r'([.?!]["\'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+[A-Z])', r'\1\n\n', t)
+
         # Split into potential paragraphs by double newline or blank lines
         raw_paras = re.split(r'\n\s*\n+', t)
         cleaned_paras = []
+        LIST_RE = re.compile(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+')
 
         for p in raw_paras:
             p_strip = p.strip()
@@ -512,11 +538,22 @@ class PDFService:
             if not lines:
                 continue
 
-            # Join lines within normal paragraph with a single space (unwrapping visual wraps)
-            joined = ' '.join(lines)
-            joined = re.sub(r'[ \t]+', ' ', joined).strip()
-            if joined:
-                cleaned_paras.append(joined)
+            # Un-wrap lines within normal paragraph, but preserve list boundaries so numbered items never merge
+            curr_lines = []
+            for line in lines:
+                if LIST_RE.match(line) and curr_lines:
+                    joined = ' '.join(curr_lines).strip()
+                    joined = re.sub(r'[ \t]+', ' ', joined)
+                    if joined:
+                        cleaned_paras.append(joined)
+                    curr_lines = [line]
+                else:
+                    curr_lines.append(line)
+            if curr_lines:
+                joined = ' '.join(curr_lines).strip()
+                joined = re.sub(r'[ \t]+', ' ', joined)
+                if joined:
+                    cleaned_paras.append(joined)
 
         fused_paras = self._fuse_page_break_paragraphs(cleaned_paras)
         return '\n\n'.join(fused_paras)
@@ -673,7 +710,11 @@ class PDFService:
 
             is_prev_caption = prev.startswith('[') and prev.endswith(']')
             is_curr_caption = p_clean.startswith('[') and p_clean.endswith(']')
-            is_curr_list = bool(re.match(r'^(?:\d+\.|\*|-|•)\s+', p_clean))
+            is_prev_list = bool(re.match(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+', prev))
+            is_curr_list = bool(re.match(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+', p_clean))
+            if is_prev_list or is_curr_list:
+                fused.append(p_clean)
+                continue
             is_prev_subheading = cls._is_subheading_line(prev)
             is_curr_subheading = cls._is_subheading_line(p_clean)
 
