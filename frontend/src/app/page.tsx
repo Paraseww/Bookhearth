@@ -25,6 +25,7 @@ import {
   cinematicSynthesize,
   getSummary,
   cleanScript,
+  enhanceChapterLayout,
 } from '@/lib/api';
 
 const DEFAULT_SETTINGS: ReaderDisplaySettings = {
@@ -71,6 +72,8 @@ export default function Home() {
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
   const [isLoadingScriptDoctor, setIsLoadingScriptDoctor] = useState(false);
   const [useCleanScript, setUseCleanScript] = useState(false);
+  const [useEnhancedLayout, setUseEnhancedLayout] = useState(false);
+  const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
 
   // Initialize display settings from localStorage & fetch models/voices
   useEffect(() => {
@@ -145,6 +148,7 @@ export default function Home() {
     setAudioUrl(null);
     setIsPlaying(false);
     setChapterSummary(null);
+    setUseEnhancedLayout(Boolean(chapter.enhanced_layout_text));
   };
 
   const getBookId = () => {
@@ -243,6 +247,29 @@ export default function Home() {
     }
   };
 
+  const handleEnhanceLayout = async () => {
+    const bId = getBookId();
+    if (!bId || !activeChapter) return;
+
+    setIsEnhancingLayout(true);
+    try {
+      const res = await enhanceChapterLayout(bId, activeChapter.id);
+      const updatedChapter = {
+        ...activeChapter,
+        enhanced_layout_text: res.enhanced_layout_text,
+      };
+      setActiveChapter(updatedChapter);
+      setChapters((prev) =>
+        prev.map((c) => (c.id === updatedChapter.id ? updatedChapter : c))
+      );
+      setUseEnhancedLayout(true);
+    } catch (err: any) {
+      alert(err.message || 'Failed to enhance chapter layout');
+    } finally {
+      setIsEnhancingLayout(false);
+    }
+  };
+
   // Dynamic Theme Styling
   const themeClass =
     displaySettings.theme === 'dark'
@@ -289,6 +316,10 @@ export default function Home() {
             settings={displaySettings}
             useCleanScript={useCleanScript}
             onToggleScriptMode={() => setUseCleanScript(!useCleanScript)}
+            useEnhancedLayout={useEnhancedLayout}
+            onToggleEnhancedLayout={() => setUseEnhancedLayout(!useEnhancedLayout)}
+            onEnhanceLayout={handleEnhanceLayout}
+            isEnhancingLayout={isEnhancingLayout}
           />
 
           {/* Floating Immersion Audio Ribbon */}

@@ -150,6 +150,20 @@ export async function setApiKey(provider: string, apiKey: string): Promise<any> 
   return res.json();
 }
 
+export async function enhanceChapterLayout(
+  bookId: string,
+  chapterId: string
+): Promise<{ chapter_id: string; enhanced_layout_text: string; cached: boolean; engine: string }> {
+  const res = await fetch(`${API_BASE}/api/books/${bookId}/chapters/${chapterId}/enhance-layout`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to enhance chapter layout' }));
+    throw new Error(err.detail || 'Failed to enhance chapter layout');
+  }
+  return res.json();
+}
+
 export function getAudioStreamUrl(filename: string): string {
   if (filename.startsWith('http://') || filename.startsWith('https://') || filename.startsWith('/api/')) {
     return filename;

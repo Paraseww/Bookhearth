@@ -15,12 +15,14 @@ from app.models import (
     ApiKeyRequest, ProviderChangeRequest,
     VoiceInfo, VoicesResponse, SynthesizeRequest, SynthesizeResponse,
     CharacterVoiceAssignment, CastMembersResponse,
-    CinematicSynthesizeRequest, CinematicSynthesizeResponse
+    CinematicSynthesizeRequest, CinematicSynthesizeResponse,
+    EnhancedLayoutResponse
 )
 from app.services.pdf_service import PDFService
 from app.services.llm_service import UniversalAIGateway, LLMService
 from app.services.tts_service import TTSService, DEFAULT_VOICE, SUPPORTED_VOICES
 from app.services.cinematic_service import CinematicService
+from app.services.docling_service import DoclingService
 
 app = FastAPI(
     title="Intelligent PDF-to-Audiobook API",
@@ -56,6 +58,7 @@ pdf_service = PDFService(storage_dir=STORAGE_DIR)
 llm_service = UniversalAIGateway()
 tts_service = TTSService(audio_dir=AUDIO_DIR)
 cinematic_service = CinematicService(tts_service=tts_service)
+docling_service = DoclingService(storage_dir=STORAGE_DIR)
 
 
 def stream_file_range(filepath: str, start: int, end: int, chunk_size: int = 64 * 1024):
@@ -1410,6 +1413,53 @@ async def cast_dialogue(book_id: str, chapter_id: str):
     # Cache cast result in book entry for instant reuse by cinematic synthesizer
     books_db[book_id].setdefault("cast_cache", {})[chapter_id] = result
     return CastingResponse(**result)
+
+
+@app.post("/api/books/{book_id}/chapters/{chapter_id}/enhance-layout", response_model=EnhancedLayoutResponse)
+async def enhance_chapter_layout(book_id: str, chapter_id: str):
+    """Pillar 5: AI Layout Engine (Docling) - Parses active chapter on demand into structured markdown."""
+    if book_id not in books_db:
+        # Check if we can rehydrate book from storage uploads
+        for fname in os.listdir(UPLOAD_DIR):
+            if fname.lower().endswith(".pdf"):
+                fpath = os.path.join(UPLOAD_DIR, fname)
+                try:
+                    b_meta, b_chs = pdf_service.extract_book(fpath, fname)
+                    books_db[b_meta.book_id] = {
+                        "metadata": b_meta,
+                        "chapters": {ch.id: ch for ch in b_chs},
+                        "file_path": fpath
+                    }
+                    if b_meta.book_id == book_id:
+                        break
+                except Exception:
+                    pass
+
+    if book_id not in books_db:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    book_entry = books_db[book_id]
+    chapters = book_entry["chapters"]
+    if chapter_id not in chapters:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+
+    chapter = chapters[chapter_id]
+    pdf_path = book_entry.get("file_path")
+    if not pdf_path or not os.path.exists(pdf_path):
+        raise HTTPException(status_code=404, detail="Source PDF file not found")
+
+    try:
+        res = docling_service.enhance_chapter(
+            book_id=book_id,
+            chapter_id=chapter_id,
+            pdf_path=pdf_path,
+            start_page=chapter.start_page,
+            end_page=chapter.end_page
+        )
+        chapter.enhanced_layout_text = res["enhanced_layout_text"]
+        return EnhancedLayoutResponse(**res)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to enhance layout: {str(e)}")
 
 
 @app.get("/api/books/{book_id}")

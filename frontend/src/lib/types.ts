@@ -27,6 +27,7 @@ export interface Chapter {
   text?: string;
   clean_script?: string;
   cleaned_text?: string;
+  enhanced_layout_text?: string;
   images?: string[];
   is_front_matter?: boolean;
 }

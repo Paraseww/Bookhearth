@@ -12,6 +12,7 @@ class Chapter(BaseModel):
     preview_text: str
     text: Optional[str] = None
     clean_script: Optional[str] = None
+    enhanced_layout_text: Optional[str] = None
     chapter_number: Optional[int] = None
     images: Optional[List[str]] = Field(default_factory=list)
 
@@ -51,6 +52,12 @@ class CleanScriptResponse(BaseModel):
     model: Optional[str] = None
     message: Optional[str] = None
     error: Optional[str] = None
+
+class EnhancedLayoutResponse(BaseModel):
+    chapter_id: str
+    enhanced_layout_text: str
+    cached: bool = False
+    engine: str = "Docling Layout Engine"
 
 class ChapterSummaryResponse(BaseModel):
     quick_summary: str
