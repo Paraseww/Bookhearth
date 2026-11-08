@@ -72,7 +72,6 @@ export default function Home() {
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
   const [isLoadingScriptDoctor, setIsLoadingScriptDoctor] = useState(false);
   const [useCleanScript, setUseCleanScript] = useState(false);
-  const [useEnhancedLayout, setUseEnhancedLayout] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
 
   // Initialize display settings from localStorage & fetch models/voices
@@ -148,7 +147,6 @@ export default function Home() {
     setAudioUrl(null);
     setIsPlaying(false);
     setChapterSummary(null);
-    setUseEnhancedLayout(Boolean(chapter.enhanced_layout_text));
   };
 
   const getBookId = () => {
@@ -247,36 +245,51 @@ export default function Home() {
     }
   };
 
-  const handleEnhanceLayout = async () => {
+  // Automatically extract structured Docling AI layout on demand whenever a chapter is viewed
+  useEffect(() => {
     const bId = getBookId();
     if (!bId || !activeChapter) return;
+    // If the active chapter already has the Docling AI layout, nothing more to do
+    if (activeChapter.enhanced_layout_text) return;
 
+    let isMounted = true;
     setIsEnhancingLayout(true);
-    try {
-      const res = await enhanceChapterLayout(bId, activeChapter.id);
-      const updatedChapter = {
-        ...activeChapter,
-        enhanced_layout_text: res.enhanced_layout_text,
-      };
-      setActiveChapter(updatedChapter);
-      setChapters((prev) =>
-        prev.map((c) => (c.id === updatedChapter.id ? updatedChapter : c))
-      );
-      setUseEnhancedLayout(true);
-    } catch (err: any) {
-      alert(err.message || 'Failed to enhance chapter layout');
-    } finally {
-      setIsEnhancingLayout(false);
-    }
-  };
+
+    enhanceChapterLayout(bId, activeChapter.id)
+      .then((res) => {
+        if (!isMounted) return;
+        const updatedChapter = {
+          ...activeChapter,
+          enhanced_layout_text: res.enhanced_layout_text,
+        };
+        setActiveChapter((prev) =>
+          prev && prev.id === updatedChapter.id ? updatedChapter : prev
+        );
+        setChapters((prev) =>
+          prev.map((c) => (c.id === updatedChapter.id ? updatedChapter : c))
+        );
+      })
+      .catch((err) => {
+        console.warn('Docling auto-layout background extraction error:', err);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsEnhancingLayout(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeChapter?.id, activeBook?.id]);
 
   // Dynamic Theme Styling
   const themeClass =
     displaySettings.theme === 'dark'
       ? 'bg-[#121316] text-[#DDD7CE]'
       : displaySettings.theme === 'sepia'
-      ? 'bg-[#F4ECD8] text-[#3D3222]'
-      : 'bg-[#FBF8F1] text-[#2C2621]';
+        ? 'bg-[#F4ECD8] text-[#3D3222]'
+        : 'bg-[#FBF8F1] text-[#2C2621]';
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-200 ${themeClass}`}>
@@ -316,9 +329,6 @@ export default function Home() {
             settings={displaySettings}
             useCleanScript={useCleanScript}
             onToggleScriptMode={() => setUseCleanScript(!useCleanScript)}
-            useEnhancedLayout={useEnhancedLayout}
-            onToggleEnhancedLayout={() => setUseEnhancedLayout(!useEnhancedLayout)}
-            onEnhanceLayout={handleEnhanceLayout}
             isEnhancingLayout={isEnhancingLayout}
           />
 

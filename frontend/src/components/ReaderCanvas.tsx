@@ -3,16 +3,13 @@
 import React from 'react';
 import { Chapter } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
-import { Sparkles, Clock, BookOpen, Image as ImageIcon, Wand2, Layers, Loader2 } from 'lucide-react';
+import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2 } from 'lucide-react';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
   onToggleScriptMode: () => void;
-  useEnhancedLayout?: boolean;
-  onToggleEnhancedLayout?: () => void;
-  onEnhanceLayout?: () => void;
   isEnhancingLayout?: boolean;
 }
 
@@ -21,9 +18,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   settings,
   useCleanScript,
   onToggleScriptMode,
-  useEnhancedLayout = false,
-  onToggleEnhancedLayout,
-  onEnhanceLayout,
   isEnhancingLayout = false,
 }) => {
   if (!chapter) {
@@ -88,7 +82,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const rawContent =
     useCleanScript && chapter.clean_script
       ? chapter.clean_script
-      : useEnhancedLayout && chapter.enhanced_layout_text
+      : chapter.enhanced_layout_text
       ? chapter.enhanced_layout_text
       : chapter.text || chapter.preview_text || '';
 
@@ -107,76 +101,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   // Split inlined list items that were flattened: e.g. "Sentence. 2. Next item"
   preprocessedContent = preprocessedContent.replace(/([.?!]["'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+[A-Z])/g, '$1\n\n');
 
-  // Legacy unpacking for Chapter 8 love needs table if loaded from pre-re-upload cached session
-  if (
-    preprocessedContent.includes('Women Need To Receive') &&
-    preprocessedContent.includes('Men Need To Receive')
-  ) {
-    // Un-fuse headings and restructure into clean markdown table
-    preprocessedContent = preprocessedContent.replace(
-      /(The Primary Love Needs of Women and Men)\s*(Here are the different kinds of love listed side by side:?)/gi,
-      '$1\n\n$2'
-    );
-    preprocessedContent = preprocessedContent.replace(
-      /\|?\s*Women Need To Receive\s*\|?\s*Men Need To Receive\s*\|?[\s\S]*?6\.\s*Encouragement\s*\|?/gi,
-      '| Women Need To Receive | Men Need To Receive |\n| 1. Caring | 1. Trust |\n| 2. Understanding | 2. Acceptance |\n| 3. Respect | 3. Appreciation |\n| 4. Devotion | 4. Admiration |\n| 5. Validation | 5. Approval |\n| 6. Reassurance | 6. Encouragement |'
-    );
-    preprocessedContent = preprocessedContent.replace(
-      /Understanding Your Primary Needs\s+(Certainly every man)/gi,
-      '\n\nUnderstanding Your Primary Needs\n\n$1'
-    );
-  }
 
-  // Context-aware replacement for the two mistake headings in Chapter 8 / Page 86
-  preprocessedContent = preprocessedContent
-    .replace(
-      /(communication mistakes women make in relation to a man's primary love needs\.?\s*)(?:[^\n\d]{1,150}\s+)(1\.\s+She tries to improve)/gi,
-      "$1\n\n## Mistakes Women Commonly Make When He Doesn't Feel Loved\n\n$2"
-    )
-    .replace(
-      /(communication mistakes men make in relation to a woman's primary emotional needs\.?\s*)(?:[^\n\d]{1,150}\s+)(1\.\s+He doesn)/gi,
-      "$1\n\n## Mistakes Men Make When She Doesn't Feel Loved\n\n$2"
-    );
 
-  // Decode corrupted PDF font shifted headings (e.g. Mistakes Women / Men Make)
-  preprocessedContent = preprocessedContent
-    .replace(
-      /[\ufffd\x0f\x92\x9c\x9d\x8a\x94\x8e\u0231\s]+[\ufffd\x19\x98\x96\x8a\x97\u0231\s]+[\ufffd\x05\x98\x96\x96\x98\x97\x95¢\u0231\s]+[\ufffd\x0f\x8a\x94\x8e\u0231\s]+[\ufffd\x19\x91\x8e\x97\u0231\s]+[\n\ufffd\x8e\u0231\s]+[\ufffd\x06\x98\x8e\x9c\x97\u0202\x9d\u0231\s]+[\ufffd\x08\x8e\x8e\x95\u0231\s]+[\ufffd\x0e\x98\x9f\x8e\x8d\u0231\s]*/g,
-      "\n\n## Mistakes Women Commonly Make When He Doesn't Feel Loved\n\n"
-    )
-    .replace(
-      /[\ufffd\x0f\x92\x9c\x9d\x8a\x94\x8e\u0231\s]+[\ufffd\x0f\x8e\x97\u0231\s]+[\ufffd\x0f\x8a\x94\x8e\u0231\s]+[\ufffd\x19\x91\x8e\x97\u0231\s]+[\ufffd\x15\x91\x8e\u0231\s]+[\ufffd\x06\x98\x8e\x9c\x97\u0202\x9d\u0231\s]+[\ufffd\x08\x8e\x8e\x95\u0231\s]+[\ufffd\x0e\x98\x9f\x8e\x8d\u0231\s]*/g,
-      "\n\n## Mistakes Men Make When She Doesn't Feel Loved\n\n"
-    )
-    .replace(
-      /[’\ufffd\x0f][œ\x92][ \x9c][Š\x9d][”\x8a][Ž\x94][œ\x8e][ \x9c][\s\S]*?[\ufffd\x0e][˜\x98][Ÿ\x9f][œ\x8e][\x8d]?/g,
-      "\n\n## Mistakes Men Make When She Doesn't Feel Loved\n\n"
-    );
 
-  // Unpack Table 1: Mistakes Women Commonly Make
-  if (
-    preprocessedContent.includes('tries to improve') &&
-    preprocessedContent.includes('trust him anymore') &&
-    !preprocessedContent.includes('| Mistakes Women Commonly Make |')
-  ) {
-    preprocessedContent = preprocessedContent.replace(
-      /(?:##\s*Mistakes Women Commonly Make[^\n]*\n+)?(?:1\.\s+She tries to improve[\s\S]*?6\.\s+He feels unloved because she does not encourage him to do things on his own\.?)/i,
-      `## Mistakes Women Commonly Make When He Doesn't Feel Loved\n\n| Mistakes Women Commonly Make | Why He Feels Unloved |\n| 1. She tries to improve his behavior or help him by offering unsolicited advice. | 1. He feels unloved because she doesn't trust him anymore. |\n| 2. She tries to change or control his behavior by sharing her upset or negative feelings. (It is OK to share feelings but not when they attempt to manipulate or punish.) | 2. He feels unloved because she doesn't accept him as he is. |\n| 3. She doesn't acknowledge what he does for her but complains about what he has not done. | 3. He feels taken for granted and unloved because she doesn't appreciate what he does. |\n| 4. She corrects his behavior and tells him what to do, as if he were a child. | 4. He feels unloved because he does not feel admired. |\n| 5. She expresses her upset feelings indirectly with rhetorical questions like "How could you do that?" | 5. He feels unloved because he feels she has taken away her approval of him. He no longer feels like the good guy. |\n| 6. When he makes decisions or takes initiatives she corrects or criticizes him. | 6. He feels unloved because she does not encourage him to do things on his own. |`
-    );
-  }
-
-  // Unpack Table 2: Mistakes Men Make
-  if (
-    (preprocessedContent.includes("doesn't listen") ||
-      preprocessedContent.includes("doesn'ʹt listen") ||
-      preprocessedContent.includes('list of communication mistakes men make')) &&
-    !preprocessedContent.includes('| Mistakes Men Make |')
-  ) {
-    preprocessedContent = preprocessedContent.replace(
-      /(?:##\s*Mistakes Men Make[^\n]*\n+)?(?:1\.\s+He doesn[\S\s]*?t listen[\s\S]*?6\.\s+She feels insecure because she doesn[\S\s]*?t get the reassurance she[^\n]*)/i,
-      `## Mistakes Men Make When She Doesn't Feel Loved\n\n| Mistakes Men Make | Why She Feels Unloved |\n| 1. He doesn't listen, gets easily distracted, doesn't ask interested or concerned questions. | 1. She feels unloved because he is not attentive or showing that he cares. |\n| 2. He takes her feelings literally and corrects her. He thinks she is asking for solutions so he gives advice. | 2. She feels unloved because he doesn't understand her. |\n| 3. He listens but then gets angry and blames her for upsetting him or for bringing him down. | 3. She feels unloved because he doesn't respect her feelings. |\n| 4. He minimizes the importance of her feelings and needs. He makes children or work more important. | 4. She feels unloved because he is not devoted to her and doesn't honor her as special. |\n| 5. When she is upset, he explains why he is right and why she should not be upset. | 5. She feels unloved because he doesn't validate her feelings but instead makes her feel wrong and unsupported. |\n| 6. After listening he says nothing or just walks away. | 6. She feels insecure because she doesn't get the reassurance she needs. |`
-    );
-  }
 
   // Clean any remaining unmapped control codes or mojibake glyphs
   preprocessedContent = preprocessedContent.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]/g, '');
@@ -574,44 +501,15 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </>
           )}
 
-          {/* Docling AI Layout Toggle & On-Demand Trigger */}
-          <span className="opacity-30 select-none">|</span>
-          {chapter.enhanced_layout_text ? (
-            <button
-              onClick={onToggleEnhancedLayout}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium transition ${
-                useEnhancedLayout
-                  ? 'bg-emerald-500/15 text-emerald-500 font-semibold border border-emerald-500/30'
-                  : 'opacity-70 hover:opacity-100 hover:text-emerald-500'
-              }`}
-              title="Toggle between fast geometric extraction and Docling AI structured layout"
-            >
-              <Layers className="w-3 h-3 text-emerald-500" />
-              <span>{useEnhancedLayout ? 'Docling AI Layout Active' : 'Docling Layout Available'}</span>
-            </button>
-          ) : (
-            <button
-              onClick={onEnhanceLayout}
-              disabled={isEnhancingLayout}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium transition ${
-                isEnhancingLayout
-                  ? 'bg-indigo-500/20 text-indigo-400 animate-pulse cursor-wait'
-                  : 'bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 hover:text-indigo-300 border border-indigo-500/20'
-              }`}
-              title="Run Docling AI layout model on this active chapter (~2s)"
-            >
-              {isEnhancingLayout ? (
-                <>
-                  <Loader2 className="w-3 h-3 text-indigo-400 animate-spin" />
-                  <span>Enhancing Layout...</span>
-                </>
-              ) : (
-                <>
-                  <Wand2 className="w-3 h-3 text-indigo-400" />
-                  <span>Enhance Layout (Docling AI)</span>
-                </>
-              )}
-            </button>
+          {/* Automatic Docling AI Layout Status */}
+          {isEnhancingLayout && (
+            <>
+              <span className="opacity-30 select-none">|</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 animate-pulse">
+                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                <span>Structuring with AI...</span>
+              </span>
+            </>
           )}
         </div>
       </header>

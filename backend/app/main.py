@@ -1466,9 +1466,15 @@ async def enhance_chapter_layout(book_id: str, chapter_id: str):
 async def get_book(book_id: str):
     if book_id not in books_db:
         raise HTTPException(status_code=404, detail="Book not found")
+    chapters_list = list(books_db[book_id]["chapters"].values())
+    for ch in chapters_list:
+        if not ch.enhanced_layout_text:
+            cached = docling_service.get_cached_markdown(book_id, ch.id)
+            if cached:
+                ch.enhanced_layout_text = cached
     return {
         "book": books_db[book_id]["metadata"],
-        "chapters": list(books_db[book_id]["chapters"].values())
+        "chapters": chapters_list
     }
 
 
