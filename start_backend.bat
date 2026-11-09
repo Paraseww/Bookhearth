@@ -2,7 +2,7 @@
 cd /d "%~dp0"
 echo ========================================================
 echo   Starting Echo Audiobook Platform (Unified Server)
-echo   Open in browser:   http://localhost:8000
-echo   API Documentation: http://localhost:8000/docs
+echo   Open in browser:   http://localhost:8080
+echo   API Documentation: http://localhost:8080/docs
 echo ========================================================
-.\backend\.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --reload --port 8000
+.\backend\.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --reload --port 8080

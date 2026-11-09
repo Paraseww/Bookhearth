@@ -1,7 +1,20 @@
 import os
+import sys
 import shutil
 import re
 from typing import Dict, Any, List, Optional
+
+# Ensure Windows C++ runtime DLLs in docling_parse are discoverable
+if sys.platform == "win32":
+    for p in sys.path:
+        dp = os.path.join(p, "docling_parse")
+        if os.path.isdir(dp):
+            try:
+                os.add_dll_directory(dp)
+            except Exception:
+                pass
+            os.environ["PATH"] = dp + os.pathsep + os.environ.get("PATH", "")
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, Response
@@ -59,6 +72,29 @@ llm_service = UniversalAIGateway()
 tts_service = TTSService(audio_dir=AUDIO_DIR)
 cinematic_service = CinematicService(tts_service=tts_service)
 docling_service = DoclingService(storage_dir=STORAGE_DIR)
+
+
+def get_or_rehydrate_book(book_id: str) -> Optional[Dict[str, Any]]:
+    """Retrieves book from memory or automatically rehydrates it from storage uploads."""
+    if book_id in books_db:
+        return books_db[book_id]
+    if os.path.exists(UPLOAD_DIR):
+        for fname in os.listdir(UPLOAD_DIR):
+            if fname.lower().endswith(".pdf"):
+                fpath = os.path.join(UPLOAD_DIR, fname)
+                try:
+                    b_meta, b_chs = pdf_service.extract_book(fpath, fname)
+                    entry = {
+                        "metadata": b_meta,
+                        "chapters": {ch.id: ch for ch in b_chs},
+                        "file_path": fpath
+                    }
+                    books_db[b_meta.book_id] = entry
+                    if b_meta.book_id == book_id:
+                        return entry
+                except Exception as e:
+                    logger.debug(f"Rehydration skip for {fname}: {e}")
+    return None
 
 
 def stream_file_range(filepath: str, start: int, end: int, chunk_size: int = 64 * 1024):
@@ -1318,6 +1354,13 @@ async def upload_pdf(file: UploadFile = File(...)):
             "file_path": saved_path
         }
 
+        # Trigger background Docling layout prefetching for chapters
+        docling_service.prefetch_remaining_chapters(
+            book_id=book_meta.book_id,
+            chapters=chapters,
+            pdf_path=saved_path
+        )
+
         return UploadResponse(
             success=True,
             book=book_meta,
@@ -1330,18 +1373,15 @@ async def upload_pdf(file: UploadFile = File(...)):
 @app.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse)
 async def refine_metadata(book_id: str):
     """Pillar 1: Metadata Detective - Recovers Title, Subtitle, Author, and Genre."""
-    if book_id not in books_db:
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
         raise HTTPException(status_code=404, detail="Book not found")
     
-    book_entry = books_db[book_id]
     file_path = book_entry.get("file_path")
     
     cover_text = ""
     if file_path and os.path.exists(file_path):
-        import pymupdf as fitz
-        doc = fitz.open(file_path)
-        cover_text = "\n\n".join([doc[p].get_text("text") for p in range(min(4, doc.page_count))])
-        doc.close()
+        cover_text = pdf_service.get_cover_text(file_path, max_pages=4)
 
     result = llm_service.refine_book_metadata(
         cover_text,
@@ -1366,14 +1406,20 @@ async def refine_metadata(book_id: str):
 @app.post("/api/books/{book_id}/chapters/{chapter_id}/clean-script", response_model=CleanScriptResponse)
 async def clean_script(book_id: str, chapter_id: str):
     """Pillar 2: Audio Script Doctor - Rewrites print text into spoken narration with selected LLM."""
-    if book_id not in books_db:
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
         raise HTTPException(status_code=404, detail="Book not found")
     
-    chapters = books_db[book_id]["chapters"]
-    if chapter_id not in chapters:
+    chapters = book_entry["chapters"]
+    chapter = chapters.get(chapter_id)
+    if not chapter:
+        for ch in chapters.values():
+            if ch.id == chapter_id or ch.id.endswith(f"_{chapter_id}") or chapter_id.endswith(f"_{ch.id}"):
+                chapter = ch
+                break
+    if not chapter:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    chapter = chapters[chapter_id]
     raw_text = chapter.text or chapter.preview_text
     result = llm_service.clean_audio_script(raw_text, chapter.title)
     
@@ -1384,14 +1430,20 @@ async def clean_script(book_id: str, chapter_id: str):
 @app.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse)
 async def chapter_summary(book_id: str, chapter_id: str):
     """Pillar 4: Study Companion - Generates 2-minute summary & takeaways with selected LLM."""
-    if book_id not in books_db:
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
         raise HTTPException(status_code=404, detail="Book not found")
     
-    chapters = books_db[book_id]["chapters"]
-    if chapter_id not in chapters:
+    chapters = book_entry["chapters"]
+    chapter = chapters.get(chapter_id)
+    if not chapter:
+        for ch in chapters.values():
+            if ch.id == chapter_id or ch.id.endswith(f"_{chapter_id}") or chapter_id.endswith(f"_{ch.id}"):
+                chapter = ch
+                break
+    if not chapter:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    chapter = chapters[chapter_id]
     text_to_summarize = chapter.clean_script or chapter.text or chapter.preview_text
     result = llm_service.summarize_chapter(chapter.title, text_to_summarize)
     return ChapterSummaryResponse(**result)
@@ -1400,50 +1452,44 @@ async def chapter_summary(book_id: str, chapter_id: str):
 @app.post("/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue", response_model=CastingResponse)
 async def cast_dialogue(book_id: str, chapter_id: str):
     """Pillar 3: Casting Director - Identifies character dialogue turns with selected LLM."""
-    if book_id not in books_db:
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
         raise HTTPException(status_code=404, detail="Book not found")
     
-    chapters = books_db[book_id]["chapters"]
-    if chapter_id not in chapters:
+    chapters = book_entry["chapters"]
+    chapter = chapters.get(chapter_id)
+    if not chapter:
+        for ch in chapters.values():
+            if ch.id == chapter_id or ch.id.endswith(f"_{chapter_id}") or chapter_id.endswith(f"_{ch.id}"):
+                chapter = ch
+                break
+    if not chapter:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    chapter = chapters[chapter_id]
     text_to_cast = chapter.clean_script or chapter.text or chapter.preview_text
     result = llm_service.cast_dialogue_segments(text_to_cast)
     # Cache cast result in book entry for instant reuse by cinematic synthesizer
-    books_db[book_id].setdefault("cast_cache", {})[chapter_id] = result
+    book_entry.setdefault("cast_cache", {})[chapter_id] = result
     return CastingResponse(**result)
 
 
 @app.post("/api/books/{book_id}/chapters/{chapter_id}/enhance-layout", response_model=EnhancedLayoutResponse)
 async def enhance_chapter_layout(book_id: str, chapter_id: str):
     """Pillar 5: AI Layout Engine (Docling) - Parses active chapter on demand into structured markdown."""
-    if book_id not in books_db:
-        # Check if we can rehydrate book from storage uploads
-        for fname in os.listdir(UPLOAD_DIR):
-            if fname.lower().endswith(".pdf"):
-                fpath = os.path.join(UPLOAD_DIR, fname)
-                try:
-                    b_meta, b_chs = pdf_service.extract_book(fpath, fname)
-                    books_db[b_meta.book_id] = {
-                        "metadata": b_meta,
-                        "chapters": {ch.id: ch for ch in b_chs},
-                        "file_path": fpath
-                    }
-                    if b_meta.book_id == book_id:
-                        break
-                except Exception:
-                    pass
-
-    if book_id not in books_db:
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
         raise HTTPException(status_code=404, detail="Book not found")
 
-    book_entry = books_db[book_id]
     chapters = book_entry["chapters"]
-    if chapter_id not in chapters:
+    chapter = chapters.get(chapter_id)
+    if not chapter:
+        for ch in chapters.values():
+            if ch.id == chapter_id or ch.id.endswith(f"_{chapter_id}") or chapter_id.endswith(f"_{ch.id}"):
+                chapter = ch
+                break
+    if not chapter:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    chapter = chapters[chapter_id]
     pdf_path = book_entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="Source PDF file not found")
@@ -1451,35 +1497,62 @@ async def enhance_chapter_layout(book_id: str, chapter_id: str):
     try:
         res = docling_service.enhance_chapter(
             book_id=book_id,
-            chapter_id=chapter_id,
+            chapter_id=chapter.id,
             pdf_path=pdf_path,
             start_page=chapter.start_page,
             end_page=chapter.end_page
         )
         chapter.enhanced_layout_text = res["enhanced_layout_text"]
+        
+        # Trigger background prefetch for uncached sibling chapters
+        docling_service.prefetch_remaining_chapters(
+            book_id=book_id,
+            chapters=list(chapters.values()),
+            pdf_path=pdf_path
+        )
+        
         return EnhancedLayoutResponse(**res)
     except Exception as e:
+        logger.exception("Layout enhancement failed")
         raise HTTPException(status_code=500, detail=f"Failed to enhance layout: {str(e)}")
 
 
 @app.get("/api/books/{book_id}")
 async def get_book(book_id: str):
-    if book_id not in books_db:
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
         raise HTTPException(status_code=404, detail="Book not found")
-    chapters_list = list(books_db[book_id]["chapters"].values())
+    chapters_list = list(book_entry["chapters"].values())
     for ch in chapters_list:
         if not ch.enhanced_layout_text:
             cached = docling_service.get_cached_markdown(book_id, ch.id)
             if cached:
                 ch.enhanced_layout_text = cached
     return {
-        "book": books_db[book_id]["metadata"],
+        "book": book_entry["metadata"],
         "chapters": chapters_list
     }
 
 
 @app.get("/api/books/{book_id}/chapters/{chapter_id}")
 async def get_chapter(book_id: str, chapter_id: str):
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
+        raise HTTPException(status_code=404, detail="Book not found")
+    chapters = book_entry["chapters"]
+    chapter = chapters.get(chapter_id)
+    if not chapter:
+        for ch in chapters.values():
+            if ch.id == chapter_id or ch.id.endswith(f"_{chapter_id}") or chapter_id.endswith(f"_{ch.id}"):
+                chapter = ch
+                break
+    if not chapter:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+    if not chapter.enhanced_layout_text:
+        cached = docling_service.get_cached_markdown(book_id, chapter.id)
+        if cached:
+            chapter.enhanced_layout_text = cached
+    return chapter
     if book_id not in books_db:
         raise HTTPException(status_code=404, detail="Book not found")
     chapters = books_db[book_id]["chapters"]

@@ -586,6 +586,79 @@ Return ONLY valid JSON with this exact schema:
         }
 
     # ==============================================================
+    # Pillar 1.5: Semantic Table of Contents Detective
+    # ==============================================================
+
+    def extract_table_of_contents(
+        self,
+        front_matter_text: str,
+        total_pages: int
+    ) -> List[Dict[str, Any]]:
+        """
+        Uses active frontier LLM to semantically detect the Table of Contents
+        and extract structured chapter titles and page ranges from front-matter text.
+        Returns a list of dicts: [{"title": str, "start_page": int, "end_page": int}]
+        """
+        if not self.is_configured() or not front_matter_text.strip():
+            return []
+
+        pid = self.active_provider_id
+        sys_prompt = "You are an expert document structure analyzer. Return ONLY a valid JSON array of objects."
+        user_prompt = f"""Analyze this front-matter / Table of Contents text from a book with {total_pages} total pages.
+Identify the chapters, prologue/introduction, or major sections and their starting page numbers.
+Estimate each section's end_page based on the next section's start_page (or {total_pages} for the final chapter).
+
+Return ONLY a JSON array with this exact structure:
+[
+  {{"title": "Introduction", "start_page": 1, "end_page": 11}},
+  {{"title": "Chapter 1: Men Are from Mars...", "start_page": 12, "end_page": 27}}
+]
+
+Front Matter Text:
+---
+{front_matter_text[:6000]}
+---
+Output JSON array only:"""
+
+        try:
+            raw = self._dispatch_completion(
+                provider_id=pid,
+                model=self.active_model,
+                api_key=self.get_api_key(pid),
+                base_url=self.active_base_url,
+                system_prompt=sys_prompt,
+                user_prompt=user_prompt,
+                json_mode=True
+            )
+            data = _safe_json_parse(raw)
+            if isinstance(data, dict) and "chapters" in data:
+                data = data["chapters"]
+            if isinstance(data, list) and len(data) > 0:
+                validated = []
+                for idx, item in enumerate(data):
+                    if not isinstance(item, dict):
+                        continue
+                    t = str(item.get("title", f"Chapter {idx + 1}")).strip()
+                    try:
+                        sp = max(1, min(int(item.get("start_page", 1)), total_pages))
+                        ep = max(sp, min(int(item.get("end_page", sp)), total_pages))
+                    except (ValueError, TypeError):
+                        sp = 1
+                        ep = total_pages
+                    validated.append({
+                        "title": t,
+                        "start_page": sp,
+                        "end_page": ep
+                    })
+                if validated:
+                    logger.info(f"LLM successfully discovered {len(validated)} chapters from Table of Contents")
+                    return validated
+        except Exception as e:
+            logger.warning(f"LLM Table of Contents extraction failed: {e}")
+
+        return []
+
+    # ==============================================================
     # Pillar 2: Audio Script Doctor (with Smart Chunking)
     # ==============================================================
 
