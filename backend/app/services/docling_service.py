@@ -133,6 +133,15 @@ class DoclingService:
         os.makedirs(self.cache_dir, exist_ok=True)
         self._converter = None
         self._lock = threading.RLock()
+        self._active_extractions = set()
+
+    def get_chapter_status(self, book_id: str, chapter_id: str) -> str:
+        """Returns 'ready' if cached, 'extracting' if actively processing, or 'queued'."""
+        if self.get_cached_markdown(book_id, chapter_id):
+            return "ready"
+        if (book_id, chapter_id) in self._active_extractions:
+            return "extracting"
+        return "queued"
 
     def _get_converter(self):
         """Thread-safe lazy initialization of the optimized fast Docling DocumentConverter."""
@@ -195,6 +204,7 @@ class DoclingService:
 
         markdown_text = ""
         engine_used = "Docling Layout Engine"
+        self._active_extractions.add((book_id, chapter_id))
 
         # 2. Execute Docling conversion directly on the chapter page range (no temp files, zero PyMuPDF)
         try:
@@ -214,6 +224,8 @@ class DoclingService:
         except Exception as docling_err:
             logger.error(f"Docling layout extraction failed for chapter {chapter_id}: {docling_err}")
             raise RuntimeError(f"Failed to enhance layout: {docling_err}") from docling_err
+        finally:
+            self._active_extractions.discard((book_id, chapter_id))
 
         # 3. Save enhanced result to cache
         cache_path = os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.md")

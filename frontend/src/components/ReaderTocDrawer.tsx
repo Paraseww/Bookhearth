@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Search, Clock, CheckCircle } from 'lucide-react';
+import { X, Search, Clock, CheckCircle2, Loader2, Hourglass } from 'lucide-react';
 import { Chapter } from '@/lib/types';
 import { ReaderTheme } from './ReaderDisplayModal';
 
@@ -81,7 +81,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
         </div>
 
         {/* Search Input */}
-        <div className="relative mb-4">
+        <div className="relative mb-3">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
           <input
             type="text"
@@ -92,11 +92,32 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
           />
         </div>
 
+        {/* Live Extraction Progress Meter */}
+        {chapters.length > 0 && (() => {
+          const readyCount = chapters.filter((c) => c.extraction_status === 'ready' || Boolean(c.enhanced_layout_text)).length;
+          const progressPct = Math.round((readyCount / chapters.length) * 100);
+          return (
+            <div className="mb-4 px-3 py-2.5 rounded-xl border border-black/5 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02]">
+              <div className="flex items-center justify-between text-[11px] mb-1.5">
+                <span className="font-medium opacity-70">Extraction Progress</span>
+                <span className="font-mono font-semibold">{readyCount} / {chapters.length} ({progressPct}%)</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-500 ease-out"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Chapters Scroll List */}
         <div className="flex-1 overflow-y-auto space-y-1 pr-1">
           {filtered.map((chapter) => {
             const isActive = chapter.id === activeChapterId;
             const minutes = Math.max(1, Math.round((chapter.word_count || 1000) / 150));
+            const status = chapter.extraction_status || (chapter.enhanced_layout_text ? 'ready' : 'queued');
 
             return (
               <div
@@ -124,7 +145,36 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                   </div>
                 </div>
 
-                {isActive && <CheckCircle className="w-4 h-4 shrink-0 text-amber-500 mt-1" />}
+                {/* Status Badges */}
+                <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                  {status === 'ready' && (
+                    <span
+                      title="Ready to read & listen"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                    >
+                      <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                      Ready
+                    </span>
+                  )}
+                  {status === 'extracting' && (
+                    <span
+                      title="Docling is actively parsing this chapter"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30 animate-pulse"
+                    >
+                      <Loader2 className="w-2.5 h-2.5 animate-spin text-amber-400" />
+                      Extracting
+                    </span>
+                  )}
+                  {status === 'queued' && (
+                    <span
+                      title="Queued for background extraction"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20"
+                    >
+                      <Hourglass className="w-2.5 h-2.5 text-slate-400" />
+                      Queued
+                    </span>
+                  )}
+                </div>
               </div>
             );
           })}

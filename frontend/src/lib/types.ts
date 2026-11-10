@@ -30,6 +30,15 @@ export interface Chapter {
   enhanced_layout_text?: string;
   images?: string[];
   is_front_matter?: boolean;
+  extraction_status?: 'queued' | 'extracting' | 'ready';
+}
+
+export interface BookStatusResponse {
+  book_id: string;
+  total_chapters: number;
+  ready_chapters: number;
+  is_complete: boolean;
+  chapters_status: Record<string, 'queued' | 'extracting' | 'ready'>;
 }
 
 export interface VoiceInfo {

@@ -5,6 +5,7 @@ import {
   CastMembersResponse,
   ModelConfigResponse,
   StudySummary,
+  BookStatusResponse,
 } from './types';
 
 // In browser, relative URL calls the same origin (http://localhost:8000)
@@ -161,6 +162,12 @@ export async function enhanceChapterLayout(
     const err = await res.json().catch(() => ({ detail: 'Failed to enhance chapter layout' }));
     throw new Error(err.detail || 'Failed to enhance chapter layout');
   }
+  return res.json();
+}
+
+export async function getBookStatus(bookId: string): Promise<BookStatusResponse> {
+  const res = await fetch(`${API_BASE}/api/books/${bookId}/status`);
+  if (!res.ok) throw new Error('Failed to fetch book status');
   return res.json();
 }
 

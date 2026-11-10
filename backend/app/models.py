@@ -15,6 +15,7 @@ class Chapter(BaseModel):
     enhanced_layout_text: Optional[str] = None
     chapter_number: Optional[int] = None
     images: Optional[List[str]] = Field(default_factory=list)
+    extraction_status: str = "queued"  # "queued", "extracting", "ready"
 
 class BookMetadata(BaseModel):
     book_id: str
@@ -26,6 +27,13 @@ class BookMetadata(BaseModel):
     description: Optional[str] = ""
     total_pages: int
     total_chapters: int
+
+class BookStatusResponse(BaseModel):
+    book_id: str
+    total_chapters: int
+    ready_chapters: int
+    is_complete: bool
+    chapters_status: Dict[str, str]
 
 class UploadResponse(BaseModel):
     success: bool

@@ -522,7 +522,51 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           lineHeight: settings.lineHeight,
         }}
       >
-        {fusedParagraphs.map((para, idx) => {
+        {(isEnhancingLayout || chapter.extraction_status === 'extracting') && !chapter.enhanced_layout_text ? (
+          <div className="py-6 space-y-8 animate-in fade-in duration-300">
+            {/* Active AI Layout Status Banner */}
+            <div
+              className={`p-8 rounded-2xl border text-center flex flex-col items-center justify-center transition-all ${
+                isDark
+                  ? 'bg-[#151821] border-indigo-500/25 text-slate-200 shadow-lg shadow-indigo-950/20'
+                  : isSepia
+                  ? 'bg-[#EFE5CD] border-[#DECFA9] text-[#4A3820]'
+                  : 'bg-[#F2EADB] border-[#DFD3BF] text-[#2C241B]'
+              }`}
+            >
+              <div className="w-12 h-12 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-4">
+                <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" />
+              </div>
+              <h3 className="text-sm font-bold tracking-wider uppercase text-indigo-400">
+                Docling AI Layout Engine Active
+              </h3>
+              <p className="text-xs opacity-75 mt-1.5 max-w-md">
+                Reconstructing high-fidelity typography, paragraphs, and tables for Pages {chapter.start_page}–{chapter.end_page}...
+              </p>
+            </div>
+
+            {/* Shimmering Skeleton Paragraphs */}
+            <div className="space-y-6 pt-2 animate-pulse opacity-60">
+              <div className="space-y-2.5">
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-full`} />
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[94%]`} />
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[98%]`} />
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[88%]`} />
+              </div>
+              <div className="space-y-2.5">
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[96%]`} />
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[91%]`} />
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[82%]`} />
+              </div>
+              <div className="space-y-2.5">
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-full`} />
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[93%]`} />
+                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[76%]`} />
+              </div>
+            </div>
+          </div>
+        ) : (
+          fusedParagraphs.map((para, idx) => {
           if (isTable(para)) {
             const cleanTablePara = para.replace(/\|\s*\|\s*/g, '|\n| ');
             const lines = cleanTablePara
@@ -726,7 +770,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               )}
             </React.Fragment>
           );
-        })}
+        })
+        )}
       </article>
 
       {/* Elegant Editorial Book End Mark */}

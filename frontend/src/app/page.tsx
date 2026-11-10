@@ -26,6 +26,7 @@ import {
   getSummary,
   cleanScript,
   enhanceChapterLayout,
+  getBookStatus,
 } from '@/lib/api';
 
 const DEFAULT_SETTINGS: ReaderDisplaySettings = {
@@ -116,6 +117,69 @@ export default function Home() {
     }
   };
 
+  const getBookId = () => {
+    return activeBook?.id || activeBook?.book_id || '';
+  };
+
+  const ensureChapterEnhanced = async (bookId: string, chapter: Chapter) => {
+    if (chapter.enhanced_layout_text) return;
+    setIsEnhancingLayout(true);
+    try {
+      const res = await enhanceChapterLayout(bookId, chapter.id);
+      const updated: Chapter = {
+        ...chapter,
+        enhanced_layout_text: res.enhanced_layout_text,
+        extraction_status: 'ready',
+      };
+      setActiveChapter((curr) => (curr?.id === chapter.id ? updated : curr));
+      setChapters((prev) =>
+        prev.map((c) => (c.id === chapter.id ? updated : c))
+      );
+    } catch (err) {
+      console.warn('On-demand Docling enhancement failed, using base text:', err);
+    } finally {
+      setIsEnhancingLayout(false);
+    }
+  };
+
+  // Real-time polling for background chapter extraction status
+  useEffect(() => {
+    const bId = getBookId();
+    if (currentView !== 'reader' || !bId) return;
+
+    let isMounted = true;
+    const interval = setInterval(async () => {
+      try {
+        const res = await getBookStatus(bId);
+        if (!isMounted) return;
+
+        setChapters((prev) => {
+          let hasChange = false;
+          const next = prev.map((ch) => {
+            const serverStatus = res.chapters_status[ch.id];
+            if (serverStatus && serverStatus !== ch.extraction_status) {
+              hasChange = true;
+              return { ...ch, extraction_status: serverStatus };
+            }
+            return ch;
+          });
+          return hasChange ? next : prev;
+        });
+
+        if (res.is_complete) {
+          clearInterval(interval);
+        }
+      } catch (e) {
+        // Silent catch during page navigation
+      }
+    }, 3000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [currentView, activeBook?.id, activeBook?.book_id]);
+
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {
     const book = data.metadata;
     if (book && !book.id && book.book_id) {
@@ -132,7 +196,12 @@ export default function Home() {
     });
 
     if (data.chapters && data.chapters.length > 0) {
-      setActiveChapter(data.chapters[0]);
+      const ch1 = data.chapters[0];
+      setActiveChapter(ch1);
+      const bId = book.id || book.book_id;
+      if (bId) {
+        ensureChapterEnhanced(bId, ch1);
+      }
     }
     setCurrentView('reader');
   };
@@ -140,6 +209,10 @@ export default function Home() {
   const handleOpenBook = (book: BookMetadata) => {
     setActiveBook(book);
     setCurrentView('reader');
+    const bId = book.id || book.book_id;
+    if (bId && chapters.length > 0) {
+      ensureChapterEnhanced(bId, chapters[0]);
+    }
   };
 
   const handleSelectChapter = (chapter: Chapter) => {
@@ -147,10 +220,11 @@ export default function Home() {
     setAudioUrl(null);
     setIsPlaying(false);
     setChapterSummary(null);
-  };
 
-  const getBookId = () => {
-    return activeBook?.id || activeBook?.book_id || '';
+    const bId = getBookId();
+    if (bId) {
+      ensureChapterEnhanced(bId, chapter);
+    }
   };
 
   const handlePlayNarrator = async () => {

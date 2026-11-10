@@ -29,7 +29,7 @@ from app.models import (
     VoiceInfo, VoicesResponse, SynthesizeRequest, SynthesizeResponse,
     CharacterVoiceAssignment, CastMembersResponse,
     CinematicSynthesizeRequest, CinematicSynthesizeResponse,
-    EnhancedLayoutResponse
+    EnhancedLayoutResponse, BookStatusResponse
 )
 from app.services.pdf_service import PDFService
 from app.services.llm_service import UniversalAIGateway, LLMService
@@ -1348,6 +1348,10 @@ async def upload_pdf(file: UploadFile = File(...)):
     try:
         book_meta, chapters = pdf_service.extract_book(saved_path, file.filename)
         
+        # Populate initial chapter extraction statuses
+        for ch in chapters:
+            ch.extraction_status = docling_service.get_chapter_status(book_meta.book_id, ch.id)
+
         books_db[book_meta.book_id] = {
             "metadata": book_meta,
             "chapters": {ch.id: ch for ch in chapters},
@@ -1503,6 +1507,7 @@ async def enhance_chapter_layout(book_id: str, chapter_id: str):
             end_page=chapter.end_page
         )
         chapter.enhanced_layout_text = res["enhanced_layout_text"]
+        chapter.extraction_status = "ready"
         
         # Trigger background prefetch for uncached sibling chapters
         docling_service.prefetch_remaining_chapters(
@@ -1517,6 +1522,31 @@ async def enhance_chapter_layout(book_id: str, chapter_id: str):
         raise HTTPException(status_code=500, detail=f"Failed to enhance layout: {str(e)}")
 
 
+@app.get("/api/books/{book_id}/status", response_model=BookStatusResponse)
+async def get_book_status(book_id: str):
+    """Real-time extraction status for all chapters of a book."""
+    book_entry = get_or_rehydrate_book(book_id)
+    if not book_entry:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    chapters = book_entry["chapters"]
+    status_map = {}
+    ready_count = 0
+    for cid in chapters.keys():
+        st = docling_service.get_chapter_status(book_id, cid)
+        status_map[cid] = st
+        if st == "ready":
+            ready_count += 1
+            
+    return BookStatusResponse(
+        book_id=book_id,
+        total_chapters=len(chapters),
+        ready_chapters=ready_count,
+        is_complete=(ready_count == len(chapters) and len(chapters) > 0),
+        chapters_status=status_map
+    )
+
+
 @app.get("/api/books/{book_id}")
 async def get_book(book_id: str):
     book_entry = get_or_rehydrate_book(book_id)
@@ -1528,6 +1558,7 @@ async def get_book(book_id: str):
             cached = docling_service.get_cached_markdown(book_id, ch.id)
             if cached:
                 ch.enhanced_layout_text = cached
+        ch.extraction_status = docling_service.get_chapter_status(book_id, ch.id)
     return {
         "book": book_entry["metadata"],
         "chapters": chapters_list
@@ -1552,13 +1583,8 @@ async def get_chapter(book_id: str, chapter_id: str):
         cached = docling_service.get_cached_markdown(book_id, chapter.id)
         if cached:
             chapter.enhanced_layout_text = cached
+    chapter.extraction_status = docling_service.get_chapter_status(book_id, chapter.id)
     return chapter
-    if book_id not in books_db:
-        raise HTTPException(status_code=404, detail="Book not found")
-    chapters = books_db[book_id]["chapters"]
-    if chapter_id not in chapters:
-        raise HTTPException(status_code=404, detail="Chapter not found")
-    return chapters[chapter_id]
 
 
 # ==============================================================
