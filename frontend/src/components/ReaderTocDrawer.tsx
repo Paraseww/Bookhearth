@@ -99,7 +99,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
           return (
             <div className="mb-4 px-3 py-2.5 rounded-xl border border-black/5 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02]">
               <div className="flex items-center justify-between text-[11px] mb-1.5">
-                <span className="font-medium opacity-70">Extraction Progress</span>
+                <span className="font-medium opacity-70">Chapters Ready</span>
                 <span className="font-mono font-semibold">{readyCount} / {chapters.length} ({progressPct}%)</span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
@@ -158,16 +158,16 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                   )}
                   {status === 'extracting' && (
                     <span
-                      title="Docling is actively parsing this chapter"
+                      title="Formatting this chapter for comfortable reading"
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30 animate-pulse"
                     >
                       <Loader2 className="w-2.5 h-2.5 animate-spin text-amber-400" />
-                      Extracting
+                      Preparing
                     </span>
                   )}
                   {status === 'queued' && (
                     <span
-                      title="Queued for background extraction"
+                      title="Waiting in line to be prepared"
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20"
                     >
                       <Hourglass className="w-2.5 h-2.5 text-slate-400" />

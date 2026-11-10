@@ -507,7 +507,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               <span className="opacity-30 select-none">|</span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 animate-pulse">
                 <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-                <span>Structuring with AI...</span>
+                <span>Preparing text...</span>
               </span>
             </>
           )}
@@ -537,11 +537,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               <div className="w-12 h-12 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-4">
                 <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" />
               </div>
-              <h3 className="text-sm font-bold tracking-wider uppercase text-indigo-400">
-                Docling AI Layout Engine Active
+              <h3 className="text-base font-semibold tracking-wide text-indigo-300">
+                Preparing your chapter...
               </h3>
               <p className="text-xs opacity-75 mt-1.5 max-w-md">
-                Reconstructing high-fidelity typography, paragraphs, and tables for Pages {chapter.start_page}–{chapter.end_page}...
+                Just a moment while we get Pages {chapter.start_page}–{chapter.end_page} ready for comfortable reading and listening.
               </p>
             </div>
 
