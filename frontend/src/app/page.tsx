@@ -378,7 +378,8 @@ export default function Home() {
           onUploadSuccess={handleUploadSuccess}
           theme={displaySettings.theme}
           onOpenGateway={() => setIsGatewayOpen(true)}
-          activeModelName={modelConfig?.active_model}
+          isAiConfigured={Boolean(modelConfig?.configured)}
+          activeProviderName={modelConfig?.providers?.find((p) => p.id === modelConfig?.active_provider)?.name}
         />
       ) : (
         /* Distraction-Free Reader Canvas */
@@ -394,7 +395,8 @@ export default function Home() {
             onOpenVoiceStudio={() => setIsVoiceStudioOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
             onOpenGateway={() => setIsGatewayOpen(true)}
-            activeModelName={modelConfig?.active_model}
+            isAiConfigured={Boolean(modelConfig?.configured)}
+            activeProviderName={modelConfig?.providers?.find((p) => p.id === modelConfig?.active_provider)?.name}
           />
 
           {/* Central Editorial Reading Column */}

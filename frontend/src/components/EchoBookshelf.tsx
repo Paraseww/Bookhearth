@@ -22,7 +22,8 @@ interface EchoBookshelfProps {
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }) => void;
   theme: ReaderTheme;
   onOpenGateway: () => void;
-  activeModelName?: string;
+  isAiConfigured?: boolean;
+  activeProviderName?: string;
 }
 
 export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
@@ -34,7 +35,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   onUploadSuccess,
   theme,
   onOpenGateway,
-  activeModelName,
+  isAiConfigured,
+  activeProviderName,
 }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string>('');
@@ -100,11 +102,25 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         {/* AI Gateway Switcher Pill */}
         <button
           onClick={onOpenGateway}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-1.5 transition ${cardBg} ${cardHover}`}
-          title="Universal AI Gateway"
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-2 transition ${
+            !isAiConfigured
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 shadow-sm shadow-amber-500/10'
+              : `${cardBg} ${cardHover} text-slate-300 hover:text-white`
+          }`}
+          title={isAiConfigured ? 'AI Engine Ready' : 'AI Key Required - Click to connect free API key'}
         >
-          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-          <span>{activeModelName || 'AI Hub'}</span>
+          {!isAiConfigured ? (
+            <>
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              <span className="font-semibold text-amber-300">Connect AI Key</span>
+            </>
+          ) : (
+            <>
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="font-medium">{activeProviderName || 'AI Ready'}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+            </>
+          )}
         </button>
       </div>
 
