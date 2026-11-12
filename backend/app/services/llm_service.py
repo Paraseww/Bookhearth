@@ -56,15 +56,15 @@ POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
         "vendor": "Google AI Studio",
         "category": "Major Frontier Providers",
         "default_base_url": "https://generativelanguage.googleapis.com",
-        "default_model": "gemini-1.5-flash",
+        "default_model": "gemini-2.0-flash",
         "popular_models": [
-            "gemini-1.5-flash",
+            "gemini-2.0-flash",
             "gemini-1.5-pro",
-            "gemini-2.0-flash-exp"
+            "gemini-1.5-flash"
         ],
         "auth_url": "https://aistudio.google.com/app/apikey",
         "env_var": "GEMINI_API_KEY",
-        "description": "1,500 free requests/day with sub-second latency via Google AI Studio"
+        "description": "Next-gen speed & reasoning with sub-second latency via Google AI Studio"
     },
     "anthropic": {
         "name": "Claude",
@@ -130,39 +130,39 @@ POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
 # Task-to-Model mapping for Autonomous Routing Agent
 TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
     "gemini": {
-        "default": "gemini-1.5-flash",
-        "structure_detection": "gemini-1.5-flash",
-        "script_doctor": "gemini-1.5-flash",
-        "voice_casting": "gemini-1.5-flash",
-        "summary": "gemini-1.5-flash",
+        "default": "gemini-2.0-flash",
+        "structure_detection": "gemini-2.0-flash",      # High speed, 1M+ context window for chapter parsing
+        "script_doctor": "gemini-1.5-pro",              # Flagship literary rewriting & nuanced dialogue
+        "voice_casting": "gemini-1.5-pro",              # Deep persona & voice archetype deduction
+        "summary": "gemini-2.0-flash",                  # Near-instant condensation
     },
     "anthropic": {
         "default": "claude-3-5-sonnet-20241022",
-        "structure_detection": "claude-3-5-haiku-20241022",
-        "script_doctor": "claude-3-5-sonnet-20241022",
-        "voice_casting": "claude-3-5-sonnet-20241022",
-        "summary": "claude-3-5-haiku-20241022",
+        "structure_detection": "claude-3-5-haiku-20241022", # Fast structured JSON generation
+        "script_doctor": "claude-3-5-sonnet-20241022",      # Gold-standard dialogue & emotional tone
+        "voice_casting": "claude-3-5-sonnet-20241022",      # Theatrical character casting
+        "summary": "claude-3-5-haiku-20241022",             # Fast chapter summaries
     },
     "openai": {
         "default": "gpt-4o-mini",
-        "structure_detection": "gpt-4o-mini",
-        "script_doctor": "gpt-4o-mini",
-        "voice_casting": "gpt-4o-mini",
-        "summary": "gpt-4o-mini",
+        "structure_detection": "gpt-4o-mini",           # Fast JSON extraction & table analysis
+        "script_doctor": "gpt-4o",                      # Frontier creative prose adaptation
+        "voice_casting": "gpt-4o",                      # Complex character trait mapping
+        "summary": "gpt-4o-mini",                       # Cost-efficient summary
     },
     "groq": {
         "default": "llama-3.3-70b-versatile",
-        "structure_detection": "llama-3.3-70b-versatile",
-        "script_doctor": "llama-3.3-70b-versatile",
-        "voice_casting": "llama-3.3-70b-versatile",
-        "summary": "llama-3.3-70b-versatile",
+        "structure_detection": "llama-3.1-8b-instant",  # Ultra-fast 800+ tok/s table scanning
+        "script_doctor": "llama-3.3-70b-versatile",    # 70B parameters for rich narrative flow
+        "voice_casting": "llama-3.3-70b-versatile",    # Versatile reasoning for actor matching
+        "summary": "llama-3.1-8b-instant",             # Instant chapter recap
     },
     "deepseek": {
         "default": "deepseek-chat",
-        "structure_detection": "deepseek-chat",
-        "script_doctor": "deepseek-chat",
-        "voice_casting": "deepseek-chat",
-        "summary": "deepseek-chat",
+        "structure_detection": "deepseek-chat",         # Fast V3 JSON parsing
+        "script_doctor": "deepseek-chat",               # Top-tier creative writing quality
+        "voice_casting": "deepseek-reasoner",           # Deep R1 chain-of-thought character profiling
+        "summary": "deepseek-chat",                     # Swift summaries
     },
 }
 
@@ -193,23 +193,37 @@ class UniversalAIGateway:
         self.auth_methods: Dict[str, str] = {}
         self._load_keys_from_env()
 
+    @staticmethod
+    def _is_valid_key(key: Optional[str]) -> bool:
+        """Strict validation rejecting empty, truncated, mock, or placeholder keys."""
+        if not key or not isinstance(key, str):
+            return False
+        k = key.strip()
+        if len(k) <= 8:
+            return False
+        lower_k = k.lower()
+        if any(bad in lower_k for bad in ["mock", "dummy", "test_mock", "your_", "placeholder", "xxx"]):
+            return False
+        return True
+
     def _load_keys_from_env(self):
         for pid, pdata in POPULAR_PROVIDERS.items():
             env_name = pdata.get("env_var")
             if env_name:
                 key_val = os.getenv(env_name, "").strip()
-                if key_val:
+                if self._is_valid_key(key_val):
                     self.api_keys[pid] = key_val
                     self.auth_methods[pid] = "api_key"
 
             account_env = f"{pid.upper()}_ACCOUNT"
             acc_val = os.getenv(account_env, "").strip()
-            if acc_val:
+            if acc_val and not any(bad in acc_val.lower() for bad in ["mock", "dummy", "test"]):
                 self.connected_accounts[pid] = acc_val
                 self.auth_methods[pid] = "account"
 
-        if os.getenv("AI_API_KEY"):
-            self.api_keys[self.active_provider_id] = os.getenv("AI_API_KEY", "").strip()
+        custom_key = os.getenv("AI_API_KEY", "").strip()
+        if self._is_valid_key(custom_key):
+            self.api_keys[self.active_provider_id] = custom_key
 
     @property
     def model_name(self) -> str:
@@ -223,7 +237,7 @@ class UniversalAIGateway:
         """
         pid = (provider_id or self.active_provider_id).lower().strip()
         routes = TASK_MODEL_ROUTING.get(pid, {})
-        default_model = POPULAR_PROVIDERS.get(pid, {}).get("default_model", "gemini-1.5-flash")
+        default_model = POPULAR_PROVIDERS.get(pid, {}).get("default_model", "gemini-2.0-flash")
         
         # If user explicitly specified a non-default custom model, honor it
         if self.active_model and self.active_model != default_model and pid == self.active_provider_id:
@@ -236,7 +250,7 @@ class UniversalAIGateway:
     def is_configured(self) -> bool:
         key = self.get_api_key(self.active_provider_id)
         has_account = bool(self.connected_accounts.get(self.active_provider_id))
-        return bool((key and len(key) > 5) or has_account)
+        return bool(self._is_valid_key(key) or has_account)
 
     def get_api_key(self, provider_id: str) -> str:
         return self.api_keys.get(provider_id, "").strip()
@@ -374,9 +388,9 @@ class UniversalAIGateway:
         provider_list = []
         for pid, pdata in POPULAR_PROVIDERS.items():
             key = self.get_api_key(pid)
-            has_key = bool(key and len(key) > 5)
+            has_key = self._is_valid_key(key)
             connected_acc = self.connected_accounts.get(pid)
-            has_acc = bool(connected_acc)
+            has_acc = bool(connected_acc and not any(bad in connected_acc.lower() for bad in ["mock", "dummy", "test"]))
             is_active = (pid == self.active_provider_id)
             is_connected = has_key or has_acc
             
@@ -411,7 +425,7 @@ class UniversalAIGateway:
                 "auth_url": pdata["auth_url"],
                 "description": pdata["description"],
                 "account_summary": account_summary,
-                "connected_account": connected_acc,
+                "connected_account": connected_acc if has_acc else None,
                 "auth_method": auth_method
             })
 
@@ -431,7 +445,7 @@ class UniversalAIGateway:
 
     def verify_connection(self, provider: str, model: Optional[str] = None, api_key: Optional[str] = None, base_url: Optional[str] = None) -> Dict[str, Any]:
         pid = provider.lower().strip()
-        target_model = model or POPULAR_PROVIDERS.get(pid, {}).get("default_model", "gemini-1.5-flash")
+        target_model = model or POPULAR_PROVIDERS.get(pid, {}).get("default_model", "gemini-2.0-flash")
         target_key = api_key or self.get_api_key(pid)
         target_base_url = base_url or POPULAR_PROVIDERS.get(pid, {}).get("default_base_url", "")
 
