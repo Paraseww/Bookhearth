@@ -11,8 +11,9 @@ logger = logging.getLogger("ai_gateway")
 
 # Load environment variables
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROJECT_ROOT = os.path.dirname(BASE_DIR)
+load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
-load_dotenv(os.path.join(BASE_DIR, "backend", ".env"))
 load_dotenv()
 
 
@@ -254,7 +255,7 @@ class UniversalAIGateway:
     def _persist_to_env(self, provider_id: str, **kwargs):
         env_paths = [
             os.path.join(BASE_DIR, ".env"),
-            os.path.join(BASE_DIR, "backend", ".env")
+            os.path.join(PROJECT_ROOT, ".env")
         ]
 
         updates = {}
@@ -297,7 +298,7 @@ class UniversalAIGateway:
     def _remove_account_from_env(self, provider_id: str):
         env_paths = [
             os.path.join(BASE_DIR, ".env"),
-            os.path.join(BASE_DIR, "backend", ".env")
+            os.path.join(PROJECT_ROOT, ".env")
         ]
         target_var = f"{provider_id.upper()}_ACCOUNT"
         for path in env_paths:
