@@ -21,17 +21,13 @@ class TestUniversalAIGateway(unittest.TestCase):
         
         provider_ids = [p["id"] for p in status["providers"]]
         
-        # Must include all popular cloud providers
+        # Must include all essential popular cloud providers
         self.assertIn("gemini", provider_ids)
         self.assertIn("anthropic", provider_ids)
         self.assertIn("openai", provider_ids)
         self.assertIn("groq", provider_ids)
         self.assertIn("deepseek", provider_ids)
-        self.assertIn("openrouter", provider_ids)
-        self.assertIn("xai", provider_ids)
-        self.assertIn("mistral", provider_ids)
-        self.assertIn("moonshot", provider_ids)
-        self.assertIn("cerebras", provider_ids)
+        self.assertEqual(len(provider_ids), 5)
 
         # Must NOT include local or offline regex options
         self.assertNotIn("local", provider_ids)

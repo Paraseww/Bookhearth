@@ -137,3 +137,4 @@ Return ONLY a JSON array with this exact structure:
             logger.warning(f"[Structure Agent] Cognitive chapter extraction failed: {e}")
 
         return []
+

@@ -24,6 +24,9 @@ interface AiGatewayModalProps {
   onConfigUpdated: (updated: ModelConfigResponse) => void;
 }
 
+// Only display the 5 most popular, widely used LLM providers
+const POPULAR_ALLOWED_IDS = ['gemini', 'anthropic', 'openai', 'groq', 'deepseek'];
+
 export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   isOpen,
   onClose,
@@ -40,9 +43,13 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
 
   if (!isOpen || !config) return null;
 
-  const providers = config.providers || [];
+  // Filter down strictly to the popular frontier providers
+  const allProviders = config.providers || [];
+  const providers = allProviders.filter((p) => POPULAR_ALLOWED_IDS.includes(p.id));
+  const effectiveProviders = providers.length > 0 ? providers : allProviders;
+
   const currentProvider =
-    providers.find((p) => p.id === selectedProviderId) || providers[0];
+    effectiveProviders.find((p) => p.id === selectedProviderId) || effectiveProviders[0];
 
   if (!currentProvider) return null;
 
@@ -86,7 +93,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     setSavingKeyId(providerId);
     try {
       await setApiKey(providerId, key);
-      const updatedProviders = providers.map((p) =>
+      const updatedProviders = allProviders.map((p) =>
         p.id === providerId ? { ...p, configured: true, status: 'connected' } : p
       );
       onConfigUpdated({
@@ -94,7 +101,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         providers: updatedProviders,
       });
       setKeyInputs((prev) => ({ ...prev, [providerId]: '' }));
-      alert(`API key saved for ${providerId.toUpperCase()}!`);
+      alert(`API key saved for ${currentProvider.name}!`);
     } catch (err: any) {
       alert(err.message || 'Failed to save API key');
     } finally {
@@ -103,30 +110,25 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-5xl max-h-[92vh] bg-gradient-to-b from-[#131722] to-[#0B0F17] border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="relative w-full max-w-4xl max-h-[92vh] bg-gradient-to-b from-[#141923] to-[#0B0F17] border border-[#252C3B] rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col overflow-hidden text-slate-200">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-5">
+        <div className="flex items-center justify-between border-b border-[#252C3B] pb-4 mb-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-cyan-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25">
+            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shadow-md shadow-amber-500/10">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg sm:text-xl font-bold text-white">Universal AI Gateway</h3>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                  OpenMaus Hub
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Switch cognitive intelligence across top AI providers with 0-downtime hot reloading
+              <h3 className="text-lg sm:text-xl font-bold text-slate-100">AI Model Settings</h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Choose your AI provider for chapter detection and smart script narration.
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -136,11 +138,11 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-5 overflow-hidden">
           {/* Left: Provider Selection Sidebar */}
           <div className="md:col-span-4 overflow-y-auto space-y-2 pr-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-              Select Provider
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1 px-1">
+              Popular Providers
             </span>
 
-            {providers.map((provider) => {
+            {effectiveProviders.map((provider) => {
               const isSelected = selectedProviderId === provider.id;
               const isActiveEngine = config.active_provider === provider.id;
 
@@ -148,22 +150,24 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                 <div
                   key={provider.id}
                   onClick={() => setSelectedProviderId(provider.id)}
-                  className={`p-3 rounded-2xl cursor-pointer transition-all border flex items-center justify-between gap-2 ${
+                  className={`p-3.5 rounded-2xl cursor-pointer transition-all border flex items-center justify-between gap-2.5 ${
                     isSelected
-                      ? 'bg-indigo-600/15 border-indigo-500/60 shadow-md shadow-indigo-600/10'
-                      : 'bg-slate-900/50 hover:bg-slate-900 border-slate-800/80 hover:border-slate-700'
+                      ? 'bg-amber-500/10 border-amber-500/40 shadow-sm shadow-amber-500/10'
+                      : 'bg-[#121622]/60 hover:bg-[#181D2A] border-[#222837] hover:border-slate-700'
                   }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-slate-100">{provider.name}</span>
+                      <span className={`text-xs font-bold ${isSelected ? 'text-amber-300' : 'text-slate-100'}`}>
+                        {provider.name}
+                      </span>
                       {isActiveEngine && (
                         <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                           Active
                         </span>
                       )}
                     </div>
-                    <span className="text-[11px] text-slate-400 truncate block mt-0.5">
+                    <span className="text-[11px] text-slate-400 truncate block mt-0.5 font-mono">
                       {provider.default_model}
                     </span>
                   </div>
@@ -181,12 +185,12 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
           </div>
 
           {/* Right: Active Provider Configuration */}
-          <div className="md:col-span-8 overflow-y-auto bg-slate-900/40 rounded-2xl border border-slate-800/80 p-5 space-y-5">
+          <div className="md:col-span-8 overflow-y-auto bg-[#10141E] rounded-2xl border border-[#222837] p-5 sm:p-6 space-y-5">
             {/* Provider Banner */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#222837] pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className="text-base font-bold text-white">{currentProvider.name}</h4>
+                  <h4 className="text-base font-bold text-slate-100">{currentProvider.name}</h4>
                   <span
                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
                       currentProvider.status === 'connected' || currentProvider.configured
@@ -196,7 +200,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                   >
                     {currentProvider.status === 'connected' || currentProvider.configured
                       ? '🟢 Ready'
-                      : '🟠 Setup Required'}
+                      : '🟠 Key Needed'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">{currentProvider.description}</p>
@@ -207,7 +211,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                   href={currentProvider.auth_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300 font-medium hover:underline self-start sm:self-center shrink-0"
+                  className="inline-flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300 font-medium hover:underline self-start sm:self-center shrink-0"
                 >
                   <span>Console & Keys</span>
                   <ExternalLink className="w-3 h-3" />
@@ -219,7 +223,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
             {currentProvider.popular_models && currentProvider.popular_models.length > 0 && (
               <div>
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                  Popular Model Presets (Click to Activate)
+                  Popular Models (Click to Activate)
                 </label>
 
                 <div className="flex flex-wrap gap-2">
@@ -232,13 +236,13 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                       <button
                         key={model}
                         onClick={() => handleSelectModelPreset(currentProvider.id, model)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-medium transition border flex items-center gap-1.5 ${
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition border flex items-center gap-1.5 ${
                           isCurrent
-                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/30'
-                            : 'bg-slate-950/80 hover:bg-slate-800 text-slate-300 border-slate-800 hover:border-slate-700'
+                            ? 'bg-amber-500 text-slate-950 font-bold border-amber-400 shadow-md shadow-amber-500/20'
+                            : 'bg-[#181D29] hover:bg-[#202737] text-slate-300 border-[#262C3A] hover:border-slate-600'
                         }`}
                       >
-                        {isCurrent && <Check className="w-3 h-3 text-white" />}
+                        {isCurrent && <Check className="w-3 h-3 text-slate-950" />}
                         <span>{model}</span>
                       </button>
                     );
@@ -250,7 +254,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
             {/* Custom Model ID */}
             <div>
               <label className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                Custom Model ID
+                Custom Model Name
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -263,7 +267,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                       [currentProvider.id]: e.target.value,
                     })
                   }
-                  className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+                  className="flex-1 bg-[#0B0F17] border border-[#262C3A] rounded-xl px-3.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-500 font-mono"
                 />
                 <button
                   onClick={() => {
@@ -271,7 +275,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                       customModelInputs[currentProvider.id] || currentProvider.default_model;
                     handleSelectModelPreset(currentProvider.id, customModel);
                   }}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl transition shadow-md shadow-indigo-600/20"
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-amber-400 hover:text-amber-300 text-xs font-semibold rounded-xl transition border border-slate-700"
                 >
                   Activate Model
                 </button>
@@ -282,11 +286,11 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Key className="w-3.5 h-3.5 text-indigo-400" />
+                  <Key className="w-3.5 h-3.5 text-amber-400" />
                   <span>API Key</span>
                 </label>
-                <span className="text-[11px] text-slate-500">
-                  {currentProvider.configured ? '✓ Key configured in environment' : 'No key detected'}
+                <span className="text-[11px] text-slate-400">
+                  {currentProvider.configured ? '✓ Key saved in environment' : 'No key entered'}
                 </span>
               </div>
 
@@ -294,7 +298,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                 <div className="relative flex-1">
                   <input
                     type={showKeys[currentProvider.id] ? 'text' : 'password'}
-                    placeholder={currentProvider.configured ? '••••••••••••••••••••••••••••' : 'Enter API Key...'}
+                    placeholder={currentProvider.configured ? '••••••••••••••••••••••••••••' : 'Paste API Key here...'}
                     value={keyInputs[currentProvider.id] || ''}
                     onChange={(e) =>
                       setKeyInputs({
@@ -302,7 +306,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                         [currentProvider.id]: e.target.value,
                       })
                     }
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 pr-10 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-mono"
+                    className="w-full bg-[#0B0F17] border border-[#262C3A] rounded-xl px-3.5 py-2 pr-10 text-xs text-slate-200 focus:outline-none focus:border-amber-500 font-mono"
                   />
                   <button
                     type="button"
@@ -312,7 +316,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                         [currentProvider.id]: !showKeys[currentProvider.id],
                       })
                     }
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
                   >
                     {showKeys[currentProvider.id] ? (
                       <EyeOff className="w-3.5 h-3.5" />
@@ -325,7 +329,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                 <button
                   onClick={() => handleSaveApiKey(currentProvider.id)}
                   disabled={savingKeyId === currentProvider.id || !keyInputs[currentProvider.id]}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl transition border border-slate-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl transition shadow-md shadow-amber-500/20 disabled:opacity-40"
                 >
                   {savingKeyId === currentProvider.id ? 'Saving...' : 'Save Key'}
                 </button>
@@ -333,19 +337,19 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
             </div>
 
             {/* Test Connection Button */}
-            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+            <div className="pt-2 border-t border-[#222837] flex flex-wrap items-center justify-between gap-3">
               <button
                 onClick={() => handleTestConnection(currentProvider.id)}
                 disabled={testingId === currentProvider.id}
-                className="px-4 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-indigo-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition"
+                className="px-4 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-xs font-semibold flex items-center gap-1.5 border border-amber-500/25 transition"
               >
                 {testingId === currentProvider.id ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
                 ) : (
-                  <Zap className="w-3.5 h-3.5 text-indigo-400" />
+                  <Zap className="w-3.5 h-3.5 text-amber-400" />
                 )}
                 <span>
-                  {testingId === currentProvider.id ? 'Pinging Vendor...' : '⚡ Test Connection'}
+                  {testingId === currentProvider.id ? 'Pinging Provider...' : '⚡ Test Connection'}
                 </span>
               </button>
 
