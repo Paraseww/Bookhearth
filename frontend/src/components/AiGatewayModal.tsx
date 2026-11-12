@@ -216,14 +216,16 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-bold">{provider.name}</span>
-                      {isActiveEngine && (
+                      {isActiveEngine && providerConnected && (
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                           Active
                         </span>
                       )}
                     </div>
                     <span className="text-[11px] text-slate-400 truncate block mt-0.5">
-                      {provider.connected_account || provider.default_model}
+                      {providerConnected
+                        ? (provider.connected_account || 'Connected & Active')
+                        : 'Setup required · Free API'}
                     </span>
                   </div>
 
@@ -337,29 +339,22 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                 ) : (
                   /* State B: Not Connected */
                   !showManualKey ? (
-                    <div className="p-3.5 rounded-xl bg-[#0B0F17] border border-[#222837] space-y-2.5">
+                    <div className="p-3.5 rounded-xl bg-[#0B0F17] border border-[#222837] space-y-3">
                       <button
                         type="button"
-                        onClick={() =>
-                          handleConnectAccount(
-                            currentProvider.id,
-                            currentProvider.id === 'gemini'
-                              ? 'Google Account (AI Studio)'
-                              : `${currentProvider.name} Account`
-                          )
-                        }
-                        disabled={isConnectingAccount}
+                        onClick={() => {
+                          if (currentProvider.auth_url) {
+                            window.open(currentProvider.auth_url, '_blank', 'noopener,noreferrer');
+                          }
+                          setShowManualKey(true);
+                        }}
                         className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl transition shadow-md shadow-amber-500/20 flex items-center justify-center gap-2"
                       >
-                        {isConnectingAccount ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Globe className="w-3.5 h-3.5" />
-                        )}
+                        <Globe className="w-3.5 h-3.5" />
                         <span>
                           {currentProvider.id === 'gemini'
-                            ? 'Continue with Google Account'
-                            : `Sign in with ${currentProvider.name}`}
+                            ? 'Sign in with Google AI Studio (Get Free Key) ↗'
+                            : `Sign in to ${currentProvider.name} Console ↗`}
                         </span>
                       </button>
 
@@ -367,7 +362,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setShowManualKey(true)}
-                          className="text-[11px] text-slate-400 hover:text-amber-300 hover:underline transition"
+                          className="text-[11px] text-amber-400/90 hover:text-amber-300 font-medium hover:underline transition"
                         >
                           Or enter API key manually →
                         </button>
