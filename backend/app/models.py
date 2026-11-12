@@ -111,6 +111,8 @@ class ModelProviderInfo(BaseModel):
     auth_url: str
     description: str
     account_summary: Optional[str] = None
+    connected_account: Optional[str] = None
+    auth_method: Optional[str] = "api_key"
 
 class ModelConfigResponse(BaseModel):
     active_provider: str
@@ -118,6 +120,14 @@ class ModelConfigResponse(BaseModel):
     active_base_url: str
     configured: bool
     providers: List[ModelProviderInfo]
+
+class ConnectAccountRequest(BaseModel):
+    provider: str
+    account_name: Optional[str] = None
+    auth_token: Optional[str] = None
+
+class DisconnectAccountRequest(BaseModel):
+    provider: str
 
 class UpdateModelConfigRequest(BaseModel):
     provider: str

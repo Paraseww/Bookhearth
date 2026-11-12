@@ -64,6 +64,8 @@ export interface ModelProviderInfo {
   auth_url: string;
   description: string;
   account_summary?: string;
+  connected_account?: string;
+  auth_method?: 'account' | 'api_key';
 }
 
 export interface ModelConfigResponse {

@@ -151,6 +151,32 @@ export async function setApiKey(provider: string, apiKey: string): Promise<any> 
   return res.json();
 }
 
+export async function connectAccount(
+  provider: string,
+  accountName?: string,
+  authToken?: string
+): Promise<{ success: boolean; status: ModelConfigResponse }> {
+  const res = await fetch(`${API_BASE}/api/settings/account/connect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, account_name: accountName, auth_token: authToken }),
+  });
+  if (!res.ok) throw new Error('Failed to connect account');
+  return res.json();
+}
+
+export async function disconnectAccount(
+  provider: string
+): Promise<{ success: boolean; status: ModelConfigResponse }> {
+  const res = await fetch(`${API_BASE}/api/settings/account/disconnect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider }),
+  });
+  if (!res.ok) throw new Error('Failed to disconnect account');
+  return res.json();
+}
+
 export async function enhanceChapterLayout(
   bookId: string,
   chapterId: string

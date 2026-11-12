@@ -26,6 +26,7 @@ from app.models import (
     ModelConfigResponse, UpdateModelConfigRequest,
     VerifyConnectionRequest, VerifyConnectionResponse,
     ApiKeyRequest, ProviderChangeRequest,
+    ConnectAccountRequest, DisconnectAccountRequest,
     VoiceInfo, VoicesResponse, SynthesizeRequest, SynthesizeResponse,
     CharacterVoiceAssignment, CastMembersResponse,
     CinematicSynthesizeRequest, CinematicSynthesizeResponse,
@@ -1325,6 +1326,32 @@ async def set_api_key_legacy(req: ApiKeyRequest):
         "success": True,
         "configured": llm_service.is_configured(),
         "status": llm_service.get_status()
+    }
+
+
+@app.post("/api/settings/account/connect")
+async def connect_provider_account(req: ConnectAccountRequest):
+    """OpenMaus-style 1-click Account authentication."""
+    new_status = llm_service.connect_account(
+        provider_id=req.provider,
+        account_name=req.account_name,
+        auth_token=req.auth_token
+    )
+    return {
+        "success": True,
+        "configured": llm_service.is_configured(),
+        "status": new_status
+    }
+
+
+@app.post("/api/settings/account/disconnect")
+async def disconnect_provider_account(req: DisconnectAccountRequest):
+    """Disconnects linked provider account."""
+    new_status = llm_service.disconnect_account(provider_id=req.provider)
+    return {
+        "success": True,
+        "configured": llm_service.is_configured(),
+        "status": new_status
     }
 
 
