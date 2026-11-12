@@ -47,7 +47,7 @@ def _safe_json_parse(raw_text: str) -> Optional[Dict[str, Any]]:
 
 
 # ==============================================================
-# OpenMaus-Style Model Providers Directory
+# OpenMaus-Style Model Providers Directory & Autonomous Routing Matrix
 # ==============================================================
 
 POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
@@ -127,6 +127,45 @@ POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
     }
 }
 
+# Task-to-Model mapping for Autonomous Routing Agent
+TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
+    "gemini": {
+        "default": "gemini-1.5-flash",
+        "structure_detection": "gemini-1.5-flash",
+        "script_doctor": "gemini-1.5-flash",
+        "voice_casting": "gemini-1.5-flash",
+        "summary": "gemini-1.5-flash",
+    },
+    "anthropic": {
+        "default": "claude-3-5-sonnet-20241022",
+        "structure_detection": "claude-3-5-haiku-20241022",
+        "script_doctor": "claude-3-5-sonnet-20241022",
+        "voice_casting": "claude-3-5-sonnet-20241022",
+        "summary": "claude-3-5-haiku-20241022",
+    },
+    "openai": {
+        "default": "gpt-4o-mini",
+        "structure_detection": "gpt-4o-mini",
+        "script_doctor": "gpt-4o-mini",
+        "voice_casting": "gpt-4o-mini",
+        "summary": "gpt-4o-mini",
+    },
+    "groq": {
+        "default": "llama-3.3-70b-versatile",
+        "structure_detection": "llama-3.3-70b-versatile",
+        "script_doctor": "llama-3.3-70b-versatile",
+        "voice_casting": "llama-3.3-70b-versatile",
+        "summary": "llama-3.3-70b-versatile",
+    },
+    "deepseek": {
+        "default": "deepseek-chat",
+        "structure_detection": "deepseek-chat",
+        "script_doctor": "deepseek-chat",
+        "voice_casting": "deepseek-chat",
+        "summary": "deepseek-chat",
+    },
+}
+
 
 # ==============================================================
 # Universal Multi-Provider AI Gateway
@@ -175,6 +214,24 @@ class UniversalAIGateway:
     @property
     def model_name(self) -> str:
         return self.active_model
+
+    def resolve_model_for_task(self, task: str = "default", provider_id: Optional[str] = None) -> str:
+        """
+        Autonomous Model Router Agent:
+        Dynamically selects the optimal model variant based on cognitive task
+        requirements (e.g. large context for structure, nuance for casting, speed for script doctoring).
+        """
+        pid = (provider_id or self.active_provider_id).lower().strip()
+        routes = TASK_MODEL_ROUTING.get(pid, {})
+        default_model = POPULAR_PROVIDERS.get(pid, {}).get("default_model", "gemini-1.5-flash")
+        
+        # If user explicitly specified a non-default custom model, honor it
+        if self.active_model and self.active_model != default_model and pid == self.active_provider_id:
+            return self.active_model
+
+        routed = routes.get(task, routes.get("default", default_model))
+        logger.info(f"[Autonomous Model Router] Routed task '{task}' on '{pid}' -> {routed}")
+        return routed
 
     def is_configured(self) -> bool:
         key = self.get_api_key(self.active_provider_id)
@@ -515,6 +572,7 @@ class UniversalAIGateway:
 
     def refine_book_metadata(self, cover_text: str, default_title: str = "Unknown", default_author: str = "Unknown") -> Dict[str, Any]:
         pid = self.active_provider_id
+        routed_model = self.resolve_model_for_task("structure_detection", pid)
         if not self.is_configured():
             return {
                 "title": default_title,
@@ -524,7 +582,7 @@ class UniversalAIGateway:
                 "one_sentence_description": "Configure an API key in Settings to analyze cover metadata with AI.",
                 "ai_enhanced": False,
                 "provider": pid,
-                "model": self.active_model,
+                "model": routed_model,
                 "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
@@ -545,7 +603,7 @@ Return ONLY valid JSON with this exact schema:
         try:
             raw = self._dispatch_completion(
                 provider_id=pid,
-                model=self.active_model,
+                model=routed_model,
                 api_key=self.get_api_key(pid),
                 base_url=self.active_base_url,
                 system_prompt=sys_prompt,
@@ -556,7 +614,7 @@ Return ONLY valid JSON with this exact schema:
             if data and "title" in data:
                 data["ai_enhanced"] = True
                 data["provider"] = pid
-                data["model"] = self.active_model
+                data["model"] = routed_model
                 return data
         except Exception as e:
             logger.error(f"Metadata refinement failed ({e})")
@@ -568,7 +626,7 @@ Return ONLY valid JSON with this exact schema:
                 "one_sentence_description": "",
                 "ai_enhanced": False,
                 "provider": pid,
-                "model": self.active_model,
+                "model": routed_model,
                 "error": str(e)
             }
 
@@ -580,7 +638,7 @@ Return ONLY valid JSON with this exact schema:
             "one_sentence_description": "",
             "ai_enhanced": False,
             "provider": pid,
-            "model": self.active_model,
+            "model": routed_model,
             "error": "Failed to parse structured JSON from model."
         }
 
@@ -602,6 +660,7 @@ Return ONLY valid JSON with this exact schema:
             return []
 
         pid = self.active_provider_id
+        routed_model = self.resolve_model_for_task("structure_detection", pid)
         sys_prompt = "You are an expert document structure analyzer. Return ONLY a valid JSON array of objects."
         user_prompt = f"""Analyze this front-matter / Table of Contents text from a book with {total_pages} total pages.
 Identify the chapters, prologue/introduction, or major sections and their starting page numbers.
@@ -622,7 +681,7 @@ Output JSON array only:"""
         try:
             raw = self._dispatch_completion(
                 provider_id=pid,
-                model=self.active_model,
+                model=routed_model,
                 api_key=self.get_api_key(pid),
                 base_url=self.active_base_url,
                 system_prompt=sys_prompt,
@@ -687,6 +746,7 @@ Output JSON array only:"""
 
     def clean_audio_script(self, chapter_text: str, chapter_title: str = "") -> Dict[str, Any]:
         pid = self.active_provider_id
+        routed_model = self.resolve_model_for_task("script_doctor", pid)
         if not self.is_configured():
             return {
                 "clean_script": chapter_text,
@@ -694,7 +754,7 @@ Output JSON array only:"""
                 "cleaned_word_count": len(chapter_text.split()),
                 "ai_enhanced": False,
                 "provider": pid,
-                "model": self.active_model,
+                "model": routed_model,
                 "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
@@ -718,7 +778,7 @@ Output JSON array only:"""
             try:
                 cleaned = self._dispatch_completion(
                     provider_id=pid,
-                    model=self.active_model,
+                    model=routed_model,
                     api_key=self.get_api_key(pid),
                     base_url=self.active_base_url,
                     system_prompt=sys_prompt,
@@ -742,7 +802,7 @@ Output JSON array only:"""
             "cleaned_word_count": clean_words,
             "ai_enhanced": ai_enhanced,
             "provider": pid,
-            "model": self.active_model,
+            "model": routed_model,
             "error": error_msg
         }
 
@@ -752,6 +812,7 @@ Output JSON array only:"""
 
     def summarize_chapter(self, chapter_title: str, chapter_text: str) -> Dict[str, Any]:
         pid = self.active_provider_id
+        routed_model = self.resolve_model_for_task("summary", pid)
         if not self.is_configured():
             return {
                 "quick_summary": "",
@@ -759,7 +820,7 @@ Output JSON array only:"""
                 "discussion_question": "",
                 "ai_enhanced": False,
                 "provider": pid,
-                "model": self.active_model,
+                "model": routed_model,
                 "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
@@ -783,7 +844,7 @@ Return valid JSON with this schema:
         try:
             raw = self._dispatch_completion(
                 provider_id=pid,
-                model=self.active_model,
+                model=routed_model,
                 api_key=self.get_api_key(pid),
                 base_url=self.active_base_url,
                 system_prompt=sys_prompt,
@@ -794,7 +855,7 @@ Return valid JSON with this schema:
             if data and "quick_summary" in data:
                 data["ai_enhanced"] = True
                 data["provider"] = pid
-                data["model"] = self.active_model
+                data["model"] = routed_model
                 return data
         except Exception as e:
             logger.error(f"Summarize failed: {e}")
@@ -804,7 +865,7 @@ Return valid JSON with this schema:
                 "discussion_question": "",
                 "ai_enhanced": False,
                 "provider": pid,
-                "model": self.active_model,
+                "model": routed_model,
                 "error": str(e)
             }
 
@@ -814,7 +875,7 @@ Return valid JSON with this schema:
             "discussion_question": "",
             "ai_enhanced": False,
             "provider": pid,
-            "model": self.active_model,
+            "model": routed_model,
             "error": "Failed to parse JSON summary from model."
         }
 
@@ -824,13 +885,14 @@ Return valid JSON with this schema:
 
     def cast_dialogue_segments(self, chapter_text: str) -> Dict[str, Any]:
         pid = self.active_provider_id
+        routed_model = self.resolve_model_for_task("voice_casting", pid)
         if not self.is_configured():
             return {
                 "characters": [],
                 "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
                 "ai_enhanced": False,
                 "provider": pid,
-                "model": self.active_model,
+                "model": routed_model,
                 "error": f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
             }
 
@@ -853,7 +915,7 @@ Return valid JSON:
         try:
             raw = self._dispatch_completion(
                 provider_id=pid,
-                model=self.active_model,
+                model=routed_model,
                 api_key=self.get_api_key(pid),
                 base_url=self.active_base_url,
                 system_prompt=sys_prompt,
@@ -864,7 +926,7 @@ Return valid JSON:
             if data and "segments" in data:
                 data["ai_enhanced"] = True
                 data["provider"] = pid
-                data["model"] = self.active_model
+                data["model"] = routed_model
                 return data
         except Exception as e:
             logger.error(f"Casting failed: {e}")
@@ -873,7 +935,7 @@ Return valid JSON:
                 "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
                 "ai_enhanced": False,
                 "provider": pid,
-                "model": self.active_model,
+                "model": routed_model,
                 "error": str(e)
             }
 
@@ -882,7 +944,7 @@ Return valid JSON:
             "segments": [{"speaker": "narrator", "gender": "neutral", "text": chapter_text}],
             "ai_enhanced": False,
             "provider": pid,
-            "model": self.active_model,
+            "model": routed_model,
             "error": "Failed to parse JSON cast segments from model."
         }
 

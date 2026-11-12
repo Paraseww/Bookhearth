@@ -76,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {activeProvider?.name || 'AI Gateway'}
               </span>
               <span className="text-[11px] text-slate-400 hidden lg:inline">
-                ({modelConfig?.active_model || 'Select Model'})
+                ({activeProvider?.configured ? 'Auto-Routed' : 'Connect AI'})
               </span>
             </div>
             <Sliders className="w-3 h-3 text-slate-500 ml-0.5" />

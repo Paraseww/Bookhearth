@@ -89,10 +89,11 @@ Return ONLY a JSON array with this exact structure:
 
         try:
             pid = self.llm.active_provider_id
-            logger.info(f"[Structure Agent] Dispatching document structure analysis to {pid} ({self.llm.active_model})...")
+            routed_model = self.llm.resolve_model_for_task("structure_detection", pid)
+            logger.info(f"[Structure Agent] Dispatching document structure analysis to {pid} ({routed_model})...")
             raw = self.llm._dispatch_completion(
                 provider_id=pid,
-                model=self.llm.active_model,
+                model=routed_model,
                 api_key=self.llm.get_api_key(pid),
                 base_url=self.llm.active_base_url,
                 system_prompt=sys_prompt,

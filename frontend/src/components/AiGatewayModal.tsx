@@ -272,37 +272,25 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                 )}
               </div>
 
-              {/* Model Selector */}
-              {currentProvider.popular_models && currentProvider.popular_models.length > 0 && (
-                <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                    Model
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {currentProvider.popular_models.map((model) => {
-                      const isCurrent =
-                        config.active_provider === currentProvider.id &&
-                        config.active_model === model;
-
-                      return (
-                        <button
-                          key={model}
-                          type="button"
-                          onClick={() => handleSelectModelPreset(currentProvider.id, model)}
-                          className={`px-3 py-2 rounded-xl text-xs font-medium transition border flex items-center justify-between ${
-                            isCurrent
-                              ? 'bg-amber-500 text-slate-950 font-bold border-amber-400 shadow-md shadow-amber-500/20'
-                              : 'bg-[#181D29] hover:bg-[#202737] text-slate-300 border-[#262C3A] hover:border-slate-600'
-                          }`}
-                        >
-                          <span className="truncate">{model}</span>
-                          {isCurrent && <Check className="w-3.5 h-3.5 shrink-0 ml-1 text-slate-950" />}
-                        </button>
-                      );
-                    })}
-                  </div>
+              {/* Autonomous Model Routing Badge */}
+              <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+                  <Zap className="w-4 h-4" />
                 </div>
-              )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-100">
+                      Autonomous Model Routing
+                    </span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 font-semibold border border-amber-500/30">
+                      Agent Managed
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                    The agent automatically chooses the fastest, most capable model variant for chapter discovery, voice casting, and narration.
+                  </p>
+                </div>
+              </div>
 
               {/* Clean Unified Connection Card */}
               <div>
