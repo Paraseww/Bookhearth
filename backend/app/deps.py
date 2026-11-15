@@ -1,0 +1,104 @@
+"""Shared service singletons and request helpers used by every router."""
+import logging
+import os
+from typing import Any, Dict, Optional, Tuple
+
+from fastapi import HTTPException
+
+from app.config import AUDIO_DIR, STORAGE_DIR, UPLOAD_DIR, ensure_dirs
+from app.models import Chapter
+from app.services.cinematic_service import CinematicService
+from app.services.docling_service import DoclingService
+from app.services.llm_service import UniversalAIGateway
+from app.services.pdf_service import PDFService
+from app.services.tts_service import TTSService
+from app.store import BookStore
+
+logger = logging.getLogger("echo.api")
+
+ensure_dirs()
+
+# One gateway for the whole process; PDFService reuses it instead of building its own.
+llm_service = UniversalAIGateway()
+pdf_service = PDFService(storage_dir=STORAGE_DIR, llm_service=llm_service)
+tts_service = TTSService(audio_dir=AUDIO_DIR)
+cinematic_service = CinematicService(tts_service=tts_service)
+docling_service = DoclingService(storage_dir=STORAGE_DIR)
+store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
+
+
+def resolve_book(book_id: str) -> Dict[str, Any]:
+    """Returns the store entry for ``book_id`` or raises 404."""
+    entry = store.get_or_rehydrate(book_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return entry
+
+
+def _find_chapter(chapters: Dict[str, Chapter], chapter_id: str) -> Optional[Chapter]:
+    chapter = chapters.get(chapter_id)
+    if chapter is not None:
+        return chapter
+    for ch in chapters.values():
+        if ch.id == chapter_id or ch.id.endswith(f"_{chapter_id}") or chapter_id.endswith(f"_{ch.id}"):
+            return ch
+    return None
+
+
+def resolve_book_chapter(book_id: str, chapter_id: str) -> Tuple[Dict[str, Any], Chapter]:
+    """Single lookup path for every chapter endpoint: store/rehydrate, exact id, then fuzzy id."""
+    entry = resolve_book(book_id)
+    chapter = _find_chapter(entry["chapters"], chapter_id)
+    if chapter is None:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+    return entry, chapter
+
+
+def get_chapter_source_text(book_id: str, entry: Dict[str, Any], chapter: Chapter, *, enhance: bool = True) -> str:
+    """Best available full text of a chapter. Blocking: call from a threadpool.
+
+    ``chapter.text`` is only the extraction preview, so the Docling layout text
+    (memory, then disk cache, then an on-demand conversion) is preferred.
+    """
+    if chapter.enhanced_layout_text:
+        return chapter.enhanced_layout_text
+
+    cached = docling_service.get_cached_markdown(book_id, chapter.id)
+    if cached:
+        chapter.enhanced_layout_text = cached
+        return cached
+
+    pdf_path = entry.get("file_path")
+    if enhance and pdf_path and os.path.exists(pdf_path):
+        try:
+            res = docling_service.enhance_chapter(
+                book_id=book_id,
+                chapter_id=chapter.id,
+                pdf_path=pdf_path,
+                start_page=chapter.start_page,
+                end_page=chapter.end_page,
+            )
+            text = res.get("enhanced_layout_text") or ""
+            if text.strip():
+                chapter.enhanced_layout_text = text
+                chapter.extraction_status = "ready"
+                return text
+        except Exception as e:
+            logger.warning(f"Full-text extraction failed for {book_id}/{chapter.id}, using preview text: {e}")
+
+    return chapter.text or chapter.preview_text or chapter.title or ""
+
+
+def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:
+    """Cached dialogue casting for a chapter. Blocking (LLM call): call from a threadpool."""
+    cast_cache = entry.setdefault("cast_cache", {})
+    cached = cast_cache.get(chapter.id)
+    if cached is not None:
+        return cached
+
+    text = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="Chapter has no readable text")
+    result = llm_service.cast_dialogue_segments(text)
+    cast_cache[chapter.id] = result
+    return result

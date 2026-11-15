@@ -153,9 +153,9 @@ def client():
 @pytest.fixture
 def books_db():
     """The in-memory book store. Entries added during the test are removed afterwards."""
-    from app import main
+    from app.deps import store
 
-    db = main.books_db
+    db = store.books
     before = set(db.keys())
     yield db
     for key in set(db.keys()) - before:

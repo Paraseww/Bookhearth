@@ -1,0 +1,83 @@
+"""LLM "cognitive pillar" endpoints: metadata, script doctor, summary, casting.
+
+Handlers are plain ``def`` so the blocking LLM calls run in FastAPI's threadpool.
+"""
+import os
+
+from fastapi import APIRouter
+
+from app.deps import (
+    get_chapter_source_text,
+    get_or_create_cast,
+    llm_service,
+    pdf_service,
+    resolve_book,
+    resolve_book_chapter,
+)
+from app.models import (
+    CastingResponse,
+    ChapterSummaryResponse,
+    CleanScriptResponse,
+    RefineMetadataResponse,
+)
+
+router = APIRouter(tags=["ai"])
+
+
+@router.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse)
+def refine_metadata(book_id: str):
+    """Pillar 1: Metadata Detective - Recovers Title, Subtitle, Author, and Genre."""
+    entry = resolve_book(book_id)
+    file_path = entry.get("file_path")
+
+    cover_text = ""
+    if file_path and os.path.exists(file_path):
+        cover_text = pdf_service.get_cover_text(file_path, max_pages=4)
+
+    metadata = entry["metadata"]
+    result = llm_service.refine_book_metadata(
+        cover_text,
+        default_title=metadata.title,
+        default_author=metadata.author,
+    )
+
+    if result.get("title"):
+        metadata.title = result["title"]
+    if result.get("subtitle"):
+        metadata.subtitle = result["subtitle"]
+    if result.get("author") and result["author"] != "Unknown":
+        metadata.author = result["author"]
+    if result.get("genre"):
+        metadata.genre = result["genre"]
+    if result.get("one_sentence_description"):
+        metadata.description = result["one_sentence_description"]
+
+    return RefineMetadataResponse(**result)
+
+
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/clean-script", response_model=CleanScriptResponse)
+def clean_script(book_id: str, chapter_id: str):
+    """Pillar 2: Audio Script Doctor - Rewrites print text into spoken narration with selected LLM."""
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    raw_text = get_chapter_source_text(book_id, entry, chapter)
+    result = llm_service.clean_audio_script(raw_text, chapter.title)
+
+    chapter.clean_script = result["clean_script"]
+    return CleanScriptResponse(**result)
+
+
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse)
+def chapter_summary(book_id: str, chapter_id: str):
+    """Pillar 4: Study Companion - Generates 2-minute summary & takeaways with selected LLM."""
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    text_to_summarize = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
+    result = llm_service.summarize_chapter(chapter.title, text_to_summarize)
+    return ChapterSummaryResponse(**result)
+
+
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue", response_model=CastingResponse)
+def cast_dialogue(book_id: str, chapter_id: str):
+    """Pillar 3: Casting Director - Identifies character dialogue turns with selected LLM."""
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    result = get_or_create_cast(book_id, entry, chapter)
+    return CastingResponse(**result)

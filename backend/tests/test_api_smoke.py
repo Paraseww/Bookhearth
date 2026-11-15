@@ -23,7 +23,7 @@ def test_unknown_book_returns_404(client, books_db):
 
 
 def test_audio_range_request(client):
-    from app.main import AUDIO_DIR
+    from app.config import AUDIO_DIR
 
     filename = "smoke_range_sample.mp3"
     path = os.path.join(AUDIO_DIR, filename)
@@ -51,8 +51,8 @@ def test_root(client):
 
 
 def test_storage_is_isolated():
-    from app import main
+    from app import config
 
-    real_storage = os.path.normcase(os.path.abspath(os.path.join(main.BASE_DIR, "storage")))
-    assert os.path.normcase(os.path.abspath(main.STORAGE_DIR)) != real_storage
-    assert os.environ["ECHO_STORAGE_DIR"] == main.STORAGE_DIR
+    real_storage = os.path.normcase(os.path.abspath(os.path.join(config.BASE_DIR, "storage")))
+    assert os.path.normcase(os.path.abspath(config.STORAGE_DIR)) != real_storage
+    assert os.environ["ECHO_STORAGE_DIR"] == config.STORAGE_DIR

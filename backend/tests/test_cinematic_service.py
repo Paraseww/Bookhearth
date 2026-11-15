@@ -3,12 +3,15 @@ import unittest
 from fastapi.testclient import TestClient
 
 
-from app.main import app, books_db, tts_service, cinematic_service
+from app.deps import cinematic_service, store, tts_service
+from app.main import app
 from app.services.cinematic_service import (
     MALE_CAST_VOICES,
     FEMALE_CAST_VOICES
 )
 from app.models import Chapter, BookMetadata
+
+books_db = store.books
 
 
 class TestChunk5CinematicMultiVoice(unittest.TestCase):

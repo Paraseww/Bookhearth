@@ -3,9 +3,13 @@ import unittest
 from fastapi.testclient import TestClient
 
 
-from app.main import app, AUDIO_DIR, books_db
+from app.config import AUDIO_DIR
+from app.deps import store
+from app.main import app
 from app.services.tts_service import TTSService, DEFAULT_VOICE
 from app.models import Chapter, BookMetadata
+
+books_db = store.books
 
 
 class TestChunk3VoiceSynthesis(unittest.TestCase):
