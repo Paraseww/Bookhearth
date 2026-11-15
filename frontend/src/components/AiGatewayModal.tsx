@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import {
   Sparkles,
   Zap,
-  Check,
   Eye,
   EyeOff,
   X,
@@ -13,15 +12,17 @@ import {
   AlertCircle,
   Globe,
   UserCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { ModelConfigResponse } from '@/lib/types';
 import {
+  getModelConfig,
   updateModelConfig,
   verifyConnection,
   setApiKey,
-  connectAccount,
   disconnectAccount,
 } from '@/lib/api';
+import { useEscapeKey } from '@/lib/hooks';
 
 interface AiGatewayModalProps {
   isOpen: boolean;
@@ -33,45 +34,142 @@ interface AiGatewayModalProps {
 // Only display the 5 most popular LLM providers
 const POPULAR_ALLOWED_IDS = ['gemini', 'anthropic', 'openai', 'groq', 'deepseek'];
 
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   isOpen,
   onClose,
   config,
   onConfigUpdated,
 }) => {
-  const [selectedProviderId, setSelectedProviderId] = useState<string>('gemini');
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [showManualKey, setShowManualKey] = useState<boolean>(false);
   const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
+  const [modelChoices, setModelChoices] = useState<Record<string, string>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; success: boolean; latency: number; msg: string } | null>(null);
   const [savingKeyId, setSavingKeyId] = useState<string | null>(null);
-  const [isConnectingAccount, setIsConnectingAccount] = useState<boolean>(false);
+  const [isSwitching, setIsSwitching] = useState<boolean>(false);
   const [isDisconnecting, setIsDisconnecting] = useState<boolean>(false);
+  const [isRetrying, setIsRetrying] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen || !config) return null;
+  useEscapeKey(isOpen, onClose);
+
+  if (!isOpen) return null;
+
+  const handleRetry = async () => {
+    setIsRetrying(true);
+    setError(null);
+    try {
+      onConfigUpdated(await getModelConfig());
+    } catch (err) {
+      setError(errorText(err, 'Backend unreachable'));
+    } finally {
+      setIsRetrying(false);
+    }
+  };
+
+  const closeButton = (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close AI settings"
+      className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition"
+    >
+      <X className="w-5 h-5" />
+    </button>
+  );
+
+  const errorBanner = error && (
+    <div
+      role="alert"
+      className="mb-4 text-xs px-3 py-2 rounded-xl border bg-rose-950/40 border-rose-800/50 text-rose-300 flex items-start gap-2"
+    >
+      <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+      <span className="flex-1 break-words">{error}</span>
+      <button
+        type="button"
+        onClick={() => setError(null)}
+        aria-label="Dismiss error"
+        className="text-rose-300 hover:text-white"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
 
   // Filter down strictly to the popular frontier providers
-  const allProviders = config.providers || [];
+  const allProviders = config?.providers || [];
   const providers = allProviders.filter((p) => POPULAR_ALLOWED_IDS.includes(p.id));
   const effectiveProviders = providers.length > 0 ? providers : allProviders;
 
-  const currentProvider =
-    effectiveProviders.find((p) => p.id === selectedProviderId) || effectiveProviders[0];
+  const currentProvider = config
+    ? effectiveProviders.find((p) => p.id === (selectedProviderId ?? config.active_provider)) ||
+      effectiveProviders[0]
+    : undefined;
 
-  if (!currentProvider) return null;
+  if (!config || !currentProvider) {
+    return (
+      <div
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ai-gateway-title"
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-md bg-gradient-to-b from-[#141923] to-[#0B0F17] border border-[#252C3B] rounded-3xl p-6 shadow-2xl flex flex-col text-slate-200"
+        >
+          <div className="flex items-center justify-between mb-4">
+            <h3 id="ai-gateway-title" className="text-base font-bold text-slate-100">
+              AI Intelligence
+            </h3>
+            {closeButton}
+          </div>
+          {errorBanner}
+          <p className="text-sm font-semibold text-slate-100">Backend unreachable</p>
+          <p className="text-xs text-slate-400 mt-1">
+            {config
+              ? 'The backend did not report any AI providers.'
+              : 'Could not load the AI configuration. Make sure the Echo backend is running, then retry.'}
+          </p>
+          <button
+            type="button"
+            onClick={handleRetry}
+            disabled={isRetrying}
+            className="mt-4 self-start px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl transition disabled:opacity-50 flex items-center gap-1.5"
+          >
+            {isRetrying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            <span>{isRetrying ? 'Retrying...' : 'Retry'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  const isConnected =
-    currentProvider.status === 'connected' ||
-    currentProvider.configured ||
-    Boolean(currentProvider.connected_account);
+  const isConnected = currentProvider.status === 'connected' || currentProvider.configured;
+  const isActiveProvider = config.active_provider === currentProvider.id;
+  const popularModels = currentProvider.popular_models || [];
+  const defaultModelForProvider = isActiveProvider ? config.active_model : currentProvider.default_model;
+  const chosenModel = modelChoices[currentProvider.id] ?? defaultModelForProvider;
+  const modelOptions = popularModels.includes(chosenModel) ? popularModels : [chosenModel, ...popularModels];
+  const isCurrentSelectionActive = isActiveProvider && chosenModel === config.active_model;
 
   const handleSelectModelPreset = async (providerId: string, model: string) => {
+    setIsSwitching(true);
+    setError(null);
     try {
       const updated = await updateModelConfig(providerId, model);
       onConfigUpdated(updated);
-    } catch (err: any) {
-      alert(err.message || 'Failed to switch model');
+    } catch (err) {
+      setError(errorText(err, 'Failed to switch model'));
+    } finally {
+      setIsSwitching(false);
     }
   };
 
@@ -79,20 +177,19 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     setTestingId(providerId);
     setTestResult(null);
     try {
-      const model = currentProvider.default_model;
-      const res = await verifyConnection(providerId, model);
+      const res = await verifyConnection(providerId, chosenModel);
       setTestResult({
         id: providerId,
         success: res.success,
         latency: res.latency_ms || 0,
         msg: res.message,
       });
-    } catch (err: any) {
+    } catch (err) {
       setTestResult({
         id: providerId,
         success: false,
         latency: 0,
-        msg: err.message || 'Connection test failed',
+        msg: errorText(err, 'Connection test failed'),
       });
     } finally {
       setTestingId(null);
@@ -100,66 +197,59 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   };
 
   const handleSaveApiKey = async (providerId: string) => {
-    const key = keyInputs[providerId];
+    const key = (keyInputs[providerId] || '').trim();
     if (!key) return;
 
     setSavingKeyId(providerId);
+    setError(null);
     try {
       const res = await setApiKey(providerId, key);
-      if (res && res.status) {
-        onConfigUpdated(res.status);
-      } else {
-        const updatedProviders = allProviders.map((p) =>
-          p.id === providerId
-            ? { ...p, configured: true, status: 'connected', auth_method: 'api_key' as const }
-            : p
+      let status = res.status;
+      // A newly saved key should take effect: make that provider active.
+      if (status.active_provider !== providerId) {
+        const provider = status.providers.find((p) => p.id === providerId);
+        status = await updateModelConfig(
+          providerId,
+          modelChoices[providerId] ?? provider?.default_model ?? currentProvider.default_model
         );
-        onConfigUpdated({
-          ...config,
-          providers: updatedProviders,
-        });
       }
+      onConfigUpdated(status);
       setKeyInputs((prev) => ({ ...prev, [providerId]: '' }));
       setShowManualKey(false);
-    } catch (err: any) {
-      alert(err.message || 'Failed to save API key');
+    } catch (err) {
+      setError(errorText(err, 'Failed to save API key'));
     } finally {
       setSavingKeyId(null);
     }
   };
 
-  const handleConnectAccount = async (providerId: string, accountName: string) => {
-    setIsConnectingAccount(true);
-    try {
-      const res = await connectAccount(providerId, accountName);
-      if (res && res.status) {
-        onConfigUpdated(res.status);
-      }
-      setShowManualKey(false);
-    } catch (err: any) {
-      alert(err.message || 'Failed to connect account');
-    } finally {
-      setIsConnectingAccount(false);
-    }
-  };
-
   const handleDisconnectAccount = async (providerId: string) => {
     setIsDisconnecting(true);
+    setError(null);
     try {
       const res = await disconnectAccount(providerId);
       if (res && res.status) {
         onConfigUpdated(res.status);
       }
-    } catch (err: any) {
-      alert(err.message || 'Failed to disconnect account');
+    } catch (err) {
+      setError(errorText(err, 'Failed to disconnect account'));
     } finally {
       setIsDisconnecting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-3xl bg-gradient-to-b from-[#141923] to-[#0B0F17] border border-[#252C3B] rounded-3xl p-6 sm:p-7 shadow-2xl flex flex-col text-slate-200">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-gateway-title"
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-gradient-to-b from-[#141923] to-[#0B0F17] border border-[#252C3B] rounded-3xl p-6 sm:p-7 shadow-2xl flex flex-col text-slate-200"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#222837] pb-4 mb-5">
           <div className="flex items-center gap-3">
@@ -167,20 +257,17 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-100">AI Intelligence</h3>
+              <h3 id="ai-gateway-title" className="text-base font-bold text-slate-100">AI Intelligence</h3>
               <p className="text-xs text-slate-400">
                 Choose your AI model for chapter detection and smart narration.
               </p>
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          {closeButton}
         </div>
+
+        {errorBanner}
 
         {/* 2-Pane Content */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
@@ -191,17 +278,15 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
             </span>
 
             {effectiveProviders.map((provider) => {
-              const isSelected = selectedProviderId === provider.id;
+              const isSelected = currentProvider.id === provider.id;
               const isActiveEngine = config.active_provider === provider.id;
-              const providerConnected =
-                provider.status === 'connected' ||
-                provider.configured ||
-                Boolean(provider.connected_account);
+              const providerConnected = provider.status === 'connected' || provider.configured;
 
               return (
                 <button
                   key={provider.id}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => {
                     setSelectedProviderId(provider.id);
                     setShowManualKey(false);
@@ -224,8 +309,8 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                     </div>
                     <span className="text-[11px] text-slate-400 truncate block mt-0.5">
                       {providerConnected
-                        ? (provider.connected_account || 'Connected & Active')
-                        : 'Setup required · Free API'}
+                        ? (provider.connected_account || (isActiveEngine ? `Active · ${config.active_model}` : 'Key saved'))
+                        : 'Setup required'}
                     </span>
                   </div>
 
@@ -274,31 +359,63 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                 )}
               </div>
 
-              {/* Autonomous Model Routing Badge */}
-              <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
-                  <Zap className="w-4 h-4" />
+              {/* Model picker */}
+              <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <label htmlFor="ai-model-select" className="text-xs font-bold text-slate-100">
+                    Model
+                  </label>
+                  {isActiveProvider && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/30">
+                      In use: {config.active_model}
+                    </span>
+                  )}
                 </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-100">
-                      Autonomous Model Routing
+                <div className="flex items-center gap-2">
+                  <select
+                    id="ai-model-select"
+                    value={chosenModel}
+                    onChange={(e) =>
+                      setModelChoices((prev) => ({ ...prev, [currentProvider.id]: e.target.value }))
+                    }
+                    className="flex-1 min-w-0 bg-[#10141E] border border-[#262C3A] rounded-xl px-2.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-500 font-mono cursor-pointer"
+                  >
+                    {modelOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectModelPreset(currentProvider.id, chosenModel)}
+                    disabled={isSwitching || !isConnected || isCurrentSelectionActive}
+                    title={!isConnected ? 'Save an API key for this provider first' : undefined}
+                    className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl transition shadow-md shadow-amber-500/20 disabled:opacity-40 shrink-0 flex items-center gap-1.5"
+                  >
+                    {isSwitching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>
+                      {isCurrentSelectionActive
+                        ? 'In use'
+                        : isActiveProvider
+                          ? 'Use this model'
+                          : 'Use this provider'}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 font-semibold border border-amber-500/30">
-                      Agent Managed
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                    The agent automatically chooses the fastest, most capable model variant for chapter discovery, voice casting, and narration.
+                  </button>
+                </div>
+                {!isConnected && (
+                  <p className="text-[11px] text-slate-400">
+                    Save an API key below to use this provider.
                   </p>
-                </div>
+                )}
               </div>
 
               {/* Clean Unified Connection Card */}
               <div>
-                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
                   Connection
-                </label>
+                </span>
 
                 {isConnected ? (
                   /* State A: Connected */
@@ -309,35 +426,37 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-slate-100 truncate">
-                          {currentProvider.connected_account
-                            ? currentProvider.connected_account
-                            : 'API Key Active'}
+                          {currentProvider.connected_account || 'API key saved'}
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                          {currentProvider.connected_account
-                            ? 'Connected via account'
-                            : 'Configured in environment'}
+                          {isActiveProvider ? 'Active provider' : 'Not the active provider'}
                         </p>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (currentProvider.connected_account) {
-                          handleDisconnectAccount(currentProvider.id);
-                        } else {
-                          setShowManualKey(true);
-                        }
-                      }}
-                      disabled={isDisconnecting}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition border border-slate-700 shrink-0"
-                    >
-                      {isDisconnecting ? 'Disconnecting...' : currentProvider.connected_account ? 'Disconnect' : 'Change Key'}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowManualKey(true)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition border border-slate-700"
+                      >
+                        Change Key
+                      </button>
+                      {currentProvider.connected_account && (
+                        <button
+                          type="button"
+                          onClick={() => handleDisconnectAccount(currentProvider.id)}
+                          disabled={isDisconnecting}
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition border border-slate-700 disabled:opacity-50"
+                        >
+                          {isDisconnecting ? 'Disconnecting...' : 'Disconnect'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                ) : (
-                  /* State B: Not Connected */
+                ) : null}
+
+                {(!isConnected || showManualKey) && (
                   !showManualKey ? (
                     <div className="p-3.5 rounded-xl bg-[#0B0F17] border border-[#222837] space-y-3">
                       <button
@@ -353,8 +472,8 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                         <Globe className="w-3.5 h-3.5" />
                         <span>
                           {currentProvider.id === 'gemini'
-                            ? 'Sign in with Google AI Studio (Get Free Key) ↗'
-                            : `Sign in to ${currentProvider.name} Console ↗`}
+                            ? 'Get a free API key from Google AI Studio ↗'
+                            : `Get an API key from the ${currentProvider.name} console ↗`}
                         </span>
                       </button>
 
@@ -364,7 +483,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                           onClick={() => setShowManualKey(true)}
                           className="text-[11px] text-amber-400/90 hover:text-amber-300 font-medium hover:underline transition"
                         >
-                          Or enter API key manually →
+                          Already have a key? Paste it →
                         </button>
                       </div>
                     </div>
@@ -375,6 +494,12 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                         <div className="relative flex-1">
                           <input
                             type={showKeys[currentProvider.id] ? 'text' : 'password'}
+                            name="api-key"
+                            autoComplete="off"
+                            spellCheck={false}
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                            aria-label={`${currentProvider.name} API key`}
                             placeholder="Paste API Key here..."
                             value={keyInputs[currentProvider.id] || ''}
                             onChange={(e) =>
@@ -387,6 +512,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                           />
                           <button
                             type="button"
+                            aria-label={showKeys[currentProvider.id] ? 'Hide API key' : 'Show API key'}
                             onClick={() =>
                               setShowKeys({
                                 ...showKeys,
@@ -419,7 +545,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                           onClick={() => setShowManualKey(false)}
                           className="text-[11px] text-slate-400 hover:text-amber-300 hover:underline transition"
                         >
-                          ← Back to account sign-in
+                          {isConnected ? 'Cancel' : '← Back'}
                         </button>
                       </div>
                     </div>

@@ -59,8 +59,12 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
     : 'hover:border-[#966733] hover:bg-[#EFE2D2]';
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      await processFile(e.target.files[0]);
+    const input = e.target;
+    const file = input.files?.[0];
+    // Reset so choosing the same file again still fires onChange.
+    input.value = '';
+    if (file) {
+      await processFile(file);
     }
   };
 
@@ -71,6 +75,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
     }
 
     setError(null);
+    setUploadStatus('');
     setIsUploading(true);
     setUploadStatus('Importing book & segmenting chapters...');
 
@@ -81,8 +86,10 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         metadata: result.book,
         chapters: result.chapters,
       });
-    } catch (err: any) {
-      setError(err.message || 'Failed to import PDF');
+    } catch (err: unknown) {
+      // Shows the backend's 400/413 detail (e.g. "File is not a PDF", size limit).
+      setUploadStatus('');
+      setError(err instanceof Error && err.message ? err.message : 'Failed to import PDF');
     } finally {
       setIsUploading(false);
     }
@@ -101,6 +108,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
         {/* AI Gateway Switcher Pill */}
         <button
+          type="button"
           onClick={onOpenGateway}
           className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-2 transition ${
             !isAiConfigured
@@ -126,9 +134,11 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       {/* Continue Reading Feature Card */}
       {activeBook && (
-        <div
+        <button
+          type="button"
           onClick={onResumeReading}
-          className={`cursor-pointer rounded-3xl border p-6 sm:p-8 mb-10 transition-all shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-6 ${cardBg} ${cardHover}`}
+          aria-label={`Resume reading ${activeBook.title}`}
+          className={`w-full text-left cursor-pointer rounded-3xl border p-6 sm:p-8 mb-10 transition-all shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-6 ${cardBg} ${cardHover}`}
         >
           <div className="flex items-start gap-5">
             {/* Spine / Mini Cover */}
@@ -155,17 +165,14 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onResumeReading();
-            }}
+          <span
+            aria-hidden="true"
             className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-md shadow-amber-600/30 flex items-center gap-2 transition shrink-0"
           >
             <Play className="w-4 h-4 fill-white" />
             <span>Resume Reading</span>
-          </button>
-        </div>
+          </span>
+        </button>
       )}
 
       {/* Books Grid */}
@@ -179,19 +186,30 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           </span>
         </div>
 
+        {error && (
+          <p role="alert" className="text-xs text-rose-500 font-medium mb-3">
+            {error}
+          </p>
+        )}
+
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
           {/* 1. Add Book Card (Dropzone) */}
-          <div
-            onClick={() => !isUploading && fileInputRef.current?.click()}
-            className={`cursor-pointer rounded-2xl border-2 border-dashed p-6 text-center flex flex-col items-center justify-center transition min-h-[220px] ${cardBg} ${cardHover}`}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            onChange={handleFileChange}
+            className="hidden"
+            tabIndex={-1}
+            aria-hidden="true"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            aria-busy={isUploading}
+            className={`cursor-pointer disabled:cursor-wait rounded-2xl border-2 border-dashed p-6 text-center flex flex-col items-center justify-center transition min-h-[220px] ${cardBg} ${cardHover}`}
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf"
-              onChange={handleFileChange}
-              className="hidden"
-            />
             {isUploading ? (
               <Loader2 className="w-8 h-8 animate-spin text-amber-500 mb-2" />
             ) : (
@@ -209,22 +227,19 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
                 {uploadStatus}
               </span>
             )}
-            {error && (
-              <span className="text-[10px] text-rose-500 mt-2 block font-medium">
-                {error}
-              </span>
-            )}
-          </div>
+          </button>
 
           {/* Existing Books */}
           {books.map((book) => {
-            const isSelected = activeBook?.id === book.id || activeBook?.book_id === book.book_id;
+            const isSelected = activeBook?.id === book.id;
 
             return (
-              <div
-                key={book.id || book.book_id}
+              <button
+                type="button"
+                key={book.id}
                 onClick={() => onOpenBook(book)}
-                className={`group cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between min-h-[220px] shadow-sm ${cardBg} ${cardHover} ${
+                aria-current={isSelected ? 'true' : undefined}
+                className={`group w-full text-left cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between min-h-[220px] shadow-sm ${cardBg} ${cardHover} ${
                   isSelected ? 'ring-2 ring-amber-500' : ''
                 }`}
               >
@@ -244,7 +259,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
                   <span>{book.total_chapters || 0} chs</span>
                   <span>{book.total_pages || 0} pages</span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

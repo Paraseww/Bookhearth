@@ -4,6 +4,7 @@ import React from 'react';
 import { X, Sparkles, BookOpen, Stethoscope, Loader2, HelpCircle } from 'lucide-react';
 import { StudySummary, Chapter } from '@/lib/types';
 import { ReaderTheme } from './ReaderDisplayModal';
+import { useEscapeKey } from '@/lib/hooks';
 
 interface ReaderNotesDrawerProps {
   isOpen: boolean;
@@ -28,6 +29,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   onRunScriptDoctor,
   theme,
 }) => {
+  useEscapeKey(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const isDark = theme === 'dark';
@@ -55,17 +58,25 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
       className="fixed inset-0 z-50 flex items-stretch justify-end bg-black/50 backdrop-blur-[2px] animate-in fade-in duration-150"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="notes-drawer-title"
         onClick={(e) => e.stopPropagation()}
         className={`w-full max-w-sm sm:max-w-md h-full border-l p-6 shadow-2xl flex flex-col overflow-y-auto transition-all ${drawerBg}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-black/10 dark:border-white/10 mb-4">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-amber-500" />
-            <h3 className="text-base font-bold tracking-tight">Echo Study Companion</h3>
+          <div className="flex items-center gap-2 min-w-0">
+            <BookOpen className="w-5 h-5 text-amber-500 shrink-0" />
+            <div className="min-w-0">
+              <h3 id="notes-drawer-title" className="text-base font-bold tracking-tight">Echo Study Companion</h3>
+              {chapter && <p className="text-xs opacity-60 truncate">{chapter.title}</p>}
+            </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close study companion"
             className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition"
           >
             <X className="w-5 h-5" />
@@ -137,7 +148,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                   <HelpCircle className="w-3.5 h-3.5 text-amber-500" />
                   <span>Reflection Question</span>
                 </div>
-                <p className="font-bookerly">"{summary.discussion_question}"</p>
+                <p className="font-bookerly">&ldquo;{summary.discussion_question}&rdquo;</p>
               </div>
             )}
           </div>

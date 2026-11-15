@@ -1,36 +1,49 @@
+// Mirrors backend/app/models.py. Keep these in sync with the Pydantic schemas.
+
+export type ExtractionStatus = 'queued' | 'extracting' | 'ready';
+
 export interface BookMetadata {
-  id?: string;
-  book_id?: string;
+  /** Canonical id from the backend (16-char hex content hash). */
+  book_id: string;
+  /** Alias of book_id, guaranteed by normalizeBook() in api.ts. */
+  id: string;
   filename: string;
   title: string;
-  author?: string;
-  subtitle?: string;
-  genre?: string;
-  description?: string;
-  one_sentence_description?: string;
+  author?: string | null;
+  subtitle?: string | null;
+  genre?: string | null;
+  description?: string | null;
+  one_sentence_description?: string | null;
   total_pages: number;
   total_chapters: number;
-  file_size_mb?: number;
 }
 
 export interface Chapter {
   id: string;
-  index?: number;
-  chapter_number?: number;
-  book_id?: string;
+  index: number;
   title: string;
   start_page: number;
   end_page: number;
   word_count: number;
-  estimated_listening_minutes?: number;
+  estimated_listening_minutes: number;
   preview_text: string;
-  text?: string;
-  clean_script?: string;
-  cleaned_text?: string;
-  enhanced_layout_text?: string;
-  images?: string[];
-  is_front_matter?: boolean;
-  extraction_status?: 'queued' | 'extracting' | 'ready';
+  text?: string | null;
+  clean_script?: string | null;
+  enhanced_layout_text?: string | null;
+  chapter_number?: number | null;
+  images?: string[] | null;
+  extraction_status: ExtractionStatus;
+}
+
+export interface UploadResponse {
+  success: boolean;
+  book: BookMetadata;
+  chapters: Chapter[];
+}
+
+export interface BookDetailResponse {
+  book: BookMetadata;
+  chapters: Chapter[];
 }
 
 export interface BookStatusResponse {
@@ -38,7 +51,7 @@ export interface BookStatusResponse {
   total_chapters: number;
   ready_chapters: number;
   is_complete: boolean;
-  chapters_status: Record<string, 'queued' | 'extracting' | 'ready'>;
+  chapters_status: Record<string, ExtractionStatus>;
 }
 
 export interface VoiceInfo {
@@ -46,8 +59,8 @@ export interface VoiceInfo {
   name: string;
   gender: string;
   locale: string;
-  style: string;
-  description: string;
+  style?: string | null;
+  description?: string | null;
 }
 
 export interface ModelProviderInfo {
@@ -63,23 +76,107 @@ export interface ModelProviderInfo {
   popular_models: string[];
   auth_url: string;
   description: string;
-  account_summary?: string;
-  connected_account?: string;
-  auth_method?: 'account' | 'api_key';
+  account_summary?: string | null;
+  connected_account?: string | null;
+  auth_method?: string | null;
 }
 
 export interface ModelConfigResponse {
   active_provider: string;
   active_model: string;
-  active_base_url?: string;
+  active_base_url: string;
   configured: boolean;
   providers: ModelProviderInfo[];
+}
+
+export interface VerifyConnectionResponse {
+  success: boolean;
+  latency_ms?: number | null;
+  message: string;
+  provider: string;
+  model: string;
+}
+
+export interface ApiKeyResponse {
+  success: boolean;
+  configured: boolean;
+  status: ModelConfigResponse;
+}
+
+export interface AccountResponse {
+  success: boolean;
+  status: ModelConfigResponse;
 }
 
 export interface StudySummary {
   quick_summary: string;
   key_takeaways: string[];
-  discussion_question?: string;
+  discussion_question?: string | null;
+  ai_enhanced?: boolean;
+  provider?: string | null;
+  model?: string | null;
+  error?: string | null;
+}
+
+export interface RefineMetadataResponse {
+  title: string;
+  subtitle?: string | null;
+  author?: string | null;
+  genre?: string | null;
+  one_sentence_description?: string | null;
+  ai_enhanced: boolean;
+  provider?: string | null;
+  model?: string | null;
+  error?: string | null;
+}
+
+export interface CleanScriptResponse {
+  clean_script: string;
+  original_word_count: number;
+  cleaned_word_count: number;
+  ai_enhanced: boolean;
+  provider?: string | null;
+  model?: string | null;
+  message?: string | null;
+  error?: string | null;
+}
+
+export interface EnhancedLayoutResponse {
+  chapter_id: string;
+  enhanced_layout_text: string;
+  cached: boolean;
+  engine: string;
+}
+
+export interface SynthesizeResponse {
+  success: boolean;
+  audio_url: string;
+  filename: string;
+  cached: boolean;
+  voice: string;
+  speed: number;
+  file_size_bytes: number;
+  estimated_duration_seconds: number;
+  chapter_id: string;
+  book_id: string;
+  error?: string | null;
+}
+
+export interface CinematicSynthesizeResponse {
+  success: boolean;
+  audio_url: string;
+  filename: string;
+  cached: boolean;
+  mode: string;
+  speed: number;
+  file_size_bytes: number;
+  estimated_duration_seconds: number;
+  chapter_id: string;
+  book_id: string;
+  character_voices: Record<string, string>;
+  total_dialogue_turns: number;
+  characters_count: number;
+  error?: string | null;
 }
 
 export interface CharacterVoiceAssignment {
@@ -87,21 +184,25 @@ export interface CharacterVoiceAssignment {
   gender: string;
   voice_id: string;
   voice_name: string;
-  line_count?: number;
-  sample_line?: string;
+}
+
+export interface CastCharacterAssignment extends CharacterVoiceAssignment {
+  line_count: number;
+  sample_line?: string | null;
 }
 
 export interface DialogueSegment {
   speaker: string;
-  gender?: string;
+  gender?: string | null;
   text: string;
 }
 
-export interface CastMembersResponse {
+export interface CastAssignmentResponse {
   book_id: string;
   chapter_id: string;
   narrator_voice: string;
   total_segments: number;
-  characters: CharacterVoiceAssignment[];
-  segments?: DialogueSegment[];
+  characters: CastCharacterAssignment[];
+  segments: DialogueSegment[];
+  available_voices: VoiceInfo[];
 }

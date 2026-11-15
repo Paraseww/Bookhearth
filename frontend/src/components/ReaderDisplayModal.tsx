@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { X, Moon, Sun, BookOpen } from 'lucide-react';
+import { useEscapeKey } from '@/lib/hooks';
 
 export type ReaderTheme = 'dark' | 'light' | 'sepia';
 export type ReaderFont = 'serif' | 'sans';
@@ -27,6 +28,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
   settings,
   onChange,
 }) => {
+  useEscapeKey(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const isDark = settings.theme === 'dark';
@@ -56,18 +59,23 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
       className="fixed inset-0 z-50 flex items-start justify-end p-4 pt-16 sm:p-6 sm:pt-20 bg-black/40 backdrop-blur-[2px] animate-in fade-in duration-150"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="display-modal-title"
         onClick={(e) => e.stopPropagation()}
         className={`w-full max-w-sm rounded-3xl border p-5 sm:p-6 shadow-2xl transition-all ${modalBg}`}
       >
         <div className="flex items-center justify-between pb-3.5 border-b border-black/10 dark:border-white/10 mb-4">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-bold tracking-tight">Display Settings</span>
+            <span id="display-modal-title" className="text-sm font-bold tracking-tight">Display Settings</span>
             <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 opacity-70">
               Aa
             </span>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close display settings"
             className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition"
           >
             <X className="w-4 h-4" />
@@ -82,6 +90,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
           <div className="grid grid-cols-3 gap-2">
             {/* Dark Mode */}
             <button
+              type="button"
+              aria-pressed={settings.theme === 'dark'}
               onClick={() => onChange({ ...settings, theme: 'dark' })}
               className={`p-3 rounded-2xl border text-center transition flex flex-col items-center gap-1.5 ${
                 settings.theme === 'dark' ? 'ring-2 ring-amber-500/80 border-transparent' : ''
@@ -93,6 +103,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
 
             {/* Paper Light */}
             <button
+              type="button"
+              aria-pressed={settings.theme === 'light'}
               onClick={() => onChange({ ...settings, theme: 'light' })}
               className={`p-3 rounded-2xl border text-center transition flex flex-col items-center gap-1.5 ${
                 settings.theme === 'light' ? 'ring-2 ring-amber-700/80 border-transparent' : ''
@@ -104,6 +116,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
 
             {/* Sepia */}
             <button
+              type="button"
+              aria-pressed={settings.theme === 'sepia'}
               onClick={() => onChange({ ...settings, theme: 'sepia' })}
               className={`p-3 rounded-2xl border text-center transition flex flex-col items-center gap-1.5 ${
                 settings.theme === 'sepia' ? 'ring-2 ring-amber-800/80 border-transparent' : ''
@@ -122,6 +136,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
           </label>
           <div className="grid grid-cols-2 gap-2">
             <button
+              type="button"
+              aria-pressed={settings.font === 'serif'}
               onClick={() => onChange({ ...settings, font: 'serif' })}
               className={`p-2.5 rounded-xl border text-xs font-bookerly font-semibold transition ${
                 settings.font === 'serif' ? buttonActive : buttonInactive
@@ -130,6 +146,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
               Bookerly Serif
             </button>
             <button
+              type="button"
+              aria-pressed={settings.font === 'sans'}
               onClick={() => onChange({ ...settings, font: 'sans' })}
               className={`p-2.5 rounded-xl border text-xs font-reader-sans font-semibold transition ${
                 settings.font === 'sans' ? buttonActive : buttonInactive
@@ -154,6 +172,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
               onClick={() =>
                 onChange({ ...settings, fontSize: Math.max(14, settings.fontSize - 1) })
               }
+              type="button"
+              aria-label="Decrease font size"
               className={`w-10 h-10 rounded-xl border flex items-center justify-center font-bold text-sm ${buttonInactive}`}
             >
               A-
@@ -165,6 +185,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
               max={26}
               step={1}
               value={settings.fontSize}
+              aria-label="Font size"
+              aria-valuetext={`${settings.fontSize} pixels`}
               onChange={(e) =>
                 onChange({ ...settings, fontSize: parseInt(e.target.value, 10) })
               }
@@ -175,6 +197,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
               onClick={() =>
                 onChange({ ...settings, fontSize: Math.min(26, settings.fontSize + 1) })
               }
+              type="button"
+              aria-label="Increase font size"
               className={`w-10 h-10 rounded-xl border flex items-center justify-center font-bold text-base ${buttonInactive}`}
             >
               A+
@@ -189,6 +213,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
           </label>
           <div className="grid grid-cols-3 gap-2 text-xs font-semibold">
             <button
+              type="button"
+              aria-pressed={settings.lineHeight === 1.5}
               onClick={() => onChange({ ...settings, lineHeight: 1.5 })}
               className={`p-2 rounded-xl border text-center transition ${
                 settings.lineHeight === 1.5 ? buttonActive : buttonInactive
@@ -197,6 +223,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
               Compact
             </button>
             <button
+              type="button"
+              aria-pressed={settings.lineHeight === 1.8}
               onClick={() => onChange({ ...settings, lineHeight: 1.8 })}
               className={`p-2 rounded-xl border text-center transition ${
                 settings.lineHeight === 1.8 ? buttonActive : buttonInactive
@@ -205,6 +233,8 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
               Normal
             </button>
             <button
+              type="button"
+              aria-pressed={settings.lineHeight === 2.1}
               onClick={() => onChange({ ...settings, lineHeight: 2.1 })}
               className={`p-2 rounded-xl border text-center transition ${
                 settings.lineHeight === 2.1 ? buttonActive : buttonInactive

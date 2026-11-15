@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { X, Search, Clock, CheckCircle2, Loader2, Hourglass } from 'lucide-react';
 import { Chapter } from '@/lib/types';
 import { ReaderTheme } from './ReaderDisplayModal';
+import { useEscapeKey } from '@/lib/hooks';
 
 interface ReaderTocDrawerProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   theme,
 }) => {
   const [query, setQuery] = useState('');
+  useEscapeKey(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -63,17 +65,22 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
       className="fixed inset-0 z-50 flex items-stretch justify-start bg-black/50 backdrop-blur-[2px] animate-in fade-in duration-150"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="toc-drawer-title"
         onClick={(e) => e.stopPropagation()}
         className={`w-full max-w-sm sm:max-w-md h-full border-r p-6 shadow-2xl flex flex-col transition-all ${drawerBg}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-black/10 dark:border-white/10 mb-4">
           <div>
-            <h3 className="text-base font-bold tracking-tight">Table of Contents</h3>
+            <h3 id="toc-drawer-title" className="text-base font-bold tracking-tight">Table of Contents</h3>
             <span className="text-xs opacity-60">{chapters.length} Sections in this Book</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close table of contents"
             className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition"
           >
             <X className="w-5 h-5" />
@@ -86,6 +93,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
           <input
             type="text"
             placeholder="Search chapters..."
+            aria-label="Search chapters"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className={`w-full pl-8 pr-3 py-2 rounded-xl text-xs border focus:outline-none transition ${inputBg}`}
@@ -120,13 +128,15 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
             const status = chapter.extraction_status || (chapter.enhanced_layout_text ? 'ready' : 'queued');
 
             return (
-              <div
+              <button
+                type="button"
                 key={chapter.id}
+                aria-current={isActive ? 'true' : undefined}
                 onClick={() => {
                   onSelectChapter(chapter);
                   onClose();
                 }}
-                className={`p-3 rounded-xl cursor-pointer transition flex items-start justify-between gap-3 text-xs ${
+                className={`w-full text-left p-3 rounded-xl cursor-pointer transition flex items-start justify-between gap-3 text-xs ${
                   isActive ? activeItem : itemHover
                 }`}
               >
@@ -175,7 +185,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                     </span>
                   )}
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

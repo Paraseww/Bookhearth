@@ -60,6 +60,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
         {/* Left: Back to Bookshelf */}
         <button
           onClick={onBackToLibrary}
+          aria-label="Back to library"
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${buttonClass}`}
           title="Return to your Bookshelf Library"
         >
@@ -84,6 +85,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
           {/* Table of Contents */}
           <button
             onClick={onOpenToc}
+            aria-label="Table of contents"
             className={`p-2 rounded-xl transition ${buttonClass}`}
             title="Table of Contents (Chapters)"
           >
@@ -93,6 +95,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
           {/* Aa Display Settings */}
           <button
             onClick={onOpenDisplay}
+            aria-label="Display settings"
             className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1 ${buttonClass}`}
             title="Display Settings (Noir / Warm Paper / Sepia, Font, Size)"
           >
@@ -102,6 +105,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
           {/* X-Ray / Casting Studio */}
           <button
             onClick={onOpenVoiceStudio}
+            aria-label="Voice studio"
             className={`p-2 rounded-xl transition ${buttonClass}`}
             title="Cast Drama Studio (Voice Actors)"
           >
@@ -111,6 +115,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
           {/* Study Notes & Summary */}
           <button
             onClick={onOpenNotes}
+            aria-label="Study companion"
             className={`p-2 rounded-xl transition ${buttonClass}`}
             title="Study Companion (Executive Summary & Notes)"
           >
@@ -120,6 +125,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
           {/* Universal AI Gateway Hub */}
           <button
             onClick={onOpenGateway}
+            aria-label={isAiConfigured ? `AI settings (${activeProviderName || 'ready'})` : 'Connect an AI key'}
             className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium transition border ${
               !isAiConfigured
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 shadow-sm shadow-amber-500/10'
