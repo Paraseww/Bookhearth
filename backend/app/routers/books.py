@@ -1,23 +1,44 @@
 """PDF ingestion, book/chapter retrieval and Docling layout endpoints."""
+import hashlib
 import logging
 import os
-from typing import Annotated
+import re
+import uuid
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 
+from app import config
 from app.config import UPLOAD_DIR
 from app.deps import docling_service, pdf_service, resolve_book, resolve_book_chapter, store
-from app.models import BookStatusResponse, EnhancedLayoutResponse, UploadResponse
+from app.models import BookMetadata, BookStatusResponse, EnhancedLayoutResponse, UploadResponse
 
 logger = logging.getLogger("echo.api")
 
 router = APIRouter(tags=["books"])
 
+_CHUNK = 1024 * 1024
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
-def _ingest(saved_path: str, original_filename: str):
+
+def display_filename(raw: Optional[str]) -> str:
+    """Client filename reduced to a harmless display name (never used as a path)."""
+    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = _CONTROL_CHARS.sub("", name).strip()
+    return name[:200] or "book.pdf"
+
+
+def _remove_quietly(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _ingest(saved_path: str, display_name: str, book_id: str):
     """Blocking part of upload: parse, register and start background prefetch."""
-    book_meta, chapters = pdf_service.extract_book(saved_path, original_filename)
+    book_meta, chapters = pdf_service.extract_book(saved_path, display_name, book_id=book_id)
 
     # Populate initial chapter extraction statuses
     for ch in chapters:
@@ -39,24 +60,68 @@ def _ingest(saved_path: str, original_filename: str):
     return book_meta, chapters
 
 
+@router.get("/api/books", response_model=List[BookMetadata])
+def list_books():
+    """Library: every uploaded book that is still on disk, newest first."""
+    return store.list_books()
+
+
 @router.post("/api/upload", response_model=UploadResponse)
 async def upload_pdf(file: Annotated[UploadFile, File()]):
-    """Ingests and parses PDF, extracting chapter segments and front matter."""
-    if not file.filename.lower().endswith(".pdf"):
+    """Ingests and parses PDF, extracting chapter segments and front matter.
+
+    The file is stored content-addressed as ``<sha256[:16]>.pdf``; uploading the
+    same bytes again returns the existing book.
+    """
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Uploaded file must be a PDF")
+    display_name = display_filename(file.filename)
 
-    safe_filename = file.filename.replace(" ", "_")
-    saved_path = os.path.join(UPLOAD_DIR, safe_filename)
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    part_path = os.path.join(UPLOAD_DIR, f"{uuid.uuid4().hex}.part")
+    sha = hashlib.sha256()
+    size = 0
+    head = b""
+    try:
+        with open(part_path, "wb") as buffer:
+            while chunk := await file.read(_CHUNK):
+                size += len(chunk)
+                if size > config.MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File too large (limit {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB)",
+                    )
+                if len(head) < 5:
+                    head += chunk[: 5 - len(head)]
+                sha.update(chunk)
+                buffer.write(chunk)
+        if head != b"%PDF-":
+            raise HTTPException(status_code=400, detail="File is not a PDF")
+    except BaseException:
+        _remove_quietly(part_path)
+        raise
 
-    with open(saved_path, "wb") as buffer:
-        while chunk := await file.read(1024 * 1024):
-            buffer.write(chunk)
+    book_id = sha.hexdigest()[:16]
+
+    existing = store.get_or_rehydrate(book_id)
+    if existing is not None and os.path.isfile(existing.get("file_path") or ""):
+        _remove_quietly(part_path)
+        return UploadResponse(success=True, book=existing["metadata"], chapters=list(existing["chapters"].values()))
+
+    final_path = os.path.join(UPLOAD_DIR, f"{book_id}.pdf")
+    upload_root = os.path.realpath(UPLOAD_DIR) + os.sep
+    if not os.path.realpath(final_path).startswith(upload_root):
+        _remove_quietly(part_path)
+        raise HTTPException(status_code=400, detail="Invalid upload path")
+    os.replace(part_path, final_path)
 
     try:
-        book_meta, chapters = await run_in_threadpool(_ingest, saved_path, file.filename)
-        return UploadResponse(success=True, book=book_meta, chapters=chapters)
+        book_meta, chapters = await run_in_threadpool(_ingest, final_path, display_name, book_id)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to extract PDF: {str(e)}") from e
+        logger.exception(f"Failed to extract uploaded PDF {display_name!r}")
+        _remove_quietly(final_path)
+        raise HTTPException(status_code=500, detail="Failed to read this PDF. It may be damaged or unsupported.") from e
+    return UploadResponse(success=True, book=book_meta, chapters=chapters)
 
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/enhance-layout", response_model=EnhancedLayoutResponse)
