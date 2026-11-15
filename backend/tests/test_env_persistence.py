@@ -32,7 +32,7 @@ def test_persist_writes_only_to_echo_env_file(gateway, isolated_env, monkeypatch
     monkeypatch.setattr(llm_service.os, "replace", _tracking_replace)
 
     gateway.set_api_key("sk-example-0123456789abcdef", "openai")
-    gateway.connect_account("gemini", account_name="user@example.com")
+    gateway.connect_account("gemini", account_name="user@example.com", auth_token="AIzaSyExampleKey1234567890abcd")
     gateway.set_provider("groq")
 
     assert written, "expected at least one write"
@@ -94,7 +94,7 @@ def test_remove_account_removes_only_target_key(gateway, isolated_env):
 
 def test_update_model_config_without_key_does_not_rewrite_key(gateway, isolated_env):
     isolated_env.write_text("OPENAI_API_KEY=sk-existing-0123456789\n", encoding="utf-8")
-    gateway.update_model_config(provider="openai", model="gpt-4o")
+    gateway.update_model_config(provider="openai", model="gpt-6.1-terra")
     content = _read(isolated_env)
     assert "OPENAI_API_KEY=sk-existing-0123456789" in content
     assert content.count("OPENAI_API_KEY=") == 1

@@ -2,9 +2,11 @@
 
 Handlers are plain ``def`` so the blocking LLM calls run in FastAPI's threadpool.
 """
+import logging
 import os
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from pydantic import ValidationError
 
 from app.deps import (
     get_chapter_source_text,
@@ -13,6 +15,7 @@ from app.deps import (
     pdf_service,
     resolve_book,
     resolve_book_chapter,
+    store,
 )
 from app.models import (
     CastingResponse,
@@ -21,7 +24,17 @@ from app.models import (
     RefineMetadataResponse,
 )
 
+logger = logging.getLogger("echo.api")
+
 router = APIRouter(tags=["ai"])
+
+
+def _build(response_cls, result):
+    """Validates LLM-derived output; a schema mismatch is the model's fault, not the client's."""
+    try:
+        return response_cls(**result)
+    except ValidationError:
+        raise HTTPException(status_code=502, detail="Model returned malformed output") from None
 
 
 @router.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse)
@@ -52,7 +65,13 @@ def refine_metadata(book_id: str):
     if result.get("one_sentence_description"):
         metadata.description = result["one_sentence_description"]
 
-    return RefineMetadataResponse(**result)
+    if result.get("ai_enhanced"):
+        try:
+            store.save()
+        except Exception as e:
+            logger.warning(f"Could not persist refined metadata for {book_id}: {e}")
+
+    return _build(RefineMetadataResponse, result)
 
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/clean-script", response_model=CleanScriptResponse)
@@ -63,7 +82,9 @@ def clean_script(book_id: str, chapter_id: str):
     result = llm_service.clean_audio_script(raw_text, chapter.title)
 
     chapter.clean_script = result["clean_script"]
-    return CleanScriptResponse(**result)
+    # The cast is derived from the clean script, so a new script invalidates it.
+    entry.setdefault("cast_cache", {}).pop(chapter.id, None)
+    return _build(CleanScriptResponse, result)
 
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse)
@@ -72,7 +93,7 @@ def chapter_summary(book_id: str, chapter_id: str):
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     text_to_summarize = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
     result = llm_service.summarize_chapter(chapter.title, text_to_summarize)
-    return ChapterSummaryResponse(**result)
+    return _build(ChapterSummaryResponse, result)
 
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue", response_model=CastingResponse)
@@ -80,4 +101,4 @@ def cast_dialogue(book_id: str, chapter_id: str):
     """Pillar 3: Casting Director - Identifies character dialogue turns with selected LLM."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     result = get_or_create_cast(book_id, entry, chapter)
-    return CastingResponse(**result)
+    return _build(CastingResponse, result)

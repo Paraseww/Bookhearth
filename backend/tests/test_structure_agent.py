@@ -10,7 +10,7 @@ class TestDocumentStructureAgent(unittest.TestCase):
         self.mock_llm = MagicMock()
         self.mock_llm.is_configured.return_value = True
         self.mock_llm.active_provider_id = "gemini"
-        self.mock_llm.active_model = "gemini-1.5-flash"
+        self.mock_llm.active_model = "gemini-3.8-flash"
         self.mock_llm.active_base_url = "https://generativelanguage.googleapis.com"
         self.mock_llm.get_api_key.return_value = "dummy_key"
 
