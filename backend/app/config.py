@@ -2,6 +2,12 @@
 import os
 from typing import List
 
+from app.services.llm_service import load_env_files
+
+# Load .env before reading any settings below, so ECHO_* server settings can
+# live in .env too. Idempotent; a no-op when ECHO_LOAD_DOTENV=0 (tests).
+load_env_files()
+
 # backend/ (the directory that contains the ``app`` package)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)

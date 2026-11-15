@@ -104,7 +104,7 @@ All variables are documented in [`.env.example`](.env.example). The app reads `.
 
 Default models: `gemini-3.8-flash`, `claude-opus-5-5` (Anthropic; `claude-sonnet-5-5` and `claude-haiku-5-5` are also listed), `gpt-6-luna`, `llama-3.3-70b-versatile` (Groq) and `deepseek-flash`. Older IDs are retired, including `gemini-1.5`/`2.0`, `claude-3-5-*`, `gpt-4o`, `mixtral` and `deepseek-chat`. If your `.env` still has one in `AI_MODEL`, change it, or pick a model in the app.
 
-**Server settings must be set in the shell environment.** They are read when the app starts, before `.env` is loaded, so putting them in `.env` has no effect.
+**Server settings** can go in `.env` or the shell environment (the shell wins). The exceptions are `ECHO_ENV_FILE` and `ECHO_LOAD_DOTENV`: they control which `.env` is loaded, so they must be set in the shell.
 
 | Variable | Default | Meaning |
 |---|---|---|
