@@ -1,12 +1,7 @@
-import os
-import sys
 import unittest
 
-# Ensure backend directory is in path
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app.models import UpdateModelConfigRequest, VerifyConnectionRequest
-from app.services.llm_service import UniversalAIGateway, POPULAR_PROVIDERS
+from app.services.llm_service import UniversalAIGateway
 
 
 class TestUniversalAIGateway(unittest.TestCase):

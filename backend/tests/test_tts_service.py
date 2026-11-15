@@ -1,14 +1,10 @@
 import os
-import sys
 import unittest
-from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
-# Ensure backend directory is in path
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app.main import app, AUDIO_DIR, books_db, tts_service
-from app.services.tts_service import TTSService, SUPPORTED_VOICES, DEFAULT_VOICE
+from app.main import app, AUDIO_DIR, books_db
+from app.services.tts_service import TTSService, DEFAULT_VOICE
 from app.models import Chapter, BookMetadata
 
 
@@ -259,6 +255,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
     def test_clean_script_vs_raw_text_prioritization(self):
         """Verifies that synthesize prioritizes AI clean script over raw text when use_clean_script is True."""
         chapter = books_db[self.test_book_id]["chapters"][self.test_chapter_id]
+        self.assertEqual(chapter.clean_script, self.test_clean_script)
         
         # 1. Clean script present: cache filename should match clean script
         clean_filename, clean_filepath = self.tts.get_cache_filepath(

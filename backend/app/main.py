@@ -1,5 +1,6 @@
 import os
 import sys
+import logging
 import shutil
 import re
 from typing import Dict, Any, List, Optional
@@ -38,6 +39,8 @@ from app.services.tts_service import TTSService, DEFAULT_VOICE, SUPPORTED_VOICES
 from app.services.cinematic_service import CinematicService
 from app.services.docling_service import DoclingService
 
+logger = logging.getLogger("echo.api")
+
 app = FastAPI(
     title="Intelligent PDF-to-Audiobook API",
     description="Universal AI Gateway with OpenMaus-style dynamic model routing, Neural Voice Synthesis, and Cinematic Full-Cast Audio.",
@@ -55,7 +58,7 @@ app.add_middleware(
 
 # Storage directories resolution
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STORAGE_DIR = os.path.join(BASE_DIR, "storage")
+STORAGE_DIR = os.environ.get("ECHO_STORAGE_DIR") or os.path.join(BASE_DIR, "storage")
 UPLOAD_DIR = os.path.join(STORAGE_DIR, "uploads")
 AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
 IMAGES_DIR = os.path.join(STORAGE_DIR, "images")

@@ -1,0 +1,172 @@
+"""Test harness: isolates the suite from real .env files, real storage and the network.
+
+Everything at module top runs before any ``app.*`` import, so the app never sees
+the developer's real keys or writes into ``backend/storage``.
+"""
+import hashlib
+import ipaddress
+import os
+import shutil
+import socket
+import tempfile
+
+import pytest
+
+# ---------------------------------------------------------------------------
+# Process-wide isolation (must run before any app import)
+# ---------------------------------------------------------------------------
+_TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+_BACKEND_DIR = os.path.dirname(_TESTS_DIR)
+_REPO_ROOT = os.path.dirname(_BACKEND_DIR)
+
+_SESSION_TMP = tempfile.mkdtemp(prefix="echo-tests-")
+
+os.environ["ECHO_LOAD_DOTENV"] = "0"
+os.environ["ECHO_ENV_FILE"] = os.path.join(_SESSION_TMP, "session.env")
+os.environ["ECHO_STORAGE_DIR"] = os.path.join(_SESSION_TMP, "storage")
+
+_PROVIDER_IDS = ("gemini", "anthropic", "openai", "groq", "deepseek")
+_PROVIDER_KEY_VARS = (
+    "GEMINI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "GROQ_API_KEY",
+    "DEEPSEEK_API_KEY",
+)
+_SCRUBBED_VARS = (
+    ("AI_PROVIDER", "AI_MODEL", "AI_BASE_URL", "AI_API_KEY", "GOOGLE_API_KEY")
+    + _PROVIDER_KEY_VARS
+    + tuple(f"{pid.upper()}_ACCOUNT" for pid in _PROVIDER_IDS)
+)
+for _var in _SCRUBBED_VARS:
+    os.environ.pop(_var, None)
+
+# Guard the real .env files: hash bytes only, never print contents.
+_REAL_ENV_FILES = (
+    os.path.join(_REPO_ROOT, ".env"),
+    os.path.join(_BACKEND_DIR, ".env"),
+)
+
+
+def _hash_file(path):
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+_REAL_ENV_HASHES = {p: _hash_file(p) for p in _REAL_ENV_FILES}
+
+
+def pytest_sessionfinish(session, exitstatus):
+    changed = [p for p in _REAL_ENV_FILES if _hash_file(p) != _REAL_ENV_HASHES[p]]
+    shutil.rmtree(_SESSION_TMP, ignore_errors=True)
+    if changed:
+        pytest.exit("REAL .env FILE MODIFIED BY TESTS", returncode=3)
+
+
+# ---------------------------------------------------------------------------
+# Autouse safety fixtures
+# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def isolated_env(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    monkeypatch.setenv("ECHO_ENV_FILE", str(env_file))
+    return env_file
+
+
+def _is_loopback(address):
+    if isinstance(address, tuple) and address:
+        host = address[0]
+    else:
+        # AF_UNIX paths and other non-IP families are local by definition.
+        return True
+    if host in ("localhost", ""):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Block outbound calls. Tests needing real behaviour re-patch locally."""
+    import httpx
+
+    from app.services import llm_service, tts_service
+    from app.services.docling_service import DoclingService
+
+    def _blocked(*args, **kwargs):
+        raise RuntimeError("network disabled in tests")
+
+    monkeypatch.setattr(llm_service.UniversalAIGateway, "_dispatch_completion", _blocked)
+
+    class _BlockedCommunicate:
+        def __init__(self, *args, **kwargs):
+            raise RuntimeError("network disabled in tests (edge_tts)")
+
+    monkeypatch.setattr(tts_service.edge_tts, "Communicate", _BlockedCommunicate)
+
+    # TestClient uses its own transport, so patching the real transports is safe.
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _blocked)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _blocked)
+
+    # Last line of defence: refuse non-loopback socket connections.
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+
+    def _guarded_connect(self, address):
+        if not _is_loopback(address):
+            raise RuntimeError(f"network disabled in tests (socket connect to {address!r})")
+        return real_connect(self, address)
+
+    def _guarded_connect_ex(self, address):
+        if not _is_loopback(address):
+            raise RuntimeError(f"network disabled in tests (socket connect to {address!r})")
+        return real_connect_ex(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", _guarded_connect_ex)
+
+    monkeypatch.setattr(DoclingService, "prefetch_remaining_chapters", lambda self, *a, **k: None)
+
+    def _no_converter(self):
+        raise RuntimeError("docling conversion disabled in tests")
+
+    monkeypatch.setattr(DoclingService, "_get_converter", _no_converter)
+
+
+# ---------------------------------------------------------------------------
+# Shared fixtures
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def client():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def books_db():
+    """The in-memory book store. Entries added during the test are removed afterwards."""
+    from app import main
+
+    db = main.books_db
+    before = set(db.keys())
+    yield db
+    for key in set(db.keys()) - before:
+        db.pop(key, None)
+
+
+@pytest.fixture
+def sample_pdf(tmp_path):
+    pytest.importorskip("pymupdf")
+    from sample_pdf import make_sample_pdf
+
+    path = tmp_path / "sample_book.pdf"
+    make_sample_pdf(str(path))
+    return str(path)

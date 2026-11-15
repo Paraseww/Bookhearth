@@ -1,17 +1,12 @@
 import os
-import sys
 import unittest
 from fastapi.testclient import TestClient
 
-# Ensure backend directory is in path
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app.main import app, AUDIO_DIR, books_db, tts_service, cinematic_service
+from app.main import app, books_db, tts_service, cinematic_service
 from app.services.cinematic_service import (
-    CinematicService,
     MALE_CAST_VOICES,
-    FEMALE_CAST_VOICES,
-    NEUTRAL_CAST_VOICES
+    FEMALE_CAST_VOICES
 )
 from app.models import Chapter, BookMetadata
 

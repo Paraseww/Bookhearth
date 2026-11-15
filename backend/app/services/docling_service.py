@@ -32,16 +32,19 @@ if "regex" not in sys.modules:
         sys.modules["regex._regex_core"] = _std_re
 
 if "pypdfium2" not in sys.modules:
-    mock_pdfium = types.ModuleType("pypdfium2")
-    mock_pdfium.raw = types.ModuleType("pypdfium2.raw")
-    mock_pdfium.PdfTextPage = type("PdfTextPage", (), {})
-    mock_pdfium._helpers = types.ModuleType("pypdfium2._helpers")
-    mock_pdfium._helpers.misc = types.ModuleType("pypdfium2._helpers.misc")
-    mock_pdfium._helpers.misc.PdfiumError = Exception
-    sys.modules["pypdfium2"] = mock_pdfium
-    sys.modules["pypdfium2.raw"] = mock_pdfium.raw
-    sys.modules["pypdfium2._helpers"] = mock_pdfium._helpers
-    sys.modules["pypdfium2._helpers.misc"] = mock_pdfium._helpers.misc
+    try:
+        import pypdfium2  # noqa: F401
+    except ImportError:
+        mock_pdfium = types.ModuleType("pypdfium2")
+        mock_pdfium.raw = types.ModuleType("pypdfium2.raw")
+        mock_pdfium.PdfTextPage = type("PdfTextPage", (), {})
+        mock_pdfium._helpers = types.ModuleType("pypdfium2._helpers")
+        mock_pdfium._helpers.misc = types.ModuleType("pypdfium2._helpers.misc")
+        mock_pdfium._helpers.misc.PdfiumError = Exception
+        sys.modules["pypdfium2"] = mock_pdfium
+        sys.modules["pypdfium2.raw"] = mock_pdfium.raw
+        sys.modules["pypdfium2._helpers"] = mock_pdfium._helpers
+        sys.modules["pypdfium2._helpers.misc"] = mock_pdfium._helpers.misc
 
 
 def decode_shifted_font_text(text: str) -> str:

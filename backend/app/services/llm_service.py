@@ -3,18 +3,34 @@ import re
 import json
 import time
 import logging
+import tempfile
 from typing import Dict, Any, List, Optional
 import httpx
 from dotenv import load_dotenv
 
 logger = logging.getLogger("ai_gateway")
 
-# Load environment variables
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
-load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
-load_dotenv(os.path.join(BASE_DIR, ".env"))
-load_dotenv()
+
+
+def env_file_path() -> str:
+    """Path of the single writable .env file. Re-read on every call (never cached)."""
+    return os.environ.get("ECHO_ENV_FILE") or os.path.join(PROJECT_ROOT, ".env")
+
+
+def load_env_files() -> None:
+    """Load the project .env, then the legacy backend/.env as a read-only fallback.
+
+    Disabled entirely when ECHO_LOAD_DOTENV=0 (used by the test suite).
+    """
+    if os.environ.get("ECHO_LOAD_DOTENV", "1") == "0":
+        return
+    load_dotenv(env_file_path())
+    load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
+
+
+load_env_files()
 
 
 def _safe_json_parse(raw_text: str) -> Optional[Dict[str, Any]]:
@@ -177,7 +193,8 @@ class UniversalAIGateway:
     High-Speed LPUs (Groq, OpenRouter), and OpenAI-Compatible Custom Endpoints.
     """
 
-    def __init__(self):
+    def __init__(self, env_file: Optional[str] = None):
+        self._env_file = env_file
         # Active provider & model
         self.active_provider_id = os.getenv("AI_PROVIDER", "gemini").lower().strip()
         if self.active_provider_id not in POPULAR_PROVIDERS:
@@ -313,23 +330,68 @@ class UniversalAIGateway:
             self.api_keys[pid] = api_key.strip()
             self.auth_methods[pid] = "api_key"
 
-        self._persist_to_env(
-            pid,
-            provider=self.active_provider_id,
-            model=self.active_model,
-            base_url=self.active_base_url,
-            api_key=self.api_keys.get(pid, "")
-        )
+        persist_kwargs: Dict[str, Any] = {
+            "provider": self.active_provider_id,
+            "model": self.active_model,
+            "base_url": self.active_base_url,
+        }
+        if api_key is not None:
+            persist_kwargs["api_key"] = api_key.strip()
+        self._persist_to_env(pid, **persist_kwargs)
 
         return self.get_status()
 
-    def _persist_to_env(self, provider_id: str, **kwargs):
-        env_paths = [
-            os.path.join(BASE_DIR, ".env"),
-            os.path.join(PROJECT_ROOT, ".env")
-        ]
+    def _env_path(self) -> str:
+        return self._env_file or env_file_path()
 
-        updates = {}
+    @staticmethod
+    def _validate_env_value(key: str, value: str) -> None:
+        if any(ch in value for ch in ("\n", "\r", "\0")):
+            raise ValueError(f"Invalid characters in value for {key}")
+
+    def _write_env_lines(self, path: str, lines: List[str]) -> None:
+        """Atomically replace the .env file at path with lines."""
+        directory = os.path.dirname(os.path.abspath(path))
+        os.makedirs(directory, exist_ok=True)
+        tmp = tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=directory, delete=False, prefix=".env.", suffix=".tmp"
+        )
+        try:
+            with tmp:
+                tmp.writelines(lines)
+            os.replace(tmp.name, path)
+        except BaseException:
+            try:
+                os.unlink(tmp.name)
+            except OSError:
+                pass
+            raise
+        if os.name == "posix":
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _read_env_lines(path: str) -> List[str]:
+        if not os.path.exists(path):
+            return []
+        with open(path, "r", encoding="utf-8") as f:
+            return f.readlines()
+
+    @staticmethod
+    def _line_key(line: str) -> Optional[str]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            return None
+        key = stripped.split("=", 1)[0].strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        return key or None
+
+    def _persist_to_env(self, provider_id: str, **kwargs):
+        """Update KEY=value lines in the single writable .env file, preserving everything else."""
+        updates: Dict[str, str] = {}
         if "provider" in kwargs:
             updates["AI_PROVIDER"] = kwargs["provider"]
         if "model" in kwargs:
@@ -343,45 +405,45 @@ class UniversalAIGateway:
             if env_var:
                 updates[env_var] = kwargs["api_key"]
 
-        for path in env_paths:
-            try:
-                lines = []
-                if os.path.exists(path):
-                    with open(path, "r", encoding="utf-8") as f:
-                        lines = f.readlines()
+        if not updates:
+            return
+        for k, v in updates.items():
+            self._validate_env_value(k, str(v))
 
-                line_map = {}
-                for line in lines:
-                    if "=" in line:
-                        k, v = line.split("=", 1)
-                        line_map[k.strip()] = v.strip()
+        path = self._env_path()
+        lines = self._read_env_lines(path)
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
 
-                for k, v in updates.items():
-                    line_map[k] = v
+        remaining = dict(updates)
+        new_lines: List[str] = []
+        for line in lines:
+            key = self._line_key(line)
+            if key is not None and key in updates:
+                if key in remaining:
+                    new_lines.append(f"{key}={remaining.pop(key)}\n")
+                # drop duplicate occurrences of an updated key
+                continue
+            new_lines.append(line)
+        for k, v in remaining.items():
+            new_lines.append(f"{k}={v}\n")
 
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w", encoding="utf-8") as f:
-                    for k, v in line_map.items():
-                        f.write(f"{k}={v}\n")
-            except Exception as e:
-                logger.error(f"Error persisting .env to {path}: {e}")
+        try:
+            self._write_env_lines(path, new_lines)
+        except OSError as e:
+            logger.error(f"Error persisting .env to {path}: {e}")
 
     def _remove_account_from_env(self, provider_id: str):
-        env_paths = [
-            os.path.join(BASE_DIR, ".env"),
-            os.path.join(PROJECT_ROOT, ".env")
-        ]
         target_var = f"{provider_id.upper()}_ACCOUNT"
-        for path in env_paths:
-            if not os.path.exists(path):
-                continue
+        path = self._env_path()
+        if not os.path.exists(path):
+            return
+        lines = self._read_env_lines(path)
+        new_lines = [line for line in lines if self._line_key(line) != target_var]
+        if new_lines != lines:
             try:
-                with open(path, "r", encoding="utf-8") as f:
-                    lines = f.readlines()
-                new_lines = [l for l in lines if not l.strip().startswith(f"{target_var}=")]
-                with open(path, "w", encoding="utf-8") as f:
-                    f.writelines(new_lines)
-            except Exception as e:
+                self._write_env_lines(path, new_lines)
+            except OSError as e:
                 logger.error(f"Error removing {target_var} from {path}: {e}")
 
     def get_status(self) -> Dict[str, Any]:

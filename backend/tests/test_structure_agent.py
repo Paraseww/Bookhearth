@@ -1,12 +1,8 @@
-import os
-import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.services.structure_agent import DocumentStructureAgent
-from app.services.pdf_service import PDFService
 
 
 class TestDocumentStructureAgent(unittest.TestCase):
