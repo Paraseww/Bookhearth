@@ -303,3 +303,132 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+# ---------------------------------------------------------------------------
+# WP4: race-free cache, concurrent chunk synthesis, markdown stripping
+# ---------------------------------------------------------------------------
+import asyncio  # noqa: E402
+from unittest.mock import AsyncMock, Mock  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+def _long_text(paragraphs: int = 6) -> str:
+    para = " ".join(
+        f"Paragraph {{p}} sentence {i} describes the slow drift of distant galaxies." for i in range(30)
+    )
+    return "\n\n".join(para.replace("{p}", str(p)) for p in range(paragraphs))
+
+
+def _fake_engine(delay_for=None):
+    """AsyncMock standing in for edge-tts: returns the chunk text as bytes."""
+    async def _fake(text, voice, rate):
+        await asyncio.sleep(delay_for(text) if delay_for else 0.01)
+        return f"<{text}>".encode("utf-8")
+    return AsyncMock(side_effect=_fake)
+
+
+def test_concurrent_requests_synthesize_each_chunk_once(tmp_path, monkeypatch):
+    tts = TTSService(audio_dir=str(tmp_path), concurrency=3)
+    engine = _fake_engine()
+    monkeypatch.setattr(tts, "synthesize_chunk", engine)
+    text = _long_text()
+    n_chunks = len(tts.split_text_into_chunks(text, max_chunk_chars=2500))
+    assert n_chunks > 1
+
+    async def _both():
+        return await asyncio.gather(
+            tts.synthesize_chapter("b1", "c1", text, voice=DEFAULT_VOICE),
+            tts.synthesize_chapter("b1", "c1", text, voice=DEFAULT_VOICE),
+        )
+
+    first, second = asyncio.run(_both())
+    assert engine.await_count == n_chunks
+    assert first["filename"] == second["filename"]
+    assert sorted([first["cached"], second["cached"]]) == [False, True]
+    assert first["file_size_bytes"] == second["file_size_bytes"] > 0
+    assert not [p for p in os.listdir(tmp_path) if p.endswith(".tmp")]
+
+
+def test_chunk_order_preserved_under_concurrency(tmp_path, monkeypatch):
+    tts = TTSService(audio_dir=str(tmp_path), concurrency=8)
+    text = _long_text(8)
+    chunks = tts.split_text_into_chunks(text, max_chunk_chars=2500)
+    assert len(chunks) > 2
+    # Later chunks finish first.
+    order = {c: i for i, c in enumerate(chunks)}
+    monkeypatch.setattr(
+        tts, "synthesize_chunk", _fake_engine(lambda t: 0.005 * (len(chunks) - order.get(t, 0)))
+    )
+
+    result = asyncio.run(tts.synthesize_chapter("b1", "c1", text))
+    with open(os.path.join(tmp_path, result["filename"]), "rb") as f:
+        data = f.read()
+    assert data == b"".join(f"<{c}>".encode("utf-8") for c in chunks)
+    assert os.listdir(tmp_path) == [result["filename"]]
+
+
+def test_failed_synthesis_leaves_no_files(tmp_path, monkeypatch):
+    tts = TTSService(audio_dir=str(tmp_path), concurrency=2)
+    calls = {"n": 0}
+
+    async def _flaky(text, voice, rate):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("edge-tts down")
+        await asyncio.sleep(0.01)
+        return b"x"
+
+    monkeypatch.setattr(tts, "synthesize_chunk", _flaky)
+    with pytest.raises(RuntimeError, match="edge-tts down"):
+        asyncio.run(tts.synthesize_chapter("b1", "c1", _long_text()))
+    assert os.listdir(tmp_path) == []
+
+
+def test_text_is_prepared_once_per_synthesis(tmp_path, monkeypatch):
+    tts = TTSService(audio_dir=str(tmp_path))
+    monkeypatch.setattr(tts, "synthesize_chunk", _fake_engine())
+    real_prepare = tts.prepare_text_for_speech
+    prepare = Mock(side_effect=real_prepare)
+    monkeypatch.setattr(tts, "prepare_text_for_speech", prepare)
+
+    asyncio.run(tts.synthesize_chapter("b1", "c1", _long_text()))
+    assert prepare.call_count == 1
+
+
+def test_split_prepared_flag_skips_preparation(tmp_path):
+    tts = TTSService(audio_dir=str(tmp_path))
+    raw = "## The Long Night\n\nSome **bold** text."
+    assert tts.split_text_into_chunks(raw, prepared=True) == [raw]
+    assert tts.split_text_into_chunks(raw) == ["The Long Night\n\nSome bold text."]
+
+
+def test_unsupported_voice_falls_back_in_service(tmp_path, monkeypatch):
+    tts = TTSService(audio_dir=str(tmp_path))
+    monkeypatch.setattr(tts, "synthesize_chunk", _fake_engine())
+    result = asyncio.run(tts.synthesize_chapter("b1", "c1", "Hello there.", voice="xx-Bogus"))
+    assert result["voice"] == DEFAULT_VOICE
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("<!-- image -->\n\nThe sea was calm.", "The sea was calm."),
+        ("![Figure 1](fig1.png)\n\nThe sea was calm.", "The sea was calm."),
+        ("# Chapter One\n\nThe sea was calm.", "Chapter One\n\nThe sea was calm."),
+        ("### A Quiet Harbour\n\nText follows here.", "A Quiet Harbour\n\nText follows here."),
+        ("The **sea** was __very__ calm.", "The sea was very calm."),
+        ("See [the map](https://example.com/map) for details.", "See the map for details."),
+        ("Keep snake_case__names and 2 * 3 * 4 alone.", "Keep snake_case__names and 2 * 3 * 4 alone."),
+    ],
+)
+def test_prepare_text_strips_docling_markdown(tmp_path, raw, expected):
+    tts = TTSService(audio_dir=str(tmp_path))
+    assert tts.prepare_text_for_speech(raw) == expected
+
+
+def test_prepare_text_keeps_bracketed_captions(tmp_path):
+    tts = TTSService(audio_dir=str(tmp_path))
+    out = tts.prepare_text_for_speech("[Illustration: Old Map]")
+    assert "Illustration" in out and "Old Map" in out

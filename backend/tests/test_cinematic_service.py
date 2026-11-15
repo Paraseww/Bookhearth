@@ -1,5 +1,7 @@
+import asyncio
 import os
 import unittest
+import unittest.mock
 from fastapi.testclient import TestClient
 
 
@@ -246,6 +248,174 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
         finally:
             if os.path.exists(filepath):
                 os.remove(filepath)
+
+
+    # ------------------------------------------------------------------
+    # WP4: voice validation, narrator count, full cast-assignment payload
+    # ------------------------------------------------------------------
+    def _cinematic_url(self, chapter_id=None):
+        return f"/api/books/{self.test_book_id}/chapters/{chapter_id or self.test_chapter_id}/cinematic-synthesize"
+
+    def test_invalid_voice_override_returns_400(self):
+        res = self.client.post(self._cinematic_url(), json={"voice_overrides": {"Arthur": "xx-Bogus"}})
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()["detail"], "Unsupported voice: xx-Bogus")
+
+    def test_invalid_narrator_voice_returns_400(self):
+        res = self.client.post(self._cinematic_url(), json={"narrator_voice": "nope"})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("Unsupported voice", res.json()["detail"])
+
+    def test_voice_override_limits(self):
+        too_many = {f"Char{i}": "en-US-GuyNeural" for i in range(51)}
+        res = self.client.post(self._cinematic_url(), json={"voice_overrides": too_many})
+        self.assertEqual(res.status_code, 400)
+        res = self.client.post(self._cinematic_url(), json={"voice_overrides": {"x" * 101: "en-US-GuyNeural"}})
+        self.assertEqual(res.status_code, 400)
+
+    def test_speed_out_of_range_returns_422(self):
+        res = self.client.post(self._cinematic_url(), json={"speed": 3.0})
+        self.assertEqual(res.status_code, 422)
+
+    def test_characters_count_has_no_double_narrator(self):
+        captured = {}
+
+        async def fake_synth(text, voice, rate):
+            captured.setdefault("voices", []).append(voice)
+            return b"AUDIO"
+
+        with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
+            res = self.client.post(self._cinematic_url(), json={"narrator_voice": "en-US-JennyNeural"})
+        try:
+            self.assertEqual(res.status_code, 200, res.text)
+            data = res.json()
+            self.assertFalse(data["cached"])
+            # Narrator, Arthur, Beatrice, Charles: the narrator/Narrator aliases count once.
+            self.assertEqual(data["characters_count"], 4)
+            self.assertEqual(data["character_voices"]["narrator"], "en-US-JennyNeural")
+            self.assertEqual(data["character_voices"]["Narrator"], "en-US-JennyNeural")
+            # Segments synthesized in order with their assigned voices.
+            self.assertEqual(captured["voices"][0], "en-US-JennyNeural")
+            self.assertEqual(len(captured["voices"]), 4)
+        finally:
+            path = os.path.join(self.cinematic.audio_dir, res.json().get("filename", "missing"))
+            if os.path.exists(path):
+                os.remove(path)
+
+    def test_narrator_only_fallback_counts_one_character(self):
+        chapter_id = "ch_quiet"
+        books_db[self.test_book_id]["chapters"][chapter_id] = Chapter(
+            id=chapter_id, index=3, title="Quiet", start_page=31, end_page=40, word_count=8,
+            estimated_listening_minutes=0.1, preview_text="Nothing happened.",
+            text="Nothing happened at all that night.",
+        )
+        books_db[self.test_book_id]["cast_cache"][chapter_id] = {"characters": [], "segments": []}
+
+        async def fake_synth(text, voice, rate):
+            return b"AUDIO"
+
+        with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
+            res = self.client.post(self._cinematic_url(chapter_id), json={})
+        try:
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(res.json()["characters_count"], 1)
+        finally:
+            path = os.path.join(self.cinematic.audio_dir, res.json().get("filename", "missing"))
+            if os.path.exists(path):
+                os.remove(path)
+
+    def test_cinematic_segments_synthesized_concurrently_in_order(self):
+        segments = [
+            {"speaker": "Narrator", "text": f"Line number {i} of the story."} for i in range(6)
+        ]
+        voices = {"Narrator": "en-US-GuyNeural", "narrator": "en-US-GuyNeural"}
+        in_flight = {"now": 0, "max": 0}
+
+        async def fake_synth(text, voice, rate):
+            in_flight["now"] += 1
+            in_flight["max"] = max(in_flight["max"], in_flight["now"])
+            idx = int(text.split()[2])
+            await asyncio.sleep(0.002 * (6 - idx))
+            in_flight["now"] -= 1
+            return f"[{idx}]".encode()
+
+        with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
+            result = asyncio.run(self.cinematic.synthesize_cinematic_chapter(
+                "wp4_book", "wp4_ch", segments, voices, 1.0
+            ))
+        path = os.path.join(self.cinematic.audio_dir, result["filename"])
+        try:
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"[0][1][2][3][4][5]")
+            self.assertGreater(in_flight["max"], 1)
+            self.assertEqual(result["characters_count"], 1)
+            leftovers = [p for p in os.listdir(self.cinematic.audio_dir) if p.endswith(".tmp")]
+            self.assertEqual(leftovers, [])
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+
+    def test_cast_assignment_full_payload(self):
+        res = self.client.get(
+            f"/api/books/{self.test_book_id}/chapters/{self.test_chapter_id}/cast-assignment",
+            params={"narrator_voice": "en-GB-SoniaNeural"},
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        data = res.json()
+        self.assertEqual(set(data), {
+            "book_id", "chapter_id", "narrator_voice", "total_segments",
+            "characters", "segments", "available_voices",
+        })
+        self.assertEqual(data["book_id"], self.test_book_id)
+        self.assertEqual(data["narrator_voice"], "en-GB-SoniaNeural")
+        self.assertEqual(len(data["segments"]), 4)
+        self.assertEqual(data["segments"][1], {
+            "speaker": "Arthur", "gender": "male", "text": "We cannot stay here any longer."
+        })
+        by_name = {c["character_name"]: c for c in data["characters"]}
+        self.assertEqual(by_name["Arthur"]["line_count"], 1)
+        self.assertEqual(by_name["Arthur"]["sample_line"], "We cannot stay here any longer.")
+        self.assertEqual(by_name["Narrator"]["voice_id"], "en-GB-SoniaNeural")
+        for c in data["characters"]:
+            self.assertEqual(
+                set(c), {"character_name", "gender", "voice_id", "voice_name", "line_count", "sample_line"}
+            )
+        voice = data["available_voices"][0]
+        self.assertEqual(set(voice), {"id", "name", "gender", "locale", "style", "description"})
+
+    def test_cast_assignment_sample_line_truncated_and_counts(self):
+        long_line = "word " * 80
+        cast = books_db[self.test_book_id]["cast_cache"][self.test_chapter_id]
+        cast["segments"] = cast["segments"] + [
+            {"speaker": "Arthur", "gender": "male", "text": "Second line."},
+            {"speaker": "Charles", "gender": None, "text": None},
+            "garbage",
+        ]
+        cast["segments"][0] = {"speaker": "Narrator", "gender": "neutral", "text": long_line}
+        res = self.client.get(
+            f"/api/books/{self.test_book_id}/chapters/{self.test_chapter_id}/cast-assignment"
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        by_name = {c["character_name"]: c for c in res.json()["characters"]}
+        self.assertEqual(by_name["Arthur"]["line_count"], 2)
+        self.assertEqual(by_name["Charles"]["line_count"], 2)
+        self.assertLessEqual(len(by_name["Narrator"]["sample_line"]), 140)
+        self.assertEqual(res.json()["total_segments"], 6)
+
+    def test_cast_assignment_rejects_unknown_narrator_voice(self):
+        res = self.client.get(
+            f"/api/books/{self.test_book_id}/chapters/{self.test_chapter_id}/cast-assignment",
+            params={"narrator_voice": "xx-Bogus"},
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.json()["detail"], "Unsupported voice: xx-Bogus")
+
+    def test_validate_voice(self):
+        self.assertEqual(self.cinematic.validate_voice("en-US-JennyNeural"), "en-US-JennyNeural")
+        with self.assertRaises(ValueError):
+            self.cinematic.validate_voice("en-US-Nobody")
+        with self.assertRaises(ValueError):
+            self.cinematic.validate_voice(None)
 
 
 if __name__ == "__main__":

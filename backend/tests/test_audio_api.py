@@ -1,0 +1,128 @@
+"""HTTP-level tests for the audio router: Range streaming and synthesize validation."""
+import os
+
+import pytest
+
+from app.config import AUDIO_DIR
+from app.models import BookMetadata, Chapter
+from app.routers.audio import parse_range_header
+
+PAYLOAD = bytes(range(256)) * 4  # 1024 bytes, every offset distinguishable
+SIZE = len(PAYLOAD)
+
+
+@pytest.fixture
+def audio_file():
+    os.makedirs(AUDIO_DIR, exist_ok=True)
+    name = "wp4_range_test.mp3"
+    path = os.path.join(AUDIO_DIR, name)
+    with open(path, "wb") as f:
+        f.write(PAYLOAD)
+    yield name
+    if os.path.exists(path):
+        os.remove(path)
+
+
+@pytest.fixture
+def book(books_db):
+    books_db["wp4_book"] = {
+        "metadata": BookMetadata(
+            book_id="wp4_book", filename="x.pdf", title="X", total_pages=1, total_chapters=1
+        ),
+        "chapters": {
+            "ch_1": Chapter(
+                id="ch_1", index=1, title="One", start_page=1, end_page=1, word_count=3,
+                estimated_listening_minutes=0.1, preview_text="Raw words here.",
+                text="Raw words here.", clean_script="Clean words here.",
+            )
+        },
+        "cast_cache": {},
+        "file_path": None,
+    }
+    return "wp4_book"
+
+
+@pytest.mark.parametrize(
+    "header, start, end",
+    [
+        ("bytes=-100", SIZE - 100, SIZE - 1),
+        ("bytes=-5000", 0, SIZE - 1),
+        ("bytes=1000-", 1000, SIZE - 1),
+        ("bytes=10-19", 10, 19),
+        ("bytes=1000-5000", 1000, SIZE - 1),
+    ],
+)
+def test_satisfiable_ranges_return_206(client, audio_file, header, start, end):
+    res = client.get(f"/api/audio/{audio_file}", headers={"Range": header})
+    assert res.status_code == 206
+    assert res.headers["content-range"] == f"bytes {start}-{end}/{SIZE}"
+    assert res.headers["content-length"] == str(end - start + 1)
+    assert res.content == PAYLOAD[start:end + 1]
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["bytes=-0", "bytes=-", "bytes=abc", "items=0-10", "bytes=5-2", "bytes=2000-", "bytes=0-1,5-6"],
+)
+def test_bad_ranges_return_416(client, audio_file, header):
+    res = client.get(f"/api/audio/{audio_file}", headers={"Range": header})
+    assert res.status_code == 416
+    assert res.headers["content-range"] == f"bytes */{SIZE}"
+
+
+def test_full_file_without_range(client, audio_file):
+    res = client.get(f"/api/audio/{audio_file}")
+    assert res.status_code == 200
+    assert res.headers["accept-ranges"] == "bytes"
+    assert res.content == PAYLOAD
+
+
+@pytest.mark.parametrize("path", ["/api/audio/../../etc/passwd", "/api/audio/..%2F..%2Fconftest.py"])
+def test_traversal_returns_404(client, path):
+    assert client.get(path).status_code == 404
+
+
+def test_parse_range_header_empty_file():
+    assert parse_range_header("bytes=0-", 0) is None
+
+
+def test_synthesize_rejects_unknown_voice(client, book):
+    res = client.post(f"/api/books/{book}/chapters/ch_1/synthesize", json={"voice": "xx-Bogus"})
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Unsupported voice: xx-Bogus"
+
+
+@pytest.mark.parametrize("speed", [0.1, 2.5])
+def test_synthesize_rejects_out_of_range_speed(client, book, speed):
+    res = client.post(f"/api/books/{book}/chapters/ch_1/synthesize", json={"speed": speed})
+    assert res.status_code == 422
+
+
+def test_synthesize_uses_raw_text_when_clean_script_disabled(client, book, monkeypatch):
+    from app.deps import tts_service
+
+    spoken = []
+
+    async def fake_synth(text, voice, rate):
+        spoken.append(text)
+        return b"AUDIO"
+
+    monkeypatch.setattr(tts_service, "synthesize_chunk", fake_synth)
+    res = client.post(
+        f"/api/books/{book}/chapters/ch_1/synthesize",
+        json={"voice": "en-US-GuyNeural", "speed": 1.0, "use_clean_script": False},
+    )
+    try:
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert spoken == ["Raw words here."]
+        assert data["audio_url"] == f"/api/audio/{data['filename']}"
+        assert data["cached"] is False
+
+        stream = client.get(data["audio_url"])
+        assert stream.status_code == 200
+        assert stream.content == b"AUDIO"
+    finally:
+        path = os.path.join(AUDIO_DIR, res.json().get("filename", "missing"))
+        if os.path.exists(path):
+            os.remove(path)

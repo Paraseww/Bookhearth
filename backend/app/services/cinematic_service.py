@@ -1,8 +1,8 @@
 import os
 import re
 import hashlib
-from typing import List, Dict, Any, Optional
-from app.services.tts_service import TTSService, DEFAULT_VOICE, SUPPORTED_VOICES
+from typing import List, Dict, Any, Optional, Tuple
+from app.services.tts_service import TTSService, DEFAULT_VOICE, SUPPORTED_VOICES, SUPPORTED_VOICE_IDS
 
 # Voice casting pools categorized by gender and timbre
 MALE_CAST_VOICES = [
@@ -36,6 +36,16 @@ class CinematicService:
         self.tts = tts_service
         self.audio_dir = tts_service.audio_dir
 
+    @staticmethod
+    def is_supported_voice(voice_id: Optional[str]) -> bool:
+        return isinstance(voice_id, str) and voice_id in SUPPORTED_VOICE_IDS
+
+    def validate_voice(self, voice_id: Optional[str]) -> str:
+        """Returns ``voice_id`` if it is one of the curated neural voices, else raises ValueError."""
+        if not self.is_supported_voice(voice_id):
+            raise ValueError(f"Unsupported voice: {voice_id}")
+        return voice_id
+
     def assign_character_voices(
         self,
         characters: List[Dict[str, Any]],
@@ -54,9 +64,11 @@ class CinematicService:
         neutral_idx = 0
 
         for char in characters:
-            raw_name = char.get("name", "Unknown").strip()
+            if not isinstance(char, dict):
+                continue
+            raw_name = str(char.get("name") or "Unknown").strip() or "Unknown"
             name_lower = raw_name.lower()
-            gender = char.get("gender", "neutral").lower()
+            gender = str(char.get("gender") or "neutral").lower()
 
             # Check explicit manual user override first
             if raw_name in voice_overrides:
@@ -137,17 +149,43 @@ class CinematicService:
         filepath = os.path.join(self.audio_dir, filename)
         return filename, filepath
 
+    def build_synthesis_jobs(
+        self,
+        segments: List[Dict[str, Any]],
+        character_voices: Dict[str, str],
+    ) -> List[Tuple[str, str]]:
+        """Flattens segments into an ordered list of ``(prepared_text_chunk, voice_id)`` jobs."""
+        narrator_fallback = character_voices.get("narrator", DEFAULT_VOICE)
+        jobs: List[Tuple[str, str]] = []
+        for seg in segments:
+            text = (seg.get("text") or "").strip()
+            if not text:
+                continue
+            speaker = seg.get("speaker", "narrator")
+            voice_id = character_voices.get(speaker, narrator_fallback)
+
+            clean_text = self.tts.prepare_text_for_speech(text)
+            if not clean_text:
+                continue
+            for chunk in self.tts.split_text_into_chunks(clean_text, max_chunk_chars=2500, prepared=True):
+                jobs.append((chunk, voice_id))
+        return jobs
+
     async def synthesize_cinematic_chapter(
         self,
         book_id: str,
         chapter_id: str,
         segments: List[Dict[str, Any]],
         character_voices: Dict[str, str],
-        speed: float = 1.0
+        speed: float = 1.0,
+        characters_count: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Synthesizes each dialogue segment with its character's assigned neural voice
         and stitches the segments into a seamless full-cast drama MP3 track.
+
+        ``characters_count`` defaults to the number of distinct speakers in
+        ``character_voices`` (case-insensitive, so ``narrator``/``Narrator`` count once).
         """
         if not segments:
             raise ValueError("No dialogue segments provided for cinematic synthesis.")
@@ -156,83 +194,30 @@ class CinematicService:
             book_id, chapter_id, segments, character_voices, speed
         )
 
-        total_words = sum(len(s.get("text", "").split()) for s in segments)
+        total_words = sum(len((s.get("text") or "").split()) for s in segments)
         estimated_duration = round((total_words / 150) * 60 / max(0.5, speed), 1)
+        if characters_count is None:
+            characters_count = len({name.strip().lower() for name in character_voices})
 
-        # 1. Deterministic Cache Check
-        if os.path.exists(filepath) and os.path.getsize(filepath) > 0:
-            return {
-                "success": True,
-                "cached": True,
-                "filename": filename,
-                "audio_url": f"/api/audio/{filename}",
-                "mode": "cinematic",
-                "speed": speed,
-                "file_size_bytes": os.path.getsize(filepath),
-                "estimated_duration_seconds": estimated_duration,
-                "chapter_id": chapter_id,
-                "book_id": book_id,
-                "character_voices": character_voices,
-                "total_dialogue_turns": len(segments),
-                "characters_count": len(character_voices)
-            }
+        cached = self.tts.is_cached(filepath)
+        if not cached:
+            jobs = self.build_synthesis_jobs(segments, character_voices)
+            if not jobs:
+                raise ValueError("Dialogue segments contain no speakable text.")
+            cached = await self.tts.synthesize_and_store(filepath, jobs, self.tts.speed_to_rate_str(speed))
 
-        # 2. Synthesize Segments & Stitch Audio Stream
-        rate_str = self.tts.speed_to_rate_str(speed)
-        temp_filepath = filepath + ".tmp"
-
-        try:
-            with open(temp_filepath, "wb") as f_out:
-                for seg in segments:
-                    speaker = seg.get("speaker", "narrator")
-                    text = seg.get("text", "").strip()
-                    if not text:
-                        continue
-
-                    # Look up character voice or fall back to narrator
-                    voice_id = character_voices.get(speaker, character_voices.get("narrator", DEFAULT_VOICE))
-
-                    # Prepare and reflow text for smooth, natural speech prosody
-                    clean_text = self.tts.prepare_text_for_speech(text)
-                    if not clean_text:
-                        continue
-
-                    # Synthesize segment (chunking if unexpectedly long)
-                    if len(clean_text) > 2500:
-                        seg_chunks = self.tts.split_text_into_chunks(clean_text, max_chunk_chars=2500)
-                        for sc in seg_chunks:
-                            seg_bytes = await self.tts.synthesize_chunk(sc, voice_id, rate_str)
-                            if seg_bytes:
-                                f_out.write(seg_bytes)
-                    else:
-                        seg_bytes = await self.tts.synthesize_chunk(clean_text, voice_id, rate_str)
-                        if seg_bytes:
-                            f_out.write(seg_bytes)
-
-            # Atomic rename once stitching completes
-            if os.path.exists(filepath):
-                os.remove(filepath)
-            os.rename(temp_filepath, filepath)
-
-            file_size = os.path.getsize(filepath)
-
-            return {
-                "success": True,
-                "cached": False,
-                "filename": filename,
-                "audio_url": f"/api/audio/{filename}",
-                "mode": "cinematic",
-                "speed": speed,
-                "file_size_bytes": file_size,
-                "estimated_duration_seconds": estimated_duration,
-                "chapter_id": chapter_id,
-                "book_id": book_id,
-                "character_voices": character_voices,
-                "total_dialogue_turns": len(segments),
-                "characters_count": len(character_voices)
-            }
-        except Exception as e:
-            if os.path.exists(temp_filepath):
-                os.remove(temp_filepath)
-            raise e
-
+        return {
+            "success": True,
+            "cached": cached,
+            "filename": filename,
+            "audio_url": f"/api/audio/{filename}",
+            "mode": "cinematic",
+            "speed": speed,
+            "file_size_bytes": os.path.getsize(filepath),
+            "estimated_duration_seconds": estimated_duration,
+            "chapter_id": chapter_id,
+            "book_id": book_id,
+            "character_voices": character_voices,
+            "total_dialogue_turns": len(segments),
+            "characters_count": characters_count
+        }

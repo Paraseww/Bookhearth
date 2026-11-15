@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from fastapi import HTTPException
 
-from app.config import AUDIO_DIR, STORAGE_DIR, UPLOAD_DIR, ensure_dirs
+from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensure_dirs
 from app.models import Chapter
 from app.services.cinematic_service import CinematicService
 from app.services.docling_service import DoclingService
@@ -21,7 +21,7 @@ ensure_dirs()
 # One gateway for the whole process; PDFService reuses it instead of building its own.
 llm_service = UniversalAIGateway()
 pdf_service = PDFService(storage_dir=STORAGE_DIR, llm_service=llm_service)
-tts_service = TTSService(audio_dir=AUDIO_DIR)
+tts_service = TTSService(audio_dir=AUDIO_DIR, concurrency=TTS_CONCURRENCY)
 cinematic_service = CinematicService(tts_service=tts_service)
 docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
