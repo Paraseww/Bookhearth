@@ -13,6 +13,8 @@ import { Chapter, VoiceInfo } from '@/lib/types';
 import { getAudioStreamUrl } from '@/lib/api';
 import { ReaderTheme } from './ReaderDisplayModal';
 
+const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
 interface ReaderAudioRibbonProps {
   currentChapter: Chapter | null;
   bookTitle: string;
@@ -20,6 +22,9 @@ interface ReaderAudioRibbonProps {
   audioUrl: string | null;
   isPlaying: boolean;
   onPlayPause: () => void;
+  /** Reports the real playback state of the <audio> element (play/pause/ended/error). */
+  onPlayingChange: (playing: boolean) => void;
+  onAudioError: (message: string) => void;
   voices: VoiceInfo[];
   selectedVoice: string;
   onVoiceChange: (voiceId: string) => void;
@@ -29,6 +34,13 @@ interface ReaderAudioRibbonProps {
   theme: ReaderTheme;
 }
 
+const formatSeconds = (sec: number) => {
+  if (isNaN(sec) || !isFinite(sec)) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+};
+
 export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   currentChapter,
   bookTitle,
@@ -36,6 +48,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   audioUrl,
   isPlaying,
   onPlayPause,
+  onPlayingChange,
+  onAudioError,
   voices,
   selectedVoice,
   onVoiceChange,
@@ -49,58 +63,108 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   const [duration, setDuration] = useState<number>(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
 
-  const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-
+  // Latest values for long-lived callbacks (MediaSession handlers, play() rejections).
+  const playbackRateRef = useRef(playbackRate);
+  const isPlayingRef = useRef(isPlaying);
+  const onPlayPauseRef = useRef(onPlayPause);
+  const onPlayingChangeRef = useRef(onPlayingChange);
   useEffect(() => {
-    if (!audioRef.current || !audioUrl) return;
-    if (isPlaying) {
-      audioRef.current.play().catch(console.warn);
-    } else {
-      audioRef.current.pause();
+    playbackRateRef.current = playbackRate;
+    isPlayingRef.current = isPlaying;
+    onPlayPauseRef.current = onPlayPause;
+    onPlayingChangeRef.current = onPlayingChange;
+  });
+
+  // Load (or unload) the audio source. Declared before the play/pause effect so
+  // the new src is in place before play() is called.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!audioUrl) {
+      // Chapter/voice changed: stop the old track instead of letting it keep playing.
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      setCurrentTime(0);
+      setDuration(0);
+      return;
     }
-  }, [isPlaying, audioUrl]);
-
-  useEffect(() => {
-    if (audioRef.current && audioUrl) {
-      const fullUrl = getAudioStreamUrl(audioUrl);
-      if (audioRef.current.src !== fullUrl) {
-        audioRef.current.src = fullUrl;
-        audioRef.current.playbackRate = playbackRate;
-        if (isPlaying) {
-          audioRef.current.play().catch(console.warn);
-        }
-      }
+    const fullUrl = new URL(getAudioStreamUrl(audioUrl), window.location.href).href;
+    if (audio.src !== fullUrl) {
+      audio.src = fullUrl;
+      audio.playbackRate = playbackRateRef.current;
+      setCurrentTime(0);
+      setDuration(0);
     }
   }, [audioUrl]);
 
-  // Web MediaSession API (Lock screen integration)
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !audioUrl) return;
+    if (isPlaying) {
+      audio.play().catch((err: unknown) => {
+        // AbortError just means the load was interrupted by a newer src.
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        console.warn('Audio play() rejected:', err);
+        onPlayingChangeRef.current(false);
+      });
+    } else {
+      audio.pause();
+    }
+  }, [isPlaying, audioUrl]);
+
+  const skipTime = (seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const max = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number.MAX_SAFE_INTEGER;
+    const targetTime = Math.min(Math.max(audio.currentTime + seconds, 0), max);
+    audio.currentTime = targetTime;
+    setCurrentTime(targetTime);
+  };
+  const skipTimeRef = useRef(skipTime);
+  useEffect(() => {
+    skipTimeRef.current = skipTime;
+  });
+
+  // Web MediaSession API (lock screen integration): metadata
+  const chapterTitle = currentChapter?.title;
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('mediaSession' in navigator) || !chapterTitle) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: chapterTitle,
+      artist: mode === 'cinematic' ? 'Echo Full-Cast Drama' : bookAuthor || 'Echo Narrator',
+      album: bookTitle || 'Echo Audiobook',
+    });
+  }, [chapterTitle, bookTitle, bookAuthor, mode]);
+
+  // MediaSession action handlers: registered once, read the latest state via refs.
   useEffect(() => {
     if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
-
-    if (currentChapter) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentChapter.title,
-        artist: mode === 'cinematic' ? 'Echo Full-Cast Drama' : bookAuthor || 'Echo Narrator',
-        album: bookTitle || 'Echo Audiobook',
-        artwork: [
-          {
-            src: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=512&auto=format&fit=crop&q=80',
-            sizes: '512x512',
-            type: 'image/jpeg',
-          },
-        ],
-      });
-
-      navigator.mediaSession.setActionHandler('play', () => {
-        if (!isPlaying) onPlayPause();
-      });
-      navigator.mediaSession.setActionHandler('pause', () => {
-        if (isPlaying) onPlayPause();
-      });
-      navigator.mediaSession.setActionHandler('seekbackward', () => skipTime(-15));
-      navigator.mediaSession.setActionHandler('seekforward', () => skipTime(15));
+    const session = navigator.mediaSession;
+    const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
+      ['play', () => { if (!isPlayingRef.current) onPlayPauseRef.current(); }],
+      ['pause', () => { if (isPlayingRef.current) onPlayPauseRef.current(); }],
+      ['seekbackward', () => skipTimeRef.current(-15)],
+      ['seekforward', () => skipTimeRef.current(15)],
+    ];
+    for (const [action, handler] of handlers) {
+      try {
+        session.setActionHandler(action, handler);
+      } catch {
+        // Action not supported by this browser
+      }
     }
-  }, [currentChapter, bookTitle, bookAuthor, mode, isPlaying]);
+    return () => {
+      for (const [action] of handlers) {
+        try {
+          session.setActionHandler(action, null);
+        } catch {
+          // ignore
+        }
+      }
+      session.metadata = null;
+    };
+  }, []);
 
   const handleTimeUpdate = () => {
     if (audioRef.current) {
@@ -110,6 +174,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
 
   const handleLoadedMetadata = () => {
     if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRateRef.current;
       setDuration(audioRef.current.duration || 0);
     }
   };
@@ -122,14 +187,6 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     }
   };
 
-  const skipTime = (seconds: number) => {
-    if (audioRef.current) {
-      const targetTime = Math.min(Math.max(audioRef.current.currentTime + seconds, 0), duration || 9999);
-      audioRef.current.currentTime = targetTime;
-      setCurrentTime(targetTime);
-    }
-  };
-
   const cycleSpeed = () => {
     const idx = SPEEDS.indexOf(playbackRate);
     const nextRate = SPEEDS[(idx + 1) % SPEEDS.length];
@@ -137,13 +194,6 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     if (audioRef.current) {
       audioRef.current.playbackRate = nextRate;
     }
-  };
-
-  const formatSeconds = (sec: number) => {
-    if (isNaN(sec) || !isFinite(sec)) return '0:00';
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
   if (!currentChapter) return null;
@@ -166,6 +216,15 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
         ref={audioRef}
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
+        onPlay={() => onPlayingChange(true)}
+        onPause={() => onPlayingChange(false)}
+        onEnded={() => onPlayingChange(false)}
+        onError={() => {
+          // An <audio> with no src (after unloading) also fires error; ignore that case.
+          if (!audioUrl) return;
+          onPlayingChange(false);
+          onAudioError('Audio playback failed');
+        }}
       />
 
       <div className={`backdrop-blur-xl border rounded-2xl p-3 sm:px-5 shadow-xl ${ribbonBg}`}>
@@ -175,6 +234,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             {/* Mode switch button */}
             <div className="flex items-center gap-1 p-0.5 rounded-xl border border-black/10 dark:border-white/10 text-[11px] font-semibold">
               <button
+                type="button"
+                aria-pressed={mode === 'narrator'}
                 onClick={() => onToggleMode('narrator')}
                 className={`px-2.5 py-1 rounded-lg transition flex items-center gap-1 ${
                   mode === 'narrator'
@@ -187,6 +248,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
                 <span>Narrator</span>
               </button>
               <button
+                type="button"
+                aria-pressed={mode === 'cinematic'}
                 onClick={() => onToggleMode('cinematic')}
                 className={`px-2.5 py-1 rounded-lg transition flex items-center gap-1 ${
                   mode === 'cinematic'
@@ -200,6 +263,25 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               </button>
             </div>
 
+            {/* Narrator voice */}
+            {voices.length > 0 && (
+              <label className="flex items-center gap-1 text-[11px]">
+                <span className="sr-only">Narrator voice</span>
+                <select
+                  value={selectedVoice}
+                  onChange={(e) => onVoiceChange(e.target.value)}
+                  disabled={isSynthesizing}
+                  className="max-w-[9rem] bg-transparent border border-black/10 dark:border-white/10 rounded-lg px-1.5 py-1 text-[11px] font-medium focus:outline-none focus:border-amber-500 cursor-pointer disabled:opacity-50"
+                >
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id} className="text-black">
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
             {/* Remaining Time */}
             <span className="text-xs font-mono opacity-70">
               {duration > 0
@@ -211,6 +293,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
           {/* Center: Controls & Scrubber */}
           <div className="flex items-center gap-3 sm:gap-4">
             <button
+              type="button"
+              aria-label="Skip back 15 seconds"
               onClick={() => skipTime(-15)}
               className="opacity-60 hover:opacity-100 transition p-1"
               title="Skip back 15s"
@@ -219,6 +303,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             </button>
 
             <button
+              type="button"
+              aria-label={isSynthesizing ? 'Preparing audio' : isPlaying ? 'Pause' : 'Play'}
               onClick={onPlayPause}
               disabled={isSynthesizing}
               className={`w-9 h-9 rounded-xl flex items-center justify-center text-white transition shadow-md ${
@@ -235,6 +321,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             </button>
 
             <button
+              type="button"
+              aria-label="Skip forward 15 seconds"
               onClick={() => skipTime(15)}
               className="opacity-60 hover:opacity-100 transition p-1"
               title="Skip forward 15s"
@@ -256,6 +344,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
                 value={currentTime}
                 onChange={handleSeek}
                 disabled={!audioUrl}
+                aria-label="Seek"
+                aria-valuetext={`${formatSeconds(currentTime)} of ${formatSeconds(duration)}`}
                 className="flex-1 h-1 bg-black/20 dark:bg-white/20 rounded-lg appearance-none cursor-pointer accent-amber-600"
               />
               <span>{formatSeconds(duration)}</span>
@@ -263,6 +353,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
 
             {/* Speed */}
             <button
+              type="button"
+              aria-label={`Playback speed ${playbackRate}x, change speed`}
               onClick={cycleSpeed}
               className="px-2 py-0.5 rounded-lg border border-black/10 dark:border-white/10 text-xs font-mono font-bold opacity-80 hover:opacity-100 transition"
               title="Cycle Speed"

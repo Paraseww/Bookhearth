@@ -1,0 +1,171 @@
+"""Guards the WP1 router split and the cross-cutting helpers in app.deps."""
+import os
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app import deps
+from app.main import app
+from app.models import BookMetadata, Chapter
+
+# (method, path) for every API route declared in main.py at b7dbb0a, minus /legacy-ui.
+PRE_SPLIT_ROUTES = {
+    ("GET", "/api/llm/status"),
+    ("POST", "/api/settings/model"),
+    ("POST", "/api/settings/verify"),
+    ("POST", "/api/settings/provider"),
+    ("POST", "/api/settings/api-key"),
+    ("POST", "/api/settings/account/connect"),
+    ("POST", "/api/settings/account/disconnect"),
+    ("POST", "/api/upload"),
+    ("POST", "/api/books/{book_id}/refine-metadata"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/clean-script"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/summary"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/enhance-layout"),
+    ("GET", "/api/books/{book_id}/status"),
+    ("GET", "/api/books/{book_id}"),
+    ("GET", "/api/books/{book_id}/chapters/{chapter_id}"),
+    ("GET", "/api/voices"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/synthesize"),
+    ("GET", "/api/audio/{filename}"),
+    ("GET", "/api/books/{book_id}/chapters/{chapter_id}/cast-assignment"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/cinematic-synthesize"),
+}
+
+# Routes later work packages are planned to add (see plan.md). Keep this list explicit.
+PLANNED_ADDITIONS = {
+    ("GET", "/api/books"),  # WP3: library listing
+}
+
+BOOK_ID = "routes_book"
+CHAPTER_ID = f"{BOOK_ID}_ch_1"
+PREVIEW = "Short preview only."
+FULL_TEXT = "# Chapter One\n\n" + ("The whole chapter body, sentence after sentence. " * 40)
+
+
+def _api_routes():
+    # The OpenAPI schema is the public route table (included routers are nested in app.routes).
+    pairs = set()
+    for path, operations in app.openapi()["paths"].items():
+        for method in operations:
+            pairs.add((method.upper(), path))
+    return pairs
+
+
+def test_route_table_matches_pre_split():
+    actual = _api_routes()
+    assert PRE_SPLIT_ROUTES <= actual, f"missing routes: {sorted(PRE_SPLIT_ROUTES - actual)}"
+    unexpected = actual - PRE_SPLIT_ROUTES - PLANNED_ADDITIONS
+    assert not unexpected, f"unexpected routes: {sorted(unexpected)}"
+
+
+def test_legacy_ui_removed(client):
+    assert "/legacy-ui" not in app.openapi()["paths"]
+    assert "Universal AI Gateway Dashboard" not in client.get("/legacy-ui").text
+
+
+@pytest.fixture
+def store_book(books_db):
+    """A book that exists only in the store (no PDF on disk, nothing to rehydrate from)."""
+    chapter = Chapter(
+        id=CHAPTER_ID,
+        index=1,
+        title="Chapter One",
+        start_page=1,
+        end_page=3,
+        word_count=400,
+        estimated_listening_minutes=2.0,
+        preview_text=PREVIEW,
+        text=PREVIEW,
+    )
+    entry = {
+        "metadata": BookMetadata(
+            book_id=BOOK_ID,
+            filename="routes.pdf",
+            title="Routes",
+            total_pages=3,
+            total_chapters=1,
+        ),
+        "chapters": {chapter.id: chapter},
+        "file_path": None,
+        "cast_cache": {},
+    }
+    books_db[BOOK_ID] = entry
+    yield entry
+
+
+@pytest.fixture
+def cached_markdown():
+    path = os.path.join(deps.docling_service.cache_dir, f"{BOOK_ID}_{CHAPTER_ID}.md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(FULL_TEXT)
+    yield path
+    os.remove(path)
+
+
+def _fake_synthesis(**kwargs):
+    return {
+        "success": True,
+        "audio_url": "/api/audio/x.mp3",
+        "filename": "x.mp3",
+        "cached": False,
+        "voice": kwargs["voice"],
+        "speed": kwargs["speed"],
+        "file_size_bytes": 1,
+        "estimated_duration_seconds": 1.0,
+        "chapter_id": kwargs["chapter_id"],
+        "book_id": kwargs["book_id"],
+    }
+
+
+def test_store_only_book_resolves_through_synthesize(client, store_book, monkeypatch):
+    mock = AsyncMock(side_effect=_fake_synthesis)
+    monkeypatch.setattr(deps.tts_service, "synthesize_chapter", mock)
+
+    # Exact id and the short-id form both resolve through deps.resolve_book_chapter.
+    for cid in (CHAPTER_ID, "ch_1"):
+        res = client.post(f"/api/books/{BOOK_ID}/chapters/{cid}/synthesize", json={"use_clean_script": False})
+        assert res.status_code == 200, res.text
+        assert res.json()["chapter_id"] == CHAPTER_ID
+    assert mock.await_count == 2
+
+    assert client.post(f"/api/books/{BOOK_ID}/chapters/nope/synthesize").json()["detail"] == "Chapter not found"
+    assert client.post("/api/books/nope/chapters/ch_1/synthesize").json()["detail"] == "Book not found"
+
+
+def test_source_text_prefers_cached_markdown_over_preview(store_book, cached_markdown):
+    chapter = store_book["chapters"][CHAPTER_ID]
+    text = deps.get_chapter_source_text(BOOK_ID, store_book, chapter)
+    assert text == FULL_TEXT
+    assert chapter.enhanced_layout_text == FULL_TEXT
+
+
+def test_source_text_falls_back_to_preview(store_book):
+    chapter = store_book["chapters"][CHAPTER_ID]
+    assert deps.get_chapter_source_text(BOOK_ID, store_book, chapter) == PREVIEW
+
+
+def test_summary_receives_full_text(client, store_book, cached_markdown, monkeypatch):
+    seen = {}
+
+    def spy(title, text):
+        seen["text"] = text
+        return {"quick_summary": "s", "key_takeaways": ["k"], "discussion_question": "q"}
+
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", spy)
+    res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert res.status_code == 200, res.text
+    assert seen["text"] == FULL_TEXT
+
+
+def test_cors_rejects_foreign_origin(client):
+    headers = {"Origin": "http://evil.example", "Access-Control-Request-Method": "POST"}
+    res = client.options("/api/settings/verify", headers=headers)
+    assert "access-control-allow-origin" not in res.headers
+
+
+def test_cors_allows_local_frontend(client):
+    headers = {"Origin": "http://localhost:3000", "Access-Control-Request-Method": "POST"}
+    res = client.options("/api/settings/verify", headers=headers)
+    assert res.headers.get("access-control-allow-origin") == "http://localhost:3000"

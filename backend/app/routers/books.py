@@ -1,0 +1,205 @@
+"""PDF ingestion, book/chapter retrieval and Docling layout endpoints."""
+import hashlib
+import logging
+import os
+import re
+import uuid
+from typing import Annotated, List, Optional
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
+
+from app import config
+from app.config import UPLOAD_DIR
+from app.deps import docling_service, pdf_service, resolve_book, resolve_book_chapter, store
+from app.models import BookMetadata, BookStatusResponse, EnhancedLayoutResponse, UploadResponse
+
+logger = logging.getLogger("echo.api")
+
+router = APIRouter(tags=["books"])
+
+_CHUNK = 1024 * 1024
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def display_filename(raw: Optional[str]) -> str:
+    """Client filename reduced to a harmless display name (never used as a path)."""
+    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = _CONTROL_CHARS.sub("", name).strip()
+    return name[:200] or "book.pdf"
+
+
+def _remove_quietly(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _ingest(saved_path: str, display_name: str, book_id: str):
+    """Blocking part of upload: parse, register and start background prefetch."""
+    book_meta, chapters = pdf_service.extract_book(saved_path, display_name, book_id=book_id)
+
+    # Populate initial chapter extraction statuses
+    for ch in chapters:
+        ch.extraction_status = docling_service.get_chapter_status(book_meta.book_id, ch.id)
+
+    store.put(book_meta.book_id, {
+        "metadata": book_meta,
+        "chapters": {ch.id: ch for ch in chapters},
+        "file_path": saved_path,
+        "cast_cache": {},
+    })
+
+    # Trigger background Docling layout prefetching for chapters
+    docling_service.prefetch_remaining_chapters(
+        book_id=book_meta.book_id,
+        chapters=chapters,
+        pdf_path=saved_path,
+    )
+    return book_meta, chapters
+
+
+@router.get("/api/books", response_model=List[BookMetadata])
+def list_books():
+    """Library: every uploaded book that is still on disk, newest first."""
+    return store.list_books()
+
+
+@router.post("/api/upload", response_model=UploadResponse)
+async def upload_pdf(file: Annotated[UploadFile, File()]):
+    """Ingests and parses PDF, extracting chapter segments and front matter.
+
+    The file is stored content-addressed as ``<sha256[:16]>.pdf``; uploading the
+    same bytes again returns the existing book.
+    """
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Uploaded file must be a PDF")
+    display_name = display_filename(file.filename)
+
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    part_path = os.path.join(UPLOAD_DIR, f"{uuid.uuid4().hex}.part")
+    sha = hashlib.sha256()
+    size = 0
+    head = b""
+    try:
+        with open(part_path, "wb") as buffer:
+            while chunk := await file.read(_CHUNK):
+                size += len(chunk)
+                if size > config.MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File too large (limit {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB)",
+                    )
+                if len(head) < 5:
+                    head += chunk[: 5 - len(head)]
+                sha.update(chunk)
+                buffer.write(chunk)
+        if head != b"%PDF-":
+            raise HTTPException(status_code=400, detail="File is not a PDF")
+    except BaseException:
+        _remove_quietly(part_path)
+        raise
+
+    book_id = sha.hexdigest()[:16]
+
+    existing = store.get_or_rehydrate(book_id)
+    if existing is not None and os.path.isfile(existing.get("file_path") or ""):
+        _remove_quietly(part_path)
+        return UploadResponse(success=True, book=existing["metadata"], chapters=list(existing["chapters"].values()))
+
+    final_path = os.path.join(UPLOAD_DIR, f"{book_id}.pdf")
+    upload_root = os.path.realpath(UPLOAD_DIR) + os.sep
+    if not os.path.realpath(final_path).startswith(upload_root):
+        _remove_quietly(part_path)
+        raise HTTPException(status_code=400, detail="Invalid upload path")
+    os.replace(part_path, final_path)
+
+    try:
+        book_meta, chapters = await run_in_threadpool(_ingest, final_path, display_name, book_id)
+    except Exception as e:
+        logger.exception(f"Failed to extract uploaded PDF {display_name!r}")
+        _remove_quietly(final_path)
+        raise HTTPException(status_code=500, detail="Failed to read this PDF. It may be damaged or unsupported.") from e
+    return UploadResponse(success=True, book=book_meta, chapters=chapters)
+
+
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/enhance-layout", response_model=EnhancedLayoutResponse)
+def enhance_chapter_layout(book_id: str, chapter_id: str):
+    """Pillar 5: AI Layout Engine (Docling) - Parses active chapter on demand into structured markdown."""
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+
+    pdf_path = entry.get("file_path")
+    if not pdf_path or not os.path.exists(pdf_path):
+        raise HTTPException(status_code=404, detail="Source PDF file not found")
+
+    try:
+        res = docling_service.enhance_chapter(
+            book_id=book_id,
+            chapter_id=chapter.id,
+            pdf_path=pdf_path,
+            start_page=chapter.start_page,
+            end_page=chapter.end_page,
+        )
+        chapter.enhanced_layout_text = res["enhanced_layout_text"]
+        chapter.extraction_status = "ready"
+
+        # Trigger background prefetch for uncached sibling chapters
+        docling_service.prefetch_remaining_chapters(
+            book_id=book_id,
+            chapters=list(entry["chapters"].values()),
+            pdf_path=pdf_path,
+        )
+
+        return EnhancedLayoutResponse(**res)
+    except Exception as e:
+        logger.exception("Layout enhancement failed")
+        raise HTTPException(status_code=500, detail=f"Failed to enhance layout: {str(e)}") from e
+
+
+@router.get("/api/books/{book_id}/status", response_model=BookStatusResponse)
+def get_book_status(book_id: str):
+    """Real-time extraction status for all chapters of a book."""
+    chapters = resolve_book(book_id)["chapters"]
+    status_map = {}
+    ready_count = 0
+    for cid in chapters.keys():
+        st = docling_service.get_chapter_status(book_id, cid)
+        status_map[cid] = st
+        if st == "ready":
+            ready_count += 1
+
+    return BookStatusResponse(
+        book_id=book_id,
+        total_chapters=len(chapters),
+        ready_chapters=ready_count,
+        is_complete=(ready_count == len(chapters) and len(chapters) > 0),
+        chapters_status=status_map,
+    )
+
+
+@router.get("/api/books/{book_id}")
+def get_book(book_id: str):
+    entry = resolve_book(book_id)
+    chapters_list = list(entry["chapters"].values())
+    for ch in chapters_list:
+        if not ch.enhanced_layout_text:
+            cached = docling_service.get_cached_markdown(book_id, ch.id)
+            if cached:
+                ch.enhanced_layout_text = cached
+        ch.extraction_status = docling_service.get_chapter_status(book_id, ch.id)
+    return {
+        "book": entry["metadata"],
+        "chapters": chapters_list,
+    }
+
+
+@router.get("/api/books/{book_id}/chapters/{chapter_id}")
+def get_chapter(book_id: str, chapter_id: str):
+    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    if not chapter.enhanced_layout_text:
+        cached = docling_service.get_cached_markdown(book_id, chapter.id)
+        if cached:
+            chapter.enhanced_layout_text = cached
+    chapter.extraction_status = docling_service.get_chapter_status(book_id, chapter.id)
+    return chapter

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict
 
 class Chapter(BaseModel):
     id: str
@@ -174,7 +174,7 @@ class VoicesResponse(BaseModel):
 
 class SynthesizeRequest(BaseModel):
     voice: Optional[str] = "en-US-ChristopherNeural"
-    speed: Optional[float] = 1.0
+    speed: Optional[float] = Field(1.0, ge=0.5, le=2.0)
     use_clean_script: Optional[bool] = True
 
 class SynthesizeResponse(BaseModel):
@@ -200,14 +200,22 @@ class CharacterVoiceAssignment(BaseModel):
     voice_id: str
     voice_name: str
 
-class CastMembersResponse(BaseModel):
-    characters: List[CharacterVoiceAssignment]
+class CastCharacterAssignment(CharacterVoiceAssignment):
+    line_count: int = 0
+    sample_line: Optional[str] = None
+
+class CastAssignmentResponse(BaseModel):
+    book_id: str
+    chapter_id: str
     narrator_voice: str
     total_segments: int
+    characters: List[CastCharacterAssignment]
+    segments: List[DialogueSegment]
+    available_voices: List[VoiceInfo]
 
 class CinematicSynthesizeRequest(BaseModel):
     narrator_voice: Optional[str] = "en-US-ChristopherNeural"
-    speed: Optional[float] = 1.0
+    speed: Optional[float] = Field(1.0, ge=0.5, le=2.0)
     voice_overrides: Optional[Dict[str, str]] = None  # character_name -> voice_id
 
 class CinematicSynthesizeResponse(BaseModel):

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
@@ -21,6 +22,8 @@ import {
 import {
   getModelConfig,
   getVoices,
+  listBooks,
+  getBook,
   synthesizeChapter,
   cinematicSynthesize,
   getSummary,
@@ -36,6 +39,37 @@ const DEFAULT_SETTINGS: ReaderDisplaySettings = {
   lineHeight: 1.8,
   maxWidth: 720,
 };
+
+const SETTINGS_KEY = 'echo_reader_settings';
+const VOICE_KEY = 'echo_voice';
+
+function finiteInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+/** Merges untrusted saved settings over the defaults, keeping only valid values. */
+function parseSavedSettings(raw: string | null): ReaderDisplaySettings {
+  if (!raw) return DEFAULT_SETTINGS;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+  if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
+  const s = parsed as Record<string, unknown>;
+  return {
+    theme: s.theme === 'dark' || s.theme === 'sepia' || s.theme === 'light' ? s.theme : DEFAULT_SETTINGS.theme,
+    font: s.font === 'serif' || s.font === 'sans' ? s.font : DEFAULT_SETTINGS.font,
+    fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
+    lineHeight: finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
+    maxWidth: finiteInRange(s.maxWidth, 480, 1200) ? s.maxWidth : DEFAULT_SETTINGS.maxWidth,
+  };
+}
+
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 export default function Home() {
   // Navigation: 'library' or 'reader'
@@ -75,82 +109,95 @@ export default function Home() {
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
 
-  // Initialize display settings from localStorage & fetch models/voices
+  // Inline error banner shown instead of browser alert dialogs
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const bookId = activeBook?.id ?? '';
+  const activeChapterId = activeChapter?.id ?? null;
+
+  // Latest ids, read by async callbacks to discard stale responses.
+  const bookIdRef = useRef(bookId);
+  const activeChapterIdRef = useRef<string | null>(activeChapterId);
+  useEffect(() => {
+    bookIdRef.current = bookId;
+    activeChapterIdRef.current = activeChapterId;
+  }, [bookId, activeChapterId]);
+
+  // Per-operation request sequence numbers. A response is applied only if its
+  // sequence number is still the latest one for that operation.
+  const openBookSeq = useRef(0);
+  const synthSeq = useRef(0);
+  const summarySeq = useRef(0);
+  const scriptSeq = useRef(0);
+  const enhanceInFlight = useRef<Set<string>>(new Set());
+
+  // Initialize display settings & voice from localStorage, and fetch models/voices/library
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('echo_reader_settings');
-      if (saved) {
-        setDisplaySettings(JSON.parse(saved));
-      }
+      setDisplaySettings(parseSavedSettings(localStorage.getItem(SETTINGS_KEY)));
+      const savedVoice = localStorage.getItem(VOICE_KEY);
+      if (savedVoice) setSelectedVoice(savedVoice);
     } catch (e) {
       console.warn('Could not read saved settings:', e);
     }
 
-    const init = async () => {
-      try {
-        const config = await getModelConfig();
-        setModelConfig(config);
-      } catch (e) {
-        console.warn('Backend currently offline or unreachable:', e);
-      }
+    getModelConfig()
+      .then(setModelConfig)
+      .catch((e) => console.warn('Backend currently offline or unreachable:', e));
 
-      try {
-        const v = await getVoices();
+    getVoices()
+      .then((v) => {
         setVoices(v);
         if (v.length > 0) {
-          setSelectedVoice(v[0].id);
+          // Keep the current (saved) voice if the backend still offers it.
+          setSelectedVoice((curr) => (v.some((voice) => voice.id === curr) ? curr : v[0].id));
         }
-      } catch (e) {
-        console.warn('Could not load voices:', e);
-      }
-    };
+      })
+      .catch((e) => console.warn('Could not load voices:', e));
 
-    init();
+    listBooks()
+      .then((books) =>
+        setLibraryBooks((prev) => {
+          // Keep anything added locally (e.g. an upload that finished first).
+          const known = new Set(books.map((b) => b.id));
+          return [...prev.filter((b) => !known.has(b.id)), ...books];
+        })
+      )
+      .catch(() => {
+        // Library listing is optional (older backends lack GET /api/books).
+      });
   }, []);
 
   const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
     try {
-      localStorage.setItem('echo_reader_settings', JSON.stringify(updated));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
     } catch (e) {
       console.warn('Could not save settings:', e);
     }
   };
 
-  const getBookId = () => {
-    return activeBook?.id || activeBook?.book_id || '';
-  };
-
-  const ensureChapterEnhanced = async (bookId: string, chapter: Chapter) => {
-    if (chapter.enhanced_layout_text) return;
-    setIsEnhancingLayout(true);
-    try {
-      const res = await enhanceChapterLayout(bookId, chapter.id);
-      const updated: Chapter = {
-        ...chapter,
-        enhanced_layout_text: res.enhanced_layout_text,
-        extraction_status: 'ready',
-      };
-      setActiveChapter((curr) => (curr?.id === chapter.id ? updated : curr));
-      setChapters((prev) =>
-        prev.map((c) => (c.id === chapter.id ? updated : c))
-      );
-    } catch (err) {
-      console.warn('On-demand Docling enhancement failed, using base text:', err);
-    } finally {
-      setIsEnhancingLayout(false);
-    }
+  /** Discards in-flight chapter-scoped requests and resets per-chapter UI state. */
+  const resetChapterState = () => {
+    synthSeq.current++;
+    summarySeq.current++;
+    scriptSeq.current++;
+    setIsSynthesizing(false);
+    setIsLoadingSummary(false);
+    setIsLoadingScriptDoctor(false);
+    setAudioUrl(null);
+    setIsPlaying(false);
+    setChapterSummary(null);
   };
 
   // Real-time polling for background chapter extraction status
   useEffect(() => {
-    const bId = getBookId();
-    if (currentView !== 'reader' || !bId) return;
+    if (currentView !== 'reader' || !bookId) return;
 
     let isMounted = true;
     const interval = setInterval(async () => {
       try {
-        const res = await getBookStatus(bId);
+        const res = await getBookStatus(bookId);
         if (!isMounted) return;
 
         setChapters((prev) => {
@@ -169,7 +216,7 @@ export default function Home() {
         if (res.is_complete) {
           clearInterval(interval);
         }
-      } catch (e) {
+      } catch {
         // Silent catch during page navigation
       }
     }, 3000);
@@ -178,86 +225,149 @@ export default function Home() {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [currentView, activeBook?.id, activeBook?.book_id]);
+  }, [currentView, bookId]);
+
+  // Fetch the Docling layout for the active chapter once, de-duplicated across re-renders.
+  const needsEnhancement = Boolean(activeChapter && !activeChapter.enhanced_layout_text);
+  useEffect(() => {
+    if (!bookId || !activeChapterId || !needsEnhancement) {
+      setIsEnhancingLayout(false);
+      return;
+    }
+    setIsEnhancingLayout(true);
+
+    const key = `${bookId}:${activeChapterId}`;
+    if (enhanceInFlight.current.has(key)) return;
+    enhanceInFlight.current.add(key);
+
+    enhanceChapterLayout(bookId, activeChapterId)
+      .then((res) => {
+        if (bookIdRef.current !== bookId) return;
+        const patch = (c: Chapter): Chapter =>
+          c.id === activeChapterId
+            ? { ...c, enhanced_layout_text: res.enhanced_layout_text, extraction_status: 'ready' }
+            : c;
+        setChapters((prev) => prev.map(patch));
+        setActiveChapter((curr) => (curr ? patch(curr) : curr));
+      })
+      .catch((err) => {
+        console.warn('On-demand Docling enhancement failed, using base text:', err);
+      })
+      .finally(() => {
+        enhanceInFlight.current.delete(key);
+        // Only the request for the chapter on screen may clear the spinner.
+        if (bookIdRef.current === bookId && activeChapterIdRef.current === activeChapterId) {
+          setIsEnhancingLayout(false);
+        }
+      });
+  }, [bookId, activeChapterId, needsEnhancement]);
+
+  const addToLibrary = (book: BookMetadata) => {
+    setLibraryBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
+  };
+
+  const showBook = (book: BookMetadata, bookChapters: Chapter[]) => {
+    setActiveBook(book);
+    setChapters(bookChapters);
+    setActiveChapter(bookChapters[0] ?? null);
+  };
 
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {
-    const book = data.metadata;
-    if (book && !book.id && book.book_id) {
-      book.id = book.book_id;
-    }
-    setActiveBook(book);
-    setChapters(data.chapters || []);
-
-    // Add to library list if not present
-    setLibraryBooks((prev) => {
-      const exists = prev.some((b) => (b.id || b.book_id) === (book.id || book.book_id));
-      if (!exists) return [book, ...prev];
-      return prev;
-    });
-
-    if (data.chapters && data.chapters.length > 0) {
-      const ch1 = data.chapters[0];
-      setActiveChapter(ch1);
-      const bId = book.id || book.book_id;
-      if (bId) {
-        ensureChapterEnhanced(bId, ch1);
-      }
-    }
+    openBookSeq.current++; // cancel any pending book open
+    resetChapterState();
+    setUseCleanScript(false);
+    showBook(data.metadata, data.chapters || []);
+    addToLibrary(data.metadata);
     setCurrentView('reader');
   };
 
-  const handleOpenBook = (book: BookMetadata) => {
-    setActiveBook(book);
+  const handleOpenBook = async (book: BookMetadata) => {
+    if (book.id === activeBook?.id && chapters.length > 0) {
+      setCurrentView('reader');
+      return;
+    }
+
+    const token = ++openBookSeq.current;
+    resetChapterState();
+    setUseCleanScript(false);
+    showBook(book, []);
     setCurrentView('reader');
-    const bId = book.id || book.book_id;
-    if (bId && chapters.length > 0) {
-      ensureChapterEnhanced(bId, chapters[0]);
+
+    try {
+      const res = await getBook(book.id);
+      if (token !== openBookSeq.current) return;
+      showBook(res.book, res.chapters);
+      addToLibrary(res.book);
+    } catch (err) {
+      if (token !== openBookSeq.current) return;
+      setErrorMessage(errorText(err, 'Could not open this book'));
+      setActiveBook(null);
+      setCurrentView('library');
     }
   };
 
   const handleSelectChapter = (chapter: Chapter) => {
+    if (chapter.id === activeChapterId) return;
+    resetChapterState();
     setActiveChapter(chapter);
+  };
+
+  const handleVoiceChange = (voiceId: string) => {
+    setSelectedVoice(voiceId);
+    try {
+      localStorage.setItem(VOICE_KEY, voiceId);
+    } catch {
+      // ignore storage failures
+    }
+    // The current track was rendered with the old voice.
+    synthSeq.current++;
+    setIsSynthesizing(false);
     setAudioUrl(null);
     setIsPlaying(false);
-    setChapterSummary(null);
-
-    const bId = getBookId();
-    if (bId) {
-      ensureChapterEnhanced(bId, chapter);
-    }
   };
 
-  const handlePlayNarrator = async () => {
-    const bId = getBookId();
-    if (!bId || !activeChapter) return;
+  const handleToggleScriptMode = () => {
+    setUseCleanScript((v) => !v);
+    // The current track was rendered from the other script.
+    synthSeq.current++;
+    setIsSynthesizing(false);
+    setAudioUrl(null);
+    setIsPlaying(false);
+  };
+
+  const runSynthesis = async (
+    synth: (bId: string, chapterId: string) => Promise<{ audio_url: string }>,
+    fallbackError: string
+  ) => {
+    if (!bookId || !activeChapter) return;
+    const chapterId = activeChapter.id;
+    const seq = ++synthSeq.current;
 
     setIsSynthesizing(true);
     try {
-      const res = await synthesizeChapter(bId, activeChapter.id, selectedVoice, 1.0);
+      const res = await synth(bookId, chapterId);
+      if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
       setAudioUrl(res.audio_url);
       setIsPlaying(true);
-    } catch (err: any) {
-      alert(err.message || 'Speech synthesis failed');
+    } catch (err) {
+      if (seq !== synthSeq.current) return;
+      setErrorMessage(errorText(err, fallbackError));
     } finally {
-      setIsSynthesizing(false);
+      if (seq === synthSeq.current) setIsSynthesizing(false);
     }
   };
 
-  const handlePlayCinematic = async (voiceOverrides: Record<string, string> = {}) => {
-    const bId = getBookId();
-    if (!bId || !activeChapter) return;
+  const handlePlayNarrator = () =>
+    runSynthesis(
+      (bId, chId) => synthesizeChapter(bId, chId, selectedVoice, 1.0, useCleanScript),
+      'Speech synthesis failed'
+    );
 
-    setIsSynthesizing(true);
-    try {
-      const res = await cinematicSynthesize(bId, activeChapter.id, voiceOverrides, 1.0, selectedVoice);
-      setAudioUrl(res.audio_url);
-      setIsPlaying(true);
-    } catch (err: any) {
-      alert(err.message || 'Cinematic synthesis failed');
-    } finally {
-      setIsSynthesizing(false);
-    }
-  };
+  const handlePlayCinematic = (voiceOverrides: Record<string, string> = {}) =>
+    runSynthesis(
+      (bId, chId) => cinematicSynthesize(bId, chId, voiceOverrides, 1.0, selectedVoice),
+      'Cinematic synthesis failed'
+    );
 
   const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
     setPlaybackMode(newMode);
@@ -276,86 +386,60 @@ export default function Home() {
         handlePlayNarrator();
       }
     } else {
-      setIsPlaying(!isPlaying);
+      setIsPlaying((p) => !p);
     }
   };
 
   const handleGenerateSummary = async () => {
-    const bId = getBookId();
-    if (!bId || !activeChapter) return;
+    if (!bookId || !activeChapter) return;
+    const chapterId = activeChapter.id;
+    const seq = ++summarySeq.current;
 
     setIsLoadingSummary(true);
     try {
-      const res = await getSummary(bId, activeChapter.id);
+      const res = await getSummary(bookId, chapterId);
+      if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
       setChapterSummary(res);
-    } catch (err: any) {
-      alert(err.message || 'Failed to generate summary');
+    } catch (err) {
+      if (seq !== summarySeq.current) return;
+      setErrorMessage(errorText(err, 'Failed to generate summary'));
     } finally {
-      setIsLoadingSummary(false);
+      if (seq === summarySeq.current) setIsLoadingSummary(false);
     }
   };
 
   const handleRunScriptDoctor = async () => {
-    const bId = getBookId();
-    if (!bId || !activeChapter) return;
+    if (!bookId || !activeChapter) return;
+    const chapterId = activeChapter.id;
+    const requestBookId = bookId;
+    const seq = ++scriptSeq.current;
 
     setIsLoadingScriptDoctor(true);
     try {
-      const res = await cleanScript(bId, activeChapter.id);
-      const updatedChapter = {
-        ...activeChapter,
-        clean_script: res.clean_script,
-        cleaned_text: res.clean_script,
-      };
-      setActiveChapter(updatedChapter);
+      const res = await cleanScript(requestBookId, chapterId);
+      if (bookIdRef.current !== requestBookId) return;
+      // Always store the result on the chapter it belongs to.
+      const cleanScriptText = res.clean_script;
       setChapters((prev) =>
-        prev.map((c) => (c.id === updatedChapter.id ? updatedChapter : c))
+        prev.map((c) => (c.id === chapterId ? { ...c, clean_script: cleanScriptText } : c))
       );
+      setActiveChapter((curr) =>
+        curr?.id === chapterId ? { ...curr, clean_script: cleanScriptText } : curr
+      );
+      if (seq !== scriptSeq.current || chapterId !== activeChapterIdRef.current) return;
       setUseCleanScript(true);
-    } catch (err: any) {
-      alert(err.message || 'Failed to run script doctor');
+      // The current track (if any) was rendered from the old text.
+      synthSeq.current++;
+      setIsSynthesizing(false);
+      setAudioUrl(null);
+      setIsPlaying(false);
+    } catch (err) {
+      if (seq !== scriptSeq.current) return;
+      setErrorMessage(errorText(err, 'Failed to run script doctor'));
     } finally {
-      setIsLoadingScriptDoctor(false);
+      if (seq === scriptSeq.current) setIsLoadingScriptDoctor(false);
     }
   };
-
-  // Automatically extract structured Docling AI layout on demand whenever a chapter is viewed
-  useEffect(() => {
-    const bId = getBookId();
-    if (!bId || !activeChapter) return;
-    // If the active chapter already has the Docling AI layout, nothing more to do
-    if (activeChapter.enhanced_layout_text) return;
-
-    let isMounted = true;
-    setIsEnhancingLayout(true);
-
-    enhanceChapterLayout(bId, activeChapter.id)
-      .then((res) => {
-        if (!isMounted) return;
-        const updatedChapter = {
-          ...activeChapter,
-          enhanced_layout_text: res.enhanced_layout_text,
-        };
-        setActiveChapter((prev) =>
-          prev && prev.id === updatedChapter.id ? updatedChapter : prev
-        );
-        setChapters((prev) =>
-          prev.map((c) => (c.id === updatedChapter.id ? updatedChapter : c))
-        );
-      })
-      .catch((err) => {
-        console.warn('Docling auto-layout background extraction error:', err);
-      })
-      .finally(() => {
-        if (isMounted) {
-          setIsEnhancingLayout(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [activeChapter?.id, activeBook?.id]);
 
   // Dynamic Theme Styling
   const themeClass =
@@ -365,8 +449,30 @@ export default function Home() {
         ? 'bg-[#F4ECD8] text-[#3D3222]'
         : 'bg-[#FBF8F1] text-[#2C2621]';
 
+  const activeProviderName = modelConfig?.providers?.find(
+    (p) => p.id === modelConfig?.active_provider
+  )?.name;
+
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-200 ${themeClass}`}>
+      {errorMessage && (
+        <div
+          role="alert"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded-2xl border border-rose-500/40 bg-rose-950/95 text-rose-100 text-xs shadow-2xl"
+        >
+          <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="flex-1 leading-relaxed break-words">{errorMessage}</p>
+          <button
+            type="button"
+            onClick={() => setErrorMessage(null)}
+            aria-label="Dismiss error"
+            className="p-0.5 rounded-lg text-rose-300 hover:text-white hover:bg-white/10 transition shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {currentView === 'library' ? (
         /* The Bookshelf View */
         <EchoBookshelf
@@ -379,7 +485,7 @@ export default function Home() {
           theme={displaySettings.theme}
           onOpenGateway={() => setIsGatewayOpen(true)}
           isAiConfigured={Boolean(modelConfig?.configured)}
-          activeProviderName={modelConfig?.providers?.find((p) => p.id === modelConfig?.active_provider)?.name}
+          activeProviderName={activeProviderName}
         />
       ) : (
         /* Distraction-Free Reader Canvas */
@@ -396,7 +502,7 @@ export default function Home() {
             onOpenNotes={() => setIsNotesOpen(true)}
             onOpenGateway={() => setIsGatewayOpen(true)}
             isAiConfigured={Boolean(modelConfig?.configured)}
-            activeProviderName={modelConfig?.providers?.find((p) => p.id === modelConfig?.active_provider)?.name}
+            activeProviderName={activeProviderName}
           />
 
           {/* Central Editorial Reading Column */}
@@ -404,7 +510,7 @@ export default function Home() {
             chapter={activeChapter}
             settings={displaySettings}
             useCleanScript={useCleanScript}
-            onToggleScriptMode={() => setUseCleanScript(!useCleanScript)}
+            onToggleScriptMode={handleToggleScriptMode}
             isEnhancingLayout={isEnhancingLayout}
           />
 
@@ -416,9 +522,11 @@ export default function Home() {
             audioUrl={audioUrl}
             isPlaying={isPlaying}
             onPlayPause={handlePlayPause}
+            onPlayingChange={setIsPlaying}
+            onAudioError={setErrorMessage}
             voices={voices}
             selectedVoice={selectedVoice}
-            onVoiceChange={(v) => setSelectedVoice(v)}
+            onVoiceChange={handleVoiceChange}
             mode={playbackMode}
             onToggleMode={handleToggleAudioMode}
             isSynthesizing={isSynthesizing}
@@ -432,7 +540,7 @@ export default function Home() {
         isOpen={isTocOpen}
         onClose={() => setIsTocOpen(false)}
         chapters={chapters}
-        activeChapterId={activeChapter?.id || null}
+        activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
         theme={displaySettings.theme}
       />
@@ -463,9 +571,11 @@ export default function Home() {
         isOpen={isVoiceStudioOpen}
         onClose={() => setIsVoiceStudioOpen(false)}
         chapter={activeChapter}
-        bookId={getBookId()}
+        bookId={bookId}
         voices={voices}
-        onPlayCinematicWithOverrides={(chapter, overrides) => {
+        narratorVoice={selectedVoice}
+        onPlayCinematicWithOverrides={(_chapter, overrides) => {
+          setPlaybackMode('cinematic');
           handlePlayCinematic(overrides);
           setIsVoiceStudioOpen(false);
         }}

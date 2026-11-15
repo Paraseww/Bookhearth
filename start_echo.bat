@@ -1,8 +1,4 @@
 @echo off
-cd /d "%~dp0"
-echo ========================================================
-echo   Starting Echo Audiobook Platform (Unified Server)
-echo   Open in your browser: http://localhost:8080
-echo   API Documentation:    http://localhost:8080/docs
-echo ========================================================
-.\backend\.venv\Scripts\python -m uvicorn app.main:app --app-dir backend --reload --port 8080
+rem Unified server (FastAPI + exported frontend) on http://localhost:8080.
+rem Thin wrapper around scripts\dev.ps1; run "scripts\dev.ps1 build" first to refresh frontend\out.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\dev.ps1" backend

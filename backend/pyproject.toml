@@ -1,0 +1,20 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# No "-q" here: combined with a "-q" on the command line it becomes "-qq",
+# which hides the pass/fail summary line.
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    # Starlette's TestClient warns about httpx on import (custom warning class,
+    # not a DeprecationWarning subclass), so match it by message.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = [".venv", "storage"]
+
+[tool.ruff.lint]
+# Gating in CI (`ruff check backend`).
+select = ["E4", "E7", "E9", "F", "B"]

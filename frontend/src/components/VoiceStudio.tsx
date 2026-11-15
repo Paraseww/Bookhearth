@@ -6,10 +6,11 @@ import {
   Play,
   Loader2,
   X,
-  MessageSquare,
+  AlertCircle,
 } from 'lucide-react';
-import { Chapter, VoiceInfo, CastMembersResponse } from '@/lib/types';
+import { Chapter, VoiceInfo, CastAssignmentResponse } from '@/lib/types';
 import { getCastAssignment } from '@/lib/api';
+import { useEscapeKey } from '@/lib/hooks';
 
 interface VoiceStudioProps {
   isOpen: boolean;
@@ -17,6 +18,8 @@ interface VoiceStudioProps {
   chapter: Chapter | null;
   bookId: string;
   voices: VoiceInfo[];
+  /** The narrator voice selected in the player; sent to the casting endpoint. */
+  narratorVoice: string;
   onPlayCinematicWithOverrides: (
     chapter: Chapter,
     voiceAssignments: Record<string, string>
@@ -30,40 +33,50 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
   chapter,
   bookId,
   voices,
+  narratorVoice,
   onPlayCinematicWithOverrides,
   isSynthesizing,
 }) => {
   const [loading, setLoading] = useState(false);
-  const [castData, setCastData] = useState<CastMembersResponse | null>(null);
+  const [castData, setCastData] = useState<CastAssignmentResponse | null>(null);
   const [customAssignments, setCustomAssignments] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
 
+  useEscapeKey(isOpen, onClose);
+
+  const chapterId = chapter?.id;
   useEffect(() => {
-    if (isOpen && chapter) {
-      loadCast();
-    }
-  }, [isOpen, chapter?.id]);
+    if (!isOpen || !chapterId || !bookId) return;
 
-  const loadCast = async () => {
-    if (!chapter) return;
+    let cancelled = false;
     setLoading(true);
-    try {
-      const data = await getCastAssignment(bookId, chapter.id);
-      setCastData(data);
-      const initialMap: Record<string, string> = {};
-      (data.characters || []).forEach((c: any) => {
-        const name = c.character_name || c.name;
-        const voice = c.voice_id || c.voice;
-        if (name && voice) {
-          initialMap[name] = voice;
+    setError(null);
+    setCastData(null);
+    getCastAssignment(bookId, chapterId, narratorVoice)
+      .then((data) => {
+        if (cancelled) return;
+        setCastData(data);
+        const initialMap: Record<string, string> = {};
+        for (const c of data.characters || []) {
+          if (c.character_name && c.voice_id) {
+            initialMap[c.character_name] = c.voice_id;
+          }
         }
+        setCustomAssignments(initialMap);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.error('Failed to load cast assignment:', err);
+        setError(err instanceof Error && err.message ? err.message : 'Failed to load cast assignment');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
-      setCustomAssignments(initialMap);
-    } catch (err: any) {
-      console.error('Failed to load cast assignment:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, bookId, chapterId, narratorVoice]);
 
   const handleVoiceChange = (characterName: string, newVoice: string) => {
     setCustomAssignments((prev) => ({
@@ -79,11 +92,24 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
 
   if (!isOpen) return null;
 
+  const voiceOptions =
+    castData?.available_voices && castData.available_voices.length > 0
+      ? castData.available_voices
+      : voices;
   const charactersList = castData?.characters || [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-4xl max-h-[90vh] bg-gradient-to-b from-[#131722] to-[#0B0F17] border border-pink-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col overflow-hidden">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="voice-studio-title"
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-4xl max-h-[90vh] bg-gradient-to-b from-[#131722] to-[#0B0F17] border border-pink-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col overflow-hidden"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
           <div className="flex items-center gap-3">
@@ -92,7 +118,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-white">Echo Voice Studio</h3>
+                <h3 id="voice-studio-title" className="text-lg font-bold text-white">Echo Voice Studio</h3>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-400 border border-pink-500/20">
                   Full-Cast Casting Director
                 </span>
@@ -105,6 +131,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handleSynthesize}
               disabled={isSynthesizing || loading || !charactersList.length}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white text-xs font-bold shadow-lg shadow-pink-600/30 flex items-center gap-1.5 transition disabled:opacity-50"
@@ -118,7 +145,9 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Close voice studio"
               className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
             >
               <X className="w-5 h-5" />
@@ -134,6 +163,12 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
               <p className="text-xs">
                 Analyzing character gender and dialogue turns with AI Casting Director...
               </p>
+            </div>
+          ) : error ? (
+            <div role="alert" className="py-16 text-center text-rose-300">
+              <AlertCircle className="w-8 h-8 mx-auto text-rose-400 mb-2" />
+              <p className="text-sm font-semibold">Could not cast this chapter.</p>
+              <p className="text-xs text-rose-300/80 mt-1 max-w-sm mx-auto">{error}</p>
             </div>
           ) : charactersList.length === 0 ? (
             <div className="py-16 text-center text-slate-400">
@@ -160,9 +195,10 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {charactersList.map((member: any) => {
-                    const charName = member.character_name || member.name;
-                    const assignedVoice = customAssignments[charName] || member.voice_id || member.voice;
+                  {charactersList.map((member) => {
+                    const charName = member.character_name;
+                    const assignedVoice = customAssignments[charName] || member.voice_id;
+                    const selectId = `voice-select-${charName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
                     const isFemale = (member.gender || '').toLowerCase() === 'female';
 
                     return (
@@ -196,26 +232,39 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
                             </span>
                           </div>
 
+                          {typeof member.line_count === 'number' && (
+                            <p className="text-[10px] text-slate-500 mb-1.5">
+                              {member.line_count} {member.line_count === 1 ? 'line' : 'lines'}
+                            </p>
+                          )}
+
                           {member.sample_line && (
                             <p className="text-[11px] text-slate-400 italic line-clamp-2 bg-slate-950/80 p-2 rounded-lg border border-slate-800/60 mb-3">
-                              "{member.sample_line}"
+                              &ldquo;{member.sample_line}&rdquo;
                             </p>
                           )}
                         </div>
 
                         {/* Voice Selector Dropdown */}
                         <div className="mt-2">
-                          <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">
+                          <label
+                            htmlFor={selectId}
+                            className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1"
+                          >
                             Voice Actor
                           </label>
                           <select
+                            id={selectId}
                             value={assignedVoice}
                             onChange={(e) => handleVoiceChange(charName, e.target.value)}
                             className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-pink-500 cursor-pointer"
                           >
-                            {voices.map((v) => (
+                            {!voiceOptions.some((v) => v.id === assignedVoice) && assignedVoice && (
+                              <option value={assignedVoice}>{member.voice_name || assignedVoice}</option>
+                            )}
+                            {voiceOptions.map((v) => (
                               <option key={v.id} value={v.id}>
-                                {v.name} ({v.style} • {v.locale})
+                                {v.name} ({v.style ? `${v.style} • ` : ''}{v.locale})
                               </option>
                             ))}
                           </select>
@@ -227,7 +276,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
               </div>
 
               {/* Dialogue Script Turns Preview */}
-              {castData?.segments && castData.segments.length > 0 && (
+              {castData && castData.segments?.length > 0 && (
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">

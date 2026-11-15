@@ -1,8 +1,10 @@
 import os
 import re
+import uuid
 import hashlib
 import asyncio
-from typing import List, Dict, Any, Optional
+import weakref
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 import edge_tts
 
 # Supported Neural Voices matching PRD specifications
@@ -50,6 +52,16 @@ SUPPORTED_VOICES: List[Dict[str, str]] = [
 ]
 
 DEFAULT_VOICE = "en-US-ChristopherNeural"
+SUPPORTED_VOICE_IDS = frozenset(v["id"] for v in SUPPORTED_VOICES)
+DEFAULT_TTS_CONCURRENCY = 4
+
+# Markdown / HTML artefacts emitted by Docling that must never be read aloud.
+_MD_HTML_COMMENT_RE = re.compile(r'<!--.*?-->', re.S)
+_MD_IMAGE_RE = re.compile(r'!\[[^\]]*\]\([^)]*\)')
+_MD_LINK_RE = re.compile(r'\[([^\]\n]+)\]\((?:https?://|/|#|\.)[^)\s]*\)')
+_MD_HEADING_RE = re.compile(r'^[ \t]{0,3}#{1,6}[ \t]+', re.M)
+_MD_BOLD_STAR_RE = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*')
+_MD_BOLD_UNDERSCORE_RE = re.compile(r'(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)')
 
 
 class TTSService:
@@ -62,11 +74,47 @@ class TTSService:
     - Speed/rate scaling (-50% to +100%)
     """
 
-    def __init__(self, audio_dir: str):
+    def __init__(self, audio_dir: str, concurrency: int = DEFAULT_TTS_CONCURRENCY):
         self.audio_dir = audio_dir
         os.makedirs(self.audio_dir, exist_ok=True)
         self.voices = SUPPORTED_VOICES
         self.voice_map = {v["id"]: v for v in SUPPORTED_VOICES}
+        self.concurrency = max(1, int(concurrency))
+        # asyncio primitives belong to one event loop; keep one set per running loop
+        # so the singleton works under uvicorn, TestClient portals and asyncio.run alike.
+        self._locks_by_loop: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[str, asyncio.Lock]]" = (
+            weakref.WeakKeyDictionary()
+        )
+        self._sems_by_loop: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
+            weakref.WeakKeyDictionary()
+        )
+
+    @property
+    def _locks(self) -> Dict[str, asyncio.Lock]:
+        """Per-output-file locks for the running event loop."""
+        loop = asyncio.get_running_loop()
+        locks = self._locks_by_loop.get(loop)
+        if locks is None:
+            locks = {}
+            self._locks_by_loop[loop] = locks
+        return locks
+
+    def lock_for(self, path: str) -> asyncio.Lock:
+        """Returns the lock that serialises writers of ``path`` (one synthesis per cache file)."""
+        return self._locks.setdefault(os.path.abspath(path), asyncio.Lock())
+
+    @property
+    def _sem(self) -> asyncio.Semaphore:
+        """Bounds concurrent edge-tts requests for the running event loop."""
+        loop = asyncio.get_running_loop()
+        sem = self._sems_by_loop.get(loop)
+        if sem is None:
+            sem = asyncio.Semaphore(self.concurrency)
+            self._sems_by_loop[loop] = sem
+        return sem
+
+    def is_supported_voice(self, voice_id: Optional[str]) -> bool:
+        return bool(voice_id) and voice_id in self.voice_map
 
     def get_supported_voices(self) -> List[Dict[str, str]]:
         """Returns the list of curated high-quality neural voices."""
@@ -119,7 +167,7 @@ class TTSService:
         data = f"v4:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
         return hashlib.sha256(data).hexdigest()[:16]
 
-    def get_cache_filepath(self, book_id: str, chapter_id: str, text: str, voice: str, speed: float) -> str:
+    def get_cache_filepath(self, book_id: str, chapter_id: str, text: str, voice: str, speed: float) -> Tuple[str, str]:
         """Constructs safe filename and path for cached MP3 audio."""
         cache_key = self.generate_cache_key(text, voice, speed)
         safe_voice = voice.replace("-", "_")
@@ -162,6 +210,17 @@ class TTSService:
                 return True
         return False
 
+    @staticmethod
+    def strip_markdown(text: str) -> str:
+        """Removes Docling markdown artefacts (comments, images, heading markers, emphasis, link targets)."""
+        t = _MD_HTML_COMMENT_RE.sub('', text)
+        t = _MD_IMAGE_RE.sub('', t)
+        t = _MD_LINK_RE.sub(r'\1', t)
+        t = _MD_HEADING_RE.sub('', t)
+        t = _MD_BOLD_STAR_RE.sub(r'\1', t)
+        t = _MD_BOLD_UNDERSCORE_RE.sub(r'\1', t)
+        return t
+
     def prepare_text_for_speech(self, text: str) -> str:
         """
         Normalizes and prepares text specifically for natural neural TTS prosody.
@@ -175,6 +234,8 @@ class TTSService:
         """
         if not text:
             return ""
+
+        text = self.strip_markdown(text)
 
         # Decompose typographic ligatures
         for lig, repl in self.LIGATURE_MAP.items():
@@ -216,7 +277,7 @@ class TTSService:
         LIST_RE = re.compile(r'^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+')
 
         for p in raw_paras:
-            lines = [l.strip() for l in p.split('\n') if l.strip()]
+            lines = [ln.strip() for ln in p.split('\n') if ln.strip()]
             if not lines:
                 continue
 
@@ -362,14 +423,15 @@ class TTSService:
 
         return fused
 
-    def split_text_into_chunks(self, text: str, max_chunk_chars: int = 2500) -> List[str]:
+    def split_text_into_chunks(self, text: str, max_chunk_chars: int = 2500, *, prepared: bool = False) -> List[str]:
         """
         Splits chapter text into natural sentence and paragraph chunks.
         Guarantees that speech NEVER breaks mid-sentence and that sentences within
         a chunk flow naturally without artificial newline pauses.
         Uses abbreviation-aware sentence boundary protection (Dr., Mr., vs., etc.).
+        Pass ``prepared=True`` when ``text`` already went through ``prepare_text_for_speech``.
         """
-        clean_text = self.prepare_text_for_speech(text)
+        clean_text = (text or "").strip() if prepared else self.prepare_text_for_speech(text)
         if not clean_text:
             return []
         if len(clean_text) <= max_chunk_chars:
@@ -420,6 +482,67 @@ class TTSService:
                 audio_bytes.extend(message["data"])
         return bytes(audio_bytes)
 
+    async def synthesize_jobs(self, jobs: List[Tuple[str, str]], rate: str) -> List[bytes]:
+        """
+        Synthesizes ``(text, voice)`` jobs concurrently (bounded by the TTS semaphore).
+        Results come back in job order; on the first failure the remaining jobs are cancelled.
+        """
+        sem = self._sem
+
+        async def _run(text: str, voice: str) -> bytes:
+            async with sem:
+                return await self.synthesize_chunk(text, voice, rate)
+
+        tasks = [asyncio.ensure_future(_run(text, voice)) for text, voice in jobs]
+        try:
+            return list(await asyncio.gather(*tasks))
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+
+    async def write_atomically(self, filepath: str, chunks: Iterable[bytes]) -> None:
+        """Writes ``chunks`` to a unique temp file next to ``filepath`` and moves it into place."""
+        temp_filepath = f"{filepath}.{uuid.uuid4().hex}.tmp"
+
+        def _write() -> None:
+            try:
+                with open(temp_filepath, "wb") as f_out:
+                    for chunk in chunks:
+                        if chunk:
+                            f_out.write(chunk)
+                os.replace(temp_filepath, filepath)
+            except BaseException:
+                try:
+                    os.remove(temp_filepath)
+                except OSError:
+                    pass
+                raise
+
+        await asyncio.to_thread(_write)
+
+    @staticmethod
+    def is_cached(filepath: str) -> bool:
+        return os.path.isfile(filepath) and os.path.getsize(filepath) > 0
+
+    async def synthesize_and_store(self, filepath: str, jobs: List[Tuple[str, str]], rate: str) -> bool:
+        """
+        Produces ``filepath`` from ``jobs`` unless it already exists. Concurrent callers for the
+        same file wait on one lock and reuse the first caller's result.
+        Returns True when the file was served from cache.
+        """
+        if self.is_cached(filepath):
+            return True
+        async with self.lock_for(filepath):
+            if self.is_cached(filepath):
+                return True
+            audio_parts = await self.synthesize_jobs(jobs, rate)
+            if not any(audio_parts):
+                raise RuntimeError("Speech engine returned no audio.")
+            await self.write_atomically(filepath, audio_parts)
+            return False
+
     async def synthesize_chapter(
         self,
         book_id: str,
@@ -440,67 +563,24 @@ class TTSService:
         if not prepared_text.strip():
             raise ValueError("No text provided for audio synthesis.")
 
-        selected_voice = voice if voice and voice in self.voice_map else DEFAULT_VOICE
+        selected_voice = voice if self.is_supported_voice(voice) else DEFAULT_VOICE
         rate_str = self.speed_to_rate_str(speed)
 
         filename, filepath = self.get_cache_filepath(book_id, chapter_id, prepared_text, selected_voice, speed)
 
-        # 1. Check Deterministic Cache Hit
-        if os.path.exists(filepath) and os.path.getsize(filepath) > 0:
-            file_size = os.path.getsize(filepath)
-            word_count = len(prepared_text.split())
-            estimated_duration = round((word_count / 150) * 60 / max(0.5, speed), 1)
+        chunks = self.split_text_into_chunks(prepared_text, max_chunk_chars=2500, prepared=True) or [prepared_text]
+        cached = await self.synthesize_and_store(filepath, [(chunk, selected_voice) for chunk in chunks], rate_str)
 
-            return {
-                "success": True,
-                "cached": True,
-                "filename": filename,
-                "audio_url": f"/api/audio/{filename}",
-                "voice": selected_voice,
-                "speed": speed,
-                "file_size_bytes": file_size,
-                "estimated_duration_seconds": estimated_duration,
-                "chapter_id": chapter_id,
-                "book_id": book_id
-            }
-
-        # 2. Smart Chunking for Long Chapters
-        chunks = self.split_text_into_chunks(prepared_text, max_chunk_chars=2500)
-        if not chunks:
-            chunks = [prepared_text]
-
-        # 3. Synthesize Chunks and Stream into Cache File
-        temp_filepath = filepath + ".tmp"
-        try:
-            with open(temp_filepath, "wb") as f_out:
-                for chunk in chunks:
-                    chunk_bytes = await self.synthesize_chunk(chunk, selected_voice, rate_str)
-                    if chunk_bytes:
-                        f_out.write(chunk_bytes)
-
-            # Atomic rename once complete
-            if os.path.exists(filepath):
-                os.remove(filepath)
-            os.rename(temp_filepath, filepath)
-
-            file_size = os.path.getsize(filepath)
-            word_count = len(prepared_text.split())
-            estimated_duration = round((word_count / 150) * 60 / max(0.5, speed), 1)
-
-            return {
-                "success": True,
-                "cached": False,
-                "filename": filename,
-                "audio_url": f"/api/audio/{filename}",
-                "voice": selected_voice,
-                "speed": speed,
-                "file_size_bytes": file_size,
-                "estimated_duration_seconds": estimated_duration,
-                "chapter_id": chapter_id,
-                "book_id": book_id
-            }
-        except Exception as e:
-            if os.path.exists(temp_filepath):
-                os.remove(temp_filepath)
-            raise e
-
+        word_count = len(prepared_text.split())
+        return {
+            "success": True,
+            "cached": cached,
+            "filename": filename,
+            "audio_url": f"/api/audio/{filename}",
+            "voice": selected_voice,
+            "speed": speed,
+            "file_size_bytes": os.path.getsize(filepath),
+            "estimated_duration_seconds": round((word_count / 150) * 60 / max(0.5, speed), 1),
+            "chapter_id": chapter_id,
+            "book_id": book_id
+        }

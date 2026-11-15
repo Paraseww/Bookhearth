@@ -1,29 +1,19 @@
-import os
-import sys
-import types
-import re
 import logging
+import os
+import re
+import sys
 import threading
-from typing import Dict, Any, Optional
+import time
+import types
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
-
-# Ensure Windows C++ runtime DLLs in docling_parse are discoverable
-if sys.platform == "win32":
-    for p in sys.path:
-        dp = os.path.join(p, "docling_parse")
-        if os.path.isdir(dp):
-            try:
-                os.add_dll_directory(dp)
-            except Exception:
-                pass
-            os.environ["PATH"] = dp + os.pathsep + os.environ.get("PATH", "")
 
 # Shimming regex and pypdfium2 before importing docling / transformers to prevent
 # Windows Defender / Smart App Control / WDAC policies from blocking unsigned binary extensions.
 if "regex" not in sys.modules:
     try:
-        import regex
+        import regex  # noqa: F401
     except ImportError:
         import re as _std_re
         sys.modules["regex"] = _std_re
@@ -32,16 +22,61 @@ if "regex" not in sys.modules:
         sys.modules["regex._regex_core"] = _std_re
 
 if "pypdfium2" not in sys.modules:
-    mock_pdfium = types.ModuleType("pypdfium2")
-    mock_pdfium.raw = types.ModuleType("pypdfium2.raw")
-    mock_pdfium.PdfTextPage = type("PdfTextPage", (), {})
-    mock_pdfium._helpers = types.ModuleType("pypdfium2._helpers")
-    mock_pdfium._helpers.misc = types.ModuleType("pypdfium2._helpers.misc")
-    mock_pdfium._helpers.misc.PdfiumError = Exception
-    sys.modules["pypdfium2"] = mock_pdfium
-    sys.modules["pypdfium2.raw"] = mock_pdfium.raw
-    sys.modules["pypdfium2._helpers"] = mock_pdfium._helpers
-    sys.modules["pypdfium2._helpers.misc"] = mock_pdfium._helpers.misc
+    try:
+        import pypdfium2  # noqa: F401
+    except ImportError:
+        mock_pdfium = types.ModuleType("pypdfium2")
+        mock_pdfium.raw = types.ModuleType("pypdfium2.raw")
+        mock_pdfium.PdfTextPage = type("PdfTextPage", (), {})
+        mock_pdfium._helpers = types.ModuleType("pypdfium2._helpers")
+        mock_pdfium._helpers.misc = types.ModuleType("pypdfium2._helpers.misc")
+        mock_pdfium._helpers.misc.PdfiumError = Exception
+        sys.modules["pypdfium2"] = mock_pdfium
+        sys.modules["pypdfium2.raw"] = mock_pdfium.raw
+        sys.modules["pypdfium2._helpers"] = mock_pdfium._helpers
+        sys.modules["pypdfium2._helpers.misc"] = mock_pdfium._helpers.misc
+
+PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
+
+
+def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
+    """Raw text of pages ``first_page..last_page`` (1-based, inclusive) using pypdfium2.
+
+    This is the fallback reader for machines where the docling-parse native
+    extension cannot load (for example when Windows Application Control blocks it).
+    """
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument(pdf_path)
+    try:
+        total = len(pdf)
+        last = total if last_page is None else min(last_page, total)
+        out: List[Tuple[int, str]] = []
+        for p_num in range(max(1, first_page), last + 1):
+            page = pdf[p_num - 1]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    text = textpage.get_text_range() or ""
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+            out.append((p_num, text.replace("\r\n", "\n").replace("\r", "\n")))
+        return out
+    finally:
+        pdf.close()
+
+
+def reflow_plain_text(text: str) -> str:
+    """Turns hard-wrapped PDF page text into paragraphs separated by blank lines."""
+    text = re.sub(r"(\w)-\n(?=[a-z])", r"\1", text)  # re-join words hyphenated across lines
+    paragraphs = []
+    for block in re.split(r"\n\s*\n", text):
+        joined = " ".join(line.strip() for line in block.split("\n") if line.strip())
+        if joined:
+            paragraphs.append(joined)
+    return "\n\n".join(paragraphs)
 
 
 def decode_shifted_font_text(text: str) -> str:
@@ -79,23 +114,7 @@ def decode_shifted_font_text(text: str) -> str:
             res.append(chr(code + 62))
         else:
             res.append(c)
-    text = "".join(res)
-
-    # Restore leading capitals for words where the uppercase byte was sanitized to \ufffd
-    text = re.sub(r"\bistakes\b", "Mistakes", text)
-    text = re.sub(r"\boman\b", "Women", text)
-    text = re.sub(r"\bomen\b", "Women", text)
-    text = re.sub(r"\bommonly\b", "Commonly", text)
-    text = re.sub(r"\bake\b", "Make", text)
-    text = re.sub(r"\bhen\b", "When", text)
-    text = re.sub(r"\boesn't\b", "Doesn't", text)
-    text = re.sub(r"\beel\b", "Feel", text)
-    text = re.sub(r"\boved\b", "Loved", text)
-    text = re.sub(r"\bWhen\s+e\b", "When He", text)
-    text = re.sub(r"\bWhen\s+he\b", "When She", text)
-    text = re.sub(r"\bMistakes\s+en\b", "Mistakes Men", text)
-
-    return text
+    return "".join(res)
 
 
 def post_process_docling_markdown(md: str) -> str:
@@ -125,6 +144,10 @@ class DoclingService:
     On-demand AI layout and document structure extraction service.
     Processes individual chapters into structured Markdown with headings, tables,
     and cleanly separated list items and paragraphs.
+
+    If Docling cannot run (native extension blocked, models unavailable, conversion
+    error) the chapter's plain page text from pypdfium2 is used instead, so callers
+    get readable text rather than an error.
     """
 
     def __init__(self, storage_dir: str):
@@ -132,17 +155,67 @@ class DoclingService:
         self.cache_dir = os.path.join(storage_dir, "docling_cache")
         os.makedirs(self.cache_dir, exist_ok=True)
         self._converter = None
-        self._lock = threading.RLock()
-        self._active_extractions = set()
+        self._lock = threading.RLock()  # serialises Docling conversions
+        self._state_lock = threading.Lock()  # guards the bookkeeping sets below
+        self._active_extractions: set = set()
+        self._prefetching: set = set()
+        # Set once the Docling engine itself fails to load; later calls skip straight
+        # to the plain-text fallback instead of retrying a blocked native import.
+        self._docling_unavailable: Optional[str] = None
+
+    # ------------------------------------------------------------------
+    # Cache helpers
+    # ------------------------------------------------------------------
+    def _cache_path(self, book_id: str, chapter_id: str) -> str:
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.md")
+
+    def _plain_cache_path(self, book_id: str, chapter_id: str) -> str:
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.plain.md")
+
+    @staticmethod
+    def _read(path: str) -> Optional[str]:
+        if not os.path.exists(path):
+            return None
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        except Exception as e:
+            logger.warning(f"Error reading docling cache file {path}: {e}")
+            return None
+
+    @staticmethod
+    def _write(path: str, text: str) -> None:
+        tmp = f"{path}.{threading.get_ident()}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(tmp, path)
+        except Exception as e:
+            logger.warning(f"Failed to write docling cache {path}: {e}")
 
     def get_chapter_status(self, book_id: str, chapter_id: str) -> str:
-        """Returns 'ready' if cached, 'extracting' if actively processing, or 'queued'."""
-        if self.get_cached_markdown(book_id, chapter_id):
+        """Returns 'ready' if cached, 'extracting' if actively processing, or 'queued'.
+
+        Only checks that a cache file exists; never reads it.
+        """
+        if os.path.exists(self._cache_path(book_id, chapter_id)) or os.path.exists(
+            self._plain_cache_path(book_id, chapter_id)
+        ):
             return "ready"
-        if (book_id, chapter_id) in self._active_extractions:
-            return "extracting"
+        with self._state_lock:
+            if (book_id, chapter_id) in self._active_extractions:
+                return "extracting"
         return "queued"
 
+    def get_cached_markdown(self, book_id: str, chapter_id: str) -> Optional[str]:
+        """Cached text for this chapter: Docling layout first, then the plain-text fallback."""
+        return self._read(self._cache_path(book_id, chapter_id)) or self._read(
+            self._plain_cache_path(book_id, chapter_id)
+        )
+
+    # ------------------------------------------------------------------
+    # Conversion
+    # ------------------------------------------------------------------
     def _get_converter(self):
         """Thread-safe lazy initialization of the optimized fast Docling DocumentConverter."""
         if self._converter is None:
@@ -150,8 +223,8 @@ class DoclingService:
                 if self._converter is None:
                     logger.info("Initializing high-speed Docling DocumentConverter engine (do_ocr=False)...")
                     from docling.datamodel.base_models import InputFormat
-                    from docling.document_converter import DocumentConverter, PdfFormatOption
                     from docling.datamodel.pipeline_options import PdfPipelineOptions
+                    from docling.document_converter import DocumentConverter, PdfFormatOption
 
                     # High-speed pipeline: Disable OCR for digital text PDFs (5x-10x faster)
                     # while keeping full TableFormer AI table reconstruction
@@ -166,16 +239,21 @@ class DoclingService:
                     logger.info("Docling DocumentConverter engine ready for instant inference.")
         return self._converter
 
-    def get_cached_markdown(self, book_id: str, chapter_id: str) -> Optional[str]:
-        """Check if an enhanced layout for this chapter has already been computed."""
-        cache_path = os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.md")
-        if os.path.exists(cache_path):
-            try:
-                with open(cache_path, "r", encoding="utf-8") as f:
-                    return f.read()
-            except Exception as e:
-                logger.warning(f"Error reading docling cache file {cache_path}: {e}")
-        return None
+    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int) -> str:
+        """Runs the Docling layout conversion. Caller holds ``self._lock``."""
+        try:
+            converter = self._get_converter()
+            logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
+            conv_result = converter.convert(pdf_path, page_range=(p_from, p_to))
+        except (ImportError, OSError) as e:
+            # Native extension blocked or missing (e.g. "DLL load failed"): stop retrying.
+            self._docling_unavailable = str(e) or e.__class__.__name__
+            raise
+        return post_process_docling_markdown(conv_result.document.export_to_markdown())
+
+    def _plain_text(self, pdf_path: str, p_from: int, p_to: int) -> str:
+        pages = pdfium_page_texts(pdf_path, p_from, p_to)
+        return post_process_docling_markdown("\n\n".join(reflow_plain_text(t) for _, t in pages if t.strip()))
 
     def enhance_chapter(
         self,
@@ -187,59 +265,66 @@ class DoclingService:
     ) -> Dict[str, Any]:
         """
         Extracts high-fidelity AI layout markdown on demand for a single chapter's page range.
-        Caches the result to disk for instant subsequent retrieval.
+        Caches the result to disk for instant subsequent retrieval. Falls back to the
+        plain page text when Docling is unavailable or fails.
         """
-        # 1. Return cached markdown if present
-        cached = self.get_cached_markdown(book_id, chapter_id)
+        # 1. Return cached Docling markdown if present
+        cached = self._read(self._cache_path(book_id, chapter_id))
         if cached:
-            return {
-                "chapter_id": chapter_id,
-                "enhanced_layout_text": cached,
-                "cached": True,
-                "engine": "Docling AI (Cached)"
-            }
+            return self._result(chapter_id, cached, True, "Docling AI (Cached)")
 
         if not os.path.exists(pdf_path):
             raise FileNotFoundError(f"Source PDF file not found: {pdf_path}")
 
-        markdown_text = ""
-        engine_used = "Docling Layout Engine"
-        self._active_extractions.add((book_id, chapter_id))
+        p_from = max(1, start_page)
+        p_to = max(p_from, end_page)
+        key = (book_id, chapter_id)
+        with self._state_lock:
+            self._active_extractions.add(key)
 
-        # 2. Execute Docling conversion directly on the chapter page range (no temp files, zero PyMuPDF)
         try:
-            with self._lock:
-                converter = self._get_converter()
-                p_from = max(1, start_page)
-                p_to = max(p_from, end_page)
-                logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
-                conv_result = converter.convert(
-                    pdf_path,
-                    page_range=(p_from, p_to)
-                )
-                raw_md = conv_result.document.export_to_markdown()
+            # 2. Docling conversion, unless we already know the engine cannot load
+            if not self._docling_unavailable:
+                try:
+                    with self._lock:
+                        # A concurrent request or the prefetch worker may have finished it meanwhile.
+                        cached = self._read(self._cache_path(book_id, chapter_id))
+                        if cached:
+                            return self._result(chapter_id, cached, True, "Docling AI (Cached)")
+                        markdown_text = self._docling_markdown(pdf_path, p_from, p_to)
+                    if markdown_text.strip():
+                        self._write(self._cache_path(book_id, chapter_id), markdown_text)
+                        return self._result(chapter_id, markdown_text, False, "Docling Layout Engine")
+                    logger.warning(f"Docling returned no text for chapter {chapter_id}; using plain text")
+                except Exception as docling_err:
+                    logger.warning(
+                        f"Docling layout extraction failed for chapter {chapter_id}, "
+                        f"falling back to plain page text: {docling_err}"
+                    )
 
-            # Clean up typography quirks, decode font shift, and restructure tables
-            markdown_text = post_process_docling_markdown(raw_md)
-        except Exception as docling_err:
-            logger.error(f"Docling layout extraction failed for chapter {chapter_id}: {docling_err}")
-            raise RuntimeError(f"Failed to enhance layout: {docling_err}") from docling_err
+            # 3. Plain-text fallback, cached separately so a later Docling run can supersede it
+            plain_cached = self._read(self._plain_cache_path(book_id, chapter_id))
+            if plain_cached:
+                return self._result(chapter_id, plain_cached, True, PLAIN_TEXT_ENGINE)
+            try:
+                text = self._plain_text(pdf_path, p_from, p_to)
+            except Exception as plain_err:
+                logger.error(f"Plain-text extraction failed for chapter {chapter_id}: {plain_err}")
+                raise RuntimeError(f"Failed to extract chapter text: {plain_err}") from plain_err
+            if text.strip():
+                self._write(self._plain_cache_path(book_id, chapter_id), text)
+            return self._result(chapter_id, text, False, PLAIN_TEXT_ENGINE)
         finally:
-            self._active_extractions.discard((book_id, chapter_id))
+            with self._state_lock:
+                self._active_extractions.discard(key)
 
-        # 3. Save enhanced result to cache
-        cache_path = os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.md")
-        try:
-            with open(cache_path, "w", encoding="utf-8") as f:
-                f.write(markdown_text)
-        except Exception as e:
-            logger.warning(f"Failed to write docling cache: {e}")
-
+    @staticmethod
+    def _result(chapter_id: str, text: str, cached: bool, engine: str) -> Dict[str, Any]:
         return {
             "chapter_id": chapter_id,
-            "enhanced_layout_text": markdown_text,
-            "cached": False,
-            "engine": engine_used
+            "enhanced_layout_text": text,
+            "cached": cached,
+            "engine": engine,
         }
 
     def prefetch_remaining_chapters(
@@ -250,74 +335,55 @@ class DoclingService:
     ):
         """
         Silent background worker that sequentially extracts uncached chapters with Docling
-        while the user reads/listens to the active chapter.
+        while the user reads/listens to the active chapter. At most one worker per book.
         """
+        self._start_prefetch(book_id, chapters, pdf_path)
+
+    def _start_prefetch(self, book_id: str, chapters: list, pdf_path: str) -> None:
+        with self._state_lock:
+            if book_id in self._prefetching:
+                return
+            self._prefetching.add(book_id)
+
         def _worker():
-            import time
-            # 3-second grace period: Gives the user's immediate click 100% CPU priority
-            time.sleep(3)
-            logger.info(f"[Docling Prefetch] Background worker started for book {book_id} ({len(chapters)} chapters)")
-            for ch in chapters:
-                ch_id = getattr(ch, "id", None) or (ch.get("id") if isinstance(ch, dict) else None)
-                start_p = getattr(ch, "start_page", 1) if not isinstance(ch, dict) else ch.get("start_page", 1)
-                end_p = getattr(ch, "end_page", start_p) if not isinstance(ch, dict) else ch.get("end_page", start_p)
-                ch_title = getattr(ch, "title", ch_id) if not isinstance(ch, dict) else ch.get("title", ch_id)
+            try:
+                # 3-second grace period: Gives the user's immediate click 100% CPU priority
+                time.sleep(3)
+                logger.info(f"[Docling Prefetch] Background worker started for book {book_id} ({len(chapters)} chapters)")
+                for ch in chapters:
+                    if isinstance(ch, dict):
+                        ch_id = ch.get("id")
+                        start_p = ch.get("start_page", 1)
+                        end_p = ch.get("end_page", start_p)
+                        ch_title = ch.get("title", ch_id)
+                    else:
+                        ch_id = getattr(ch, "id", None)
+                        start_p = getattr(ch, "start_page", 1)
+                        end_p = getattr(ch, "end_page", start_p)
+                        ch_title = getattr(ch, "title", ch_id)
 
-                if not ch_id:
-                    continue
+                    if not ch_id or self.get_chapter_status(book_id, ch_id) == "ready":
+                        continue
 
-                # Check if already cached
-                if self.get_cached_markdown(book_id, ch_id):
-                    continue
+                    try:
+                        logger.info(f"[Docling Prefetch] Auto-enhancing '{ch_title}' (pages {start_p}..{end_p})...")
+                        self.enhance_chapter(
+                            book_id=book_id,
+                            chapter_id=ch_id,
+                            pdf_path=pdf_path,
+                            start_page=start_p,
+                            end_page=end_p
+                        )
+                        logger.info(f"[Docling Prefetch] Successfully cached '{ch_title}'")
+                        # Brief pause between background tasks to prevent CPU starvation
+                        time.sleep(0.5)
+                    except Exception as err:
+                        logger.warning(f"[Docling Prefetch] Error pre-extracting chapter '{ch_id}': {err}")
 
-                try:
-                    logger.info(f"[Docling Prefetch] Auto-enhancing '{ch_title}' (pages {start_p}..{end_p})...")
-                    self.enhance_chapter(
-                        book_id=book_id,
-                        chapter_id=ch_id,
-                        pdf_path=pdf_path,
-                        start_page=start_p,
-                        end_page=end_p
-                    )
-                    logger.info(f"[Docling Prefetch] Successfully cached '{ch_title}'")
-                    # Brief pause between background tasks to prevent CPU starvation
-                    time.sleep(0.5)
-                except Exception as err:
-                    logger.warning(f"[Docling Prefetch] Error pre-extracting chapter '{ch_id}': {err}")
-
-            logger.info(f"[Docling Prefetch] Background worker completed for book {book_id}")
+                logger.info(f"[Docling Prefetch] Background worker completed for book {book_id}")
+            finally:
+                with self._state_lock:
+                    self._prefetching.discard(book_id)
 
         t = threading.Thread(target=_worker, daemon=True, name=f"DoclingPrefetch_{book_id}")
         t.start()
-
-    def get_cover_text(self, pdf_path: str, max_pages: int = 4) -> str:
-        """
-        Fast front-matter cover text extraction using Docling's native backend without PyMuPDF.
-        """
-        try:
-            from pathlib import Path
-            from docling.datamodel.base_models import InputFormat
-            from docling.datamodel.document import InputDocument
-            from docling.backend.docling_parse_v2_backend import ThreadedDoclingParseDocumentBackend
-
-            p = Path(pdf_path)
-            in_doc = InputDocument(path_or_stream=p, format=InputFormat.PDF, backend=ThreadedDoclingParseDocumentBackend)
-            backend = ThreadedDoclingParseDocumentBackend(in_doc=in_doc, path_or_stream=p)
-
-            pages_text = []
-            try:
-                for idx, pg in enumerate(backend.iter_pages()):
-                    if idx >= max_pages:
-                        break
-                    cells = pg.get_text_cells()
-                    raw = " ".join(c.text for c in cells)
-                    clean = re.sub(r"\s+", " ", raw).strip()
-                    if clean:
-                        pages_text.append(clean)
-            finally:
-                backend.unload()
-            return "\n\n".join(pages_text)
-        except Exception as e:
-            logger.warning(f"Error extracting cover text via Docling backend: {e}")
-            return ""
-

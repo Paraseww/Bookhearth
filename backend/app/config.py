@@ -1,0 +1,41 @@
+"""Process-wide configuration, read once from the environment at import time."""
+import os
+from typing import List
+
+from app.services.llm_service import load_env_files
+
+# Load .env before reading any settings below, so ECHO_* server settings can
+# live in .env too. Idempotent; a no-op when ECHO_LOAD_DOTENV=0 (tests).
+load_env_files()
+
+# backend/ (the directory that contains the ``app`` package)
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_ROOT = os.path.dirname(BASE_DIR)
+
+STORAGE_DIR = os.environ.get("ECHO_STORAGE_DIR") or os.path.join(BASE_DIR, "storage")
+UPLOAD_DIR = os.path.join(STORAGE_DIR, "uploads")
+AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
+IMAGES_DIR = os.path.join(STORAGE_DIR, "images")
+FRONTEND_OUT_DIR = os.path.join(PROJECT_ROOT, "frontend", "out")
+
+_DEFAULT_CORS_ORIGINS = (
+    "http://localhost:3000,http://127.0.0.1:3000,"
+    "http://localhost:8080,http://127.0.0.1:8080"
+)
+
+
+def _parse_origins(raw: str) -> List[str]:
+    return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+
+CORS_ORIGINS: List[str] = _parse_origins(os.environ.get("ECHO_CORS_ORIGINS", _DEFAULT_CORS_ORIGINS))
+
+MAX_UPLOAD_BYTES: int = int(os.environ.get("ECHO_MAX_UPLOAD_MB", "200")) * 1024 * 1024
+
+TTS_CONCURRENCY: int = int(os.environ.get("ECHO_TTS_CONCURRENCY", "4"))
+
+
+def ensure_dirs() -> None:
+    """Create the storage directories the app writes into."""
+    for path in (UPLOAD_DIR, AUDIO_DIR, IMAGES_DIR):
+        os.makedirs(path, exist_ok=True)
