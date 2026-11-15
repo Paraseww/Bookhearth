@@ -1,4 +1,6 @@
 -r requirements.txt
-pytest>=8
-ruff>=0.6
-pymupdf>=1.24
+pytest>=9.2.0,<10.0
+# Pinned to a minor series so new lint rules don't break CI unannounced.
+ruff>=0.17.5,<0.18
+# Only used by the tests to generate sample PDFs.
+pymupdf>=2.0,<3.0

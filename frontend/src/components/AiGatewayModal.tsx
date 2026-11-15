@@ -232,7 +232,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         onConfigUpdated(res.status);
       }
     } catch (err) {
-      setError(errorText(err, 'Failed to disconnect account'));
+      setError(errorText(err, 'Failed to remove account label'));
     } finally {
       setIsDisconnecting(false);
     }
@@ -442,14 +442,16 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
                       >
                         Change Key
                       </button>
+                      {/* Only clears the display label; the saved API key stays in use. */}
                       {currentProvider.connected_account && (
                         <button
                           type="button"
                           onClick={() => handleDisconnectAccount(currentProvider.id)}
                           disabled={isDisconnecting}
+                          title="Removes the account label only. The saved API key stays in use; use Change Key to replace it."
                           className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition border border-slate-700 disabled:opacity-50"
                         >
-                          {isDisconnecting ? 'Disconnecting...' : 'Disconnect'}
+                          {isDisconnecting ? 'Removing...' : 'Remove label'}
                         </button>
                       )}
                     </div>
