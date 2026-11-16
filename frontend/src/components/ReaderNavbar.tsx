@@ -135,12 +135,12 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
                 ? 'border-[#DECFA9] bg-[#EDE2C6] text-[#4A3B29] hover:text-[#2A2114]'
                 : 'border-[#E0D4C0] bg-[#F2E8D7] text-[#524637] hover:text-[#1E1914]'
             }`}
-            title={isAiConfigured ? 'AI Engine Ready' : 'AI Key Required - Click to connect free API key'}
+            title={isAiConfigured ? 'AI Engine Ready' : 'AI not connected - click to sign in with Claude'}
           >
             {!isAiConfigured ? (
               <>
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                <span className="text-[11px] font-semibold text-amber-300">Connect AI Key</span>
+                <span className="text-[11px] font-semibold text-amber-300">Sign in to AI</span>
               </>
             ) : (
               <>

@@ -75,7 +75,9 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
         <div className="flex items-center justify-between pb-4 border-b border-black/10 dark:border-white/10 mb-4">
           <div>
             <h3 id="toc-drawer-title" className="text-base font-bold tracking-tight">Table of Contents</h3>
-            <span className="text-xs opacity-60">{chapters.length} Sections in this Book</span>
+            <span className="text-xs opacity-60">
+              {chapters.filter((c) => (c.kind ?? 'chapter') === 'chapter').length} chapters in this book
+            </span>
           </div>
           <button
             type="button"
@@ -122,15 +124,30 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
 
         {/* Chapters Scroll List */}
         <div className="flex-1 overflow-y-auto space-y-1 pr-1">
-          {filtered.map((chapter) => {
+          {filtered.map((chapter, position) => {
             const isActive = chapter.id === activeChapterId;
             const minutes = Math.max(1, Math.round((chapter.word_count || 1000) / 150));
             const status = chapter.extraction_status || (chapter.enhanced_layout_text ? 'ready' : 'queued');
+            const kind = chapter.kind ?? 'chapter';
+            const previousKind = position > 0 ? filtered[position - 1].kind ?? 'chapter' : null;
+            const groupLabel =
+              kind !== previousKind
+                ? kind === 'front'
+                  ? 'Front matter'
+                  : kind === 'back'
+                  ? 'Back matter'
+                  : 'Chapters'
+                : null;
 
             return (
+              <React.Fragment key={chapter.id}>
+              {groupLabel && (
+                <div className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider opacity-50">
+                  {groupLabel}
+                </div>
+              )}
               <button
                 type="button"
-                key={chapter.id}
                 aria-current={isActive ? 'true' : undefined}
                 onClick={() => {
                   onSelectChapter(chapter);
@@ -138,7 +155,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                 }}
                 className={`w-full text-left p-3 rounded-xl cursor-pointer transition flex items-start justify-between gap-3 text-xs ${
                   isActive ? activeItem : itemHover
-                }`}
+                } ${kind !== 'chapter' && !isActive ? 'opacity-60' : ''}`}
               >
                 <div className="min-w-0 flex-1">
                   <h4 className="font-medium truncate">{chapter.title}</h4>
@@ -186,6 +203,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                   )}
                 </div>
               </button>
+              </React.Fragment>
             );
           })}
         </div>
