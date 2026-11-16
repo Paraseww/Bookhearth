@@ -106,8 +106,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   // Separate any squished markdown table rows that were flattened into single lines with "| |"
   preprocessedContent = preprocessedContent.replace(/\|\s*\|\s*/g, '|\n| ');
 
-  // Split inlined list items that were flattened: e.g. "Sentence. 2. Next item"
-  preprocessedContent = preprocessedContent.replace(/([.?!]["'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+[A-Z])/g, '$1\n\n');
+  // One list item per block. Extracted lists arrive as consecutive lines ("1. ...", "2. ..."),
+  // which would otherwise be drawn as a single item with the rest run together.
+  preprocessedContent = preprocessedContent
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n[ \t]*(?=(?:\d{1,3}[.)]|[•*-])[ \t]+\S)/g, '\n\n');
+
+  // Split inlined list items that were flattened: e.g. "Sentence. 2. Next item" or '..." 2. "Next item"'
+  preprocessedContent = preprocessedContent.replace(/([.?!]["'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+["'(]?[A-Z])/g, '$1\n\n');
 
 
 
