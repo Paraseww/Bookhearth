@@ -36,7 +36,7 @@ jobs:
           python -m pip install --upgrade pip
           # docling depends on torch. Install the CPU build first so pip does
           # not download several GB of CUDA wheels.
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r backend/requirements-dev.txt
 
       - name: Ruff

@@ -12,6 +12,10 @@ from urllib.parse import urlparse
 import httpx
 from dotenv import load_dotenv
 
+from app.services.claude_code import MODEL_CHOICES as CLAUDE_CODE_MODELS
+from app.services.claude_code import ACCOUNTS as CLAUDE_ACCOUNTS
+from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError
+
 logger = logging.getLogger("ai_gateway")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -182,7 +186,26 @@ def _normalize_metadata(data: Any, default_title: str, default_author: str) -> O
 # ==============================================================
 # Model IDs checked against the vendors' model docs in Nov 2026.
 
+# Providers with "auth": "cli" run through a program installed on this computer
+# (the person signs in to that program with their own subscription). The others
+# are API-key providers, configured through .env only.
+CLAUDE_CODE = "claude_code"
+
 POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
+    CLAUDE_CODE: {
+        "name": "Claude",
+        "vendor": "Your Claude subscription, through Claude Code",
+        "category": "Sign in with your subscription",
+        "auth": "cli",
+        "default_base_url": "",
+        # Sonnet by default: book tasks are many and plain, and it is gentle on plan limits.
+        # "default" means whatever model Claude Code itself is set to.
+        "default_model": "sonnet",
+        "popular_models": list(CLAUDE_CODE_MODELS),
+        "auth_url": "https://claude.com/product/claude-code",
+        "env_var": None,
+        "description": "Uses the Claude plan you already pay for. Sign in once; no API key needed."
+    },
     "gemini": {
         "name": "Google Gemini",
         "vendor": "Google AI Studio",
@@ -264,6 +287,13 @@ FALLBACK_PROVIDER = "gemini"
 # Task-to-model mapping. Only used when ECHO_TASK_ROUTING=1; every model here
 # must be listed in the provider's popular_models (enforced in resolve_model_for_task).
 TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
+    CLAUDE_CODE: {
+        "default": "sonnet",
+        "structure_detection": "haiku",
+        "script_doctor": "sonnet",
+        "voice_casting": "sonnet",
+        "summary": "haiku",
+    },
     "gemini": {
         "default": "gemini-3.8-flash",
         "structure_detection": "gemini-3.5-flash-lite",
@@ -300,6 +330,10 @@ TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
         "summary": "deepseek-flash",
     },
 }
+
+
+def is_cli_provider(provider_id: str) -> bool:
+    return POPULAR_PROVIDERS.get(provider_id, {}).get("auth") == "cli"
 
 CUSTOM_BASE_URL_NEEDS_KEY = "Provide the API key together with a custom base URL"
 ACCOUNT_SIGN_IN_UNSUPPORTED = "Account sign-in is not supported; paste an API key"
@@ -357,8 +391,13 @@ class UniversalAIGateway:
     providers (Groq), and OpenAI-compatible endpoints.
     """
 
-    def __init__(self, env_file: Optional[str] = None):
+    def __init__(self, env_file: Optional[str] = None, claude_code: Optional[ClaudeCodeEngine] = None):
         self._env_file = env_file
+        self.claude_code = claude_code or ClaudeCodeEngine()
+        # Which Claude account the person chose ("system" or "app"); never guessed.
+        saved_account = os.getenv("ECHO_CLAUDE_ACCOUNT", "").strip().lower()
+        if self.claude_code.account is None and saved_account in CLAUDE_ACCOUNTS:
+            self.claude_code.select_account(saved_account)
         # Active provider & model
         self.active_provider_id = os.getenv("AI_PROVIDER", FALLBACK_PROVIDER).lower().strip()
         if self.active_provider_id not in POPULAR_PROVIDERS:
@@ -454,7 +493,33 @@ class UniversalAIGateway:
         return chosen
 
     def is_configured(self) -> bool:
-        return self._is_valid_key(self.get_api_key(self.active_provider_id))
+        return self.provider_ready(self.active_provider_id)
+
+    def provider_ready(self, provider_id: str) -> bool:
+        """True when ``provider_id`` can answer: signed in (subscription) or has a key."""
+        if is_cli_provider(provider_id):
+            return self.claude_code.is_ready()
+        return self._is_valid_key(self.get_api_key(provider_id))
+
+    def use_claude_subscription(self, account: str) -> Dict[str, Any]:
+        """Makes the chosen, signed-in Claude account the active AI engine.
+
+        ``account`` is "system" (the sign-in already on this computer) or "app"
+        (a sign-in made from inside the app).
+        """
+        if account not in CLAUDE_ACCOUNTS:
+            raise ValueError("Choose which Claude account to use")
+        if not self.claude_code.account_status(account, force=True)["signed_in"]:
+            raise ClaudeCodeError("That Claude account is not signed in.")
+        self.claude_code.select_account(account)
+        self._persist_to_env(CLAUDE_CODE, claude_account=account)
+        keep_model = self.active_model if self.active_provider_id == CLAUDE_CODE else None
+        return self.update_model_config(provider=CLAUDE_CODE, model=keep_model)
+
+    def forget_claude_account(self) -> None:
+        """Stops using the chosen Claude account. Signs nothing out."""
+        self.claude_code.select_account(None)
+        self._persist_to_env(CLAUDE_CODE, claude_account="")
 
     def get_api_key(self, provider_id: str) -> str:
         return self.api_keys.get(provider_id, "").strip()
@@ -518,7 +583,13 @@ class UniversalAIGateway:
         if _has_control_chars(new_model):
             raise ValueError("Model name must not contain line breaks")
 
-        if base_url and base_url.strip():
+        if is_cli_provider(pid):
+            if key or (base_url and base_url.strip()):
+                raise ValueError(f"{info['name']} uses your subscription sign-in; it takes no API key or base URL")
+            if new_model not in info["popular_models"]:
+                raise ValueError(f"Unsupported model '{new_model}' for {info['name']}")
+            new_base_url = ""
+        elif base_url and base_url.strip():
             new_base_url = base_url.strip()
             _validate_base_url(new_base_url)
             if not key and not self._base_url_allowed(pid, new_base_url):
@@ -603,6 +674,8 @@ class UniversalAIGateway:
             updates["AI_BASE_URL"] = kwargs["base_url"]
         if "account" in kwargs and kwargs["account"]:
             updates[f"{provider_id.upper()}_ACCOUNT"] = kwargs["account"]
+        if "claude_account" in kwargs:
+            updates["ECHO_CLAUDE_ACCOUNT"] = kwargs["claude_account"] or ""
         if "api_key" in kwargs and kwargs["api_key"] is not None:
             env_var = POPULAR_PROVIDERS.get(provider_id, {}).get("env_var")
             if env_var:
@@ -652,10 +725,14 @@ class UniversalAIGateway:
     def get_status(self) -> Dict[str, Any]:
         provider_list = []
         for pid, pdata in POPULAR_PROVIDERS.items():
+            is_active = (pid == self.active_provider_id)
+            if is_cli_provider(pid):
+                provider_list.append(self._cli_provider_status(pid, pdata, is_active))
+                continue
+
             has_key = self._is_valid_key(self.get_api_key(pid))
             # The account label is only shown alongside a real key.
             label = self.connected_accounts.get(pid) if has_key else None
-            is_active = (pid == self.active_provider_id)
 
             if has_key:
                 status = "connected"
@@ -699,6 +776,37 @@ class UniversalAIGateway:
             "available_providers": provider_list
         }
 
+    def _cli_provider_status(self, pid: str, pdata: Dict[str, Any], is_active: bool) -> Dict[str, Any]:
+        engine = self.claude_code.status()
+        plan = (engine.get("plan") or "").strip()
+        plan_label = f"{plan.capitalize()} plan" if plan else "Signed in"
+        if engine["signed_in"]:
+            status, summary = "connected", plan_label + (" · Active" if is_active else "")
+        elif engine["installed"]:
+            status = "sign_in_required"
+            summary = "Sign-in required" if engine.get("selected") else "Choose an account"
+        else:
+            status, summary = "not_installed", "Claude Code is not installed"
+        return {
+            "id": pid,
+            "name": pdata["name"],
+            "vendor": pdata["vendor"],
+            "category": pdata["category"],
+            "status": status,
+            "configured": engine["signed_in"],
+            "is_active": is_active,
+            "default_base_url": "",
+            "default_model": pdata["default_model"],
+            "popular_models": pdata["popular_models"],
+            "auth_url": pdata["auth_url"],
+            "description": pdata["description"],
+            "account_summary": summary,
+            "connected_account": engine.get("account") if engine["signed_in"] else None,
+            "auth_method": "cli",
+            "installed": engine["installed"],
+            "plan": plan or None,
+        }
+
     # ==============================================================
     # Universal Model Dispatcher (HTTP / SDK)
     # ==============================================================
@@ -714,6 +822,23 @@ class UniversalAIGateway:
 
         def _fail(message: str, latency: Optional[float] = None) -> Dict[str, Any]:
             return {"success": False, "latency_ms": latency, "message": message, "provider": pid, "model": target_model}
+
+        if is_cli_provider(pid):
+            if explicit_key or (base_url and base_url.strip()):
+                return _fail(f"{pname} uses your subscription sign-in; it takes no API key or base URL.")
+            if not self.claude_code.is_installed():
+                return _fail("Claude Code is not installed on this computer.")
+            if not self.claude_code.status(force=True)["signed_in"]:
+                return _fail("No signed-in Claude account is chosen. Choose one in AI settings.")
+            t0 = time.time()
+            try:
+                self._dispatch_completion(pid, target_model, "", "", "You are a health check assistant.",
+                                          "Respond with the single word 'OK'.")
+            except Exception as e:
+                return _fail(f"Connection failed: {e}", round((time.time() - t0) * 1000.0, 1))
+            elapsed = round((time.time() - t0) * 1000.0, 1)
+            return {"success": True, "latency_ms": elapsed, "provider": pid, "model": target_model,
+                    "message": f"Claude answered in {elapsed}ms."}
 
         if base_url and base_url.strip():
             target_base_url = base_url.strip()
@@ -761,7 +886,11 @@ class UniversalAIGateway:
         user_prompt: str,
         json_mode: bool = False
     ) -> str:
-        """Dispatches completion request across Gemini, Anthropic, or OpenAI-compatible endpoints."""
+        """Dispatches completion request across Claude Code, Gemini, Anthropic, or OpenAI-compatible endpoints."""
+
+        # 0. The person's own Claude subscription, through the Claude Code program
+        if is_cli_provider(provider_id):
+            return self.claude_code.complete(system_prompt, user_prompt, model=model, json_mode=json_mode)
 
         # 1. Google Gemini via google-genai SDK
         if provider_id == "gemini":
@@ -838,7 +967,10 @@ class UniversalAIGateway:
 
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
-        return f"API key for {POPULAR_PROVIDERS.get(pid, {}).get('name', pid)} is not configured. Please paste your key in Settings."
+        if is_cli_provider(pid):
+            return "Claude is not connected. Open AI settings and choose or sign in to a Claude account."
+        name = POPULAR_PROVIDERS.get(pid, {}).get("name", pid)
+        return f"{name} is not configured. Open AI settings and sign in with your Claude account."
 
     # ==============================================================
     # Pillar 1: Metadata Detective

@@ -22,6 +22,9 @@ _REPO_ROOT = os.path.dirname(_BACKEND_DIR)
 _SESSION_TMP = tempfile.mkdtemp(prefix="echo-tests-")
 
 os.environ["ECHO_LOAD_DOTENV"] = "0"
+# Never start the real Claude Code program (or use a real subscription) from tests.
+os.environ["ECHO_DISABLE_CLAUDE_CODE"] = "1"
+os.environ.pop("ECHO_CLAUDE_CLI", None)
 os.environ["ECHO_ENV_FILE"] = os.path.join(_SESSION_TMP, "session.env")
 os.environ["ECHO_STORAGE_DIR"] = os.path.join(_SESSION_TMP, "storage")
 
@@ -34,7 +37,8 @@ _PROVIDER_KEY_VARS = (
     "DEEPSEEK_API_KEY",
 )
 _SCRUBBED_VARS = (
-    ("AI_PROVIDER", "AI_MODEL", "AI_BASE_URL", "AI_API_KEY", "GOOGLE_API_KEY")
+    ("AI_PROVIDER", "AI_MODEL", "AI_BASE_URL", "AI_API_KEY", "GOOGLE_API_KEY", "ECHO_CLAUDE_ACCOUNT",
+     "ECHO_CLAUDE_CONFIG_DIR", "CLAUDE_CONFIG_DIR")
     + _PROVIDER_KEY_VARS
     + tuple(f"{pid.upper()}_ACCOUNT" for pid in _PROVIDER_IDS)
 )

@@ -16,7 +16,12 @@ export interface BookMetadata {
   one_sentence_description?: string | null;
   total_pages: number;
   total_chapters: number;
+  /** How the chapters were found: 'bookmarks' | 'headings' | 'ai' | 'page-blocks'. */
+  structure_method?: string | null;
 }
+
+/** 'front' = cover, contents, acknowledgments; 'chapter' = narrated; 'back' = index, notes. */
+export type ChapterKind = 'front' | 'chapter' | 'back';
 
 export interface Chapter {
   id: string;
@@ -33,6 +38,7 @@ export interface Chapter {
   chapter_number?: number | null;
   images?: string[] | null;
   extraction_status: ExtractionStatus;
+  kind?: ChapterKind | null;
 }
 
 export interface UploadResponse {
@@ -68,7 +74,7 @@ export interface ModelProviderInfo {
   name: string;
   vendor: string;
   category: string;
-  status: string; // 'connected' | 'needs_setup' | 'sign_in_required'
+  status: string; // 'connected' | 'needs_setup' | 'sign_in_required' | 'not_installed'
   configured: boolean;
   is_active: boolean;
   default_base_url: string;
@@ -78,7 +84,45 @@ export interface ModelProviderInfo {
   description: string;
   account_summary?: string | null;
   connected_account?: string | null;
+  /** 'cli' = sign in with a subscription; 'api_key' = key set in .env. */
   auth_method?: string | null;
+  installed?: boolean | null;
+  plan?: string | null;
+}
+
+/** State of a running "Sign in with Claude" flow. */
+export interface ClaudeLoginState {
+  phase: 'idle' | 'starting' | 'waiting' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
+  flow_id?: string | null;
+  authorization_url?: string | null;
+  expires_at?: number | null;
+  message: string;
+}
+
+export interface ClaudeAccountInfo {
+  signed_in: boolean;
+  plan?: string | null;
+  email?: string | null;
+}
+
+/** 'system' = the sign-in already on this computer; 'app' = signed in from inside Echo. */
+export type ClaudeAccountChoice = 'system' | 'app';
+
+export interface ClaudeEngineStatus {
+  installed: boolean;
+  /** The account the person chose, or null when none is chosen yet. */
+  selected?: ClaudeAccountChoice | null;
+  /** The chosen account is signed in. */
+  signed_in: boolean;
+  plan?: string | null;
+  /** Email of the chosen account. */
+  account?: string | null;
+  via?: string | null;
+  install_url: string;
+  /** Claude is the AI engine in use. */
+  active: boolean;
+  system: ClaudeAccountInfo;
+  app: ClaudeAccountInfo;
 }
 
 export interface ModelConfigResponse {
@@ -95,17 +139,6 @@ export interface VerifyConnectionResponse {
   message: string;
   provider: string;
   model: string;
-}
-
-export interface ApiKeyResponse {
-  success: boolean;
-  configured: boolean;
-  status: ModelConfigResponse;
-}
-
-export interface AccountResponse {
-  success: boolean;
-  status: ModelConfigResponse;
 }
 
 export interface StudySummary {

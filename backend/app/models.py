@@ -16,6 +16,11 @@ class Chapter(BaseModel):
     chapter_number: Optional[int] = None
     images: Optional[List[str]] = Field(default_factory=list)
     extraction_status: str = "queued"  # "queued", "extracting", "ready"
+    # "front" (cover, contents, acknowledgments), "chapter" (narrated) or "back" (index, notes)
+    kind: str = "chapter"
+    # Heading lines used to cut the extracted text exactly at the chapter's edges.
+    start_marker: Optional[str] = None
+    end_marker: Optional[str] = None
 
 class BookMetadata(BaseModel):
     book_id: str
@@ -27,6 +32,8 @@ class BookMetadata(BaseModel):
     description: Optional[str] = ""
     total_pages: int
     total_chapters: int
+    # How the chapters were found: "bookmarks", "headings", "ai" or "page-blocks"
+    structure_method: Optional[str] = None
 
 class BookStatusResponse(BaseModel):
     book_id: str
@@ -102,7 +109,7 @@ class ModelProviderInfo(BaseModel):
     name: str
     vendor: str
     category: str
-    status: str  # "needs_setup", "sign_in_required", "connected"
+    status: str  # "needs_setup", "sign_in_required", "connected", "not_installed"
     configured: bool
     is_active: bool
     default_base_url: str
@@ -112,7 +119,9 @@ class ModelProviderInfo(BaseModel):
     description: str
     account_summary: Optional[str] = None
     connected_account: Optional[str] = None
-    auth_method: Optional[str] = "api_key"
+    auth_method: Optional[str] = "api_key"  # "api_key" or "cli" (subscription sign-in)
+    installed: Optional[bool] = None  # "cli" providers: is the program on this computer
+    plan: Optional[str] = None  # "cli" providers: the subscription plan, when signed in
 
 class ModelConfigResponse(BaseModel):
     active_provider: str
@@ -120,6 +129,42 @@ class ModelConfigResponse(BaseModel):
     active_base_url: str
     configured: bool
     providers: List[ModelProviderInfo]
+
+class ClaudeAccountInfo(BaseModel):
+    signed_in: bool = False
+    plan: Optional[str] = None
+    email: Optional[str] = None
+
+class ClaudeEngineStatus(BaseModel):
+    """Claude Code on this computer: is it installed, which account is chosen, who is signed in."""
+    installed: bool
+    # The account the person chose: "system" (already on this computer), "app" (signed in
+    # from inside the app) or None (not chosen yet).
+    selected: Optional[str] = None
+    signed_in: bool  # the chosen account is signed in
+    plan: Optional[str] = None
+    account: Optional[str] = None  # email of the chosen account
+    via: Optional[str] = None
+    install_url: str
+    active: bool = False  # Claude is the AI engine in use
+    system: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
+    app: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
+
+class ClaudeUseRequest(BaseModel):
+    account: str = Field(..., pattern="^(system|app)$")
+
+class ClaudeLoginState(BaseModel):
+    phase: str  # idle | starting | waiting | succeeded | failed | cancelled | expired
+    flow_id: Optional[str] = None
+    authorization_url: Optional[str] = None
+    expires_at: Optional[float] = None
+    message: str = ""
+
+class ClaudeLoginCodeRequest(BaseModel):
+    code: str = Field(..., min_length=8, max_length=1024)
+
+class ConfirmRequest(BaseModel):
+    confirm: bool
 
 class ConnectAccountRequest(BaseModel):
     provider: str

@@ -36,24 +36,33 @@ def _assert_sample_structure(book_meta, chapters):
         assert ch.word_count > 0
 
 
-def test_extract_sample_book_with_docling_parse(sample_pdf, service):
+def test_extract_sample_book_uses_the_fast_reader(sample_pdf, service):
     # A missing sample PDF is a real failure, never a silent pass.
     assert os.path.exists(sample_pdf), f"sample PDF missing: {sample_pdf}"
-    reason = _docling_parse_unavailable_reason()
-    if reason:
-        pytest.skip(reason)
 
     opened = []
-    real_open = service._open_pdfium_source
-    service._open_pdfium_source = lambda p: opened.append(p) or real_open(p)
+    service._open_docling_source = lambda p: opened.append(p)
 
     book_meta, chapters = service.extract_book(sample_pdf, "sample_book.pdf")
 
     _assert_sample_structure(book_meta, chapters)
-    assert opened == [], "docling-parse is available, the pypdfium2 fallback must not be used"
+    assert opened == [], "pypdfium2 is available, the slow docling-parse reader must not be opened"
 
 
-def test_extract_sample_book_falls_back_to_pypdfium2(sample_pdf, service, monkeypatch):
+def test_extract_sample_book_falls_back_to_docling_parse(sample_pdf, service, monkeypatch):
+    """pypdfium2 cannot open the file -> bookmarks are read through docling-parse."""
+    reason = _docling_parse_unavailable_reason()
+    if reason:
+        pytest.skip(reason)
+
+    monkeypatch.setattr(service, "_open_pdfium_source", lambda p: (_ for _ in ()).throw(RuntimeError("blocked")))
+
+    book_meta, chapters = service.extract_book(sample_pdf, "sample_book.pdf")
+
+    _assert_sample_structure(book_meta, chapters)
+
+
+def test_extract_works_when_docling_parse_is_blocked(sample_pdf, service, monkeypatch):
     """Simulates Windows Application Control blocking the docling-parse DLL."""
 
     def _blocked(path):
@@ -66,31 +75,58 @@ def test_extract_sample_book_falls_back_to_pypdfium2(sample_pdf, service, monkey
     _assert_sample_structure(book_meta, chapters)
 
 
-def test_fallback_when_docling_fails_mid_read(sample_pdf, service, monkeypatch):
+def test_fallback_when_fast_reader_fails_mid_read(sample_pdf, service, monkeypatch):
+    reason = _docling_parse_unavailable_reason()
+    if reason:
+        pytest.skip(reason)
+
     class _Broken:
-        name = "docling-parse"
+        name = "pypdfium2"
 
         def page_count(self):
-            raise RuntimeError("native parser crashed")
+            raise RuntimeError("reader crashed")
 
         def close(self):
             pass
 
-    monkeypatch.setattr(service, "_open_docling_source", lambda p: _Broken())
+    monkeypatch.setattr(service, "_open_pdfium_source", lambda p: _Broken())
     book_meta, chapters = service.extract_book(sample_pdf, "sample_book.pdf")
     _assert_sample_structure(book_meta, chapters)
 
 
-def test_fallback_page_texts_without_outline(sample_pdf, service, monkeypatch):
-    """No outline -> page texts are read (via pypdfium2) and chunking gives one section with a real preview."""
+def test_headings_are_detected_without_outline(sample_pdf, service, monkeypatch):
+    """No bookmarks -> chapters come from the headings in the page text, with real previews."""
     monkeypatch.setattr(service, "_open_docling_source", lambda p: (_ for _ in ()).throw(ImportError("blocked")))
     monkeypatch.setattr(pdf_mod._PdfiumPageSource, "outline", lambda self: [])
 
     book_meta, chapters = service.extract_book(sample_pdf, "sample_book.pdf")
 
+    _assert_sample_structure(book_meta, chapters)
+    assert book_meta.structure_method == "headings"
+    assert chapters[0].preview_text.startswith("Welcome to The Art of Time and Space")
+    assert [c.chapter_number for c in chapters] == [None, 1, 2]
+
+
+def test_page_blocks_when_nothing_else_works(sample_pdf, service, monkeypatch):
+    """No bookmarks, no headings, no AI -> fixed page blocks, still with a real preview."""
+    monkeypatch.setattr(service, "_open_docling_source", lambda p: (_ for _ in ()).throw(ImportError("blocked")))
+    monkeypatch.setattr(pdf_mod._PdfiumPageSource, "outline", lambda self: [])
+    monkeypatch.setattr(pdf_mod.chapter_detector, "detect_sections", lambda pages, total: [])
+
+    book_meta, chapters = service.extract_book(sample_pdf, "sample_book.pdf")
+
     assert book_meta.total_pages == 3
+    assert book_meta.structure_method == "page-blocks"
     assert len(chapters) == 1
     assert "Introduction" in chapters[0].preview_text
+
+
+def test_bookmarks_win_and_get_markers(sample_pdf, service):
+    book_meta, chapters = service.extract_book(sample_pdf, "sample_book.pdf")
+    assert book_meta.structure_method == "bookmarks"
+    assert [c.kind for c in chapters] == ["chapter", "chapter", "chapter"]
+    assert chapters[1].start_marker == "Chapter 1: The Cosmic Journey"
+    assert chapters[1].end_marker is None
 
 
 def test_default_book_id_is_content_hash(sample_pdf, service):

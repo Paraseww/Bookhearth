@@ -33,13 +33,21 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const parseHeaderInfo = () => {
     const raw = (chapter.title || '').trim();
 
+    // Cover, contents, index and similar sections are not chapters.
+    if (chapter.kind === 'front' || chapter.kind === 'back') {
+      return {
+        eyebrow: chapter.kind === 'front' ? 'FRONT MATTER' : 'BACK MATTER',
+        mainTitle: raw,
+      };
+    }
+
     // Explicit chapter_number available
     if (chapter.chapter_number) {
-      // If title starts with "Chapter X: Something" or "Chapter X - Something", extract the subtitle
-      const subMatch = raw.match(/^chapter\s+\d+\s*[:\-–—]\s*(.+)$/i);
+      // "Chapter 3: Something", "Chapter IV - Something", "Chapter Three: Something"
+      const subMatch = raw.match(/^chapter\s+[\w-]+\s*[:\-–—]\s*(.+)$/i);
       return {
         eyebrow: `CHAPTER ${chapter.chapter_number}`,
-        mainTitle: subMatch ? subMatch[1].trim() : raw.replace(/^chapter\s+\d+\s*/i, '').trim() || `Chapter ${chapter.chapter_number}`,
+        mainTitle: subMatch ? subMatch[1].trim() : raw.replace(/^chapter\s+[\w-]+\s*/i, '').trim() || `Chapter ${chapter.chapter_number}`,
       };
     }
 
@@ -70,9 +78,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       };
     }
 
-    // Fallback: Use index
+    // Fallback: a named section without a number ("The Boy Who Lived")
     return {
-      eyebrow: `CHAPTER ${chapter.index || 1}`,
+      eyebrow: 'CHAPTER',
       mainTitle: raw,
     };
   };
@@ -98,8 +106,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   // Separate any squished markdown table rows that were flattened into single lines with "| |"
   preprocessedContent = preprocessedContent.replace(/\|\s*\|\s*/g, '|\n| ');
 
-  // Split inlined list items that were flattened: e.g. "Sentence. 2. Next item"
-  preprocessedContent = preprocessedContent.replace(/([.?!]["'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+[A-Z])/g, '$1\n\n');
+  // One list item per block. Extracted lists arrive as consecutive lines ("1. ...", "2. ..."),
+  // which would otherwise be drawn as a single item with the rest run together.
+  preprocessedContent = preprocessedContent
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n[ \t]*(?=(?:\d{1,3}[.)]|[•*-])[ \t]+\S)/g, '\n\n');
+
+  // Split inlined list items that were flattened: e.g. "Sentence. 2. Next item" or '..." 2. "Next item"'
+  preprocessedContent = preprocessedContent.replace(/([.?!]["'”’]?)\s+(?=(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+["'(]?[A-Z])/g, '$1\n\n');
 
 
 

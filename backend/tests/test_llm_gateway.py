@@ -65,7 +65,8 @@ def _long_text(paragraphs, size):
 def test_popular_cloud_providers_directory(gateway):
     status = gateway.get_status()
     provider_ids = [p["id"] for p in status["providers"]]
-    assert provider_ids == ["gemini", "anthropic", "openai", "groq", "deepseek"]
+    # The subscription sign-in comes first; the API-key providers follow.
+    assert provider_ids == ["claude_code", "gemini", "anthropic", "openai", "groq", "deepseek"]
     assert "local" not in provider_ids
 
 

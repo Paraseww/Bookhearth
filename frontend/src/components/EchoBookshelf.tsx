@@ -115,12 +115,12 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
               ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 shadow-sm shadow-amber-500/10'
               : `${cardBg} ${cardHover} text-slate-300 hover:text-white`
           }`}
-          title={isAiConfigured ? 'AI Engine Ready' : 'AI Key Required - Click to connect free API key'}
+          title={isAiConfigured ? 'AI Engine Ready' : 'AI not connected - click to sign in with Claude'}
         >
           {!isAiConfigured ? (
             <>
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-              <span className="font-semibold text-amber-300">Connect AI Key</span>
+              <span className="font-semibold text-amber-300">Sign in to AI</span>
             </>
           ) : (
             <>

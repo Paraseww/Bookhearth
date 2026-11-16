@@ -269,7 +269,8 @@ export default function Home() {
   const showBook = (book: BookMetadata, bookChapters: Chapter[]) => {
     setActiveBook(book);
     setChapters(bookChapters);
-    setActiveChapter(bookChapters[0] ?? null);
+    // Open the first real chapter, not the cover or contents page.
+    setActiveChapter(bookChapters.find((c) => (c.kind ?? 'chapter') === 'chapter') ?? bookChapters[0] ?? null);
   };
 
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {

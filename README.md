@@ -53,7 +53,7 @@ Linux, macOS or WSL:
 ```bash
 scripts/dev.sh setup              # creates backend/.venv, pip install, npm ci
 scripts/dev.sh setup --cpu-torch  # same, but installs the CPU-only PyTorch build first (recommended on Linux without a GPU)
-cp .env.example .env              # then add an API key, or add it later in the app
+cp .env.example .env              # optional: only needed to change server settings
 ```
 
 Windows (PowerShell):
@@ -86,6 +86,42 @@ The backend binds to `127.0.0.1`. On WSL, when Node is installed only on Windows
 
 **Frontend API URL:** `frontend/.env.example` documents `NEXT_PUBLIC_API_BASE_URL`. To run `next dev` without the scripts, copy that file to `frontend/.env.development.local`. Do not set the variable in `frontend/.env` or `.env.local`, because `next build` would bake it into the static export. The export must call its own origin.
 
+## Connecting AI: sign in with Claude
+
+AI features (chapter checks, narration scripts, character voices, summaries) use your own
+Claude subscription through [Claude Code](https://claude.com/product/claude-code), Anthropic's
+own program. There is no API key to copy.
+
+1. Install Claude Code on the computer that runs the backend. On Windows it may be installed
+   in Windows itself or inside WSL; the backend finds it in either place.
+2. In the app, open **AI Intelligence** and choose the account to use:
+   - **The account on this computer**: the one Claude Code is already signed in to (the one
+     your terminal uses). Echo shows it but does not use it until you choose it.
+   - **A different account**: click **Sign in**, pick the account on the Claude page that
+     opens, and paste the code it shows into the app. Claude Code keeps this sign-in in a
+     folder of its own (`~/.echo-audiobook/claude`, or `ECHO_CLAUDE_CONFIG_DIR`), so signing
+     in or out here never changes the account your terminal uses.
+
+   You can switch between the two at any time with **Switch account**.
+
+How it works, and why:
+
+- The backend only starts the unmodified `claude` program (`claude -p` for tasks,
+  `claude auth login` to sign in). Sign-in completes on Anthropic's page, and the sign-in
+  token stays inside Claude Code. The app never reads or stores it.
+- Anthropic allows a person to sign in to the unmodified Claude Code program with their own
+  subscription. It does not allow apps to offer their own claude.ai login or to handle those
+  tokens, so this app does neither.
+- AI tasks count toward your Claude plan's usage limits. The default model is Sonnet; change
+  it in the same dialog.
+- If you distribute this app to other people, read Anthropic's
+  [Claude Code legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) first.
+
+Without a sign-in the app still works: chapters are found by rules, and narration uses one voice.
+
+API-key providers (Gemini, Anthropic API, OpenAI, Groq, DeepSeek) can still be set in `.env`
+(see the table below), but the app no longer has a screen for pasting keys.
+
 ## Configuration
 
 All variables are documented in [`.env.example`](.env.example). The app reads `.env` in the repo root, then falls back to the legacy `backend/.env` without ever writing to it.
@@ -94,7 +130,11 @@ All variables are documented in [`.env.example`](.env.example). The app reads `.
 
 | Variable | Meaning |
 |---|---|
-| `AI_PROVIDER` | Active provider: `gemini` (default), `anthropic`, `openai`, `groq` or `deepseek`. |
+| `AI_PROVIDER` | Active provider: `claude_code` (your Claude subscription; set by signing in), `gemini` (default when unset), `anthropic`, `openai`, `groq` or `deepseek`. |
+| `ECHO_CLAUDE_CLI` | Full path to the Claude Code program, if it is not on `PATH` (or in WSL on Windows). |
+| `ECHO_CLAUDE_ACCOUNT` | The Claude account you chose in the app: `system` (already on this computer) or `app` (signed in from Echo). Empty means none chosen. |
+| `ECHO_CLAUDE_CONFIG_DIR` | Folder where Claude Code keeps the sign-in made from Echo (default `~/.echo-audiobook/claude`; not used when Claude Code runs in WSL). |
+| `ECHO_DISABLE_CLAUDE_CODE` | `1` never starts Claude Code (the test suite uses this). |
 | `AI_MODEL` | Model ID. Defaults to the provider's default model (table below). |
 | `AI_BASE_URL` | Overrides the provider's API URL. Stored keys are sent only to the vendor default URL or to this URL. |
 | `AI_API_KEY` | Key for the active provider. Takes precedence over that provider's own key variable. |
@@ -112,6 +152,7 @@ Default models: `gemini-3.8-flash`, `claude-opus-5-5` (Anthropic; `claude-sonnet
 | `ECHO_LOAD_DOTENV` | `1` | `0` disables loading `.env` files completely. The tests use this. |
 | `ECHO_STORAGE_DIR` | `backend/storage` | Root of the storage layout above. |
 | `ECHO_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080` | Comma-separated list of allowed browser origins. |
+| `ECHO_PORT` | `8080` | Port the backend listens on. The dev scripts and the default allowed origins follow it. Change it when 8080 is taken (Docker and Kubernetes labs often use it). |
 | `ECHO_MAX_UPLOAD_MB` | `200` | Upload size limit. |
 | `ECHO_TTS_CONCURRENCY` | `4` | Number of parallel edge-tts requests while synthesizing a chapter. |
 

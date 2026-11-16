@@ -4,6 +4,13 @@ from app.services.llm_service import UniversalAIGateway, _safe_json_parse
 
 logger = logging.getLogger("structure_agent")
 
+# Evidence budgets. The page samples must cover the whole book: with the old
+# 3,000-character cap the model only saw about the first 20 pages and had to
+# guess where every later chapter started.
+PAGE_SAMPLE_CHARS = 110
+SAMPLE_EVIDENCE_CHARS = 60_000
+FRONT_EVIDENCE_CHARS = 12_000
+
 
 class DocumentStructureAgent:
     """
@@ -44,7 +51,7 @@ class DocumentStructureAgent:
 
         # Format physical page sample evidence (candidate page headers across the book)
         sample_evidence = "\n".join(
-            f"Page {s['page']}: {s['sample'][:150]}"
+            f"Page {s['page']}: {s['sample'][:PAGE_SAMPLE_CHARS]}"
             for s in page_samples if s.get('sample')
         )
 
@@ -61,12 +68,12 @@ class DocumentStructureAgent:
 
 EVIDENCE 1: Front-Matter Pages (Title, Printed Table of Contents, Preface):
 ===
-{front_evidence[:7000]}
+{front_evidence[:FRONT_EVIDENCE_CHARS]}
 ===
 
 EVIDENCE 2: Physical Page Header Samples across the PDF:
 ===
-{sample_evidence[:3000]}
+{sample_evidence[:SAMPLE_EVIDENCE_CHARS]}
 ===
 
 AGENT INSTRUCTIONS & RULES:

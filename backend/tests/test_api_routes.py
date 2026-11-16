@@ -35,6 +35,15 @@ PRE_SPLIT_ROUTES = {
 
 # Routes later work packages are planned to add (see plan.md). Keep this list explicit.
 PLANNED_ADDITIONS = {
+    # Sign in with a Claude subscription through the Claude Code program
+    ("GET", "/api/settings/claude"),
+    ("POST", "/api/settings/claude/use"),
+    ("GET", "/api/settings/claude/login"),
+    ("POST", "/api/settings/claude/login"),
+    ("POST", "/api/settings/claude/login/code"),
+    ("POST", "/api/settings/claude/login/cancel"),
+    ("POST", "/api/settings/claude/logout"),
+    ("POST", "/api/settings/claude/forget"),
     ("GET", "/api/books"),  # WP3: library listing
 }
 

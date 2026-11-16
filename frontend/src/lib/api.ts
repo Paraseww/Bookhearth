@@ -1,12 +1,13 @@
 import {
-  AccountResponse,
-  ApiKeyResponse,
   BookDetailResponse,
   BookMetadata,
   BookStatusResponse,
   CastAssignmentResponse,
   Chapter,
   CinematicSynthesizeResponse,
+  ClaudeAccountChoice,
+  ClaudeEngineStatus,
+  ClaudeLoginState,
   CleanScriptResponse,
   EnhancedLayoutResponse,
   ModelConfigResponse,
@@ -183,25 +184,44 @@ export function verifyConnection(provider: string, model?: string): Promise<Veri
   return postJson<VerifyConnectionResponse>('/api/settings/verify', { provider, model });
 }
 
-export function setApiKey(provider: string, apiKey: string): Promise<ApiKeyResponse> {
-  return postJson<ApiKeyResponse>('/api/settings/api-key', { provider, api_key: apiKey });
+// --- Sign in with a Claude subscription (through the Claude Code program) ---
+// Each write sends a JSON body: the backend refuses these calls without one.
+
+const CLAUDE = '/api/settings/claude';
+
+export function getClaudeStatus(refresh = false): Promise<ClaudeEngineStatus> {
+  return request<ClaudeEngineStatus>(`${CLAUDE}${refresh ? '?refresh=true' : ''}`);
 }
 
-/** Requires a valid `authToken` (an API key); the backend rejects account-only sign-in with 400. */
-export function connectAccount(
-  provider: string,
-  authToken: string,
-  accountName?: string
-): Promise<AccountResponse> {
-  return postJson<AccountResponse>('/api/settings/account/connect', {
-    provider,
-    account_name: accountName,
-    auth_token: authToken,
-  });
+export function startClaudeLogin(): Promise<ClaudeLoginState> {
+  return postJson<ClaudeLoginState>(`${CLAUDE}/login`, { confirm: true });
 }
 
-export function disconnectAccount(provider: string): Promise<AccountResponse> {
-  return postJson<AccountResponse>('/api/settings/account/disconnect', { provider });
+export function getClaudeLoginState(): Promise<ClaudeLoginState> {
+  return request<ClaudeLoginState>(`${CLAUDE}/login`);
+}
+
+export function submitClaudeLoginCode(code: string): Promise<ClaudeLoginState> {
+  return postJson<ClaudeLoginState>(`${CLAUDE}/login/code`, { code });
+}
+
+export function cancelClaudeLogin(): Promise<ClaudeLoginState> {
+  return postJson<ClaudeLoginState>(`${CLAUDE}/login/cancel`, { confirm: true });
+}
+
+/** Signs out the account signed in from inside Echo. The computer's own sign-in is not touched. */
+export function claudeLogout(): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/logout`, { confirm: true });
+}
+
+/** Uses the chosen account for AI tasks. Nothing runs on an account until this is called. */
+export function activateClaude(account: ClaudeAccountChoice): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/use`, { account });
+}
+
+/** Stops using the chosen account without signing anything out. */
+export function forgetClaudeAccount(): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/forget`, { confirm: true });
 }
 
 export function enhanceChapterLayout(bookId: string, chapterId: string): Promise<EnhancedLayoutResponse> {
