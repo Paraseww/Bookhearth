@@ -140,15 +140,19 @@ def enhance_chapter_layout(book_id: str, chapter_id: str):
             pdf_path=pdf_path,
             start_page=chapter.start_page,
             end_page=chapter.end_page,
+            title=chapter.title,
+            start_marker=chapter.start_marker,
+            end_marker=chapter.end_marker,
         )
         chapter.enhanced_layout_text = res["enhanced_layout_text"]
         chapter.extraction_status = "ready"
 
-        # Trigger background prefetch for uncached sibling chapters
+        # Keep extracting in the background, starting with the chapter after this one
         docling_service.prefetch_remaining_chapters(
             book_id=book_id,
             chapters=list(entry["chapters"].values()),
             pdf_path=pdf_path,
+            focus_chapter_id=chapter.id,
         )
 
         return EnhancedLayoutResponse(**res)

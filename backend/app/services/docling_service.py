@@ -7,6 +7,8 @@ import time
 import types
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
+
 logger = logging.getLogger(__name__)
 
 # Shimming regex and pypdfium2 before importing docling / transformers to prevent
@@ -136,7 +138,29 @@ def post_process_docling_markdown(md: str) -> str:
     # 4. Remove empty heading artifacts (e.g. # **** or bare # )
     md = re.sub(r"#{1,6}\s*[\*_\s]+(?:\n|$)", "", md)
 
-    return md
+    # 5. Repair broken-font artefacts (doubled quotes, hyphen runs, padded spaces)
+    #    line by line, keeping the indentation that nested lists rely on.
+    lines = []
+    for line in md.split("\n"):
+        if _PAGE_NUMBER_LINE.match(line):
+            continue  # a printed page number that ended up as its own paragraph
+        body = line.lstrip(" ")
+        lines.append(line[: len(line) - len(body)] + clean_text(body).rstrip())
+    md = "\n".join(lines)
+
+    # 6. Never more than one blank line in a row
+    return re.sub(r"\n{3,}", "\n\n", md).strip("\n")
+
+
+_PAGE_NUMBER_LINE = re.compile(r"^\s*\d{1,4}\s*$")
+
+
+def finish_chapter_text(text: str, title: str = "", start_marker: str = "", end_marker: str = "") -> str:
+    """Cuts extracted text to the chapter's own edges and gives it one title heading."""
+    text = trim_to_markers(text, start_marker or "", end_marker or "")
+    if title:
+        text = apply_chapter_heading(text, title)
+    return text
 
 
 class DoclingService:
@@ -159,6 +183,8 @@ class DoclingService:
         self._state_lock = threading.Lock()  # guards the bookkeeping sets below
         self._active_extractions: set = set()
         self._prefetching: set = set()
+        # book id -> chapter id the reader has open; background work continues from there
+        self._focus: Dict[str, str] = {}
         # Set once the Docling engine itself fails to load; later calls skip straight
         # to the plain-text fallback instead of retrying a blocked native import.
         self._docling_unavailable: Optional[str] = None
@@ -255,6 +281,23 @@ class DoclingService:
         pages = pdfium_page_texts(pdf_path, p_from, p_to)
         return post_process_docling_markdown("\n\n".join(reflow_plain_text(t) for _, t in pages if t.strip()))
 
+    def purge_book(self, book_id: str) -> int:
+        """Deletes every cached chapter text of a book (after its chapter list changed)."""
+        removed = 0
+        prefix = f"{book_id}_"
+        try:
+            names = os.listdir(self.cache_dir)
+        except OSError:
+            return 0
+        for name in names:
+            if name.startswith(prefix) and name.endswith(".md"):
+                try:
+                    os.remove(os.path.join(self.cache_dir, name))
+                    removed += 1
+                except OSError:
+                    pass
+        return removed
+
     def enhance_chapter(
         self,
         book_id: str,
@@ -262,6 +305,9 @@ class DoclingService:
         pdf_path: str,
         start_page: int,
         end_page: int,
+        title: str = "",
+        start_marker: Optional[str] = None,
+        end_marker: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Extracts high-fidelity AI layout markdown on demand for a single chapter's page range.
@@ -291,7 +337,9 @@ class DoclingService:
                         cached = self._read(self._cache_path(book_id, chapter_id))
                         if cached:
                             return self._result(chapter_id, cached, True, "Docling AI (Cached)")
-                        markdown_text = self._docling_markdown(pdf_path, p_from, p_to)
+                        markdown_text = finish_chapter_text(
+                            self._docling_markdown(pdf_path, p_from, p_to), title, start_marker, end_marker
+                        )
                     if markdown_text.strip():
                         self._write(self._cache_path(book_id, chapter_id), markdown_text)
                         return self._result(chapter_id, markdown_text, False, "Docling Layout Engine")
@@ -307,7 +355,7 @@ class DoclingService:
             if plain_cached:
                 return self._result(chapter_id, plain_cached, True, PLAIN_TEXT_ENGINE)
             try:
-                text = self._plain_text(pdf_path, p_from, p_to)
+                text = finish_chapter_text(self._plain_text(pdf_path, p_from, p_to), title, start_marker, end_marker)
             except Exception as plain_err:
                 logger.error(f"Plain-text extraction failed for chapter {chapter_id}: {plain_err}")
                 raise RuntimeError(f"Failed to extract chapter text: {plain_err}") from plain_err
@@ -331,13 +379,44 @@ class DoclingService:
         self,
         book_id: str,
         chapters: list,
-        pdf_path: str
+        pdf_path: str,
+        focus_chapter_id: Optional[str] = None,
     ):
         """
-        Silent background worker that sequentially extracts uncached chapters with Docling
-        while the user reads/listens to the active chapter. At most one worker per book.
+        Background worker that extracts the chapters the reader has not opened yet.
+
+        It always works on the chapter right after the one being read
+        (``focus_chapter_id``), then the ones after that, then earlier ones;
+        front and back matter come last. At most one worker runs per book, and a
+        newly opened chapter moves the focus of a worker that is already running.
         """
+        if focus_chapter_id:
+            with self._state_lock:
+                self._focus[book_id] = focus_chapter_id
         self._start_prefetch(book_id, chapters, pdf_path)
+
+    @staticmethod
+    def _chapter_field(ch: Any, name: str, default: Any = None) -> Any:
+        return ch.get(name, default) if isinstance(ch, dict) else getattr(ch, name, default)
+
+    def _next_to_prefetch(self, book_id: str, chapters: list, failed: set) -> Any:
+        """The uncached chapter to extract next, or ``None`` when all are done."""
+        with self._state_lock:
+            focus_id = self._focus.get(book_id)
+        ids = [self._chapter_field(ch, "id") for ch in chapters]
+        focus_idx = ids.index(focus_id) if focus_id in ids else -1
+
+        def order(item):
+            idx, ch = item
+            is_extra = self._chapter_field(ch, "kind", "chapter") != "chapter"
+            behind = idx <= focus_idx
+            return (is_extra, behind, idx)
+
+        for _, ch in sorted(enumerate(chapters), key=order):
+            ch_id = self._chapter_field(ch, "id")
+            if ch_id and ch_id not in failed and self.get_chapter_status(book_id, ch_id) != "ready":
+                return ch
+        return None
 
     def _start_prefetch(self, book_id: str, chapters: list, pdf_path: str) -> None:
         with self._state_lock:
@@ -346,38 +425,37 @@ class DoclingService:
             self._prefetching.add(book_id)
 
         def _worker():
+            failed: set = set()
             try:
-                # 3-second grace period: Gives the user's immediate click 100% CPU priority
+                # 3-second grace period: gives the reader's own click the CPU first
                 time.sleep(3)
                 logger.info(f"[Docling Prefetch] Background worker started for book {book_id} ({len(chapters)} chapters)")
-                for ch in chapters:
-                    if isinstance(ch, dict):
-                        ch_id = ch.get("id")
-                        start_p = ch.get("start_page", 1)
-                        end_p = ch.get("end_page", start_p)
-                        ch_title = ch.get("title", ch_id)
-                    else:
-                        ch_id = getattr(ch, "id", None)
-                        start_p = getattr(ch, "start_page", 1)
-                        end_p = getattr(ch, "end_page", start_p)
-                        ch_title = getattr(ch, "title", ch_id)
-
-                    if not ch_id or self.get_chapter_status(book_id, ch_id) == "ready":
-                        continue
-
+                while True:
+                    ch = self._next_to_prefetch(book_id, chapters, failed)
+                    if ch is None:
+                        break
+                    ch_id = self._chapter_field(ch, "id")
+                    start_p = self._chapter_field(ch, "start_page", 1)
+                    end_p = self._chapter_field(ch, "end_page", start_p)
+                    ch_title = self._chapter_field(ch, "title", ch_id)
                     try:
-                        logger.info(f"[Docling Prefetch] Auto-enhancing '{ch_title}' (pages {start_p}..{end_p})...")
+                        logger.info(f"[Docling Prefetch] Extracting '{ch_title}' (pages {start_p}..{end_p})...")
                         self.enhance_chapter(
                             book_id=book_id,
                             chapter_id=ch_id,
                             pdf_path=pdf_path,
                             start_page=start_p,
-                            end_page=end_p
+                            end_page=end_p,
+                            title=ch_title or "",
+                            start_marker=self._chapter_field(ch, "start_marker"),
+                            end_marker=self._chapter_field(ch, "end_marker"),
                         )
-                        logger.info(f"[Docling Prefetch] Successfully cached '{ch_title}'")
+                        if self.get_chapter_status(book_id, ch_id) != "ready":
+                            failed.add(ch_id)  # nothing extractable; do not loop on it
                         # Brief pause between background tasks to prevent CPU starvation
                         time.sleep(0.5)
                     except Exception as err:
+                        failed.add(ch_id)
                         logger.warning(f"[Docling Prefetch] Error pre-extracting chapter '{ch_id}': {err}")
 
                 logger.info(f"[Docling Prefetch] Background worker completed for book {book_id}")

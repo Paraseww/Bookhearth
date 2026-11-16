@@ -18,6 +18,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from app.models import BookMetadata, Chapter
+from app.services.pdf_service import STRUCTURE_VERSION
 
 logger = logging.getLogger("echo.store")
 
@@ -58,6 +59,7 @@ class BookStore:
             ],
             "file_name": os.path.basename(entry.get("file_path") or ""),
             "added_at": added_at,
+            "structure_version": entry.get("structure_version", STRUCTURE_VERSION),
         }
 
     def save(self) -> None:
@@ -92,6 +94,7 @@ class BookStore:
     def put(self, book_id: str, entry: BookEntry) -> None:
         """Registers a book in memory and in the persisted manifest."""
         entry.setdefault("cast_cache", {})
+        entry.setdefault("structure_version", STRUCTURE_VERSION)
         self.books[book_id] = entry
         with self._lock:
             # save() fills in the record from the in-memory entry
@@ -129,7 +132,8 @@ class BookStore:
     def get_or_rehydrate(self, book_id: str) -> Optional[BookEntry]:
         """Returns the book from memory, else rebuilds it from the manifest, else ``None``.
 
-        Never parses PDFs: an unknown id is simply not found.
+        An unknown id is simply not found. A known book whose chapter list was
+        made by an older detector is re-detected once (see ``_redetect``).
         """
         entry = self.books.get(book_id)
         if entry is not None:
@@ -148,9 +152,42 @@ class BookStore:
                 "chapters": {ch.id: ch for ch in chapters},
                 "file_path": pdf_path,
                 "cast_cache": {},
+                "structure_version": rec.get("structure_version", 1),
             }
         except Exception as e:
             logger.warning(f"Could not rebuild book {book_id} from manifest: {e}")
             return None
+        if entry["structure_version"] < STRUCTURE_VERSION:
+            entry = self._redetect(book_id, entry)
         # setdefault: a concurrent request may have rebuilt it first
-        return self.books.setdefault(book_id, entry)
+        stored = self.books.setdefault(book_id, entry)
+        if stored is entry and entry.pop("_needs_save", False):
+            self.save()
+        return stored
+
+    def _redetect(self, book_id: str, old: BookEntry) -> BookEntry:
+        """Rebuilds the chapter list of a book stored by an older version.
+
+        The old chapter texts were cut at the old page ranges, so they are
+        deleted. Title, author and the other refined details are kept.
+        """
+        old_meta: BookMetadata = old["metadata"]
+        try:
+            meta, chapters = self.pdf_service.extract_book(old["file_path"], old_meta.filename, book_id=book_id)
+        except Exception as e:
+            logger.warning(f"Could not re-detect chapters of {book_id}; keeping the stored list: {e}")
+            return old
+        meta = meta.model_copy(update={
+            "title": old_meta.title, "subtitle": old_meta.subtitle, "author": old_meta.author,
+            "genre": old_meta.genre, "description": old_meta.description,
+        })
+        removed = self.docling_service.purge_book(book_id)
+        logger.info(f"Re-detected chapters of {book_id}: {len(chapters)} sections ({removed} cached texts cleared).")
+        return {
+            "metadata": meta,
+            "chapters": {ch.id: ch for ch in chapters},
+            "file_path": old["file_path"],
+            "cast_cache": {},
+            "structure_version": STRUCTURE_VERSION,
+            "_needs_save": True,
+        }

@@ -16,6 +16,11 @@ class Chapter(BaseModel):
     chapter_number: Optional[int] = None
     images: Optional[List[str]] = Field(default_factory=list)
     extraction_status: str = "queued"  # "queued", "extracting", "ready"
+    # "front" (cover, contents, acknowledgments), "chapter" (narrated) or "back" (index, notes)
+    kind: str = "chapter"
+    # Heading lines used to cut the extracted text exactly at the chapter's edges.
+    start_marker: Optional[str] = None
+    end_marker: Optional[str] = None
 
 class BookMetadata(BaseModel):
     book_id: str
@@ -27,6 +32,8 @@ class BookMetadata(BaseModel):
     description: Optional[str] = ""
     total_pages: int
     total_chapters: int
+    # How the chapters were found: "bookmarks", "headings", "ai" or "page-blocks"
+    structure_method: Optional[str] = None
 
 class BookStatusResponse(BaseModel):
     book_id: str
