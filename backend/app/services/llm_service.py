@@ -13,7 +13,8 @@ import httpx
 from dotenv import load_dotenv
 
 from app.services.claude_code import MODEL_CHOICES as CLAUDE_CODE_MODELS
-from app.services.claude_code import ClaudeCodeEngine
+from app.services.claude_code import ACCOUNTS as CLAUDE_ACCOUNTS
+from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError
 
 logger = logging.getLogger("ai_gateway")
 
@@ -393,6 +394,10 @@ class UniversalAIGateway:
     def __init__(self, env_file: Optional[str] = None, claude_code: Optional[ClaudeCodeEngine] = None):
         self._env_file = env_file
         self.claude_code = claude_code or ClaudeCodeEngine()
+        # Which Claude account the person chose ("system" or "app"); never guessed.
+        saved_account = os.getenv("ECHO_CLAUDE_ACCOUNT", "").strip().lower()
+        if self.claude_code.account is None and saved_account in CLAUDE_ACCOUNTS:
+            self.claude_code.select_account(saved_account)
         # Active provider & model
         self.active_provider_id = os.getenv("AI_PROVIDER", FALLBACK_PROVIDER).lower().strip()
         if self.active_provider_id not in POPULAR_PROVIDERS:
@@ -496,9 +501,25 @@ class UniversalAIGateway:
             return self.claude_code.is_ready()
         return self._is_valid_key(self.get_api_key(provider_id))
 
-    def use_claude_subscription(self) -> Dict[str, Any]:
-        """Makes the signed-in Claude subscription the active AI engine."""
-        return self.update_model_config(provider=CLAUDE_CODE)
+    def use_claude_subscription(self, account: str) -> Dict[str, Any]:
+        """Makes the chosen, signed-in Claude account the active AI engine.
+
+        ``account`` is "system" (the sign-in already on this computer) or "app"
+        (a sign-in made from inside the app).
+        """
+        if account not in CLAUDE_ACCOUNTS:
+            raise ValueError("Choose which Claude account to use")
+        if not self.claude_code.account_status(account, force=True)["signed_in"]:
+            raise ClaudeCodeError("That Claude account is not signed in.")
+        self.claude_code.select_account(account)
+        self._persist_to_env(CLAUDE_CODE, claude_account=account)
+        keep_model = self.active_model if self.active_provider_id == CLAUDE_CODE else None
+        return self.update_model_config(provider=CLAUDE_CODE, model=keep_model)
+
+    def forget_claude_account(self) -> None:
+        """Stops using the chosen Claude account. Signs nothing out."""
+        self.claude_code.select_account(None)
+        self._persist_to_env(CLAUDE_CODE, claude_account="")
 
     def get_api_key(self, provider_id: str) -> str:
         return self.api_keys.get(provider_id, "").strip()
@@ -653,6 +674,8 @@ class UniversalAIGateway:
             updates["AI_BASE_URL"] = kwargs["base_url"]
         if "account" in kwargs and kwargs["account"]:
             updates[f"{provider_id.upper()}_ACCOUNT"] = kwargs["account"]
+        if "claude_account" in kwargs:
+            updates["ECHO_CLAUDE_ACCOUNT"] = kwargs["claude_account"] or ""
         if "api_key" in kwargs and kwargs["api_key"] is not None:
             env_var = POPULAR_PROVIDERS.get(provider_id, {}).get("env_var")
             if env_var:
@@ -760,7 +783,8 @@ class UniversalAIGateway:
         if engine["signed_in"]:
             status, summary = "connected", plan_label + (" · Active" if is_active else "")
         elif engine["installed"]:
-            status, summary = "sign_in_required", "Sign-in required"
+            status = "sign_in_required"
+            summary = "Sign-in required" if engine.get("selected") else "Choose an account"
         else:
             status, summary = "not_installed", "Claude Code is not installed"
         return {
@@ -805,7 +829,7 @@ class UniversalAIGateway:
             if not self.claude_code.is_installed():
                 return _fail("Claude Code is not installed on this computer.")
             if not self.claude_code.status(force=True)["signed_in"]:
-                return _fail("Claude is not signed in. Sign in first.")
+                return _fail("No signed-in Claude account is chosen. Choose one in AI settings.")
             t0 = time.time()
             try:
                 self._dispatch_completion(pid, target_model, "", "", "You are a health check assistant.",
@@ -944,7 +968,7 @@ class UniversalAIGateway:
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
         if is_cli_provider(pid):
-            return "Claude is not signed in. Open AI settings and sign in with your Claude account."
+            return "Claude is not connected. Open AI settings and choose or sign in to a Claude account."
         name = POPULAR_PROVIDERS.get(pid, {}).get("name", pid)
         return f"{name} is not configured. Open AI settings and sign in with your Claude account."
 

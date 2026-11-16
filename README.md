@@ -94,8 +94,15 @@ own program. There is no API key to copy.
 
 1. Install Claude Code on the computer that runs the backend. On Windows it may be installed
    in Windows itself or inside WSL; the backend finds it in either place.
-2. In the app, open **AI Intelligence** and click **Sign in with Claude**. Sign in on the
-   Claude page that opens. If the page shows a code, paste it into the app.
+2. In the app, open **AI Intelligence** and choose the account to use:
+   - **The account on this computer**: the one Claude Code is already signed in to (the one
+     your terminal uses). Echo shows it but does not use it until you choose it.
+   - **A different account**: click **Sign in**, pick the account on the Claude page that
+     opens, and paste the code it shows into the app. Claude Code keeps this sign-in in a
+     folder of its own (`~/.echo-audiobook/claude`, or `ECHO_CLAUDE_CONFIG_DIR`), so signing
+     in or out here never changes the account your terminal uses.
+
+   You can switch between the two at any time with **Switch account**.
 
 How it works, and why:
 
@@ -125,6 +132,8 @@ All variables are documented in [`.env.example`](.env.example). The app reads `.
 |---|---|
 | `AI_PROVIDER` | Active provider: `claude_code` (your Claude subscription; set by signing in), `gemini` (default when unset), `anthropic`, `openai`, `groq` or `deepseek`. |
 | `ECHO_CLAUDE_CLI` | Full path to the Claude Code program, if it is not on `PATH` (or in WSL on Windows). |
+| `ECHO_CLAUDE_ACCOUNT` | The Claude account you chose in the app: `system` (already on this computer) or `app` (signed in from Echo). Empty means none chosen. |
+| `ECHO_CLAUDE_CONFIG_DIR` | Folder where Claude Code keeps the sign-in made from Echo (default `~/.echo-audiobook/claude`; not used when Claude Code runs in WSL). |
 | `ECHO_DISABLE_CLAUDE_CODE` | `1` never starts Claude Code (the test suite uses this). |
 | `AI_MODEL` | Model ID. Defaults to the provider's default model (table below). |
 | `AI_BASE_URL` | Overrides the provider's API URL. Stored keys are sent only to the vendor default URL or to this URL. |

@@ -6,13 +6,14 @@ Handlers are plain ``def`` so FastAPI runs them in its threadpool
 from fastapi import APIRouter, HTTPException
 
 from app.deps import llm_service
-from app.services.claude_code import ClaudeCodeError
+from app.services.claude_code import ACCOUNT_APP, ClaudeCodeError
 from app.services.llm_service import CLAUDE_CODE
 from app.models import (
     ApiKeyRequest,
     ClaudeEngineStatus,
     ClaudeLoginCodeRequest,
     ClaudeLoginState,
+    ClaudeUseRequest,
     ConfirmRequest,
     ConnectAccountRequest,
     DisconnectAccountRequest,
@@ -71,15 +72,20 @@ def verify_model_connection(req: VerifyConnectionRequest):
 # Every write below takes a JSON body, so a page on another site cannot trigger it.
 
 def _claude_status(force: bool = False) -> ClaudeEngineStatus:
-    status = llm_service.claude_code.status(force=force)
-    return ClaudeEngineStatus(**status, active=llm_service.active_provider_id == CLAUDE_CODE)
+    overview = llm_service.claude_code.overview(force=force)
+    ready = overview["signed_in"] and llm_service.active_provider_id == CLAUDE_CODE
+    return ClaudeEngineStatus(**overview, active=ready)
 
 
 def _after_login(state: dict) -> ClaudeLoginState:
-    """A finished sign-in makes Claude the active AI engine."""
-    if state.get("phase") == "succeeded" and llm_service.active_provider_id != CLAUDE_CODE:
-        if llm_service.claude_code.status(force=True)["signed_in"]:
-            llm_service.use_claude_subscription()
+    """A finished sign-in is the person's choice of account, so it becomes the one in use."""
+    if state.get("phase") == "succeeded":
+        engine = llm_service.claude_code
+        if engine.account != ACCOUNT_APP or llm_service.active_provider_id != CLAUDE_CODE:
+            try:
+                llm_service.use_claude_subscription(ACCOUNT_APP)
+            except (ClaudeCodeError, ValueError):
+                pass  # signed out again in the meantime; the status call shows the truth
     return ClaudeLoginState(**state)
 
 
@@ -92,17 +98,21 @@ def claude_engine_status(refresh: bool = False):
     return _claude_status(force=refresh)
 
 
-@router.post("/api/settings/claude/use", response_model=ModelConfigResponse)
-def use_claude_engine(req: ConfirmRequest):
-    """Makes the signed-in Claude subscription the active AI engine."""
-    if not llm_service.claude_code.status(force=True)["signed_in"]:
-        raise HTTPException(status_code=409, detail="Claude is not signed in. Sign in first.")
-    return llm_service.use_claude_subscription()
+@router.post("/api/settings/claude/use", response_model=ClaudeEngineStatus)
+def use_claude_engine(req: ClaudeUseRequest):
+    """Uses the chosen Claude account ("system" or "app") for AI tasks."""
+    try:
+        llm_service.use_claude_subscription(req.account)
+    except ClaudeCodeError as e:
+        raise _claude_error(e) from e
+    except ValueError as e:
+        raise _bad_request(e) from e
+    return _claude_status()
 
 
 @router.post("/api/settings/claude/login", response_model=ClaudeLoginState)
 def claude_login_start(req: ConfirmRequest):
-    """Starts Claude Code's own sign-in and returns the link to Anthropic's sign-in page."""
+    """Starts Claude Code's own sign-in (kept apart from the terminal's) and returns the link to Anthropic's page."""
     try:
         return _after_login(llm_service.claude_code.start_login())
     except ClaudeCodeError as e:
@@ -128,15 +138,28 @@ def claude_login_cancel(req: ConfirmRequest):
     return ClaudeLoginState(**llm_service.claude_code.cancel_login())
 
 
+@router.post("/api/settings/claude/forget", response_model=ClaudeEngineStatus)
+def claude_forget_account(req: ConfirmRequest):
+    """Stops using the chosen account, so another can be chosen. Signs nothing out."""
+    llm_service.forget_claude_account()
+    return _claude_status()
+
+
 @router.post("/api/settings/claude/logout", response_model=ClaudeEngineStatus)
 def claude_logout(req: ConfirmRequest):
-    """Signs Claude Code out on this computer. This also signs out its terminal use."""
+    """Signs out the account that was signed in from inside the app.
+
+    The computer's own Claude Code sign-in (the one the terminal uses) is never signed out here.
+    """
     if not req.confirm:
         raise HTTPException(status_code=400, detail="Confirmation required")
+    was_selected = llm_service.claude_code.account == ACCOUNT_APP
     try:
         llm_service.claude_code.logout()
     except ClaudeCodeError as e:
         raise _claude_error(e) from e
+    if was_selected:
+        llm_service.forget_claude_account()
     return _claude_status(force=True)
 
 

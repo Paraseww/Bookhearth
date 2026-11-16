@@ -5,6 +5,7 @@ import {
   CastAssignmentResponse,
   Chapter,
   CinematicSynthesizeResponse,
+  ClaudeAccountChoice,
   ClaudeEngineStatus,
   ClaudeLoginState,
   CleanScriptResponse,
@@ -208,12 +209,19 @@ export function cancelClaudeLogin(): Promise<ClaudeLoginState> {
   return postJson<ClaudeLoginState>(`${CLAUDE}/login/cancel`, { confirm: true });
 }
 
+/** Signs out the account signed in from inside Echo. The computer's own sign-in is not touched. */
 export function claudeLogout(): Promise<ClaudeEngineStatus> {
   return postJson<ClaudeEngineStatus>(`${CLAUDE}/logout`, { confirm: true });
 }
 
-export function activateClaude(): Promise<ModelConfigResponse> {
-  return postJson<ModelConfigResponse>(`${CLAUDE}/use`, { confirm: true });
+/** Uses the chosen account for AI tasks. Nothing runs on an account until this is called. */
+export function activateClaude(account: ClaudeAccountChoice): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/use`, { account });
+}
+
+/** Stops using the chosen account without signing anything out. */
+export function forgetClaudeAccount(): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/forget`, { confirm: true });
 }
 
 export function enhanceChapterLayout(bookId: string, chapterId: string): Promise<EnhancedLayoutResponse> {

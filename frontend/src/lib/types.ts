@@ -99,14 +99,30 @@ export interface ClaudeLoginState {
   message: string;
 }
 
-export interface ClaudeEngineStatus {
-  installed: boolean;
+export interface ClaudeAccountInfo {
   signed_in: boolean;
   plan?: string | null;
+  email?: string | null;
+}
+
+/** 'system' = the sign-in already on this computer; 'app' = signed in from inside Echo. */
+export type ClaudeAccountChoice = 'system' | 'app';
+
+export interface ClaudeEngineStatus {
+  installed: boolean;
+  /** The account the person chose, or null when none is chosen yet. */
+  selected?: ClaudeAccountChoice | null;
+  /** The chosen account is signed in. */
+  signed_in: boolean;
+  plan?: string | null;
+  /** Email of the chosen account. */
   account?: string | null;
   via?: string | null;
   install_url: string;
+  /** Claude is the AI engine in use. */
   active: boolean;
+  system: ClaudeAccountInfo;
+  app: ClaudeAccountInfo;
 }
 
 export interface ModelConfigResponse {

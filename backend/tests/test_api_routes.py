@@ -43,6 +43,7 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/settings/claude/login/code"),
     ("POST", "/api/settings/claude/login/cancel"),
     ("POST", "/api/settings/claude/logout"),
+    ("POST", "/api/settings/claude/forget"),
     ("GET", "/api/books"),  # WP3: library listing
 }
 

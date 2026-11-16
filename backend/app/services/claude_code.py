@@ -12,6 +12,14 @@ to collect, store or pass along its tokens. So this module:
 - never reads, copies or stores a credential. They stay inside Claude Code.
 
 On Windows the program is also looked for inside WSL, where it is often installed.
+
+Two accounts can be used, and the person chooses which:
+
+- ``system``: the sign-in Claude Code already has on this computer (the one the
+  terminal uses). The app can use it but never signs it out.
+- ``app``: a separate sign-in made from inside the app. Claude Code keeps it in a
+  folder of its own (``CLAUDE_CONFIG_DIR``), so signing in or out here leaves the
+  terminal's sign-in alone.
 """
 import json
 import logging
@@ -59,6 +67,25 @@ MAX_LOGIN_OUTPUT = 32_768
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+ACCOUNT_SYSTEM = "system"
+ACCOUNT_APP = "app"
+ACCOUNTS = (ACCOUNT_SYSTEM, ACCOUNT_APP)
+
+# Folder name (under the home directory) of the app's own Claude Code sign-in.
+APP_ACCOUNT_DIRNAME = ".echo-audiobook/claude"
+# Inside WSL the folder is created by the shell, where $HOME is the Linux home.
+_WSL_SYSTEM_SCRIPT = 'exec claude "$@"'
+_WSL_APP_SCRIPT = (
+    'export CLAUDE_CONFIG_DIR="$HOME/' + APP_ACCOUNT_DIRNAME + '"; '
+    'mkdir -p "$CLAUDE_CONFIG_DIR"; exec claude "$@"'
+)
+
+
+def check_account(account: Optional[str]) -> str:
+    if account not in ACCOUNTS:
+        raise ClaudeCodeError("Choose which Claude account to use first.")
+    return account
+
 
 class ClaudeCodeError(RuntimeError):
     """A problem a person can act on: not installed, not signed in, limit reached."""
@@ -89,7 +116,8 @@ def find_sign_in_link(output: str) -> Optional[str]:
 
 
 class _LoginFlow:
-    def __init__(self, process: subprocess.Popen):
+    def __init__(self, process: subprocess.Popen, account: str):
+        self.account = account
         self.id = uuid.uuid4().hex
         self.process = process
         self.output = ""
@@ -103,14 +131,23 @@ class _LoginFlow:
 
 
 class ClaudeCodeEngine:
-    def __init__(self, command: Optional[List[str]] = None, workdir: Optional[str] = None):
+    def __init__(
+        self,
+        command: Optional[List[str]] = None,
+        workdir: Optional[str] = None,
+        app_config_dir: Optional[str] = None,
+        account: Optional[str] = None,
+    ):
         self._fixed_command = list(command) if command else None
         self._command: Optional[List[str]] = None
         self._command_checked_at = 0.0
         self._via: Optional[str] = None
         self._resolve_lock = threading.Lock()
-        self._status: Optional[Dict[str, Any]] = None
-        self._status_at = 0.0
+        # The account the person chose ("system", "app" or None = not chosen yet).
+        self.account: Optional[str] = account if account in ACCOUNTS else None
+        self._app_config_dir = app_config_dir
+        self._statuses: Dict[str, Dict[str, Any]] = {}
+        self._status_times: Dict[str, float] = {}
         self._status_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_PARALLEL_CALLS)
         self._flow: Optional[_LoginFlow] = None
@@ -145,8 +182,7 @@ class ClaudeCodeEngine:
                     )
                     if probe.returncode == 0 and probe.stdout.strip():
                         self._via = "wsl"
-                        # "$@" hands every argument to claude untouched.
-                        return [wsl, "-e", "bash", "-lc", 'exec claude "$@"', "claude"]
+                        return [wsl]
                 except (OSError, subprocess.SubprocessError) as e:
                     logger.info(f"WSL probe for Claude Code failed: {e}")
         return None
@@ -169,17 +205,48 @@ class ClaudeCodeEngine:
         os.makedirs(path, exist_ok=True)
         return path
 
-    def _run(self, args: List[str], *, input_text: Optional[str] = None, timeout: float = 60.0) -> subprocess.CompletedProcess:
+    def app_config_dir(self) -> str:
+        """Folder holding the app's own Claude Code sign-in (not used inside WSL)."""
+        path = (
+            self._app_config_dir
+            or (os.environ.get("ECHO_CLAUDE_CONFIG_DIR") or "").strip()
+            or os.path.join(os.path.expanduser("~"), *APP_ACCOUNT_DIRNAME.split("/"))
+        )
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def _invocation(self, account: str):
+        """(command, environment) that starts Claude Code for ``account``."""
         cmd = self.command()
         if cmd is None:
             raise ClaudeCodeError("Claude Code is not installed on this computer.")
+        env = dict(os.environ)
+        # The terminal's own override must not decide which account the app uses.
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        if self._via == "wsl":
+            script = _WSL_APP_SCRIPT if account == ACCOUNT_APP else _WSL_SYSTEM_SCRIPT
+            # "$@" hands every argument to claude untouched.
+            return cmd + ["-e", "bash", "-lc", script, "claude"], env
+        if account == ACCOUNT_APP:
+            env["CLAUDE_CONFIG_DIR"] = self.app_config_dir()
+        return list(cmd), env
+
+    def _run(
+        self,
+        args: List[str],
+        *,
+        account: str,
+        input_text: Optional[str] = None,
+        timeout: float = 60.0,
+    ) -> subprocess.CompletedProcess:
+        cmd, env = self._invocation(account)
         try:
             return subprocess.run(
                 cmd + args,
                 input=input_text,
                 stdin=None if input_text is not None else subprocess.DEVNULL,
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=timeout, cwd=self._run_dir(), creationflags=_NO_WINDOW,
+                timeout=timeout, cwd=self._run_dir(), env=env, creationflags=_NO_WINDOW,
             )
         except subprocess.TimeoutExpired as e:
             raise ClaudeCodeError("Claude Code took too long to answer.") from e
@@ -192,39 +259,77 @@ class ClaudeCodeEngine:
     # ------------------------------------------------------------------
     # Sign-in status
     # ------------------------------------------------------------------
-    def status(self, force: bool = False) -> Dict[str, Any]:
-        """``{installed, signed_in, plan, account, via, install_url}``; cached for a few seconds."""
+    def account_status(self, account: str, force: bool = False) -> Dict[str, Any]:
+        """``{signed_in, plan, email}`` for one account; cached for a short while."""
+        check_account(account)
         with self._status_lock:
-            if not force and self._status is not None:
-                ttl = STATUS_TTL_SIGNED_IN if self._status.get("signed_in") else STATUS_TTL_SIGNED_OUT
-                if time.time() - self._status_at < ttl:
-                    return dict(self._status)
-            result: Dict[str, Any] = {
-                "installed": False, "signed_in": False, "plan": None, "account": None,
-                "via": None, "install_url": INSTALL_URL,
-            }
-            if self.command() is not None:
-                result["installed"] = True
-                result["via"] = self._via
-                try:
-                    proc = self._run(["auth", "status"], timeout=45)
-                    data = json.loads(proc.stdout or "{}")
-                    if isinstance(data, dict) and data.get("loggedIn"):
-                        result["signed_in"] = True
-                        result["plan"] = data.get("subscriptionType") or data.get("planTier") or None
-                        result["account"] = data.get("email") or None
-                except (ClaudeCodeError, ValueError) as e:
-                    logger.info(f"Could not read Claude Code sign-in status: {e}")
-            self._status = result
-            self._status_at = time.time()
-            return dict(result)
+            cached = self._statuses.get(account)
+            if not force and cached is not None:
+                ttl = STATUS_TTL_SIGNED_IN if cached.get("signed_in") else STATUS_TTL_SIGNED_OUT
+                if time.time() - self._status_times.get(account, 0.0) < ttl:
+                    return dict(cached)
+        result: Dict[str, Any] = {"signed_in": False, "plan": None, "email": None}
+        if self.command() is not None:
+            try:
+                proc = self._run(["auth", "status"], account=account, timeout=45)
+                data = json.loads(proc.stdout or "{}")
+                if isinstance(data, dict) and data.get("loggedIn"):
+                    result["signed_in"] = True
+                    result["plan"] = data.get("subscriptionType") or data.get("planTier") or None
+                    result["email"] = data.get("email") or None
+            except (ClaudeCodeError, ValueError) as e:
+                logger.info(f"Could not read Claude Code sign-in status ({account}): {e}")
+        with self._status_lock:
+            self._statuses[account] = result
+            self._status_times[account] = time.time()
+        return dict(result)
+
+    def status(self, force: bool = False) -> Dict[str, Any]:
+        """Status of the chosen account: ``{installed, selected, signed_in, plan, account, via, install_url}``."""
+        installed = self.command() is not None
+        result: Dict[str, Any] = {
+            "installed": installed, "selected": self.account, "signed_in": False, "plan": None,
+            "account": None, "via": self._via if installed else None, "install_url": INSTALL_URL,
+        }
+        if installed and self.account:
+            chosen = self.account_status(self.account, force=force)
+            result.update(signed_in=chosen["signed_in"], plan=chosen["plan"], account=chosen["email"])
+        return result
+
+    def overview(self, force: bool = False) -> Dict[str, Any]:
+        """``status()`` plus both accounts, for the screen where the person chooses one."""
+        result = self.status(force=force)
+        empty = {"signed_in": False, "plan": None, "email": None}
+        if not result["installed"]:
+            result[ACCOUNT_SYSTEM], result[ACCOUNT_APP] = dict(empty), dict(empty)
+            return result
+        found: Dict[str, Dict[str, Any]] = {}
+
+        def _load(account: str) -> None:
+            found[account] = self.account_status(account, force=force)
+
+        threads = [threading.Thread(target=_load, args=(acc,), daemon=True) for acc in ACCOUNTS]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        for acc in ACCOUNTS:
+            result[acc] = found.get(acc, dict(empty))
+        return result
+
+    def select_account(self, account: Optional[str]) -> None:
+        """Chooses the account AI tasks run on (``None`` = none chosen)."""
+        self.account = check_account(account) if account is not None else None
 
     def is_ready(self) -> bool:
         return bool(self.status().get("signed_in"))
 
-    def _forget_status(self) -> None:
+    def _forget_status(self, account: Optional[str] = None) -> None:
         with self._status_lock:
-            self._status = None
+            if account is None:
+                self._statuses.clear()
+            else:
+                self._statuses.pop(account, None)
 
     # ------------------------------------------------------------------
     # Completions
@@ -237,7 +342,8 @@ class ClaudeCodeEngine:
         json_mode: bool = False,
         timeout: float = COMPLETION_TIMEOUT,
     ) -> str:
-        """Sends one task to Claude Code and returns its text answer."""
+        """Sends one task to Claude Code (on the chosen account) and returns its text answer."""
+        account = check_account(self.account)
         args = [
             "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
             "--disable-slash-commands", "--no-session-persistence", "--system-prompt", SYSTEM_PROMPT,
@@ -254,7 +360,7 @@ class ClaudeCodeEngine:
         prompt = "\n\n".join(p for p in parts if p) + "\n"
 
         with self._slots:
-            proc = self._run(args, input_text=prompt, timeout=timeout)
+            proc = self._run(args, account=account, input_text=prompt, timeout=timeout)
 
         data: Any = None
         try:
@@ -270,7 +376,7 @@ class ClaudeCodeEngine:
         detail = (detail or proc.stderr or proc.stdout or "").strip()
         lowered = detail.lower()
         if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
-            self._forget_status()
+            self._forget_status(account)
             raise ClaudeCodeError("Claude is not signed in. Open AI settings and sign in.")
         if "limit" in lowered and ("usage" in lowered or "rate" in lowered or "reached" in lowered):
             raise ClaudeCodeError(f"Your Claude plan's usage limit was reached. {detail[:200]}")
@@ -295,11 +401,13 @@ class ClaudeCodeEngine:
         }
 
     def start_login(self) -> Dict[str, Any]:
-        """Starts ``claude auth login`` and returns its sign-in link."""
-        cmd = self.command()
-        if cmd is None:
-            raise ClaudeCodeError("Claude Code is not installed on this computer.")
-        if self.status(force=True).get("signed_in"):
+        """Starts ``claude auth login`` for the app's own account and returns its sign-in link.
+
+        Sign-ins made from the app always go to the app's own folder, so they can
+        never replace the account the terminal uses.
+        """
+        cmd, env = self._invocation(ACCOUNT_APP)
+        if self.account_status(ACCOUNT_APP, force=True).get("signed_in"):
             return {"phase": "succeeded", "flow_id": None, "authorization_url": None, "expires_at": None,
                     "message": "Already signed in."}
         with self._flow_lock:
@@ -312,11 +420,11 @@ class ClaudeCodeEngine:
                         cmd + ["auth", "login", "--claudeai"],
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                         text=True, encoding="utf-8", errors="replace", bufsize=1,
-                        cwd=self._run_dir(), creationflags=_NO_WINDOW,
+                        cwd=self._run_dir(), env=env, creationflags=_NO_WINDOW,
                     )
                 except OSError as e:
                     raise ClaudeCodeError(f"Claude Code could not be started: {e}") from e
-                flow = _LoginFlow(process)
+                flow = _LoginFlow(process, ACCOUNT_APP)
                 self._flow = flow
                 threading.Thread(target=self._watch_login, args=(flow,), daemon=True, name="ClaudeLogin").start()
 
@@ -344,7 +452,7 @@ class ClaudeCodeEngine:
             pass
         flow.process.wait()
         if flow.phase in ("starting", "waiting"):
-            if self.status(force=True).get("signed_in"):
+            if self.account_status(flow.account, force=True).get("signed_in"):
                 flow.phase, flow.message = "succeeded", "Signed in."
             else:
                 tail = _ANSI_RE.sub("", flow.output).strip().splitlines()[-1:] or [""]
@@ -390,8 +498,13 @@ class ClaudeCodeEngine:
         flow.link_ready.set()
 
     def logout(self) -> Dict[str, Any]:
-        """Signs Claude Code out on this computer (``claude auth logout``)."""
+        """Signs the app's own account out (``claude auth logout`` in the app's folder).
+
+        The computer's own sign-in is never signed out from here.
+        """
         self.cancel_login()
-        self._run(["auth", "logout"], timeout=60)
-        self._forget_status()
+        self._run(["auth", "logout"], account=ACCOUNT_APP, timeout=60)
+        self._forget_status(ACCOUNT_APP)
+        if self.account == ACCOUNT_APP:
+            self.account = None
         return self.status(force=True)

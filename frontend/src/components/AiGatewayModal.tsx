@@ -13,13 +13,24 @@ import {
   LogOut,
   ExternalLink,
   ShieldCheck,
+  Monitor,
+  UserPlus,
+  ArrowLeftRight,
+  ArrowLeft,
 } from 'lucide-react';
-import { ClaudeLoginState, ModelConfigResponse, ModelProviderInfo } from '@/lib/types';
+import {
+  ClaudeAccountChoice,
+  ClaudeAccountInfo,
+  ClaudeEngineStatus,
+  ClaudeLoginState,
+  ModelConfigResponse,
+} from '@/lib/types';
 import {
   activateClaude,
   cancelClaudeLogin,
   claudeLogout,
   getClaudeLoginState,
+  getClaudeStatus,
   getModelConfig,
   startClaudeLogin,
   submitClaudeLoginCode,
@@ -44,6 +55,9 @@ const MODEL_LABELS: Record<string, string> = {
   opus: 'Opus (most capable, uses your plan fastest)',
   default: "Claude Code's own default model",
 };
+const FALLBACK_MODELS = ['sonnet', 'haiku', 'opus', 'default'];
+
+type Busy = null | 'load' | 'start' | 'code' | 'cancel' | 'use-system' | 'use-app' | 'model' | 'logout' | 'test';
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -62,9 +76,13 @@ export function claudeSignInLink(value: string | null | undefined): string | nul
   }
 }
 
-function planLabel(provider: ModelProviderInfo): string {
-  const plan = (provider.plan || '').trim();
-  return plan ? `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan` : 'Signed in';
+function planLabel(plan: string | null | undefined): string {
+  const value = (plan || '').trim();
+  return value ? `${value.charAt(0).toUpperCase()}${value.slice(1)} plan` : 'Signed in';
+}
+
+function accountLine(info: ClaudeAccountInfo): string {
+  return [info.email, planLabel(info.plan)].filter(Boolean).join(' · ');
 }
 
 export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
@@ -73,38 +91,49 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   config,
   onConfigUpdated,
 }) => {
+  const [claude, setClaude] = useState<ClaudeEngineStatus | null>(null);
+  const [loadFailed, setLoadFailed] = useState<string | null>(null);
   const [login, setLogin] = useState<ClaudeLoginState | null>(null);
   const [code, setCode] = useState('');
-  const [busy, setBusy] = useState<null | 'start' | 'code' | 'cancel' | 'use' | 'model' | 'logout' | 'refresh' | 'test'>(null);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [choosing, setChoosing] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
-  const [modelChoice, setModelChoice] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ success: boolean; msg: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEscapeKey(isOpen, onClose);
 
-  const refreshConfig = useCallback(async () => {
-    onConfigUpdated(await getModelConfig());
-  }, [onConfigUpdated]);
+  /** Reloads the Claude accounts and the app-wide AI status shown outside this dialog. */
+  const refresh = useCallback(
+    async (fresh = false) => {
+      const [status, modelConfig] = await Promise.all([getClaudeStatus(fresh), getModelConfig()]);
+      setClaude(status);
+      setLoadFailed(null);
+      onConfigUpdated(modelConfig);
+    },
+    [onConfigUpdated]
+  );
 
-  // Pick up a sign-in that is already in progress, and fresh status, whenever the dialog opens.
+  // Load fresh status, and pick up a sign-in already in progress, whenever the dialog opens.
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
+    setChoosing(false);
+    setConfirmSignOut(false);
+    setTestResult(null);
+    setError(null);
+    refresh(true).catch((err) => {
+      if (!cancelled) setLoadFailed(errorText(err, 'Backend unreachable'));
+    });
     getClaudeLoginState()
       .then((state) => {
         if (!cancelled && state.phase === 'waiting') setLogin(state);
       })
       .catch(() => {});
-    getModelConfig()
-      .then((c) => {
-        if (!cancelled) onConfigUpdated(c);
-      })
-      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [isOpen, onConfigUpdated]);
+  }, [isOpen, refresh]);
 
   // While a sign-in is waiting, check every two seconds whether it finished in the browser.
   const waiting = login?.phase === 'waiting';
@@ -114,13 +143,12 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     const timer = window.setInterval(async () => {
       try {
         const state = await getClaudeLoginState();
-        if (cancelled) return;
-        if (state.phase !== 'waiting') {
-          setLogin(state);
-          if (state.phase === 'succeeded') {
-            setCode('');
-            await refreshConfig();
-          }
+        if (cancelled || state.phase === 'waiting') return;
+        setLogin(state);
+        if (state.phase === 'succeeded') {
+          setCode('');
+          setChoosing(false);
+          await refresh(true);
         }
       } catch {
         // The next tick tries again.
@@ -130,11 +158,11 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [isOpen, waiting, refreshConfig]);
+  }, [isOpen, waiting, refresh]);
 
   if (!isOpen) return null;
 
-  const run = async (kind: NonNullable<typeof busy>, action: () => Promise<void>, fallback: string) => {
+  const run = async (kind: NonNullable<Busy>, action: () => Promise<void>, fallback: string) => {
     setBusy(kind);
     setError(null);
     try {
@@ -146,7 +174,30 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     }
   };
 
-  const handleRefresh = () => run('refresh', refreshConfig, 'Backend unreachable');
+  const handleReload = () =>
+    run(
+      'load',
+      async () => {
+        try {
+          await refresh(true);
+        } catch (err) {
+          setLoadFailed(errorText(err, 'Backend unreachable'));
+        }
+      },
+      'Backend unreachable'
+    );
+
+  const handleUse = (account: ClaudeAccountChoice) =>
+    run(
+      account === 'system' ? 'use-system' : 'use-app',
+      async () => {
+        setTestResult(null);
+        await activateClaude(account);
+        setChoosing(false);
+        await refresh();
+      },
+      'Could not use that account'
+    );
 
   const handleStart = () =>
     run(
@@ -155,7 +206,10 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         setTestResult(null);
         const state = await startClaudeLogin();
         setLogin(state);
-        if (state.phase === 'succeeded') await refreshConfig();
+        if (state.phase === 'succeeded') {
+          setChoosing(false);
+          await refresh(true);
+        }
         const link = claudeSignInLink(state.authorization_url);
         if (state.phase === 'waiting' && link) window.open(link, '_blank', 'noopener,noreferrer');
       },
@@ -170,7 +224,8 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         setLogin(state);
         if (state.phase === 'succeeded') {
           setCode('');
-          await refreshConfig();
+          setChoosing(false);
+          await refresh(true);
         }
       },
       'Could not finish sign-in'
@@ -187,12 +242,10 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
       'Could not cancel sign-in'
     );
 
-  const handleUse = () => run('use', async () => onConfigUpdated(await activateClaude()), 'Could not switch to Claude');
-
   const handleModel = (model: string) =>
     run('model', async () => onConfigUpdated(await updateModelConfig(CLAUDE_ID, model)), 'Could not change the model');
 
-  const handleSignOut = () =>
+  const handleSignOutApp = () =>
     run(
       'logout',
       async () => {
@@ -200,7 +253,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         setConfirmSignOut(false);
         setLogin(null);
         setTestResult(null);
-        await refreshConfig();
+        await refresh(true);
       },
       'Could not sign out'
     );
@@ -219,43 +272,51 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
       'Connection test failed'
     );
 
-  const claude = config?.providers.find((p) => p.id === CLAUDE_ID);
-  const otherActive =
-    config && config.active_provider !== CLAUDE_ID && config.configured
-      ? config.providers.find((p) => p.id === config.active_provider)
-      : undefined;
+  const provider = config?.providers.find((p) => p.id === CLAUDE_ID);
+  const models = provider?.popular_models?.length ? provider.popular_models : FALLBACK_MODELS;
+  const claudeIsEngine = config?.active_provider === CLAUDE_ID;
+  const activeModel = claudeIsEngine ? config?.active_model : undefined;
+  const otherEngine =
+    config && !claudeIsEngine && config.configured ? config.providers.find((p) => p.id === config.active_provider) : undefined;
 
-  const signedIn = Boolean(claude?.configured);
-  const installed = Boolean(claude && claude.status !== 'not_installed');
-  const isActive = config?.active_provider === CLAUDE_ID;
-  const activeModel = isActive ? config?.active_model : undefined;
-  const chosenModel = modelChoice ?? activeModel ?? claude?.default_model ?? 'sonnet';
+  const connected = Boolean(claude?.selected && claude.signed_in);
   const signInLink = claudeSignInLink(login?.authorization_url);
 
   const primaryButton =
     'px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold rounded-xl transition shadow-md shadow-amber-500/20 disabled:opacity-50 flex items-center justify-center gap-2';
+  const smallPrimary = `${primaryButton} !py-2 !px-3 !text-xs shrink-0`;
   const quietButton =
     'px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium flex items-center gap-1.5 border border-slate-700 transition disabled:opacity-50';
   const card = 'p-4 rounded-2xl bg-[#121622]/60 border border-[#222837]';
+  const inUseBadge = (
+    <span className="text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/30 shrink-0">
+      In use
+    </span>
+  );
 
   let body: React.ReactNode;
 
-  if (!config || !claude) {
-    body = (
+  if (!claude) {
+    body = loadFailed ? (
       <div className={card}>
-        <p className="text-sm font-semibold text-slate-100">Backend unreachable</p>
-        <p className="text-xs text-slate-400 mt-1">
-          {config
-            ? 'This backend is an older version without Claude sign-in. Restart it after updating.'
-            : 'Could not load the AI settings. Make sure the Echo backend is running, then retry.'}
+        <p className="text-sm font-semibold text-slate-100">Could not load AI settings</p>
+        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+          Make sure the Echo backend is running. If you just updated Echo, stop the backend and start it again so it
+          picks up the update.
         </p>
-        <button type="button" onClick={handleRefresh} disabled={busy === 'refresh'} className={`${quietButton} mt-3`}>
-          {busy === 'refresh' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-          <span>{busy === 'refresh' ? 'Retrying...' : 'Retry'}</span>
+        <p className="text-[11px] text-slate-500 mt-2 break-words">Details: {loadFailed}</p>
+        <button type="button" onClick={handleReload} disabled={busy === 'load'} className={`${quietButton} mt-3`}>
+          {busy === 'load' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          <span>{busy === 'load' ? 'Retrying...' : 'Retry'}</span>
         </button>
       </div>
+    ) : (
+      <div className={`${card} flex items-center gap-2 text-xs text-slate-400`}>
+        <Loader2 className="w-4 h-4 animate-spin text-amber-400" aria-hidden="true" />
+        <span>Checking Claude on this computer...</span>
+      </div>
     );
-  } else if (!installed) {
+  } else if (!claude.installed) {
     body = (
       <div className={card}>
         <p className="text-sm font-semibold text-slate-100">Claude Code is not installed on this computer</p>
@@ -266,7 +327,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         <ol className="text-xs text-slate-300 mt-3 space-y-1.5 list-decimal list-inside">
           <li>
             <a
-              href={claude.auth_url}
+              href={claude.install_url}
               target="_blank"
               rel="noopener noreferrer"
               className="text-amber-400 hover:text-amber-300 font-medium hover:underline inline-flex items-center gap-1"
@@ -276,41 +337,92 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
           </li>
           <li>Click &quot;Check again&quot; below.</li>
         </ol>
-        <button type="button" onClick={handleRefresh} disabled={busy === 'refresh'} className={`${quietButton} mt-4`}>
-          {busy === 'refresh' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-          <span>{busy === 'refresh' ? 'Checking...' : 'Check again'}</span>
+        <button type="button" onClick={handleReload} disabled={busy === 'load'} className={`${quietButton} mt-4`}>
+          {busy === 'load' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          <span>{busy === 'load' ? 'Checking...' : 'Check again'}</span>
         </button>
       </div>
     );
-  } else if (signedIn) {
+  } else if (waiting) {
+    body = (
+      <div className={`${card} space-y-4`}>
+        <div className="flex items-center gap-2">
+          <Loader2 className="w-4 h-4 text-amber-400 animate-spin shrink-0" aria-hidden="true" />
+          <span className="text-sm font-bold text-slate-100">Waiting for you to sign in...</span>
+        </div>
+        <ol className="text-xs text-slate-300 space-y-3 list-decimal list-inside">
+          <li>
+            On the Claude page, choose the account you want and approve. If the page opens already signed in to the
+            wrong account, switch accounts there first.
+            {signInLink && (
+              <a href={signInLink} target="_blank" rel="noopener noreferrer" className={`${quietButton} mt-2 w-fit !text-amber-300`}>
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Open the Claude sign-in page</span>
+              </a>
+            )}
+          </li>
+          <li>
+            Copy the code the page shows and paste it here.
+            <div className="flex items-center gap-2 mt-2">
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && code.trim()) void handleSubmitCode();
+                }}
+                placeholder="Code from the Claude page"
+                aria-label="Sign-in code from the Claude page"
+                autoComplete="off"
+                spellCheck={false}
+                className="flex-1 min-w-0 bg-[#10141E] border border-[#262C3A] rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono"
+              />
+              <button type="button" onClick={handleSubmitCode} disabled={!code.trim() || busy === 'code'} className={smallPrimary}>
+                {busy === 'code' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{busy === 'code' ? 'Checking...' : 'Finish'}</span>
+              </button>
+            </div>
+          </li>
+        </ol>
+        <button type="button" onClick={handleCancel} disabled={busy === 'cancel'} className={quietButton}>
+          Cancel sign-in
+        </button>
+      </div>
+    );
+  } else if (connected && !choosing) {
+    const fromApp = claude.selected === 'app';
     body = (
       <div className="space-y-4">
         <div className={`${card} flex items-start justify-between gap-3`}>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span className="text-sm font-bold text-slate-100">Signed in to Claude</span>
+              <span className="text-sm font-bold text-slate-100">Connected to Claude</span>
             </div>
-            <p className="text-xs text-slate-400 mt-1 truncate">
-              {claude.connected_account ? `${claude.connected_account} · ` : ''}
-              {planLabel(claude)}
+            <p className="text-xs text-slate-300 mt-1 truncate">
+              {[claude.account, planLabel(claude.plan)].filter(Boolean).join(' · ')}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {fromApp ? 'Signed in for Echo only' : 'The account already signed in on this computer'}
             </p>
           </div>
-          {isActive ? (
-            <span className="text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/30 shrink-0">
-              In use
-            </span>
+          {claude.active ? (
+            inUseBadge
           ) : (
-            <button type="button" onClick={handleUse} disabled={busy === 'use'} className={`${primaryButton} !py-2 !text-xs shrink-0`}>
-              {busy === 'use' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <button
+              type="button"
+              onClick={() => claude.selected && handleUse(claude.selected)}
+              disabled={busy === 'use-system' || busy === 'use-app'}
+              className={smallPrimary}
+            >
               <span>Use Claude</span>
             </button>
           )}
         </div>
 
-        {otherActive && (
+        {otherEngine && (
           <p className="text-[11px] text-slate-400 px-1">
-            Echo is currently using {otherActive.name} (set in the .env file). Click &quot;Use Claude&quot; to switch.
+            Echo is currently using {otherEngine.name} (set in the .env file). Click &quot;Use Claude&quot; to switch.
           </p>
         )}
 
@@ -321,22 +433,19 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
           </label>
           <select
             id="ai-model-select"
-            value={chosenModel}
-            disabled={busy === 'model' || !isActive}
-            onChange={(e) => {
-              setModelChoice(e.target.value);
-              void handleModel(e.target.value);
-            }}
+            value={activeModel ?? provider?.default_model ?? 'sonnet'}
+            disabled={busy === 'model' || !claude.active}
+            onChange={(e) => void handleModel(e.target.value)}
             className="w-full bg-[#10141E] border border-[#262C3A] rounded-xl px-2.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer disabled:opacity-50"
           >
-            {claude.popular_models.map((m) => (
+            {models.map((m) => (
               <option key={m} value={m}>
                 {MODEL_LABELS[m] ?? m}
               </option>
             ))}
           </select>
           <p className="text-[11px] text-slate-400">
-            Every AI task counts toward your Claude plan&apos;s usage limits. Long books use more.
+            Every AI task counts toward this account&apos;s Claude plan limits. Long books use more.
           </p>
         </div>
 
@@ -345,28 +454,19 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
             {busy === 'test' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" /> : <Zap className="w-3.5 h-3.5 text-amber-400" />}
             <span>{busy === 'test' ? 'Testing...' : 'Test connection'}</span>
           </button>
-          {confirmSignOut ? (
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={handleSignOut} disabled={busy === 'logout'} className={`${quietButton} !border-rose-800/60 !text-rose-300`}>
-                {busy === 'logout' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
-                <span>Yes, sign out</span>
-              </button>
-              <button type="button" onClick={() => setConfirmSignOut(false)} className={quietButton}>
-                Keep signed in
-              </button>
-            </div>
-          ) : (
-            <button type="button" onClick={() => setConfirmSignOut(true)} className={quietButton}>
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign out or switch account</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setChoosing(true);
+              setTestResult(null);
+              setLogin(null);
+            }}
+            className={quietButton}
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            <span>Switch account</span>
+          </button>
         </div>
-        {confirmSignOut && (
-          <p className="text-[11px] text-amber-300/90 px-1">
-            This signs Claude Code out on this computer, including when you use it in a terminal.
-          </p>
-        )}
         {testResult && (
           <div
             role="status"
@@ -382,77 +482,117 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         )}
       </div>
     );
-  } else if (waiting) {
-    body = (
-      <div className={`${card} space-y-4`}>
-        <div className="flex items-center gap-2">
-          <Loader2 className="w-4 h-4 text-amber-400 animate-spin shrink-0" aria-hidden="true" />
-          <span className="text-sm font-bold text-slate-100">Waiting for you to sign in...</span>
-        </div>
-        <ol className="text-xs text-slate-300 space-y-3 list-decimal list-inside">
-          <li>
-            Sign in on the Claude page and choose your account.
-            {signInLink && (
-              <a
-                href={signInLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`${quietButton} mt-2 w-fit !text-amber-300`}
-              >
-                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Open the Claude sign-in page</span>
-              </a>
-            )}
-          </li>
-          <li>
-            If the page shows a code, paste it here. If it says you can close the page, this step is not needed.
-            <div className="flex items-center gap-2 mt-2">
-              <input
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && code.trim()) void handleSubmitCode();
-                }}
-                placeholder="Code from the Claude page"
-                aria-label="Sign-in code from the Claude page"
-                autoComplete="off"
-                spellCheck={false}
-                className="flex-1 min-w-0 bg-[#10141E] border border-[#262C3A] rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono"
-              />
-              <button
-                type="button"
-                onClick={handleSubmitCode}
-                disabled={!code.trim() || busy === 'code'}
-                className={`${primaryButton} !py-2 !text-xs shrink-0`}
-              >
-                {busy === 'code' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{busy === 'code' ? 'Checking...' : 'Finish'}</span>
-              </button>
-            </div>
-          </li>
-        </ol>
-        <button type="button" onClick={handleCancel} disabled={busy === 'cancel'} className={quietButton}>
-          Cancel sign-in
-        </button>
-      </div>
-    );
   } else {
+    // Choosing an account. Nothing is used until the person picks one here.
+    const { system, app } = claude;
+    const systemInUse = connected && claude.selected === 'system' && claude.active;
+    const appInUse = connected && claude.selected === 'app' && claude.active;
     body = (
-      <div className={`${card} text-center py-7`}>
-        <p className="text-sm font-bold text-slate-100">Use the Claude plan you already have</p>
-        <p className="text-xs text-slate-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
-          Sign in with your Claude account. Echo then uses it for chapter checks, narration scripts and character
-          voices. There is no API key to copy.
-        </p>
-        <button type="button" onClick={handleStart} disabled={busy === 'start'} className={`${primaryButton} mx-auto mt-5`}>
-          {busy === 'start' ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
-          <span>{busy === 'start' ? 'Opening sign-in...' : 'Sign in with Claude'}</span>
-        </button>
-        {login && login.phase !== 'idle' && login.phase !== 'succeeded' && login.message && (
-          <p role="status" className="text-xs text-rose-300 mt-4">
+      <div className="space-y-3">
+        <div className="px-1">
+          <p className="text-sm font-bold text-slate-100">Choose the Claude account to use</p>
+          <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+            Echo uses it for chapter checks, narration scripts and character voices. Nothing is used until you choose.
+          </p>
+        </div>
+
+        {system.signed_in && (
+          <div className={`${card} flex items-center justify-between gap-3`}>
+            <div className="min-w-0 flex items-start gap-3">
+              <Monitor className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-100">The account on this computer</p>
+                <p className="text-xs text-slate-300 mt-0.5 truncate">{accountLine(system)}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Already signed in to Claude Code here.</p>
+              </div>
+            </div>
+            {systemInUse ? (
+              inUseBadge
+            ) : (
+              <button type="button" onClick={() => handleUse('system')} disabled={busy !== null} className={smallPrimary}>
+                {busy === 'use-system' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Use this account</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {app.signed_in ? (
+          <div className={card}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex items-start gap-3">
+                <UserPlus className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-100">The account you signed in for Echo</p>
+                  <p className="text-xs text-slate-300 mt-0.5 truncate">{accountLine(app)}</p>
+                </div>
+              </div>
+              {appInUse ? (
+                inUseBadge
+              ) : (
+                <button type="button" onClick={() => handleUse('app')} disabled={busy !== null} className={smallPrimary}>
+                  {busy === 'use-app' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Use this account</span>
+                </button>
+              )}
+            </div>
+            <div className="mt-3 pt-3 border-t border-[#222837] flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-[11px] text-slate-500">To sign in as someone else, sign this account out first.</p>
+              {confirmSignOut ? (
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={handleSignOutApp} disabled={busy === 'logout'} className={`${quietButton} !border-rose-800/60 !text-rose-300`}>
+                    {busy === 'logout' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
+                    <span>Yes, sign out</span>
+                  </button>
+                  <button type="button" onClick={() => setConfirmSignOut(false)} className={quietButton}>
+                    Keep it
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmSignOut(true)} className={quietButton}>
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign out</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className={`${card} flex items-center justify-between gap-3`}>
+            <div className="min-w-0 flex items-start gap-3">
+              <UserPlus className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-100">
+                  {system.signed_in ? 'A different account' : 'Sign in with your Claude account'}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                  Opens the Claude sign-in page, where you pick the account. It is kept for Echo only
+                  {system.signed_in ? ' and does not change the account on this computer.' : '.'}
+                </p>
+              </div>
+            </div>
+            <button type="button" onClick={handleStart} disabled={busy !== null} className={system.signed_in ? `${quietButton} shrink-0` : smallPrimary}>
+              {busy === 'start' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
+              <span>{busy === 'start' ? 'Opening...' : 'Sign in'}</span>
+            </button>
+          </div>
+        )}
+
+        {login && ['failed', 'expired'].includes(login.phase) && login.message && (
+          <p role="status" className="text-xs text-rose-300 px-1">
             {login.message}
           </p>
+        )}
+        {confirmSignOut && (
+          <p className="text-[11px] text-slate-400 px-1">
+            This signs out only the account signed in for Echo. Claude Code in your terminal stays signed in.
+          </p>
+        )}
+
+        {choosing && connected && (
+          <button type="button" onClick={() => setChoosing(false)} className={quietButton}>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back</span>
+          </button>
         )}
       </div>
     );
@@ -479,7 +619,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
               <h3 id="ai-gateway-title" className="text-base font-bold text-slate-100">
                 AI Intelligence
               </h3>
-              <p className="text-xs text-slate-400">Sign in with your Claude account. No API key needed.</p>
+              <p className="text-xs text-slate-400">Use your Claude account. No API key needed.</p>
             </div>
           </div>
           <button

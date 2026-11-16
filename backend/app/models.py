@@ -130,15 +130,28 @@ class ModelConfigResponse(BaseModel):
     configured: bool
     providers: List[ModelProviderInfo]
 
-class ClaudeEngineStatus(BaseModel):
-    """Whether the Claude Code program is installed and signed in on this computer."""
-    installed: bool
-    signed_in: bool
+class ClaudeAccountInfo(BaseModel):
+    signed_in: bool = False
     plan: Optional[str] = None
-    account: Optional[str] = None
+    email: Optional[str] = None
+
+class ClaudeEngineStatus(BaseModel):
+    """Claude Code on this computer: is it installed, which account is chosen, who is signed in."""
+    installed: bool
+    # The account the person chose: "system" (already on this computer), "app" (signed in
+    # from inside the app) or None (not chosen yet).
+    selected: Optional[str] = None
+    signed_in: bool  # the chosen account is signed in
+    plan: Optional[str] = None
+    account: Optional[str] = None  # email of the chosen account
     via: Optional[str] = None
     install_url: str
-    active: bool = False
+    active: bool = False  # Claude is the AI engine in use
+    system: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
+    app: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
+
+class ClaudeUseRequest(BaseModel):
+    account: str = Field(..., pattern="^(system|app)$")
 
 class ClaudeLoginState(BaseModel):
     phase: str  # idle | starting | waiting | succeeded | failed | cancelled | expired
