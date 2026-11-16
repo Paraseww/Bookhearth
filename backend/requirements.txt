@@ -10,7 +10,7 @@ python-dotenv>=1.2.4,<2.0
 httpx>=0.28.1,<1.0
 # PDF layout extraction. Heavy: pulls in torch. On a CPU-only machine, install
 # the CPU build of torch first to avoid the large CUDA wheels:
-#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 docling>=2.148.0,<3.0
 # Plain-text fallback when docling-parse cannot load (for example when Windows
 # Application Control blocks its DLL).

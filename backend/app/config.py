@@ -18,9 +18,12 @@ AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
 IMAGES_DIR = os.path.join(STORAGE_DIR, "images")
 FRONTEND_OUT_DIR = os.path.join(PROJECT_ROOT, "frontend", "out")
 
-_DEFAULT_CORS_ORIGINS = (
-    "http://localhost:3000,http://127.0.0.1:3000,"
-    "http://localhost:8080,http://127.0.0.1:8080"
+# Port the backend listens on. The dev scripts read the same setting.
+PORT: int = int(os.environ.get("ECHO_PORT") or "8080")
+
+# The frontend dev server (:3000) and the backend's own port, on both loopback names.
+_DEFAULT_CORS_ORIGINS = ",".join(
+    f"http://{host}:{port}" for port in (3000, PORT) for host in ("localhost", "127.0.0.1")
 )
 
 

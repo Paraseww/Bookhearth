@@ -2,9 +2,9 @@
 Echo developer helper for Windows PowerShell.
 
   scripts\dev.ps1 setup [-CpuTorch]  create backend\.venv, install Python deps, npm ci
-  scripts\dev.ps1 backend            FastAPI with --reload on http://127.0.0.1:8080
-  scripts\dev.ps1 frontend           Next.js dev server on http://localhost:3000 (talks to :8080)
-  scripts\dev.ps1 build              export the frontend to frontend\out (served by the backend on :8080)
+  scripts\dev.ps1 backend            FastAPI with --reload on http://127.0.0.1:8080 (or ECHO_PORT)
+  scripts\dev.ps1 frontend           Next.js dev server on http://localhost:3000 (talks to the backend)
+  scripts\dev.ps1 build              export the frontend to frontend\out (served by the backend)
   scripts\dev.ps1 test [pytest args] run the backend test suite (never reads your real .env)
   scripts\dev.ps1 lint               ruff + eslint + tsc
 
@@ -29,6 +29,17 @@ function Show-Usage {
 
 function Assert-LastExit([string]$What) {
     if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
+}
+
+# Backend port: ECHO_PORT from the shell, else from .env, else 8080.
+function Get-EchoPort {
+    if ($env:ECHO_PORT) { return $env:ECHO_PORT }
+    $envFile = Join-Path $Root ".env"
+    if (Test-Path $envFile) {
+        $line = Get-Content $envFile | Where-Object { $_ -match '^ECHO_PORT=(\d+)\s*$' } | Select-Object -Last 1
+        if ($line -match '^ECHO_PORT=(\d+)') { return $Matches[1] }
+    }
+    return "8080"
 }
 
 function Get-Python {
@@ -60,7 +71,7 @@ switch ($Command) {
         & $VenvPython -m pip install --upgrade pip; Assert-LastExit "pip upgrade"
         if ($CpuTorch) {
             # docling depends on torch; the CPU build avoids several GB of CUDA wheels.
-            & $VenvPython -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+            & $VenvPython -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
             Assert-LastExit "torch install"
         }
         & $VenvPython -m pip install -r backend\requirements-dev.txt; Assert-LastExit "pip install"
@@ -68,11 +79,13 @@ switch ($Command) {
     }
     "backend" {
         $py = Get-Python
-        Write-Host "Echo backend: http://localhost:8080  (API docs: http://localhost:8080/docs)" -ForegroundColor Green
-        & $py -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8080
+        $port = Get-EchoPort
+        $env:ECHO_PORT = $port
+        Write-Host "Echo backend: http://localhost:$port  (API docs: http://localhost:$port/docs)" -ForegroundColor Green
+        & $py -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port $port
     }
     "frontend" {
-        if (-not $env:NEXT_PUBLIC_API_BASE_URL) { $env:NEXT_PUBLIC_API_BASE_URL = "http://localhost:8080" }
+        if (-not $env:NEXT_PUBLIC_API_BASE_URL) { $env:NEXT_PUBLIC_API_BASE_URL = "http://localhost:$(Get-EchoPort)" }
         Write-Host "Echo frontend (dev): http://localhost:3000  -> API $env:NEXT_PUBLIC_API_BASE_URL" -ForegroundColor Green
         Invoke-Npm @("run", "dev")
     }
@@ -80,7 +93,7 @@ switch ($Command) {
         # Same-origin build: leave NEXT_PUBLIC_API_BASE_URL unset so the export calls the serving host.
         Remove-Item Env:NEXT_PUBLIC_API_BASE_URL -ErrorAction SilentlyContinue
         Invoke-Npm @("run", "build")
-        Write-Host "Built frontend\out. Start the backend (scripts\dev.ps1 backend) and open http://localhost:8080"
+        Write-Host "Built frontend\out. Start the backend (scripts\dev.ps1 backend) and open http://localhost:$(Get-EchoPort)"
     }
     "test" {
         $py = Get-Python
