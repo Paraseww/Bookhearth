@@ -22,6 +22,9 @@ _REPO_ROOT = os.path.dirname(_BACKEND_DIR)
 _SESSION_TMP = tempfile.mkdtemp(prefix="echo-tests-")
 
 os.environ["ECHO_LOAD_DOTENV"] = "0"
+# Never start the real Claude Code program (or use a real subscription) from tests.
+os.environ["ECHO_DISABLE_CLAUDE_CODE"] = "1"
+os.environ.pop("ECHO_CLAUDE_CLI", None)
 os.environ["ECHO_ENV_FILE"] = os.path.join(_SESSION_TMP, "session.env")
 os.environ["ECHO_STORAGE_DIR"] = os.path.join(_SESSION_TMP, "storage")
 

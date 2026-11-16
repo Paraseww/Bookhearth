@@ -109,7 +109,7 @@ class ModelProviderInfo(BaseModel):
     name: str
     vendor: str
     category: str
-    status: str  # "needs_setup", "sign_in_required", "connected"
+    status: str  # "needs_setup", "sign_in_required", "connected", "not_installed"
     configured: bool
     is_active: bool
     default_base_url: str
@@ -119,7 +119,9 @@ class ModelProviderInfo(BaseModel):
     description: str
     account_summary: Optional[str] = None
     connected_account: Optional[str] = None
-    auth_method: Optional[str] = "api_key"
+    auth_method: Optional[str] = "api_key"  # "api_key" or "cli" (subscription sign-in)
+    installed: Optional[bool] = None  # "cli" providers: is the program on this computer
+    plan: Optional[str] = None  # "cli" providers: the subscription plan, when signed in
 
 class ModelConfigResponse(BaseModel):
     active_provider: str
@@ -127,6 +129,29 @@ class ModelConfigResponse(BaseModel):
     active_base_url: str
     configured: bool
     providers: List[ModelProviderInfo]
+
+class ClaudeEngineStatus(BaseModel):
+    """Whether the Claude Code program is installed and signed in on this computer."""
+    installed: bool
+    signed_in: bool
+    plan: Optional[str] = None
+    account: Optional[str] = None
+    via: Optional[str] = None
+    install_url: str
+    active: bool = False
+
+class ClaudeLoginState(BaseModel):
+    phase: str  # idle | starting | waiting | succeeded | failed | cancelled | expired
+    flow_id: Optional[str] = None
+    authorization_url: Optional[str] = None
+    expires_at: Optional[float] = None
+    message: str = ""
+
+class ClaudeLoginCodeRequest(BaseModel):
+    code: str = Field(..., min_length=8, max_length=1024)
+
+class ConfirmRequest(BaseModel):
+    confirm: bool
 
 class ConnectAccountRequest(BaseModel):
     provider: str

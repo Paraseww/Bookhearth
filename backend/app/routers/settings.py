@@ -6,8 +6,14 @@ Handlers are plain ``def`` so FastAPI runs them in its threadpool
 from fastapi import APIRouter, HTTPException
 
 from app.deps import llm_service
+from app.services.claude_code import ClaudeCodeError
+from app.services.llm_service import CLAUDE_CODE
 from app.models import (
     ApiKeyRequest,
+    ClaudeEngineStatus,
+    ClaudeLoginCodeRequest,
+    ClaudeLoginState,
+    ConfirmRequest,
     ConnectAccountRequest,
     DisconnectAccountRequest,
     ModelConfigResponse,
@@ -57,6 +63,81 @@ def verify_model_connection(req: VerifyConnectionRequest):
     except ValueError as e:
         raise _bad_request(e) from e
     return VerifyConnectionResponse(**res)
+
+
+# ------------------------------------------------------------------
+# Sign in with a Claude subscription (through the Claude Code program)
+# ------------------------------------------------------------------
+# Every write below takes a JSON body, so a page on another site cannot trigger it.
+
+def _claude_status(force: bool = False) -> ClaudeEngineStatus:
+    status = llm_service.claude_code.status(force=force)
+    return ClaudeEngineStatus(**status, active=llm_service.active_provider_id == CLAUDE_CODE)
+
+
+def _after_login(state: dict) -> ClaudeLoginState:
+    """A finished sign-in makes Claude the active AI engine."""
+    if state.get("phase") == "succeeded" and llm_service.active_provider_id != CLAUDE_CODE:
+        if llm_service.claude_code.status(force=True)["signed_in"]:
+            llm_service.use_claude_subscription()
+    return ClaudeLoginState(**state)
+
+
+def _claude_error(e: ClaudeCodeError) -> HTTPException:
+    return HTTPException(status_code=409, detail=str(e))
+
+
+@router.get("/api/settings/claude", response_model=ClaudeEngineStatus)
+def claude_engine_status(refresh: bool = False):
+    return _claude_status(force=refresh)
+
+
+@router.post("/api/settings/claude/use", response_model=ModelConfigResponse)
+def use_claude_engine(req: ConfirmRequest):
+    """Makes the signed-in Claude subscription the active AI engine."""
+    if not llm_service.claude_code.status(force=True)["signed_in"]:
+        raise HTTPException(status_code=409, detail="Claude is not signed in. Sign in first.")
+    return llm_service.use_claude_subscription()
+
+
+@router.post("/api/settings/claude/login", response_model=ClaudeLoginState)
+def claude_login_start(req: ConfirmRequest):
+    """Starts Claude Code's own sign-in and returns the link to Anthropic's sign-in page."""
+    try:
+        return _after_login(llm_service.claude_code.start_login())
+    except ClaudeCodeError as e:
+        raise _claude_error(e) from e
+
+
+@router.get("/api/settings/claude/login", response_model=ClaudeLoginState)
+def claude_login_state():
+    return _after_login(llm_service.claude_code.login_state())
+
+
+@router.post("/api/settings/claude/login/code", response_model=ClaudeLoginState)
+def claude_login_code(req: ClaudeLoginCodeRequest):
+    """Hands the code from Anthropic's page to the waiting Claude Code sign-in."""
+    try:
+        return _after_login(llm_service.claude_code.submit_login_code(req.code))
+    except ClaudeCodeError as e:
+        raise _claude_error(e) from e
+
+
+@router.post("/api/settings/claude/login/cancel", response_model=ClaudeLoginState)
+def claude_login_cancel(req: ConfirmRequest):
+    return ClaudeLoginState(**llm_service.claude_code.cancel_login())
+
+
+@router.post("/api/settings/claude/logout", response_model=ClaudeEngineStatus)
+def claude_logout(req: ConfirmRequest):
+    """Signs Claude Code out on this computer. This also signs out its terminal use."""
+    if not req.confirm:
+        raise HTTPException(status_code=400, detail="Confirmation required")
+    try:
+        llm_service.claude_code.logout()
+    except ClaudeCodeError as e:
+        raise _claude_error(e) from e
+    return _claude_status(force=True)
 
 
 # Legacy compatibility endpoints
