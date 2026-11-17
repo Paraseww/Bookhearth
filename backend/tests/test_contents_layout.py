@@ -29,8 +29,8 @@ def _row_top(row: int) -> float:
     return 140.0 + row * 24.0
 
 
-def _cell(row: int, col: int, text: str, left: float, right: float) -> TableCell:
-    top = _row_top(row)
+def _cell(row: int, col: int, text: str, left: float, right: float, top: float = None) -> TableCell:
+    top = _row_top(row) if top is None else top
     return TableCell(
         bbox=BoundingBox(l=left, t=top, r=right, b=top + ROW_H, coord_origin=CoordOrigin.TOPLEFT),
         row_span=1, col_span=1,
@@ -147,7 +147,7 @@ def test_part_without_a_number_becomes_a_group_heading():
     md = _export(_doc(cells, 3))
 
     assert parse_contents_markdown(md) == [
-        ContentsEntry("Part One", None),
+        ContentsEntry("Part One", None, group=True),
         ContentsEntry("Chapter 1: Beginnings", "3"),
         ContentsEntry("Chapter 2: Middles", "20"),
     ]
@@ -178,7 +178,7 @@ def test_a_number_that_belongs_to_the_title_is_not_taken_as_the_page():
 def test_falls_back_to_docling_when_pairing_is_unclear():
     """Mostly numberless rows: not confident, so the block is left as Docling made it."""
     cells = [_cell(i, 0, f"Some line {chr(65 + i)} of text", 57, 300) for i in range(5)]
-    cells.append(_cell(5, 1, "9", 525, 535))
+    cells += [_cell(5, 0, "Chapter 1: Only one with a page", 57, 300), _cell(5, 1, "9", 525, 535)]
     doc = _doc(cells, 6)
 
     assert rebuild_contents(doc) == {}
@@ -189,7 +189,12 @@ def test_falls_back_to_docling_when_pairing_is_unclear():
 # Markdown format, reading it back, narration
 # ---------------------------------------------------------------------------
 def test_markdown_round_trip_keeps_brackets_and_braces():
-    entries = [ContentsEntry("Part [One]", None), ContentsEntry("Chapter 1: (Begin) {x}", "5")]
+    entries = [
+        ContentsEntry("Part [One]", None, group=True),
+        ContentsEntry("Chapter 1: (Begin) {x}", "5"),
+        ContentsEntry("1.1 Sub {y}", "6", level=1),
+        ContentsEntry("No page here", None, level=2),
+    ]
 
     assert parse_contents_markdown(contents_markdown(entries)) == entries
 
@@ -307,3 +312,89 @@ def test_callers_pass_the_section_kind(tmp_path, monkeypatch):
     started[0]()
 
     assert sorted(seen) == [("b1_ch_1", "front"), ("b1_ch_2", "chapter")]
+
+
+# ---------------------------------------------------------------------------
+# More contents formats (positions decide, not wording)
+# ---------------------------------------------------------------------------
+def _pairs(md):
+    return [(e.title, e.page) for e in parse_contents_markdown(md)]
+
+
+def test_chapter_number_column_on_the_left_is_not_the_page():
+    """'2  Middles' has no page: the 2 on the left is the chapter number, not a page."""
+    cells = [
+        _cell(0, 0, "1", 57, 65), _cell(0, 1, "Beginnings", 80, 160), _cell(0, 2, "3", 525, 535),
+        _cell(1, 0, "2", 57, 65), _cell(1, 1, "Middles", 80, 140),
+        _cell(2, 0, "3", 57, 65), _cell(2, 1, "Ends", 80, 120), _cell(2, 2, "20", 525, 541),
+        _cell(3, 0, "4", 57, 65), _cell(3, 1, "Afterwards", 80, 170), _cell(3, 2, "31", 525, 541),
+    ]
+    md = _export(_doc(cells, 4))
+
+    assert _pairs(md) == [("1 Beginnings", "3"), ("2 Middles", None), ("3 Ends", "20"), ("4 Afterwards", "31")]
+
+
+def test_wrapped_title_whose_second_line_starts_with_a_capital_is_joined():
+    """The first line runs almost to the page column, so it wrapped: join it with the next line."""
+    cells = [
+        _cell(0, 0, "Chapter 1: The Long Road That Goes Through", 57, 470),
+        _cell(1, 0, "Home", 57, 100), _cell(1, 1, "12", 525, 541),
+        _cell(2, 0, "Chapter 2: Short", 57, 200), _cell(2, 1, "20", 525, 541),
+    ]
+    md = _export(_doc(cells, 3))
+
+    assert _pairs(md) == [("Chapter 1: The Long Road That Goes Through Home", "12"), ("Chapter 2: Short", "20")]
+
+
+def test_page_number_on_the_first_line_of_a_wrapped_title():
+    """The continuation sits closer to its line than entries sit to each other."""
+    cells = [
+        _cell(0, 0, "Chapter 1: A Long Title That Wraps", 57, 400, top=140), _cell(0, 1, "5", 525, 535, top=140),
+        _cell(1, 0, "Onto Another Line", 57, 200, top=154),
+        _cell(2, 0, "Chapter 2: Next", 57, 200, top=188), _cell(2, 1, "9", 525, 535, top=188),
+        _cell(3, 0, "Chapter 3: Last", 57, 200, top=212), _cell(3, 1, "14", 525, 541, top=212),
+    ]
+    md = _export(_doc(cells, 4))
+
+    assert _pairs(md) == [
+        ("Chapter 1: A Long Title That Wraps Onto Another Line", "5"),
+        ("Chapter 2: Next", "9"),
+        ("Chapter 3: Last", "14"),
+    ]
+
+
+def test_indented_sections_get_a_deeper_level():
+    cells = [
+        _cell(0, 0, "Part One", 57, 130),
+        _cell(1, 0, "Chapter 1: Getting Started", 57, 260), _cell(1, 1, "3", 525, 535),
+        _cell(2, 0, "1.1 Installing", 80, 200), _cell(2, 1, "4", 525, 535),
+        _cell(3, 0, "1.2 First Steps", 80, 200), _cell(3, 1, "9", 525, 535),
+        _cell(4, 0, "Chapter 2: Going Further", 57, 260), _cell(4, 1, "15", 525, 541),
+    ]
+    md = _export(_doc(cells, 5))
+
+    assert parse_contents_markdown(md) == [
+        ContentsEntry("Part One", None, group=True),
+        ContentsEntry("Chapter 1: Getting Started", "3"),
+        ContentsEntry("1.1 Installing", "4", level=1),
+        ContentsEntry("1.2 First Steps", "9", level=1),
+        ContentsEntry("Chapter 2: Going Further", "15"),
+    ]
+
+
+def test_contents_without_any_page_numbers_becomes_a_plain_list():
+    cells = [_cell(i, 0, t, 57, 260) for i, t in enumerate(["Prologue", "The Storm", "The Harbour", "Epilogue"])]
+    md = _export(_doc(cells, 4))
+
+    assert parse_contents_markdown(md) == [ContentsEntry(t, None) for t in
+                                           ["Prologue", "The Storm", "The Harbour", "Epilogue"]]
+    assert "|" not in md
+
+
+def test_narration_skips_all_contents_tags():
+    md = contents_markdown([ContentsEntry("Part One", None, group=True), ContentsEntry("Prologue", None),
+                            ContentsEntry("1.1 Sub", "4", level=1)])
+
+    spoken = TTSService.strip_markdown(md)
+
+    assert "{{" not in spoken and "Prologue" in spoken and "Part One" in spoken

@@ -63,7 +63,7 @@ _MD_HEADING_RE = re.compile(r'^[ \t]{0,3}#{1,6}[ \t]+', re.M)
 _MD_BOLD_STAR_RE = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*')
 _MD_BOLD_UNDERSCORE_RE = re.compile(r'(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)')
 # Tags in a rebuilt contents block (services/contents_layout.py): titles are read, page numbers are not.
-_MD_CONTENTS_TAG_RE = re.compile(r'[ \t]*\{\{(?:page:[^}\n]*|group)\}\}')
+_MD_CONTENTS_TAG_RE = re.compile(r'[ \t]*\{\{(?:page:[^}\n]*|group|entry)\}\}')
 
 
 class TTSService:
