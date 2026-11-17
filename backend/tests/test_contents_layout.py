@@ -220,3 +220,90 @@ def test_docling_extraction_outputs_the_rebuilt_contents(tmp_path, monkeypatch):
 
     assert ContentsEntry("Chapter 4: How to Motivate", "18") in parse_contents_markdown(md)
     assert "|" not in md
+
+
+# ---------------------------------------------------------------------------
+# Front sections with a contents page show only the contents
+# ---------------------------------------------------------------------------
+def _with_cover_text(doc):
+    doc.add_text(label=DocItemLabel.TEXT, text="Scanned by Some Scanner, proofed by someone.",
+                 prov=_prov(57, 40, 500, 52))
+    return doc
+
+
+def test_contents_only_keeps_just_the_contents():
+    from app.services.contents_layout import contents_only
+
+    md = _export(_with_cover_text(_book_like_doc()))
+
+    only = contents_only(md)
+
+    assert only.startswith("## Contents\n\n" + CONTENTS_START)
+    assert only.endswith(CONTENTS_END)
+    assert "Scanned by" not in only and "After the contents." not in only
+    assert len(parse_contents_markdown(only)) == 6
+
+
+def test_contents_only_without_a_contents_block_returns_none():
+    from app.services.contents_layout import contents_only
+
+    assert contents_only("# Cover\n\nJust a cover page.") is None
+
+
+def _fake_docling(svc, monkeypatch, doc):
+    conv = type("C", (), {"convert": lambda self, *a, **k: type("R", (), {"document": doc})()})()
+    monkeypatch.setattr(svc, "_get_converter", lambda: conv)
+
+
+def test_front_section_with_contents_shows_only_contents(tmp_path, monkeypatch):
+    from app.services.docling_service import DoclingService
+
+    svc = DoclingService(storage_dir=str(tmp_path))
+    _fake_docling(svc, monkeypatch, _with_cover_text(_book_like_doc()))
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+
+    res = svc.enhance_chapter(book_id="b1", chapter_id="b1_ch_1", pdf_path=str(pdf),
+                              start_page=1, end_page=1, title="Front Matter", kind="front")
+
+    text = res["enhanced_layout_text"]
+    assert text.startswith("# Front Matter\n\n## Contents\n\n" + CONTENTS_START)
+    assert "Scanned by" not in text
+    assert len(parse_contents_markdown(text)) == 6
+
+
+def test_normal_chapter_keeps_all_its_text(tmp_path, monkeypatch):
+    from app.services.docling_service import DoclingService
+
+    svc = DoclingService(storage_dir=str(tmp_path))
+    _fake_docling(svc, monkeypatch, _with_cover_text(_book_like_doc()))
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+
+    res = svc.enhance_chapter(book_id="b1", chapter_id="b1_ch_2", pdf_path=str(pdf),
+                              start_page=1, end_page=1, title="Chapter 1", kind="chapter")
+
+    assert "Scanned by" in res["enhanced_layout_text"]
+    assert "After the contents." in res["enhanced_layout_text"]
+
+
+def test_callers_pass_the_section_kind(tmp_path, monkeypatch):
+    """The background worker tells enhance_chapter which sections are front matter."""
+    from app.services.docling_service import DoclingService
+
+    svc = DoclingService(storage_dir=str(tmp_path))
+    monkeypatch.setattr("app.services.docling_service.time.sleep", lambda s: None)
+    seen = []
+    monkeypatch.setattr(svc, "enhance_chapter", lambda **kw: seen.append((kw["chapter_id"], kw.get("kind"))))
+    started = []
+    monkeypatch.setattr(
+        "app.services.docling_service.threading.Thread",
+        lambda target, **kw: started.append(target) or type("T", (), {"start": lambda self: None})(),
+    )
+    chapters = [{"id": "b1_ch_1", "start_page": 1, "end_page": 1, "kind": "front"},
+                {"id": "b1_ch_2", "start_page": 2, "end_page": 2}]
+
+    svc._start_prefetch("b1", chapters, "x.pdf")
+    started[0]()
+
+    assert sorted(seen) == [("b1_ch_1", "front"), ("b1_ch_2", "chapter")]

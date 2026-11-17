@@ -93,6 +93,21 @@ def parse_contents_markdown(md: str) -> List[ContentsEntry]:
     return entries
 
 
+_BLOCK = re.compile(re.escape(CONTENTS_START) + r".*?" + re.escape(CONTENTS_END), re.S)
+
+
+def contents_only(md: str) -> Optional[str]:
+    """Just the rebuilt contents block(s) under one "Contents" heading, or None if there are none.
+
+    Used for front-matter sections: the cover, scanner credits and repeated titles
+    around a contents page add nothing to read or listen to.
+    """
+    blocks = _BLOCK.findall(md)
+    if not blocks:
+        return None
+    return "## Contents\n\n" + "\n\n".join(blocks)
+
+
 # ---------------------------------------------------------------------------
 # Rebuilding
 # ---------------------------------------------------------------------------

@@ -146,6 +146,7 @@ def enhance_chapter_layout(book_id: str, chapter_id: str):
             title=chapter.title,
             start_marker=chapter.start_marker,
             end_marker=chapter.end_marker,
+            kind=chapter.kind or "chapter",
         )
         chapter.enhanced_layout_text = res["enhanced_layout_text"]
         chapter.extraction_status = "ready"

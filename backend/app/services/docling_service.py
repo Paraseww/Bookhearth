@@ -7,7 +7,7 @@ import time
 import types
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services.contents_layout import rebuild_contents
+from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
 logger = logging.getLogger(__name__)
@@ -335,11 +335,15 @@ class DoclingService:
         title: str = "",
         start_marker: Optional[str] = None,
         end_marker: Optional[str] = None,
+        kind: str = "chapter",
     ) -> Dict[str, Any]:
         """
         Extracts high-fidelity AI layout markdown on demand for a single chapter's page range.
         Caches the result to disk for instant subsequent retrieval. Falls back to the
         plain page text when Docling is unavailable or fails.
+
+        A front-matter section (``kind == "front"``) that contains a contents page
+        keeps only the contents.
         """
         # 1. Return cached Docling markdown if present
         cached = self._read(self._cache_path(book_id, chapter_id))
@@ -364,9 +368,10 @@ class DoclingService:
                         cached = self._read(self._cache_path(book_id, chapter_id))
                         if cached:
                             return self._result(chapter_id, cached, True, "Docling AI (Cached)")
-                        markdown_text = finish_chapter_text(
-                            self._docling_markdown(pdf_path, p_from, p_to), title, start_marker, end_marker
-                        )
+                        docling_md = self._docling_markdown(pdf_path, p_from, p_to)
+                        if kind == "front":
+                            docling_md = contents_only(docling_md) or docling_md
+                        markdown_text = finish_chapter_text(docling_md, title, start_marker, end_marker)
                     if markdown_text.strip():
                         self._write(self._cache_path(book_id, chapter_id), markdown_text)
                         return self._result(chapter_id, markdown_text, False, "Docling Layout Engine")
@@ -477,6 +482,7 @@ class DoclingService:
                             title=ch_title or "",
                             start_marker=self._chapter_field(ch, "start_marker"),
                             end_marker=self._chapter_field(ch, "end_marker"),
+                            kind=self._chapter_field(ch, "kind") or "chapter",
                         )
                         if self.get_chapter_status(book_id, ch_id) != "ready":
                             failed.add(ch_id)  # nothing extractable; do not loop on it
