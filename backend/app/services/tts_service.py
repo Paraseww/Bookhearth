@@ -62,6 +62,8 @@ _MD_LINK_RE = re.compile(r'\[([^\]\n]+)\]\((?:https?://|/|#|\.)[^)\s]*\)')
 _MD_HEADING_RE = re.compile(r'^[ \t]{0,3}#{1,6}[ \t]+', re.M)
 _MD_BOLD_STAR_RE = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*')
 _MD_BOLD_UNDERSCORE_RE = re.compile(r'(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)')
+# Tags in a rebuilt contents block (services/contents_layout.py): titles are read, page numbers are not.
+_MD_CONTENTS_TAG_RE = re.compile(r'[ \t]*\{\{(?:page:[^}\n]*|group)\}\}')
 
 
 class TTSService:
@@ -214,6 +216,7 @@ class TTSService:
     def strip_markdown(text: str) -> str:
         """Removes Docling markdown artefacts (comments, images, heading markers, emphasis, link targets)."""
         t = _MD_HTML_COMMENT_RE.sub('', text)
+        t = _MD_CONTENTS_TAG_RE.sub('', t)
         t = _MD_IMAGE_RE.sub('', t)
         t = _MD_LINK_RE.sub(r'\1', t)
         t = _MD_HEADING_RE.sub('', t)

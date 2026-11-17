@@ -7,6 +7,7 @@ import time
 import types
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.services.contents_layout import rebuild_contents
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
 logger = logging.getLogger(__name__)
@@ -144,6 +145,9 @@ def post_process_docling_markdown(md: str) -> str:
     for line in md.split("\n"):
         if _PAGE_NUMBER_LINE.match(line):
             continue  # a printed page number that ended up as its own paragraph
+        if _HTML_COMMENT_LINE.match(line):
+            lines.append(line.strip())  # markers such as <!-- image -->: hyphen repair would break them
+            continue
         body = line.lstrip(" ")
         lines.append(line[: len(line) - len(body)] + clean_text(body).rstrip())
     md = "\n".join(lines)
@@ -153,6 +157,7 @@ def post_process_docling_markdown(md: str) -> str:
 
 
 _PAGE_NUMBER_LINE = re.compile(r"^\s*\d{1,4}\s*$")
+_HTML_COMMENT_LINE = re.compile(r"^\s*<!--.*-->\s*$")
 
 
 def finish_chapter_text(text: str, title: str = "", start_marker: str = "", end_marker: str = "") -> str:
@@ -277,7 +282,16 @@ class DoclingService:
             # Native extension blocked or missing (e.g. "DLL load failed"): stop retrying.
             self._docling_unavailable = str(e) or e.__class__.__name__
             raise
-        return post_process_docling_markdown(conv_result.document.export_to_markdown())
+        doc = conv_result.document
+        try:
+            contents_blocks = rebuild_contents(doc)
+        except Exception as e:  # never lose the Docling text over the contents grid
+            logger.warning(f"Could not rebuild the contents layout, keeping Docling's: {e}")
+            contents_blocks = {}
+        md = doc.export_to_markdown()
+        for marker, block in contents_blocks.items():
+            md = md.replace(marker, block)
+        return post_process_docling_markdown(md)
 
     def _plain_text(self, pdf_path: str, p_from: int, p_to: int) -> str:
         pages = pdfium_page_texts(pdf_path, p_from, p_to)

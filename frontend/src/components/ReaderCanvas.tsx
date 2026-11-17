@@ -5,6 +5,8 @@ import { Chapter } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, FileText } from 'lucide-react';
 import { PageImages } from './PageImages';
+import { ContentsGrid } from './ContentsGrid';
+import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 
 /** Front sections longer than this stay as text, so the reader never loads too many page images. */
 const MAX_PAGE_IMAGE_PAGES = 20;
@@ -103,8 +105,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       ? chapter.enhanced_layout_text
       : chapter.text || chapter.preview_text || '';
 
+  // Rebuilt contents pages become one token paragraph each, so the clean-up below leaves them whole.
+  const { text: contentWithoutContents, blocks: contentsBlocks } = extractContentsBlocks(rawContent);
+
   // Split content into clean paragraphs and normalize duplicated / modifier quotes and spaces
-  let preprocessedContent = rawContent
+  let preprocessedContent = contentWithoutContents
     .replace(/[\u201c\u201d\u201e\u201f\u02ba\u2033\u2036\u00ab\u00bb]/g, '"')
     .replace(/"+/g, '"')
     .replace(/[\u2018\u2019\u201a\u201b\u02b9\u02bc\u02bd\u2032\u2035\u0060\u00b4]/g, "'")
@@ -338,6 +343,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     }
 
     const prev = fusedParagraphs[fusedParagraphs.length - 1];
+    if (contentsTokenIndex(prev) !== null || contentsTokenIndex(para) !== null) {
+      fusedParagraphs.push(para);
+      continue;
+    }
     const isPrevTable = isTable(prev);
     const isCurrTable = isTable(para);
 
@@ -467,6 +476,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   // Identify the first actual narrative body paragraph for the classic publishing drop-cap
   const firstProseIndex = fusedParagraphs.findIndex(
     (p) =>
+      contentsTokenIndex(p) === null &&
       !isTable(p) &&
       !isSubheading(p) &&
       !(p.startsWith('[') && p.endsWith(']')) &&
@@ -614,6 +624,13 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           </div>
         ) : (
           fusedParagraphs.map((para, idx) => {
+          const contentsIndex = contentsTokenIndex(para);
+          if (contentsIndex !== null) {
+            const entries = contentsBlocks[contentsIndex];
+            return entries && entries.length > 0 ? (
+              <ContentsGrid key={idx} entries={entries} isDark={isDark} isSepia={isSepia} />
+            ) : null;
+          }
           if (isTable(para)) {
             const cleanTablePara = para.replace(/\|\s*\|\s*/g, '|\n| ');
             const lines = cleanTablePara
