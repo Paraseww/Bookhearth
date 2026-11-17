@@ -13,6 +13,7 @@ from app import config
 from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import docling_service, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import BookMetadata, BookStatusResponse, EnhancedLayoutResponse, UploadResponse
+from app.services.text_layer import pages_needing_ocr
 
 logger = logging.getLogger("echo.api")
 
@@ -40,9 +41,13 @@ def _ingest(saved_path: str, display_name: str, book_id: str):
     """Blocking part of upload: parse, register and start background prefetch."""
     book_meta, chapters = pdf_service.extract_book(saved_path, display_name, book_id=book_id)
 
-    # Populate initial chapter extraction statuses
+    # Populate initial chapter extraction statuses, and mark chapters with scanned pages
+    scanned = set(pages_needing_ocr(saved_path))
+    if scanned:
+        logger.info(f"{display_name}: {len(scanned)} scanned page(s) will be read with OCR.")
     for ch in chapters:
         ch.extraction_status = docling_service.get_chapter_status(book_meta.book_id, ch.id)
+        ch.needs_ocr = any(p in scanned for p in range(ch.start_page, ch.end_page + 1))
 
     store.put(book_meta.book_id, {
         "metadata": book_meta,

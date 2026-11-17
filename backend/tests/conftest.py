@@ -135,7 +135,7 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(DoclingService, "prefetch_remaining_chapters", lambda self, *a, **k: None)
 
-    def _no_converter(self):
+    def _no_converter(self, ocr=False):
         raise RuntimeError("docling conversion disabled in tests")
 
     monkeypatch.setattr(DoclingService, "_get_converter", _no_converter)

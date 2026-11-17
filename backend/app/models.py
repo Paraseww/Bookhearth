@@ -21,6 +21,8 @@ class Chapter(BaseModel):
     # Heading lines used to cut the extracted text exactly at the chapter's edges.
     start_marker: Optional[str] = None
     end_marker: Optional[str] = None
+    # Some pages are scanned (no text inside), so extraction uses OCR and takes longer.
+    needs_ocr: bool = False
 
 class BookMetadata(BaseModel):
     book_id: str

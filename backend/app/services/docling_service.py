@@ -8,6 +8,7 @@ import types
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.contents_layout import contents_only, rebuild_contents
+from app.services.text_layer import pages_needing_ocr
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
 logger = logging.getLogger(__name__)
@@ -184,6 +185,7 @@ class DoclingService:
         self.cache_dir = os.path.join(storage_dir, "docling_cache")
         os.makedirs(self.cache_dir, exist_ok=True)
         self._converter = None
+        self._ocr_converter = None  # created only when a scanned page is met
         self._lock = threading.RLock()  # serialises Docling conversions
         self._state_lock = threading.Lock()  # guards the bookkeeping sets below
         self._active_extractions: set = set()
@@ -249,33 +251,38 @@ class DoclingService:
     # ------------------------------------------------------------------
     # Conversion
     # ------------------------------------------------------------------
-    def _get_converter(self):
-        """Thread-safe lazy initialization of the optimized fast Docling DocumentConverter."""
-        if self._converter is None:
+    def _get_converter(self, ocr: bool = False):
+        """Thread-safe lazy Docling converter.
+
+        The default skips OCR, which is 5-10x faster and right for computer-made
+        PDFs. ``ocr=True`` returns a second converter that also reads text from
+        pictures; it is used only for page ranges that contain scanned pages.
+        """
+        attr = "_ocr_converter" if ocr else "_converter"
+        if getattr(self, attr, None) is None:
             with self._lock:
-                if self._converter is None:
-                    logger.info("Initializing high-speed Docling DocumentConverter engine (do_ocr=False)...")
+                if getattr(self, attr, None) is None:
+                    logger.info(f"Initializing Docling DocumentConverter (do_ocr={ocr})...")
                     from docling.datamodel.base_models import InputFormat
                     from docling.datamodel.pipeline_options import PdfPipelineOptions
                     from docling.document_converter import DocumentConverter, PdfFormatOption
 
-                    # High-speed pipeline: Disable OCR for digital text PDFs (5x-10x faster)
-                    # while keeping full TableFormer AI table reconstruction
-                    pipeline_options = PdfPipelineOptions(
-                        do_ocr=False,
-                        do_table_structure=True
-                    )
+                    # TableFormer table reconstruction stays on either way.
+                    pipeline_options = PdfPipelineOptions(do_ocr=ocr, do_table_structure=True)
                     format_options = {
                         InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
                     }
-                    self._converter = DocumentConverter(format_options=format_options)
-                    logger.info("Docling DocumentConverter engine ready for instant inference.")
-        return self._converter
+                    setattr(self, attr, DocumentConverter(format_options=format_options))
+                    logger.info(f"Docling DocumentConverter ready (do_ocr={ocr}).")
+        return getattr(self, attr)
 
     def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int) -> str:
         """Runs the Docling layout conversion. Caller holds ``self._lock``."""
         try:
-            converter = self._get_converter()
+            scanned = pages_needing_ocr(pdf_path, p_from, p_to)
+            converter = self._get_converter(ocr=bool(scanned))
+            if scanned:
+                logger.info(f"Pages {scanned} of {pdf_path} are scanned: reading them with OCR.")
             logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
             conv_result = converter.convert(pdf_path, page_range=(p_from, p_to))
         except (ImportError, OSError) as e:

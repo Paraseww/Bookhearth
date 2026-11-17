@@ -565,7 +565,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                 Preparing your chapter...
               </h3>
               <p className="text-xs opacity-75 mt-1.5 max-w-md">
-                Just a moment while we get Pages {chapter.start_page}–{chapter.end_page} ready for comfortable reading and listening.
+                {chapter.needs_ocr
+                  ? `These pages are scanned images, so Echo is reading the text from the pictures. This takes a little longer.`
+                  : `Just a moment while we get Pages ${chapter.start_page}–${chapter.end_page} ready for comfortable reading and listening.`}
               </p>
             </div>
 

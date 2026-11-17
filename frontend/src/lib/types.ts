@@ -39,6 +39,8 @@ export interface Chapter {
   images?: string[] | null;
   extraction_status: ExtractionStatus;
   kind?: ChapterKind | null;
+  /** Some pages are scanned (no text inside): extraction reads them with OCR and takes longer. */
+  needs_ocr?: boolean;
 }
 
 export interface UploadResponse {

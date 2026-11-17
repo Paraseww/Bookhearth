@@ -219,7 +219,7 @@ def test_docling_extraction_outputs_the_rebuilt_contents(tmp_path, monkeypatch):
     svc = DoclingService(storage_dir=str(tmp_path))
     doc = _book_like_doc()
     fake_converter = type("C", (), {"convert": lambda self, *a, **k: type("R", (), {"document": doc})()})()
-    monkeypatch.setattr(svc, "_get_converter", lambda: fake_converter)
+    monkeypatch.setattr(svc, "_get_converter", lambda ocr=False: fake_converter)
 
     md = svc._docling_markdown("book.pdf", 1, 1)
 
@@ -257,7 +257,7 @@ def test_contents_only_without_a_contents_block_returns_none():
 
 def _fake_docling(svc, monkeypatch, doc):
     conv = type("C", (), {"convert": lambda self, *a, **k: type("R", (), {"document": doc})()})()
-    monkeypatch.setattr(svc, "_get_converter", lambda: conv)
+    monkeypatch.setattr(svc, "_get_converter", lambda ocr=False: conv)
 
 
 def test_front_section_with_contents_shows_only_contents(tmp_path, monkeypatch):

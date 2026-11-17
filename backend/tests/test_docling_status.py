@@ -130,7 +130,7 @@ def test_enhance_falls_back_to_plain_text(docling_service, sample_pdf):
 def test_blocked_docling_dll_is_not_retried(docling_service, sample_pdf, monkeypatch):
     calls = []
 
-    def _blocked(self):
+    def _blocked(self, ocr=False):
         calls.append(1)
         raise ImportError("DLL load failed while importing pdf_parsers: An Application Control policy has blocked this file.")
 
@@ -156,7 +156,7 @@ def test_docling_result_is_preferred_and_cached(docling_service, sample_pdf, mon
             return type("R", (), {"document": _Doc()})()
 
     conv = _Conv()
-    monkeypatch.setattr(DoclingService, "_get_converter", lambda self: conv)
+    monkeypatch.setattr(DoclingService, "_get_converter", lambda self, ocr=False: conv)
     res = docling_service.enhance_chapter(TEST_BOOK, TEST_CH, sample_pdf, 1, 1)
     assert res["engine"] == "Docling Layout Engine"
     assert res["enhanced_layout_text"] == "# Heading\n\nBody"
