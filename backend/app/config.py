@@ -16,6 +16,7 @@ STORAGE_DIR = os.environ.get("ECHO_STORAGE_DIR") or os.path.join(BASE_DIR, "stor
 UPLOAD_DIR = os.path.join(STORAGE_DIR, "uploads")
 AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
 IMAGES_DIR = os.path.join(STORAGE_DIR, "images")
+PAGE_IMAGES_DIR = os.path.join(STORAGE_DIR, "page_images")
 FRONTEND_OUT_DIR = os.path.join(PROJECT_ROOT, "frontend", "out")
 
 # Port the backend listens on. The dev scripts read the same setting.
@@ -40,5 +41,5 @@ TTS_CONCURRENCY: int = int(os.environ.get("ECHO_TTS_CONCURRENCY", "4"))
 
 def ensure_dirs() -> None:
     """Create the storage directories the app writes into."""
-    for path in (UPLOAD_DIR, AUDIO_DIR, IMAGES_DIR):
+    for path in (UPLOAD_DIR, AUDIO_DIR, IMAGES_DIR, PAGE_IMAGES_DIR):
         os.makedirs(path, exist_ok=True)

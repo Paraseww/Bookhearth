@@ -37,6 +37,8 @@ PRE_SPLIT_ROUTES = {
 PLANNED_ADDITIONS = {
     # Remove a book from the library
     ("DELETE", "/api/books/{book_id}"),
+    # Front pages shown as real PDF page images
+    ("GET", "/api/books/{book_id}/pages/{page}.png"),
     # Sign in with a Claude subscription through the Claude Code program
     ("GET", "/api/settings/claude"),
     ("POST", "/api/settings/claude/use"),
