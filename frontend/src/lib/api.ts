@@ -113,6 +113,20 @@ export async function listBooks(): Promise<BookMetadata[]> {
   return Array.isArray(data) ? data.map(normalizeBook) : [];
 }
 
+/** Removes a book and its files from the library (the backend answers 204 No Content). */
+export async function deleteBook(bookId: string): Promise<void> {
+  const res = await fetch(apiUrl(bookPath(bookId)), { method: 'DELETE' });
+  if (!res.ok && res.status !== 404) {
+    let detail: string | null = null;
+    try {
+      detail = extractDetail(await res.json());
+    } catch {
+      // Non-JSON error body
+    }
+    throw new Error(detail || res.statusText || `Request failed (${res.status})`);
+  }
+}
+
 export async function getBook(bookId: string): Promise<BookDetailResponse> {
   const data = await request<{ book: RawBook; chapters?: Chapter[] }>(bookPath(bookId));
   return { book: normalizeBook(data.book), chapters: data.chapters || [] };

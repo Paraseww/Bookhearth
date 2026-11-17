@@ -191,3 +191,35 @@ class BookStore:
             "structure_version": STRUCTURE_VERSION,
             "_needs_save": True,
         }
+
+    # ------------------------------------------------------------------
+    # Removal
+    # ------------------------------------------------------------------
+    def delete(self, book_id: str) -> bool:
+        """Removes a book from the library and deletes its PDF and cached chapter texts.
+
+        Returns ``False`` when the id is unknown. Audio files are removed by the caller.
+        """
+        with self._lock:
+            rec = self._records.pop(book_id, None)
+            entry = self.books.pop(book_id, None)
+        if rec is None and entry is None:
+            return False
+        self.save()
+
+        upload_root = os.path.realpath(self.upload_dir) + os.sep
+        candidates = {os.path.basename((rec or {}).get("file_name") or "")}
+        if entry is not None:
+            candidates.add(os.path.basename(entry.get("file_path") or ""))
+        for name in filter(None, candidates):
+            path = os.path.realpath(os.path.join(self.upload_dir, name))
+            if path.startswith(upload_root) and os.path.isfile(path):
+                try:
+                    os.remove(path)
+                except OSError as e:
+                    logger.warning(f"Could not delete {path}: {e}")
+
+        if self.docling_service is not None:
+            self.docling_service.forget_book(book_id)
+        logger.info(f"Deleted book {book_id} from the library.")
+        return True

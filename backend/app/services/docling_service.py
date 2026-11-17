@@ -185,6 +185,8 @@ class DoclingService:
         self._prefetching: set = set()
         # book id -> chapter id the reader has open; background work continues from there
         self._focus: Dict[str, str] = {}
+        # Books removed from the library; a running background worker stops for them
+        self._forgotten: set = set()
         # Set once the Docling engine itself fails to load; later calls skip straight
         # to the plain-text fallback instead of retrying a blocked native import.
         self._docling_unavailable: Optional[str] = None
@@ -297,6 +299,17 @@ class DoclingService:
                 except OSError:
                     pass
         return removed
+
+    def forget_book(self, book_id: str) -> None:
+        """Stops background extraction for a deleted book and deletes its cached texts."""
+        with self._state_lock:
+            self._forgotten.add(book_id)
+            self._focus.pop(book_id, None)
+        self.purge_book(book_id)
+
+    def _is_forgotten(self, book_id: str) -> bool:
+        with self._state_lock:
+            return book_id in self._forgotten
 
     def enhance_chapter(
         self,
@@ -420,6 +433,7 @@ class DoclingService:
 
     def _start_prefetch(self, book_id: str, chapters: list, pdf_path: str) -> None:
         with self._state_lock:
+            self._forgotten.discard(book_id)  # the book was uploaded again
             if book_id in self._prefetching:
                 return
             self._prefetching.add(book_id)
@@ -430,7 +444,7 @@ class DoclingService:
                 # 3-second grace period: gives the reader's own click the CPU first
                 time.sleep(3)
                 logger.info(f"[Docling Prefetch] Background worker started for book {book_id} ({len(chapters)} chapters)")
-                while True:
+                while not self._is_forgotten(book_id):
                     ch = self._next_to_prefetch(book_id, chapters, failed)
                     if ch is None:
                         break
@@ -462,6 +476,9 @@ class DoclingService:
             finally:
                 with self._state_lock:
                     self._prefetching.discard(book_id)
+                if self._is_forgotten(book_id):
+                    # The book was deleted mid-extraction: drop what was written since.
+                    self.purge_book(book_id)
 
         t = threading.Thread(target=_worker, daemon=True, name=f"DoclingPrefetch_{book_id}")
         t.start()
