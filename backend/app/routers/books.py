@@ -6,16 +6,13 @@ import re
 import uuid
 from typing import Annotated, List, Optional
 
-import pypdfium2
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from app import config
-from app.config import AUDIO_DIR, PAGE_IMAGES_DIR, UPLOAD_DIR
+from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import docling_service, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import BookMetadata, BookStatusResponse, EnhancedLayoutResponse, UploadResponse
-from app.services.page_images import ALLOWED_WIDTHS, DEFAULT_WIDTH, render_page_png
 
 logger = logging.getLogger("echo.api")
 
@@ -226,36 +223,4 @@ def delete_book(book_id: str):
     for name in names:
         if name.startswith(prefix) and name.endswith(".mp3"):
             _remove_quietly(os.path.join(AUDIO_DIR, name))
-    _remove_page_images(book_id)
     return Response(status_code=204)
-
-
-def _remove_page_images(book_id: str) -> None:
-    prefix = f"{book_id}_"
-    try:
-        names = os.listdir(PAGE_IMAGES_DIR)
-    except OSError:
-        return
-    for name in names:
-        if name.startswith(prefix) and name.endswith(".png"):
-            _remove_quietly(os.path.join(PAGE_IMAGES_DIR, name))
-
-
-_PAGE_CACHE_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
-
-
-@router.get("/api/books/{book_id}/pages/{page}.png")
-def get_page_image(book_id: str, page: int, width: int = DEFAULT_WIDTH):
-    """One page of the book's PDF as a PNG, used to show front pages exactly as printed."""
-    if width not in ALLOWED_WIDTHS:
-        raise HTTPException(status_code=400, detail=f"width must be one of {sorted(ALLOWED_WIDTHS)}")
-    entry = resolve_book(book_id)
-    book_key = entry["metadata"].book_id
-    try:
-        path = render_page_png(entry["file_path"], page, width, PAGE_IMAGES_DIR, book_key)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Page not found") from None
-    except (pypdfium2.PdfiumError, OSError) as e:
-        logger.warning(f"Could not render page {page} of {book_key}: {e}")
-        raise HTTPException(status_code=404, detail="Could not render this page") from e
-    return FileResponse(path, media_type="image/png", headers=_PAGE_CACHE_HEADERS)

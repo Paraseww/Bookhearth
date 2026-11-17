@@ -15,4 +15,3 @@ docling>=2.148.0,<3.0
 # Plain-text fallback when docling-parse cannot load (for example when Windows
 # Application Control blocks its DLL).
 pypdfium2>=5.15.1,<6.0
-Pillow>=11.0  # page images (PIL is also pulled in by docling)

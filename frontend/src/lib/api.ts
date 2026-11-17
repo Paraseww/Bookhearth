@@ -94,11 +94,6 @@ function bookPath(bookId: string, chapterId?: string): string {
   return chapterId ? `${base}/chapters/${encodeURIComponent(chapterId)}` : base;
 }
 
-/** URL of one PDF page rendered as a PNG (1-based page; width 800, 1200 or 1600). */
-export function pageImageUrl(bookId: string, page: number, width = 1200): string {
-  return apiUrl(`${bookPath(bookId)}/pages/${page}.png?width=${width}`);
-}
-
 export async function uploadPdf(file: File): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append('file', file);

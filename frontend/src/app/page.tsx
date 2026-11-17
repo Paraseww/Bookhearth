@@ -522,7 +522,6 @@ export default function Home() {
 
           {/* Central Editorial Reading Column */}
           <ReaderCanvas
-            bookId={bookId}
             chapter={activeChapter}
             settings={displaySettings}
             useCleanScript={useCleanScript}

@@ -3,16 +3,11 @@
 import React from 'react';
 import { Chapter } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
-import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, FileText } from 'lucide-react';
-import { PageImages } from './PageImages';
+import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { ContentsGrid } from './ContentsGrid';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 
-/** Front sections longer than this stay as text, so the reader never loads too many page images. */
-const MAX_PAGE_IMAGE_PAGES = 20;
-
 interface ReaderCanvasProps {
-  bookId: string;
   chapter: Chapter | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
@@ -21,16 +16,12 @@ interface ReaderCanvasProps {
 }
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
-  bookId,
   chapter,
   settings,
   useCleanScript,
   onToggleScriptMode,
   isEnhancingLayout = false,
 }) => {
-  // Id of the front section the reader switched to text. Opening another chapter resets it.
-  const [textModeFor, setTextModeFor] = React.useState<string | null>(null);
-
   if (!chapter) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-50">
@@ -428,14 +419,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const isDark = settings.theme === 'dark';
   const isSepia = settings.theme === 'sepia';
 
-  const pageCount = chapter.end_page - chapter.start_page + 1;
-  const canShowPages =
-    !!bookId && chapter.kind === 'front' && pageCount >= 1 && pageCount <= MAX_PAGE_IMAGE_PAGES;
-  const showPages = canShowPages && textModeFor !== chapter.id;
-  const pageNumbers = canShowPages
-    ? Array.from({ length: pageCount }, (_, i) => chapter.start_page + i)
-    : [];
-
   const accentColor = isDark
     ? 'text-amber-400'
     : isSepia
@@ -542,22 +525,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </>
           )}
 
-          {/* Front pages: original PDF pages or extracted text */}
-          {canShowPages && (
-            <>
-              <span className="opacity-30 select-none">|</span>
-              <button
-                onClick={() => setTextModeFor(showPages ? chapter.id : null)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium opacity-70 hover:opacity-100 hover:text-amber-500 transition"
-              >
-                {showPages ? <FileText className="w-3 h-3" /> : <ImageIcon className="w-3 h-3" />}
-                <span>{showPages ? 'Show as text' : 'Show original pages'}</span>
-              </button>
-            </>
-          )}
-
           {/* Automatic Docling AI Layout Status */}
-          {isEnhancingLayout && !showPages && (
+          {isEnhancingLayout && (
             <>
               <span className="opacity-30 select-none">|</span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 animate-pulse">
@@ -577,9 +546,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           lineHeight: settings.lineHeight,
         }}
       >
-        {showPages ? (
-          <PageImages bookId={bookId} pages={pageNumbers} title={mainTitle} isDark={isDark} />
-        ) : (isEnhancingLayout || chapter.extraction_status === 'extracting') && !chapter.enhanced_layout_text ? (
+        {(isEnhancingLayout || chapter.extraction_status === 'extracting') && !chapter.enhanced_layout_text ? (
           <div className="py-6 space-y-8 animate-in fade-in duration-300">
             {/* Active AI Layout Status Banner */}
             <div
