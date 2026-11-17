@@ -35,6 +35,8 @@ PRE_SPLIT_ROUTES = {
 
 # Routes later work packages are planned to add (see plan.md). Keep this list explicit.
 PLANNED_ADDITIONS = {
+    # Remove a book from the library
+    ("DELETE", "/api/books/{book_id}"),
     # Sign in with a Claude subscription through the Claude Code program
     ("GET", "/api/settings/claude"),
     ("POST", "/api/settings/claude/use"),

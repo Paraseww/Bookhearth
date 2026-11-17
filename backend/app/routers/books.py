@@ -6,11 +6,11 @@ import re
 import uuid
 from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app import config
-from app.config import UPLOAD_DIR
+from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import docling_service, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import BookMetadata, BookStatusResponse, EnhancedLayoutResponse, UploadResponse
 
@@ -207,3 +207,19 @@ def get_chapter(book_id: str, chapter_id: str):
             chapter.enhanced_layout_text = cached
     chapter.extraction_status = docling_service.get_chapter_status(book_id, chapter.id)
     return chapter
+
+
+@router.delete("/api/books/{book_id}", status_code=204)
+def delete_book(book_id: str):
+    """Removes a book from the library with its PDF, extracted chapter texts and audio."""
+    if not store.delete(book_id):
+        raise HTTPException(status_code=404, detail="Book not found")
+    prefix = f"audio_{book_id}_"
+    try:
+        names = os.listdir(AUDIO_DIR)
+    except OSError:
+        names = []
+    for name in names:
+        if name.startswith(prefix) and name.endswith(".mp3"):
+            _remove_quietly(os.path.join(AUDIO_DIR, name))
+    return Response(status_code=204)

@@ -24,6 +24,7 @@ import {
   getVoices,
   listBooks,
   getBook,
+  deleteBook,
   synthesizeChapter,
   cinematicSynthesize,
   getSummary,
@@ -307,6 +308,18 @@ export default function Home() {
     }
   };
 
+  const handleDeleteBook = async (book: BookMetadata) => {
+    await deleteBook(book.id);
+    setLibraryBooks((prev) => prev.filter((b) => b.id !== book.id));
+    if (book.id === bookIdRef.current) {
+      openBookSeq.current++; // cancel a pending open of this book
+      resetChapterState();
+      setActiveBook(null);
+      setChapters([]);
+      setActiveChapter(null);
+    }
+  };
+
   const handleSelectChapter = (chapter: Chapter) => {
     if (chapter.id === activeChapterId) return;
     resetChapterState();
@@ -481,6 +494,7 @@ export default function Home() {
           activeBook={activeBook}
           activeChapter={activeChapter}
           onOpenBook={handleOpenBook}
+          onDeleteBook={handleDeleteBook}
           onResumeReading={() => setCurrentView('reader')}
           onUploadSuccess={handleUploadSuccess}
           theme={displaySettings.theme}

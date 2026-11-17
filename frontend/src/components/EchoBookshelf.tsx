@@ -8,6 +8,7 @@ import {
   Sparkles,
   Loader2,
   Play,
+  Trash2,
 } from 'lucide-react';
 import { BookMetadata, Chapter } from '@/lib/types';
 import { uploadPdf } from '@/lib/api';
@@ -18,6 +19,7 @@ interface EchoBookshelfProps {
   activeBook: BookMetadata | null;
   activeChapter: Chapter | null;
   onOpenBook: (book: BookMetadata) => void;
+  onDeleteBook: (book: BookMetadata) => Promise<void>;
   onResumeReading: () => void;
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }) => void;
   theme: ReaderTheme;
@@ -31,6 +33,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   activeBook,
   activeChapter,
   onOpenBook,
+  onDeleteBook,
   onResumeReading,
   onUploadSuccess,
   theme,
@@ -42,6 +45,22 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const [uploadStatus, setUploadStatus] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Book whose "Remove?" confirmation is showing, and the one being removed right now
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const confirmDelete = async (book: BookMetadata) => {
+    setError(null);
+    setDeletingId(book.id);
+    try {
+      await onDeleteBook(book);
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message ? err.message : 'Could not remove this book');
+    } finally {
+      setDeletingId(null);
+      setConfirmId(null);
+    }
+  };
 
   const isDark = theme === 'dark';
   const isSepia = theme === 'sepia';
@@ -232,34 +251,85 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           {/* Existing Books */}
           {books.map((book) => {
             const isSelected = activeBook?.id === book.id;
+            const isConfirming = confirmId === book.id;
+            const isDeleting = deletingId === book.id;
 
             return (
-              <button
-                type="button"
-                key={book.id}
-                onClick={() => onOpenBook(book)}
-                aria-current={isSelected ? 'true' : undefined}
-                className={`group w-full text-left cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between min-h-[220px] shadow-sm ${cardBg} ${cardHover} ${
-                  isSelected ? 'ring-2 ring-amber-500' : ''
-                }`}
-              >
-                <div>
-                  {/* Book Cover Mock (2:3 ratio) */}
-                  <div className="w-full h-28 rounded-xl bg-gradient-to-br from-amber-600/20 via-black/10 to-transparent border border-black/10 dark:border-white/10 flex items-center justify-center mb-3 group-hover:scale-[1.02] transition">
-                    <BookOpen className="w-8 h-8 text-amber-600 dark:text-amber-400 opacity-80" />
+              <div key={book.id} className="relative group">
+                <button
+                  type="button"
+                  onClick={() => onOpenBook(book)}
+                  disabled={isConfirming || isDeleting}
+                  aria-current={isSelected ? 'true' : undefined}
+                  className={`w-full h-full text-left cursor-pointer disabled:cursor-default rounded-2xl border p-4 transition flex flex-col justify-between min-h-[220px] shadow-sm ${cardBg} ${cardHover} ${
+                    isSelected ? 'ring-2 ring-amber-500' : ''
+                  }`}
+                >
+                  <div>
+                    {/* Book Cover Mock (2:3 ratio) */}
+                    <div className="w-full h-28 rounded-xl bg-gradient-to-br from-amber-600/20 via-black/10 to-transparent border border-black/10 dark:border-white/10 flex items-center justify-center mb-3 group-hover:scale-[1.02] transition">
+                      <BookOpen className="w-8 h-8 text-amber-600 dark:text-amber-400 opacity-80" />
+                    </div>
+
+                    <h4 className="text-xs font-bold line-clamp-2 leading-snug">{book.title}</h4>
+                    <p className="text-[11px] opacity-60 truncate mt-1">
+                      {book.author || 'Author Unknown'}
+                    </p>
                   </div>
 
-                  <h4 className="text-xs font-bold line-clamp-2 leading-snug">{book.title}</h4>
-                  <p className="text-[11px] opacity-60 truncate mt-1">
-                    {book.author || 'Author Unknown'}
-                  </p>
-                </div>
+                  <div className="pt-2 border-t border-black/5 dark:border-white/5 text-[10px] opacity-50 flex items-center justify-between mt-2">
+                    <span>{book.total_chapters || 0} chs</span>
+                    <span>{book.total_pages || 0} pages</span>
+                  </div>
+                </button>
 
-                <div className="pt-2 border-t border-black/5 dark:border-white/5 text-[10px] opacity-50 flex items-center justify-between mt-2">
-                  <span>{book.total_chapters || 0} chs</span>
-                  <span>{book.total_pages || 0} pages</span>
-                </div>
-              </button>
+                {/* Remove button: shows on hover or keyboard focus, always on touch screens */}
+                {!isConfirming && !isDeleting && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmId(book.id)}
+                    aria-label={`Remove ${book.title} from library`}
+                    title="Remove from library"
+                    className="absolute top-6 right-6 p-1.5 rounded-lg bg-black/55 text-slate-200 hover:bg-rose-600 hover:text-white transition opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Confirmation */}
+                {(isConfirming || isDeleting) && (
+                  <div
+                    role="alertdialog"
+                    aria-label={`Remove ${book.title}?`}
+                    className="absolute inset-0 rounded-2xl bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 text-center text-slate-100"
+                  >
+                    <p className="text-xs font-bold">Remove this book?</p>
+                    <p className="text-[10px] opacity-70 leading-snug">
+                      The PDF, its chapter text and its audio will be deleted.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmId(null)}
+                        disabled={isDeleting}
+                        autoFocus
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-semibold border border-white/20 hover:bg-white/10 disabled:opacity-40 transition"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => confirmDelete(book)}
+                        disabled={isDeleting}
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-60 flex items-center gap-1.5 transition"
+                      >
+                        {isDeleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
