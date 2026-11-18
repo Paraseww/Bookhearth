@@ -169,3 +169,22 @@ def test_docling_markdown_uses_structure_and_returns_raw_and_cleaned(tmp_path, m
     assert cleaned == ds.post_process_docling_markdown(raw)
     assert "RUNNING HEAD" not in cleaned
     assert cleaned.startswith("he walked to the")
+
+
+def test_inline_formatting_stays_in_one_paragraph():
+    # Docling stores a paragraph with bold or italic words as an inline group of pieces.
+    doc = DoclingDocument(name="t")
+    group = doc.add_inline_group()
+    for piece in ("He said", "very", "loudly."):
+        doc.add_text(label=DocItemLabel.TEXT, text=piece, parent=group, prov=_prov(1, piece))
+    _text(doc, "Next paragraph.", 1)
+    assert _paragraphs(structured_markdown(doc)) == ["He said very loudly.", "Next paragraph."]
+
+
+def test_inline_paragraph_continues_on_next_page():
+    doc = DoclingDocument(name="t")
+    _text(doc, "he walked to the", 1)
+    group = doc.add_inline_group()
+    for piece in ("store", "quickly."):
+        doc.add_text(label=DocItemLabel.TEXT, text=piece, parent=group, prov=_prov(2, piece))
+    assert _paragraphs(structured_markdown(doc)) == ["he walked to the store quickly."]

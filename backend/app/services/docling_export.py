@@ -15,7 +15,7 @@ items and writes each kind on purpose:
 import re
 from typing import List, Optional
 
-from docling_core.types.doc import DocItemLabel, DoclingDocument
+from docling_core.types.doc import DocItemLabel, DoclingDocument, GroupLabel
 
 _DROPPED = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER, DocItemLabel.PICTURE}
 _PARAGRAPH = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.REFERENCE}
@@ -32,6 +32,22 @@ def _pages(item) -> List[int]:
     return [p.page_no for p in (getattr(item, "prov", None) or [])]
 
 
+def _inline_group(item, doc: DoclingDocument) -> Optional[str]:
+    """The reference of the inline group holding ``item``, if any.
+
+    Docling splits a paragraph with bold, italic or linked words into pieces
+    inside an inline group; the pieces belong to one paragraph.
+    """
+    parent = getattr(item, "parent", None)
+    if parent is None:
+        return None
+    try:
+        group = parent.resolve(doc)
+    except Exception:
+        return None
+    return parent.cref if getattr(group, "label", None) == GroupLabel.INLINE else None
+
+
 def _join(first: str, second: str) -> str:
     if _HYPHENATED.search(first):
         return first[:-1] + second
@@ -39,10 +55,11 @@ def _join(first: str, second: str) -> str:
 
 
 class _Paragraph:
-    def __init__(self, text: str, first_page: Optional[int], last_page: Optional[int]):
+    def __init__(self, text: str, first_page: Optional[int], last_page: Optional[int], group: Optional[str]):
         self.text = text
         self.first_page = first_page
         self.last_page = last_page
+        self.group = group  # inline group the paragraph's pieces come from
 
     def continues_with(self, text: str, first_page: Optional[int]) -> bool:
         return (
@@ -90,17 +107,22 @@ def structured_markdown(doc: DoclingDocument) -> str:
         text = (getattr(item, "text", "") or "").strip()
         pages = _pages(item)
 
-        if label in _PARAGRAPH:
+        group = _inline_group(item, doc) if text else None
+        if label in _PARAGRAPH or group:
             if not text:
                 continue
             first, last = (pages[0], pages[-1]) if pages else (None, None)
-            if paragraph is not None and paragraph.continues_with(text, first):
+            if paragraph is not None and group and paragraph.group == group:
+                paragraph.text = f"{paragraph.text} {text}"  # the next piece of the same paragraph
+            elif paragraph is not None and paragraph.continues_with(text, first):
                 paragraph.text = _join(paragraph.text, text)
-                paragraph.last_page = last
-                blocks[-1] = paragraph.text
+                paragraph.group = group
+            else:
+                add(text)
+                paragraph = _Paragraph(text, first, last, group)
                 continue
-            add(text)
-            paragraph = _Paragraph(text, first, last)
+            paragraph.last_page = last if last is not None else paragraph.last_page
+            blocks[-1] = paragraph.text
             continue
 
         if label == DocItemLabel.LIST_ITEM:
