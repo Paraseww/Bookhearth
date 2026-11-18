@@ -51,7 +51,7 @@ def test_letters_real_languages_use_are_not_marked():
 
 
 def test_broken_pages_are_read_normally_and_patched_from_ocr(tmp_path, monkeypatch):
-    """The whole range is read once as usual; only broken pages get an extra OCR read."""
+    """The whole range is read once as usual; no page is OCR'd whole, scrambled pieces are read again."""
     from docling_core.types.doc import DoclingDocument
 
     from app.services import docling_service as ds
@@ -75,7 +75,23 @@ def test_broken_pages_are_read_normally_and_patched_from_ocr(tmp_path, monkeypat
     monkeypatch.setattr(ds, "pages_with_broken_text", lambda path, first_page=1, last_page=None:
                         [p for p in (28, 29) if first_page <= p <= last_page])
 
+    readers = []
+
+    class FakeReader:
+        def __init__(self, path):
+            readers.append(self)
+            self.closed = False
+
+        def __call__(self, page, box):
+            return "read again"
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(ds, "PieceReader", FakeReader)
+
     raw, _ = svc._docling_markdown("book.pdf", 24, 30)
 
-    assert calls == [("fast", (24, 30)), ("full", (28, 29))]
-    assert "page 24" in raw and "page 28" not in raw  # OCR text only replaces scrambled pieces
+    assert calls == [("fast", (24, 30))]
+    assert "page 24" in raw
+    assert len(readers) == 1 and readers[0].closed

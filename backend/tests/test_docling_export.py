@@ -241,3 +241,15 @@ def test_finished_list_item_is_not_joined_to_next_page():
     doc.add_list_item("How do you forgive?", enumerated=True, marker="1.", prov=_prov(1, "x"))
     _text(doc, "and then the story goes on.", 2)
     assert _paragraphs(structured_markdown(doc)) == ["1. How do you forgive?", "and then the story goes on."]
+
+
+def test_text_starting_with_a_bullet_sign_is_a_list_item():
+    """Docling sometimes labels a bulleted line as text; the printed bullet says what it is."""
+    doc = DoclingDocument(name="t")
+    _text(doc, "Sharing your letters is important for the following reasons:", 1)
+    _text(doc, "• It gives your partner an opportunity to support you.", 1)
+    doc.add_list_item("It allows you to get the understanding you need.", enumerated=False, prov=_prov(2, "x"))
+    assert _paragraphs(structured_markdown(doc)) == [
+        "Sharing your letters is important for the following reasons:",
+        "- It gives your partner an opportunity to support you.\n- It allows you to get the understanding you need.",
+    ]

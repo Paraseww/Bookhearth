@@ -11,9 +11,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
 from app.services.heading_check import label_fixes
-from app.services.ocr_patch import patch_scrambled
+from app.services.ocr_patch import PieceReader, patch_scrambled
 from app.services.quality_check import find_issues, is_too_short, split_blocks
-from app.services.text_layer import ocr_runs, pages_needing_ocr, pages_with_broken_text
+from app.services.text_layer import pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 4: pages with scrambled stored text are read with OCR (text_layer.pages_with_broken_text).
 # 5: headings and page headers checked against the PDF's fonts and positions (heading_check).
 # 6: sentences cut by a page break joined when the line fills the column, and list items continued.
-# 7: scrambled pieces replaced from OCR by position instead of OCR-ing whole pages (ocr_patch).
+# 7: scrambled pieces read again from the page picture instead of OCR-ing whole pages (ocr_patch).
 EXPORT_VERSION = 7
 
 
@@ -423,16 +423,15 @@ class DoclingService:
                 logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
                 doc = self._get_converter(ocr=bool(scanned)).convert(pdf_path, page_range=(p_from, p_to)).document
                 # Pages with scrambled stored text: keep the good pieces (text, columns,
-                # fonts) and take only the scrambled ones from an OCR read of the page.
+                # fonts) and read only the scrambled ones again from the page picture.
                 broken = pages_with_broken_text(pdf_path, p_from, p_to)
                 if broken:
-                    logger.info(f"Pages {broken} of {pdf_path} have scrambled text: patching it from OCR.")
-                    ocr_docs = [
-                        self._get_converter(full_page=True).convert(pdf_path, page_range=(start, end)).document
-                        for start, end, full in ocr_runs(p_from, p_to, broken)
-                        if full
-                    ]
-                    patch_scrambled(doc, ocr_docs)
+                    logger.info(f"Pages {broken} of {pdf_path} have scrambled text: reading those pieces with OCR.")
+                    reader = PieceReader(pdf_path)
+                    try:
+                        patch_scrambled(doc, reader)
+                    finally:
+                        reader.close()
         except (ImportError, OSError) as e:
             # Native extension blocked or missing (e.g. "DLL load failed"): stop retrying.
             self._docling_unavailable = str(e) or e.__class__.__name__

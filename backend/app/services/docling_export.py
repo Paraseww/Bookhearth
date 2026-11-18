@@ -26,6 +26,8 @@ _OPEN_END = re.compile(r"[A-Za-z,;-]$")
 _LOWER_START = re.compile(r"^[a-z]")
 _HYPHENATED = re.compile(r"[A-Za-z]-$")
 _DIGITS = re.compile(r"\d+")
+# A printed bullet sign at the start of a piece: it is a bulleted list item.
+_BULLET_START = re.compile(r"^[•▪●◦‣∙]\s+")
 
 
 def _pages(item) -> List[int]:
@@ -160,7 +162,12 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         text = (getattr(item, "text", "") or "").strip()
         pages = _pages(item)
 
-        group = _inline_group(item, doc) if text else None
+        if label in _PARAGRAPH and _BULLET_START.match(text):
+            label = DocItemLabel.LIST_ITEM  # Docling called a bulleted line plain text
+        if label == DocItemLabel.LIST_ITEM:
+            text = _BULLET_START.sub("", text)  # the reader draws its own bullet
+
+        group = _inline_group(item, doc) if text and label != DocItemLabel.LIST_ITEM else None
         if label in _PARAGRAPH or group:
             if not text:
                 continue
