@@ -8,6 +8,7 @@ import types
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.contents_layout import contents_only, rebuild_contents
+from app.services.docling_export import structured_markdown
 from app.services.text_layer import pages_needing_ocr
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
@@ -41,6 +42,11 @@ if "pypdfium2" not in sys.modules:
         sys.modules["pypdfium2._helpers.misc"] = mock_pdfium._helpers.misc
 
 PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
+
+# Part of every cache file name. Bump it when the extracted text changes shape:
+# old files are then ignored and each chapter is extracted once more.
+# 2: chapter markdown built from Docling structure labels (docling_export).
+EXPORT_VERSION = 2
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -202,10 +208,10 @@ class DoclingService:
     # Cache helpers
     # ------------------------------------------------------------------
     def _cache_path(self, book_id: str, chapter_id: str) -> str:
-        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.md")
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.md")
 
     def _plain_cache_path(self, book_id: str, chapter_id: str) -> str:
-        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.plain.md")
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.plain.md")
 
     @staticmethod
     def _read(path: str) -> Optional[str]:
@@ -276,8 +282,13 @@ class DoclingService:
                     logger.info(f"Docling DocumentConverter ready (do_ocr={ocr}).")
         return getattr(self, attr)
 
-    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int) -> str:
-        """Runs the Docling layout conversion. Caller holds ``self._lock``."""
+    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int) -> Tuple[str, str]:
+        """Runs the Docling layout conversion. Caller holds ``self._lock``.
+
+        Returns ``(raw, cleaned)``: the exporter's own output, and the same text
+        after ``post_process_docling_markdown``. The raw text still holds the
+        broken characters that clean-up deletes, so they can be counted.
+        """
         try:
             scanned = pages_needing_ocr(pdf_path, p_from, p_to)
             converter = self._get_converter(ocr=bool(scanned))
@@ -295,17 +306,17 @@ class DoclingService:
         except Exception as e:  # never lose the Docling text over the contents grid
             logger.warning(f"Could not rebuild the contents layout, keeping Docling's: {e}")
             contents_blocks = {}
-        md = doc.export_to_markdown()
+        md = structured_markdown(doc)
         for marker, block in contents_blocks.items():
             md = md.replace(marker, block)
-        return post_process_docling_markdown(md)
+        return md, post_process_docling_markdown(md)
 
     def _plain_text(self, pdf_path: str, p_from: int, p_to: int) -> str:
         pages = pdfium_page_texts(pdf_path, p_from, p_to)
         return post_process_docling_markdown("\n\n".join(reflow_plain_text(t) for _, t in pages if t.strip()))
 
     def purge_book(self, book_id: str) -> int:
-        """Deletes every cached chapter text of a book (after its chapter list changed)."""
+        """Deletes every cache file of a book (texts and sidecars), e.g. after its chapter list changed."""
         removed = 0
         prefix = f"{book_id}_"
         try:
@@ -313,7 +324,7 @@ class DoclingService:
         except OSError:
             return 0
         for name in names:
-            if name.startswith(prefix) and name.endswith(".md"):
+            if name.startswith(prefix):
                 try:
                     os.remove(os.path.join(self.cache_dir, name))
                     removed += 1
@@ -375,7 +386,7 @@ class DoclingService:
                         cached = self._read(self._cache_path(book_id, chapter_id))
                         if cached:
                             return self._result(chapter_id, cached, True, "Docling AI (Cached)")
-                        docling_md = self._docling_markdown(pdf_path, p_from, p_to)
+                        _raw, docling_md = self._docling_markdown(pdf_path, p_from, p_to)
                         if kind == "front":
                             docling_md = contents_only(docling_md) or docling_md
                         markdown_text = finish_chapter_text(docling_md, title, start_marker, end_marker)

@@ -1,0 +1,171 @@
+"""Chapter markdown built from Docling's structure labels instead of its flat export."""
+from docling_core.types.doc import BoundingBox, DocItemLabel, DoclingDocument, ProvenanceItem
+
+from app.services.docling_export import structured_markdown
+
+
+def _prov(page: int, text: str) -> ProvenanceItem:
+    return ProvenanceItem(page_no=page, bbox=BoundingBox(l=0, t=0, r=1, b=1), charspan=(0, len(text)))
+
+
+def _text(doc: DoclingDocument, text: str, page: int = 1, label: DocItemLabel = DocItemLabel.TEXT) -> None:
+    doc.add_text(label=label, text=text, prov=_prov(page, text))
+
+
+def _paragraphs(md: str) -> list:
+    return [b for b in md.split("\n\n") if b.strip()]
+
+
+def test_headers_and_footers_dropped():
+    doc = DoclingDocument(name="t")
+    _text(doc, "THE GREAT NOVEL", 1, DocItemLabel.PAGE_HEADER)
+    _text(doc, "The story begins here.", 1)
+    _text(doc, "47", 1, DocItemLabel.PAGE_FOOTER)
+    md = structured_markdown(doc)
+    assert "THE GREAT NOVEL" not in md
+    assert "47" not in md
+    assert md.strip() == "The story begins here."
+
+
+def test_paragraph_split_across_pages_is_joined():
+    doc = DoclingDocument(name="t")
+    _text(doc, "he walked to the", 1)
+    _text(doc, "store", 2)
+    assert _paragraphs(structured_markdown(doc)) == ["he walked to the store"]
+
+
+def test_paragraph_joined_across_dropped_header_and_footer():
+    doc = DoclingDocument(name="t")
+    _text(doc, "he walked to the", 1)
+    _text(doc, "12", 1, DocItemLabel.PAGE_FOOTER)
+    _text(doc, "THE GREAT NOVEL", 2, DocItemLabel.PAGE_HEADER)
+    _text(doc, "store", 2)
+    assert _paragraphs(structured_markdown(doc)) == ["he walked to the store"]
+
+
+def test_hyphenated_word_across_pages_is_joined():
+    doc = DoclingDocument(name="t")
+    _text(doc, "an exam-", 1)
+    _text(doc, "ple of it", 2)
+    assert _paragraphs(structured_markdown(doc)) == ["an example of it"]
+
+
+def test_finished_sentence_not_joined():
+    doc = DoclingDocument(name="t")
+    _text(doc, "The end.", 1)
+    _text(doc, "next", 2)
+    assert _paragraphs(structured_markdown(doc)) == ["The end.", "next"]
+
+
+def test_same_page_paragraphs_not_joined():
+    doc = DoclingDocument(name="t")
+    _text(doc, "a line with no stop", 1)
+    _text(doc, "another one", 1)
+    assert _paragraphs(structured_markdown(doc)) == ["a line with no stop", "another one"]
+
+
+def test_footnotes_move_to_notes():
+    doc = DoclingDocument(name="t")
+    _text(doc, "Body text one.", 1)
+    _text(doc, "1 A footnote about it.", 1, DocItemLabel.FOOTNOTE)
+    _text(doc, "Body text two.", 1)
+    md = structured_markdown(doc)
+    body, _, notes = md.partition("**Notes**")
+    assert "A footnote" not in body
+    assert "- 1 A footnote about it." in notes
+    assert "Body text one." in body and "Body text two." in body
+    assert "\n\n---\n\n**Notes**\n\n" in md
+
+
+def test_section_header_levels():
+    doc = DoclingDocument(name="t")
+    doc.add_heading("Part", level=1, prov=_prov(1, "Part"))
+    doc.add_heading("Sub", level=2, prov=_prov(1, "Sub"))
+    lines = structured_markdown(doc).splitlines()
+    assert "## Part" in lines
+    assert "### Sub" in lines
+
+
+def test_title_is_level_one():
+    doc = DoclingDocument(name="t")
+    doc.add_title("Book", prov=_prov(1, "Book"))
+    assert structured_markdown(doc).strip() == "# Book"
+
+
+def test_enumerated_and_bulleted_lists():
+    doc = DoclingDocument(name="t")
+    doc.add_list_item("first", enumerated=True, marker="1.", prov=_prov(1, "first"))
+    doc.add_list_item("second", enumerated=True, marker="2.", prov=_prov(1, "second"))
+    _text(doc, "Between.", 1)
+    doc.add_list_item("apple", enumerated=False, prov=_prov(1, "apple"))
+    doc.add_list_item("pear", enumerated=False, prov=_prov(1, "pear"))
+    assert _paragraphs(structured_markdown(doc)) == ["1. first\n2. second", "Between.", "- apple\n- pear"]
+
+
+def test_pictures_dropped_and_captions_kept():
+    doc = DoclingDocument(name="t")
+    doc.add_picture(prov=_prov(1, "x"))
+    _text(doc, "Figure 1: a map", 1, DocItemLabel.CAPTION)
+    md = structured_markdown(doc)
+    assert "<!-- image -->" not in md
+    assert md.strip() == "*Figure 1: a map*"
+
+
+# ---------------------------------------------------------------------------
+# Wired into DoclingService
+# ---------------------------------------------------------------------------
+def _fake_converter(doc):
+    result = type("R", (), {"document": doc})()
+    return type("C", (), {"convert": lambda self, *a, **k: result})()
+
+
+def test_cache_names_are_versioned(tmp_path):
+    from app.services.docling_service import EXPORT_VERSION, DoclingService
+
+    svc = DoclingService(storage_dir=str(tmp_path))
+    assert EXPORT_VERSION == 2
+    assert svc._cache_path("b", "b_ch_1").endswith("b_b_ch_1.v2.md")
+    assert svc._plain_cache_path("b", "b_ch_1").endswith("b_b_ch_1.v2.plain.md")
+
+
+def test_old_unversioned_cache_is_ignored(tmp_path):
+    from app.services.docling_service import DoclingService
+
+    svc = DoclingService(storage_dir=str(tmp_path))
+    (tmp_path / "docling_cache" / "b_b_ch_1.md").write_text("old flat export", encoding="utf-8")
+    (tmp_path / "docling_cache" / "b_b_ch_1.plain.md").write_text("old plain", encoding="utf-8")
+
+    assert svc.get_chapter_status("b", "b_ch_1") == "queued"
+    assert svc.get_cached_markdown("b", "b_ch_1") is None
+
+
+def test_purge_removes_every_file_of_the_book(tmp_path):
+    from app.services.docling_service import DoclingService
+
+    svc = DoclingService(storage_dir=str(tmp_path))
+    cache = tmp_path / "docling_cache"
+    for name in ("b_b_ch_1.md", "b_b_ch_1.v2.md", "b_b_ch_1.v2.quality.json", "z_z_ch_1.v2.md"):
+        (cache / name).write_text("x", encoding="utf-8")
+
+    svc.purge_book("b")
+
+    assert sorted(p.name for p in cache.iterdir()) == ["z_z_ch_1.v2.md"]
+
+
+def test_docling_markdown_uses_structure_and_returns_raw_and_cleaned(tmp_path, monkeypatch):
+    from app.services import docling_service as ds
+
+    doc = DoclingDocument(name="t")
+    _text(doc, "RUNNING HEAD", 1, DocItemLabel.PAGE_HEADER)
+    _text(doc, "he walked to the�", 1)
+    _text(doc, "store", 2)
+    svc = ds.DoclingService(storage_dir=str(tmp_path))
+    monkeypatch.setattr(svc, "_get_converter", lambda ocr=False: _fake_converter(doc))
+    monkeypatch.setattr(ds, "pages_needing_ocr", lambda *a, **k: [])
+
+    raw, cleaned = svc._docling_markdown("book.pdf", 1, 2)
+
+    assert "�" in raw  # the raw text keeps what clean-up removes (needed by the quality check)
+    assert cleaned == ds.post_process_docling_markdown(raw)
+    assert "RUNNING HEAD" not in cleaned
+    assert cleaned.startswith("he walked to the")

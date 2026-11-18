@@ -108,7 +108,7 @@ def store_book(books_db):
 
 @pytest.fixture
 def cached_markdown():
-    path = os.path.join(deps.docling_service.cache_dir, f"{BOOK_ID}_{CHAPTER_ID}.md")
+    path = deps.docling_service._cache_path(BOOK_ID, CHAPTER_ID)
     with open(path, "w", encoding="utf-8") as f:
         f.write(FULL_TEXT)
     yield path

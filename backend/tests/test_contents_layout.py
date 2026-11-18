@@ -221,7 +221,7 @@ def test_docling_extraction_outputs_the_rebuilt_contents(tmp_path, monkeypatch):
     fake_converter = type("C", (), {"convert": lambda self, *a, **k: type("R", (), {"document": doc})()})()
     monkeypatch.setattr(svc, "_get_converter", lambda ocr=False: fake_converter)
 
-    md = svc._docling_markdown("book.pdf", 1, 1)
+    _raw, md = svc._docling_markdown("book.pdf", 1, 1)
 
     assert ContentsEntry("Chapter 4: How to Motivate", "18") in parse_contents_markdown(md)
     assert "|" not in md
