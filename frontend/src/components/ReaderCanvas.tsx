@@ -1,13 +1,16 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Chapter, ChapterFix, ChapterIssue } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
-import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, Wand2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, Wand2, AlertTriangle, RefreshCw, ArrowDown } from 'lucide-react';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
+
+/** Brief glow on the problem "Go to problem" jumped to. */
+const GLOW_CLASSES = ['ring-2', 'ring-red-500/70', 'bg-red-500/20'];
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -44,6 +47,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   onToggleAutoFix,
   onExtractAgain,
 }) => {
+  // Which problem "Go to problem" last showed (1-based), for the "2 of 3" label.
+  const [shownProblem, setShownProblem] = useState<number | null>(null);
+  const chapterId = chapter?.id;
+  useEffect(() => setShownProblem(null), [chapterId]);
+
   if (!chapter) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-50">
@@ -474,6 +482,26 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     });
   };
 
+  /**
+   * Scroll to the next red mark below the middle of the screen (wrapping to the
+   * first), make it glow briefly and open its Fix popover.
+   */
+  const goToNextProblem = () => {
+    const marks = Array.from(document.querySelectorAll<HTMLElement>('[data-issue-mark]'));
+    if (marks.length === 0) return;
+    const middle = window.innerHeight / 2;
+    let index = marks.findIndex((m) => m.getBoundingClientRect().top > middle + 4);
+    if (index === -1) index = 0;
+    const mark = marks[index];
+    const target = mark.querySelector<HTMLElement>('[role="button"]') ?? mark;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    mark.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    target.focus({ preventScroll: true });
+    target.classList.add(...GLOW_CLASSES);
+    window.setTimeout(() => target.classList.remove(...GLOW_CLASSES), 1600);
+    setShownProblem(index + 1);
+  };
+
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
   const estMinutes = Math.max(1, Math.round((chapter.word_count || 1) / 150));
 
@@ -601,13 +629,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
       {/* Extraction problems in this chapter: count, Fix all, missing text */}
       {showsExtractedText && (issues.length > 0 || chapter.too_short) && (
+        // Pinned under the top bar while problems remain; it goes away once they are all fixed.
         <div
-          className={`mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 font-reader-sans text-sm ${
+          className={`sticky top-[64px] z-20 mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 font-reader-sans text-sm shadow-md backdrop-blur-md ${
             isDark
-              ? 'border-red-500/25 bg-red-500/5 text-slate-200'
+              ? 'border-red-500/30 bg-[#1D1517]/95 text-slate-200 shadow-black/30'
               : isSepia
-              ? 'border-red-800/20 bg-red-800/5 text-[#4A3820]'
-              : 'border-red-700/20 bg-red-700/5 text-[#2C241B]'
+              ? 'border-red-800/25 bg-[#F6E6D2]/95 text-[#4A3820] shadow-black/5'
+              : 'border-red-700/25 bg-[#FCEFE8]/95 text-[#2C241B] shadow-black/5'
           }`}
         >
           <AlertTriangle className="h-4 w-4 flex-shrink-0 text-red-500" />
@@ -631,6 +660,22 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               </span>
             )}
           </span>
+          {issues.length > 0 && (
+            <button
+              type="button"
+              onClick={goToNextProblem}
+              className={`inline-flex items-center gap-1.5 rounded-md border border-red-500/40 px-3 py-1.5 text-xs font-semibold hover:bg-red-500/10 ${isDark ? 'text-red-400' : 'text-red-700'}`}
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+              <span>
+                {issues.length === 1
+                  ? 'Show me'
+                  : shownProblem === null
+                  ? 'Go to problem'
+                  : `Next problem (${Math.min(shownProblem, issues.length)} of ${issues.length})`}
+              </span>
+            </button>
+          )}
           {chapter.too_short && (
             <button
               type="button"

@@ -85,6 +85,7 @@ export const IssueMark: React.FC<IssueMarkProps> = ({
   return (
     <span
       className="relative inline"
+      {...(issue ? { 'data-issue-mark': issue.id } : {})}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
