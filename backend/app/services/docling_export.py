@@ -13,7 +13,7 @@ items and writes each kind on purpose:
 - headings, lists, tables, captions, formulas and code keep their markdown form.
 """
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
 
@@ -54,21 +54,60 @@ def _join(first: str, second: str) -> str:
     return first + " " + second
 
 
+# A line ending this close to the column's right edge (share of the column
+# width) is a full line: the paragraph did not end there.
+FULL_LINE_SLACK = 0.1
+_BODY = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.LIST_ITEM}
+
+
+def _columns(doc: DoclingDocument) -> Dict[int, Tuple[float, float]]:
+    """Page -> (left, right) edge of its text column, from the body items' boxes."""
+    cols: Dict[int, Tuple[float, float]] = {}
+    for item, _ in doc.iterate_items():
+        if getattr(item, "label", None) not in _BODY:
+            continue
+        for prov in getattr(item, "prov", None) or []:
+            left, right = cols.get(prov.page_no, (prov.bbox.l, prov.bbox.r))
+            cols[prov.page_no] = (min(left, prov.bbox.l), max(right, prov.bbox.r))
+    return cols
+
+
+def _fills_column(item, cols: Dict[int, Tuple[float, float]]) -> bool:
+    """Whether the item's last piece reaches the right edge of the text column."""
+    provs = getattr(item, "prov", None) or []
+    if not provs or provs[-1].page_no not in cols:
+        return False
+    left, right = cols[provs[-1].page_no]
+    return provs[-1].bbox.r >= right - FULL_LINE_SLACK * (right - left)
+
+
+def _continues(text: str, last_page: Optional[int], full: bool, next_text: str, next_page: Optional[int]) -> bool:
+    """Whether ``next_text`` on a later page carries on the sentence ``text`` left open.
+
+    It does when ``text`` stops without closing punctuation and the next piece
+    starts in lower case, or when ``text`` fills the column to the right edge
+    (a paragraph that ends there leaves its last line short), whatever case the
+    next piece starts with ("...his own Love" / "Letter. Sometimes...").
+    """
+    return (
+        last_page is not None
+        and next_page is not None
+        and last_page < next_page
+        and bool(_OPEN_END.search(text))
+        and (full or bool(_LOWER_START.match(next_text)))
+    )
+
+
 class _Paragraph:
-    def __init__(self, text: str, first_page: Optional[int], last_page: Optional[int], group: Optional[str]):
+    def __init__(self, text: str, first_page: Optional[int], last_page: Optional[int], group: Optional[str], full: bool):
         self.text = text
         self.first_page = first_page
         self.last_page = last_page
         self.group = group  # inline group the paragraph's pieces come from
+        self.full = full  # its last line reaches the right edge of the column
 
     def continues_with(self, text: str, first_page: Optional[int]) -> bool:
-        return (
-            self.last_page is not None
-            and first_page is not None
-            and self.last_page < first_page
-            and bool(_OPEN_END.search(self.text))
-            and bool(_LOWER_START.match(text))
-        )
+        return _continues(self.text, self.last_page, self.full, text, first_page)
 
 
 def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None) -> str:
@@ -78,6 +117,9 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
     ``heading_check.label_fixes``); other items keep Docling's label.
     """
     labels = labels or {}
+    cols = _columns(doc)
+    # The last list item, while a page break may still cut it: (page, fills the column).
+    list_tail: Optional[Tuple[Optional[int], bool]] = None
     blocks: List[str] = []
     notes: List[str] = []
     paragraph: Optional[_Paragraph] = None  # the last block, while it is a paragraph that may continue
@@ -85,7 +127,8 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
     list_count = 0
 
     def flush_list() -> None:
-        nonlocal list_lines, list_count
+        nonlocal list_lines, list_count, list_tail
+        list_tail = None
         if list_lines:
             blocks.append("\n".join(list_lines))
         list_lines, list_count = [], 0
@@ -122,6 +165,13 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
             if not text:
                 continue
             first, last = (pages[0], pages[-1]) if pages else (None, None)
+            if (
+                paragraph is None and list_lines and list_tail is not None
+                and _continues(list_lines[-1], list_tail[0], list_tail[1], text, first)
+            ):
+                list_lines[-1] = _join(list_lines[-1], text)  # a list item cut by the page break
+                list_tail = (last, _fills_column(item, cols))
+                continue
             if paragraph is not None and group and paragraph.group == group:
                 paragraph.text = f"{paragraph.text} {text}"  # the next piece of the same paragraph
             elif paragraph is not None and paragraph.continues_with(text, first):
@@ -129,9 +179,10 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
                 paragraph.group = group
             else:
                 add(text)
-                paragraph = _Paragraph(text, first, last, group)
+                paragraph = _Paragraph(text, first, last, group, _fills_column(item, cols))
                 continue
             paragraph.last_page = last if last is not None else paragraph.last_page
+            paragraph.full = _fills_column(item, cols)
             blocks[-1] = paragraph.text
             continue
 
@@ -147,6 +198,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
                 list_lines.append(f"{number}. {text}")
             else:
                 list_lines.append(f"- {text}")
+            list_tail = (pages[-1] if pages else None, _fills_column(item, cols))
             continue
 
         if label == DocItemLabel.TITLE:

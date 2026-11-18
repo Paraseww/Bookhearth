@@ -52,7 +52,8 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 3: broken characters (U+FFFD) are kept so the reader can mark them.
 # 4: pages with scrambled stored text are read with OCR (text_layer.pages_with_broken_text).
 # 5: headings and page headers checked against the PDF's fonts and positions (heading_check).
-EXPORT_VERSION = 5
+# 6: sentences cut by a page break joined when the line fills the column, and list items continued.
+EXPORT_VERSION = 6
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:

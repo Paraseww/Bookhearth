@@ -188,3 +188,56 @@ def test_inline_paragraph_continues_on_next_page():
     for piece in ("store", "quickly."):
         doc.add_text(label=DocItemLabel.TEXT, text=piece, parent=group, prov=_prov(2, piece))
     assert _paragraphs(structured_markdown(doc)) == ["he walked to the store quickly."]
+
+
+# --- sentences cut by a page break ------------------------------------------
+# A paragraph's box (prov.bbox) shows whether it fills the text column: a
+# multi-line paragraph reaches the right edge, a short closing line does not.
+
+
+def _boxed(doc: DoclingDocument, text: str, page: int, right: float, label: DocItemLabel = DocItemLabel.TEXT) -> None:
+    prov = ProvenanceItem(page_no=page, bbox=BoundingBox(l=58, t=100, r=right, b=80), charspan=(0, len(text)))
+    doc.add_text(label=label, text=text, prov=prov)
+
+
+def test_full_width_paragraph_continues_with_capital_on_next_page():
+    """'...his own Love' / 'Letter. Sometimes...': the next page starts with a capital."""
+    doc = DoclingDocument(name="t")
+    _boxed(doc, "If a man is upset he could also respond with his own Love", 1, right=537)
+    _boxed(doc, "Letter. Sometimes I don't know what is bothering me.", 2, right=537)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "If a man is upset he could also respond with his own Love Letter. Sometimes I don't know what is bothering me."
+    ]
+
+
+def test_short_closing_line_is_not_joined_to_next_page():
+    """'I love you, Virginia' ends without a full stop but is a whole line of its own."""
+    doc = DoclingDocument(name="t")
+    _boxed(doc, "A long paragraph that fills the whole line of the column and ends here.", 1, right=537)
+    _boxed(doc, "I love you, Virginia", 1, right=170)
+    _boxed(doc, "P.S. The response I would like to hear.", 2, right=537)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "A long paragraph that fills the whole line of the column and ends here.",
+        "I love you, Virginia",
+        "P.S. The response I would like to hear.",
+    ]
+
+
+def test_list_item_continues_on_next_page():
+    """Question 18 of a numbered list runs over the page break."""
+    doc = DoclingDocument(name="t")
+    doc.add_list_item("How do you forgive?", enumerated=True, marker="17.", prov=_prov(1, "x"))
+    doc.add_list_item("How are you supposed to talk lovingly if you", enumerated=True, marker="18.", prov=_prov(1, "x"))
+    _text(doc, "haven't had eighteen years of practice?", 2)
+    _text(doc, "The answer is the same.", 2)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "17. How do you forgive?\n18. How are you supposed to talk lovingly if you haven't had eighteen years of practice?",
+        "The answer is the same.",
+    ]
+
+
+def test_finished_list_item_is_not_joined_to_next_page():
+    doc = DoclingDocument(name="t")
+    doc.add_list_item("How do you forgive?", enumerated=True, marker="1.", prov=_prov(1, "x"))
+    _text(doc, "and then the story goes on.", 2)
+    assert _paragraphs(structured_markdown(doc)) == ["1. How do you forgive?", "and then the story goes on."]
