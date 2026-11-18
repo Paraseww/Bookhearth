@@ -344,6 +344,10 @@ CAST_CHUNK_CHARS = 10000
 SUMMARY_SINGLE_PASS_CHARS = 20000
 SUMMARY_MAP_CHUNK_CHARS = 15000
 LLM_PARALLELISM = 3
+# Extraction repair: at most this many paragraphs per AI call, and a fixed paragraph may
+# differ from the original by at most this share of its words (else it is rejected).
+REPAIR_BATCH = 40
+REPAIR_MAX_DRIFT = 0.15
 
 # Shared HTTP client (connection pooling) and per-key Gemini SDK clients.
 _HTTP_CLIENT = httpx.Client(timeout=60.0)
@@ -1089,6 +1093,78 @@ Return ONLY valid JSON with this exact schema:
             return [fn(item) for item in items]
         with ThreadPoolExecutor(max_workers=min(LLM_PARALLELISM, len(items))) as pool:
             return list(pool.map(fn, items))
+
+    def repair_blocks(
+        self,
+        blocks: List[str],
+        context: List[Tuple[str, str]],
+        title: str,
+        codes: List[List[str]],
+    ) -> Dict[str, Any]:
+        """Fixes extraction problems in ``blocks`` (paragraphs), never the author's words.
+
+        ``context[i]`` is the (previous, next) paragraph of ``blocks[i]``, shown
+        read-only; ``codes[i]`` the problems found in it. Returns ``blocks``
+        (same length and order; originals kept where a fix was missing or
+        rejected), ``changed`` and ``error``.
+        """
+        from app.services.quality_check import NAMES
+
+        if not self.is_configured():
+            return {"blocks": list(blocks), "changed": 0, "error": self._not_configured_error()}
+        model = self.resolve_model_for_task("script_doctor")
+        system = "You repair text extracted from a PDF. You never rewrite the author's words."
+        rules = (
+            "RULES:\n"
+            "1. Return every <<<Bn>>> block, in order, each starting with its own <<<Bn>>> line, and nothing else.\n"
+            "2. Keep every word of the block in the same order. Add or remove nothing.\n"
+            "3. Broken characters: replace them only when the intended character is certain "
+            "(cafÃ© -> café); otherwise leave them.\n"
+            "4. Words run together / missing space: add the missing space (fromVenus -> from Venus).\n"
+            "5. Do not change spelling, grammar, punctuation or style beyond these fixes."
+        )
+
+        def _repair(batch: List[int]) -> Tuple[Dict[int, str], Optional[str]]:
+            parts = [f"CHAPTER: {title}", ""]
+            for n, i in enumerate(batch, 1):
+                before, after = context[i]
+                problems = ", ".join(NAMES.get(c, c) for c in codes[i])
+                if before:
+                    parts.append(f"(context, do not return) before B{n}: {before}")
+                parts.append(f"Problems in B{n}: {problems}")
+                parts.append(f"<<<B{n}>>>\n{blocks[i]}\n<<<END B{n}>>>")
+                if after:
+                    parts.append(f"(context, do not return) after B{n}: {after}")
+                parts.append("")
+            parts.append(rules)
+            try:
+                reply = self._complete(model, system, "\n".join(parts), json_mode=False)
+            except Exception as e:
+                logger.error(f"Block repair failed: {e}")
+                return {}, str(e)
+            pieces = re.split(r"^<<<B(\d+)>>>[ \t]*$", reply, flags=re.M)
+            found = {}
+            for number, body in zip(pieces[1::2], pieces[2::2], strict=False):
+                found[int(number)] = re.sub(r"<<<END B\d+>>>", "", body).strip()
+            if sorted(found) != list(range(1, len(batch) + 1)):
+                return {}, "The AI answer did not match the paragraphs sent; nothing was changed."
+            return {i: found[n] for n, i in enumerate(batch, 1)}, None
+
+        indices = list(range(len(blocks)))
+        batches = [indices[k:k + REPAIR_BATCH] for k in range(0, len(indices), REPAIR_BATCH)]
+        out, changed, errors = list(blocks), 0, []
+        for fixed, error in self._map_ordered(_repair, batches):
+            if error:
+                errors.append(error)
+            for i, text in fixed.items():
+                words, new_words = len(blocks[i].split()), len(text.split())
+                if not text or abs(new_words - words) > REPAIR_MAX_DRIFT * max(1, words):
+                    errors.append("A fix changed too many words and was not used.")
+                    continue
+                if text != blocks[i]:
+                    out[i] = text
+                    changed += 1
+        return {"blocks": out, "changed": changed, "error": "; ".join(dict.fromkeys(errors)) or None}
 
     def clean_audio_script(self, chapter_text: str, chapter_title: str = "") -> Dict[str, Any]:
         pid = self.active_provider_id

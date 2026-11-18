@@ -50,6 +50,7 @@ PLANNED_ADDITIONS = {
     # Fix extraction problems in a chapter, and undo a fix
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes"),
     ("DELETE", "/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes/prepare"),
 }
 
 BOOK_ID = "routes_book"

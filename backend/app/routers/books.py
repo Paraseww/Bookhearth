@@ -4,16 +4,16 @@ import logging
 import os
 import re
 import uuid
-from typing import Annotated, List, Optional
+from typing import Annotated, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app import config
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import docling_service, pdf_service, resolve_book, resolve_book_chapter, store
+from app.deps import docling_service, llm_service, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
-from app.services.quality_check import FREE, find_issues, free_fix, split_blocks
+from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
 from app.services.text_layer import pages_needing_ocr
 
 logger = logging.getLogger("echo.api")
@@ -237,30 +237,106 @@ def _text_changed(book_id: str, entry, chapter: Chapter, text: str) -> Chapter:
     return chapter
 
 
+CONNECT_AI = "Connect AI to fix this."
+
+
+def _ai_repairs(chapter: Chapter, text: str, issues: List[dict]) -> Tuple[Dict[str, List[str]], Optional[str]]:
+    """Asks AI to fix the paragraphs of ``issues`` (AI kind). Returns issue id -> new block, error.
+
+    Only those paragraphs are sent, each with its neighbours as read-only context.
+    """
+    blocks = split_blocks(text)
+    by_block: Dict[int, List[dict]] = {}
+    for issue in issues:
+        by_block.setdefault(issue["block"], []).append(issue)
+    order = sorted(by_block)
+    result = llm_service.repair_blocks(
+        [blocks[b] for b in order],
+        [(blocks[b - 1] if b > 0 else "", blocks[b + 1] if b + 1 < len(blocks) else "") for b in order],
+        chapter.title,
+        [sorted({i["code"] for i in by_block[b]}) for b in order],
+    )
+    repaired: Dict[str, List[str]] = {}
+    for b, new in zip(order, result["blocks"], strict=True):
+        if new != blocks[b]:
+            for issue in by_block[b]:
+                repaired[issue["id"]] = [new]
+    return repaired, result.get("error")
+
+
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes")
 def apply_fixes(book_id: str, chapter_id: str, request: FixRequest):
     """Applies fixes for the given issues, or for all of them (``all``).
 
-    Free fixes are made by rules right away. Issues that need AI are left
-    open unless ``use_ai`` is set (AI fixes: see the AI routes).
+    Free fixes are made by rules right away. Issues that need AI are fixed only
+    with ``use_ai``: from a fix prepared ahead when there is one, else by
+    asking AI now. Without AI connected that is a 409 (``Connect AI to fix this.``).
     """
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     text = docling_service.get_cached_markdown(book_id, chapter.id)
     if text is None:
         raise HTTPException(status_code=409, detail="This chapter has not been extracted yet.")
     issues = {i["id"]: i for i in find_issues(text)}
-    wanted = [i["id"] for i in issues.values() if i["kind"] == FREE] if request.all else list(request.issue_ids)
-    missing = [i for i in wanted if i not in issues]
-    if missing:
+    if request.all:
+        wanted = [i for i, v in issues.items() if v["kind"] == FREE or request.use_ai]
+    else:
+        wanted = list(request.issue_ids)
+    if any(i not in issues for i in wanted):
         raise HTTPException(status_code=404, detail="That problem is no longer in the chapter.")
-    for issue_id in wanted:
+    ai_wanted = [issues[i] for i in wanted if issues[i]["kind"] == AI]
+    if ai_wanted and not request.use_ai:
+        ai_wanted = []
+    prepared = docling_service.prepared_fixes(book_id, chapter.id)
+    to_ask = [i for i in ai_wanted if i["id"] not in prepared]
+    if to_ask and not llm_service.is_configured():
+        raise HTTPException(status_code=409, detail=CONNECT_AI)
+
+    error = None
+    if to_ask:
+        repaired, error = _ai_repairs(chapter, text, to_ask)
+        prepared = {**prepared, **repaired}
+
+    # Free fixes first, then AI ones; each looked up again in the current text,
+    # because an earlier fix may have changed or removed its paragraph.
+    for issue_id in [i for i in wanted if issues[i]["kind"] == FREE] + [i["id"] for i in ai_wanted]:
         current = docling_service.get_cached_markdown(book_id, chapter.id) or ""
         issue = next((i for i in find_issues(current) if i["id"] == issue_id), None)
-        if issue is None or issue["kind"] != FREE:
-            continue  # gone after an earlier fix (two fixes on one block), or needs AI
-        _, after = free_fix(issue, split_blocks(current))
-        text = docling_service.apply_fix(book_id, chapter.id, issue_id, after, by=FREE)
-    return _text_changed(book_id, entry, chapter, text)
+        if issue is None:
+            continue
+        if issue["kind"] == FREE:
+            _, after = free_fix(issue, split_blocks(current))
+            by = FREE
+        elif issue_id in prepared:
+            after, by = prepared[issue_id], AI
+        else:
+            continue  # AI could not fix it; the issue stays open
+        text = docling_service.apply_fix(book_id, chapter.id, issue_id, after, by=by)
+    chapter = _text_changed(book_id, entry, chapter, docling_service.get_cached_markdown(book_id, chapter.id) or text)
+    return {**chapter.model_dump(), "fix_error": error}
+
+
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes/prepare")
+def prepare_fixes(book_id: str, chapter_id: str):
+    """Asks AI for fixes of the chapter's AI issues now and keeps them, without applying.
+
+    A later click applies a prepared fix at once. Issues already prepared are skipped.
+    """
+    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    if not llm_service.is_configured():
+        raise HTTPException(status_code=409, detail=CONNECT_AI)
+    text = docling_service.get_cached_markdown(book_id, chapter.id)
+    if text is None:
+        raise HTTPException(status_code=409, detail="This chapter has not been extracted yet.")
+    prepared = docling_service.prepared_fixes(book_id, chapter.id)
+    to_ask = [i for i in find_issues(text) if i["kind"] == AI and i["id"] not in prepared]
+    error = None
+    if to_ask:
+        repaired, error = _ai_repairs(chapter, text, to_ask)
+        if repaired:
+            docling_service.save_prepared(book_id, chapter.id, repaired)
+    chapter.enhanced_layout_text = text
+    _fill_quality(book_id, chapter)
+    return {**chapter.model_dump(), "fix_error": error}
 
 
 @router.delete("/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}")

@@ -338,6 +338,16 @@ class DoclingService:
             self._save_fixes(book_id, chapter_id, fixes)
             return text
 
+    def prepared_fixes(self, book_id: str, chapter_id: str) -> Dict[str, List[str]]:
+        """AI fixes made ahead of time: issue id -> new blocks (not applied yet)."""
+        return self._load_fixes(book_id, chapter_id)["prepared"]
+
+    def save_prepared(self, book_id: str, chapter_id: str, prepared: Dict[str, List[str]]) -> None:
+        with self._state_lock:
+            fixes = self._load_fixes(book_id, chapter_id)
+            fixes["prepared"].update(prepared)
+            self._save_fixes(book_id, chapter_id, fixes)
+
     def chapter_quality(self, book_id: str, chapter_id: str, expected_words: int, kind: str) -> Dict[str, Any]:
         """Open issues, applied fixes and the missing-text flag of a chapter's current text."""
         text = self.get_cached_markdown(book_id, chapter_id)

@@ -22,6 +22,13 @@ from typing import Any, Dict, List, Tuple
 FREE = "free"
 AI = "ai"
 KIND = {"garbled": AI, "glued_words": AI, "missing_space": FREE, "broken_lines": FREE}
+NAMES = {
+    "garbled": "Broken characters",
+    "glued_words": "Words run together",
+    "missing_space": "Missing space",
+    "broken_lines": "Sentence split in two",
+    "too_short": "Missing text",
+}
 
 # too_short: only chapters expected to hold at least this many words, with less than this share.
 SHORT_MIN_EXPECTED = 150
