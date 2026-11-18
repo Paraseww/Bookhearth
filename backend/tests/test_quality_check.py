@@ -103,3 +103,8 @@ def test_missing_space_after_comma():
 
 def test_numbers_with_commas_are_fine():
     assert find_issues("It cost 1,000 dollars, or 2,500 at most.") == []
+
+
+def test_same_word_twice_in_a_block_gets_two_ids():
+    issues = find_issues("The cafÃ© and the cafÃ© again.")
+    assert len(issues) == 2 and issues[0]["id"] != issues[1]["id"]

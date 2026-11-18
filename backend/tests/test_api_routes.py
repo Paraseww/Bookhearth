@@ -47,6 +47,9 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/settings/claude/logout"),
     ("POST", "/api/settings/claude/forget"),
     ("GET", "/api/books"),  # WP3: library listing
+    # Fix extraction problems in a chapter, and undo a fix
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes"),
+    ("DELETE", "/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}"),
 }
 
 BOOK_ID = "routes_book"

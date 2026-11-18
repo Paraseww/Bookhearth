@@ -17,7 +17,7 @@ block (paragraph) of the chapter, so the reader can find and underline it.
 import hashlib
 import re
 from collections import Counter
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 FREE = "free"
 AI = "ai"
@@ -54,23 +54,30 @@ def is_too_short(text: str, expected_words: int, kind: str = "chapter") -> bool:
     return len((text or "").split()) < SHORT_RATIO * expected_words
 
 
-def _issue(code: str, block: int, anchor: str, block_text: str) -> Dict[str, Any]:
-    digest = hashlib.sha1(f"{code}\x00{anchor}\x00{block_text}".encode("utf-8")).hexdigest()[:12]
+def _issue(code: str, block: int, anchor: str, block_text: str, nth: int = 0) -> Dict[str, Any]:
+    """``nth``: which occurrence of the same anchor in the block (keeps ids unique)."""
+    key = f"{code}\x00{anchor}\x00{nth}\x00{block_text}"
+    digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
     return {"id": digest, "code": code, "kind": KIND[code], "block": block, "anchor": anchor, "prepared": False}
 
 
 def _word_issues(index: int, block: str, word_counts: Counter) -> List[Dict[str, Any]]:
     found = []
+    seen: Counter = Counter()
     for word in block.split():
         if _BAD_CHAR.search(word):
-            found.append(_issue("garbled", index, word, block))
+            code = "garbled"
         elif any(mark in word for mark in _NOT_PROSE):
             continue
         elif _MISSING_SPACE.search(word):
-            found.append(_issue("missing_space", index, word, block))
+            code = "missing_space"
         elif word[:1].islower() and _GLUED.search(word) and word_counts[_bare(word)] < 2:
             # A camel-case word used twice is a name or brand ("sendMoney"), not an OCR slip.
-            found.append(_issue("glued_words", index, word, block))
+            code = "glued_words"
+        else:
+            continue
+        found.append(_issue(code, index, word, block, seen[(code, word)]))
+        seen[(code, word)] += 1
     return found
 
 
@@ -97,3 +104,24 @@ def find_issues(text: str) -> List[Dict[str, Any]]:
                 anchor = " ".join(block.split()[-ANCHOR_WORDS:])
                 issues.append(_issue("broken_lines", index, anchor, block))
     return issues
+
+
+_SPACE_AFTER = re.compile(r"([a-z]{2}[.?!])([A-Z][a-z])|([a-z]{2}[,;:])([a-z]{2})")
+_HYPHEN_END = re.compile(r"[A-Za-z]-$")
+
+
+def free_fix(issue: Dict[str, Any], blocks: List[str]) -> Tuple[int, List[str]]:
+    """The rule-based fix for a ``"free"`` issue: ``(blocks replaced, new blocks)``.
+
+    ``blocks`` is ``split_blocks`` of the text the issue was found in.
+    Raises ``ValueError`` for issues that need AI.
+    """
+    i, code = issue["block"], issue["code"]
+    if code == "missing_space":
+        fixed_anchor = _SPACE_AFTER.sub(lambda m: " ".join(g for g in m.groups() if g), issue["anchor"])
+        return 1, [blocks[i].replace(issue["anchor"], fixed_anchor, 1)]
+    if code == "broken_lines":
+        first, second = blocks[i], blocks[i + 1]
+        joined = first[:-1] + second if _HYPHEN_END.search(first) else f"{first} {second}"
+        return 2, [joined]
+    raise ValueError(f"{code} needs AI")

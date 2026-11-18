@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -9,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
+from app.services.quality_check import find_issues, is_too_short, split_blocks
 from app.services.text_layer import pages_needing_ocr
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
@@ -46,7 +48,8 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # Part of every cache file name. Bump it when the extracted text changes shape:
 # old files are then ignored and each chapter is extracted once more.
 # 2: chapter markdown built from Docling structure labels (docling_export).
-EXPORT_VERSION = 2
+# 3: broken characters (U+FFFD) are kept so the reader can mark them.
+EXPORT_VERSION = 3
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -140,8 +143,9 @@ def post_process_docling_markdown(md: str) -> str:
     # 2. Normalize non-breaking and thin spaces
     md = md.replace("\xa0", " ").replace("\u202f", " ").replace("\u2007", " ").replace("\u200b", "")
 
-    # 3. Clean stray control characters and replacement glyphs
-    md = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]", "", md)
+    # 3. Clean stray control characters. Replacement glyphs (U+FFFD) stay: they mark
+    #    text that could not be read, which the reader underlines for fixing.
+    md = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", "", md)
 
     # 4. Remove empty heading artifacts (e.g. # **** or bare # )
     md = re.sub(r"#{1,6}\s*[\*_\s]+(?:\n|$)", "", md)
@@ -248,11 +252,110 @@ class DoclingService:
                 return "extracting"
         return "queued"
 
-    def get_cached_markdown(self, book_id: str, chapter_id: str) -> Optional[str]:
-        """Cached text for this chapter: Docling layout first, then the plain-text fallback."""
+    def _extracted_text(self, book_id: str, chapter_id: str) -> Optional[str]:
+        """The extracted text as cached: Docling layout first, then the plain-text fallback."""
         return self._read(self._cache_path(book_id, chapter_id)) or self._read(
             self._plain_cache_path(book_id, chapter_id)
         )
+
+    def get_cached_markdown(self, book_id: str, chapter_id: str) -> Optional[str]:
+        """The chapter's text as the reader sees it: the cached extraction with applied fixes."""
+        base = self._extracted_text(book_id, chapter_id)
+        if base is None:
+            return None
+        applied = self._load_fixes(book_id, chapter_id)["applied"]
+        return self._replay(base, applied)[0] if applied else base
+
+    # ------------------------------------------------------------------
+    # Fixes (see quality_check): stored next to the cache, replayed on read
+    # ------------------------------------------------------------------
+    def _fixes_path(self, book_id: str, chapter_id: str) -> str:
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.fixes.json")
+
+    def _load_fixes(self, book_id: str, chapter_id: str) -> Dict[str, Any]:
+        raw = self._read(self._fixes_path(book_id, chapter_id))
+        data: Dict[str, Any] = {}
+        if raw:
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                logger.warning(f"Ignoring unreadable fixes file for {book_id}/{chapter_id}")
+        return {"applied": list(data.get("applied") or []), "prepared": dict(data.get("prepared") or {})}
+
+    def _save_fixes(self, book_id: str, chapter_id: str, fixes: Dict[str, Any]) -> None:
+        self._write(self._fixes_path(book_id, chapter_id), json.dumps(fixes, ensure_ascii=False))
+
+    @staticmethod
+    def _replay(base: str, applied: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
+        """``base`` with each fix applied in order, and the fixes that still applied.
+
+        A fix replaces the exact run of blocks it was made on (``before``) with
+        ``after``. One whose ``before`` is gone (the text was extracted again)
+        is skipped.
+        """
+        blocks = split_blocks(base)
+        kept = []
+        for fix in applied:
+            before, after = fix["before"], [b for b in fix["after"] if b.strip()]
+            n = len(before)
+            at = next((i for i in range(len(blocks) - n + 1) if blocks[i:i + n] == before), None)
+            if at is None:
+                continue
+            blocks[at:at + n] = after
+            kept.append(fix)
+        return "\n\n".join(blocks), kept
+
+    def apply_fix(self, book_id: str, chapter_id: str, issue_id: str, after: List[str], by: str) -> str:
+        """Replaces the blocks of issue ``issue_id`` with ``after``; returns the new text.
+
+        Raises ``KeyError`` when the chapter has no such issue (any more).
+        """
+        with self._state_lock:
+            text = self.get_cached_markdown(book_id, chapter_id)
+            issue = next((i for i in find_issues(text or "") if i["id"] == issue_id), None)
+            if issue is None:
+                raise KeyError(issue_id)
+            blocks = split_blocks(text)
+            span = 2 if issue["code"] == "broken_lines" else 1
+            fixes = self._load_fixes(book_id, chapter_id)
+            fixes["applied"].append({
+                "id": issue_id, "code": issue["code"], "by": by,
+                "before": blocks[issue["block"]:issue["block"] + span], "after": list(after),
+            })
+            fixes["prepared"].pop(issue_id, None)
+            self._save_fixes(book_id, chapter_id, fixes)
+            return self.get_cached_markdown(book_id, chapter_id) or ""
+
+    def undo_fix(self, book_id: str, chapter_id: str, fix_id: str) -> str:
+        """Removes one applied fix (later fixes stay); returns the new text. ``KeyError`` if unknown."""
+        with self._state_lock:
+            fixes = self._load_fixes(book_id, chapter_id)
+            remaining = [f for f in fixes["applied"] if f["id"] != fix_id]
+            if len(remaining) == len(fixes["applied"]):
+                raise KeyError(fix_id)
+            base = self._extracted_text(book_id, chapter_id) or ""
+            text, fixes["applied"] = self._replay(base, remaining)
+            self._save_fixes(book_id, chapter_id, fixes)
+            return text
+
+    def chapter_quality(self, book_id: str, chapter_id: str, expected_words: int, kind: str) -> Dict[str, Any]:
+        """Open issues, applied fixes and the missing-text flag of a chapter's current text."""
+        text = self.get_cached_markdown(book_id, chapter_id)
+        if text is None:
+            return {"issues": [], "fixes": [], "too_short": False}
+        fixes = self._load_fixes(book_id, chapter_id)
+        _, live = self._replay(self._extracted_text(book_id, chapter_id) or "", fixes["applied"])
+        issues = find_issues(text)
+        for issue in issues:
+            issue["prepared"] = issue["id"] in fixes["prepared"]
+        return {
+            "issues": issues,
+            "fixes": [
+                {"id": f["id"], "code": f["code"], "by": f["by"], "anchor": " ".join(" ".join(f["after"]).split()[:8])}
+                for f in live
+            ],
+            "too_short": is_too_short(text, expected_words, kind),
+        }
 
     # ------------------------------------------------------------------
     # Conversion

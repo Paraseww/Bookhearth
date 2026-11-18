@@ -12,7 +12,8 @@ from starlette.concurrency import run_in_threadpool
 from app import config
 from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import docling_service, pdf_service, resolve_book, resolve_book_chapter, store
-from app.models import BookMetadata, BookStatusResponse, EnhancedLayoutResponse, UploadResponse
+from app.models import BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
+from app.services.quality_check import FREE, find_issues, free_fix, split_blocks
 from app.services.text_layer import pages_needing_ocr
 
 logger = logging.getLogger("echo.api")
@@ -150,8 +151,12 @@ def enhance_chapter_layout(book_id: str, chapter_id: str):
             end_marker=chapter.end_marker,
             kind=chapter.kind or "chapter",
         )
+        # The cache holds the extraction; the reader gets it with any fixes applied.
+        res["enhanced_layout_text"] = docling_service.get_cached_markdown(book_id, chapter.id) or res["enhanced_layout_text"]
         chapter.enhanced_layout_text = res["enhanced_layout_text"]
         chapter.extraction_status = "ready"
+        _fill_quality(book_id, chapter)
+        res.update(issues=chapter.issues, fixes=chapter.fixes, too_short=chapter.too_short)
 
         # Keep extracting in the background, starting with the chapter after this one
         docling_service.prefetch_remaining_chapters(
@@ -188,6 +193,12 @@ def get_book_status(book_id: str):
     )
 
 
+def _fill_quality(book_id: str, chapter: Chapter) -> None:
+    """Sets the chapter's open issues, applied fixes and missing-text flag."""
+    quality = docling_service.chapter_quality(book_id, chapter.id, chapter.word_count, chapter.kind or "chapter")
+    chapter.issues, chapter.fixes, chapter.too_short = quality["issues"], quality["fixes"], quality["too_short"]
+
+
 @router.get("/api/books/{book_id}")
 def get_book(book_id: str):
     entry = resolve_book(book_id)
@@ -198,6 +209,7 @@ def get_book(book_id: str):
             if cached:
                 ch.enhanced_layout_text = cached
         ch.extraction_status = docling_service.get_chapter_status(book_id, ch.id)
+        _fill_quality(book_id, ch)
     return {
         "book": entry["metadata"],
         "chapters": chapters_list,
@@ -212,7 +224,53 @@ def get_chapter(book_id: str, chapter_id: str):
         if cached:
             chapter.enhanced_layout_text = cached
     chapter.extraction_status = docling_service.get_chapter_status(book_id, chapter.id)
+    _fill_quality(book_id, chapter)
     return chapter
+
+
+def _text_changed(book_id: str, entry, chapter: Chapter, text: str) -> Chapter:
+    """After a fix or undo: new text, so the old script and dialogue casting are dropped."""
+    chapter.enhanced_layout_text = text
+    chapter.clean_script = None
+    entry.setdefault("cast_cache", {}).pop(chapter.id, None)
+    _fill_quality(book_id, chapter)
+    return chapter
+
+
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes")
+def apply_fixes(book_id: str, chapter_id: str, request: FixRequest):
+    """Applies fixes for the given issues, or for all of them (``all``).
+
+    Free fixes are made by rules right away. Issues that need AI are left
+    open unless ``use_ai`` is set (AI fixes: see the AI routes).
+    """
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    text = docling_service.get_cached_markdown(book_id, chapter.id)
+    if text is None:
+        raise HTTPException(status_code=409, detail="This chapter has not been extracted yet.")
+    issues = {i["id"]: i for i in find_issues(text)}
+    wanted = [i["id"] for i in issues.values() if i["kind"] == FREE] if request.all else list(request.issue_ids)
+    missing = [i for i in wanted if i not in issues]
+    if missing:
+        raise HTTPException(status_code=404, detail="That problem is no longer in the chapter.")
+    for issue_id in wanted:
+        current = docling_service.get_cached_markdown(book_id, chapter.id) or ""
+        issue = next((i for i in find_issues(current) if i["id"] == issue_id), None)
+        if issue is None or issue["kind"] != FREE:
+            continue  # gone after an earlier fix (two fixes on one block), or needs AI
+        _, after = free_fix(issue, split_blocks(current))
+        text = docling_service.apply_fix(book_id, chapter.id, issue_id, after, by=FREE)
+    return _text_changed(book_id, entry, chapter, text)
+
+
+@router.delete("/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}")
+def undo_fix(book_id: str, chapter_id: str, fix_id: str):
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    try:
+        text = docling_service.undo_fix(book_id, chapter.id, fix_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="That fix was not found.") from e
+    return _text_changed(book_id, entry, chapter, text)
 
 
 @router.delete("/api/books/{book_id}", status_code=204)

@@ -222,7 +222,7 @@ class TTSService:
         t = _MD_HEADING_RE.sub('', t)
         t = _MD_BOLD_STAR_RE.sub(r'\1', t)
         t = _MD_BOLD_UNDERSCORE_RE.sub(r'\1', t)
-        return t
+        return t.replace('\ufffd', '')  # unreadable characters are marked in the reader, never spoken
 
     def prepare_text_for_speech(self, text: str) -> str:
         """

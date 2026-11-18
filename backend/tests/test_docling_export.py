@@ -123,9 +123,9 @@ def test_cache_names_are_versioned(tmp_path):
     from app.services.docling_service import EXPORT_VERSION, DoclingService
 
     svc = DoclingService(storage_dir=str(tmp_path))
-    assert EXPORT_VERSION == 2
-    assert svc._cache_path("b", "b_ch_1").endswith("b_b_ch_1.v2.md")
-    assert svc._plain_cache_path("b", "b_ch_1").endswith("b_b_ch_1.v2.plain.md")
+    assert EXPORT_VERSION >= 2
+    assert svc._cache_path("b", "b_ch_1").endswith(f"b_b_ch_1.v{EXPORT_VERSION}.md")
+    assert svc._plain_cache_path("b", "b_ch_1").endswith(f"b_b_ch_1.v{EXPORT_VERSION}.plain.md")
 
 
 def test_old_unversioned_cache_is_ignored(tmp_path):
