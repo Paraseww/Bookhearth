@@ -18,6 +18,9 @@ import {
   VoiceInfo,
   ModelConfigResponse,
   StudySummary,
+  ChapterFix,
+  ChapterFixResponse,
+  ChapterIssue,
 } from '@/lib/types';
 import {
   getModelConfig,
@@ -31,6 +34,9 @@ import {
   cleanScript,
   enhanceChapterLayout,
   getBookStatus,
+  applyFixes,
+  undoFix,
+  prepareFixes,
 } from '@/lib/api';
 
 const DEFAULT_SETTINGS: ReaderDisplaySettings = {
@@ -43,6 +49,7 @@ const DEFAULT_SETTINGS: ReaderDisplaySettings = {
 
 const SETTINGS_KEY = 'echo_reader_settings';
 const VOICE_KEY = 'echo_voice';
+const AUTO_FIX_KEY = 'echo_auto_fix_ai';
 
 function finiteInRange(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
@@ -109,6 +116,12 @@ export default function Home() {
   const [isLoadingScriptDoctor, setIsLoadingScriptDoctor] = useState(false);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
+  // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:undo:${fixId}`, `${chapterId}:all`.
+  const [fixingKeys, setFixingKeys] = useState<Set<string>>(new Set());
+  // Apply AI fixes without a click (open chapter and the next one). Off by default.
+  const [autoFixAi, setAutoFixAi] = useState(false);
+  // Chapters whose AI fixes were already asked for this session (never retried automatically).
+  const aiPrepTried = useRef<Set<string>>(new Set());
 
   // Inline error banner shown instead of browser alert dialogs
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -138,6 +151,7 @@ export default function Home() {
       setDisplaySettings(parseSavedSettings(localStorage.getItem(SETTINGS_KEY)));
       const savedVoice = localStorage.getItem(VOICE_KEY);
       if (savedVoice) setSelectedVoice(savedVoice);
+      setAutoFixAi(localStorage.getItem(AUTO_FIX_KEY) === '1');
     } catch (e) {
       console.warn('Could not read saved settings:', e);
     }
@@ -246,7 +260,14 @@ export default function Home() {
         if (bookIdRef.current !== bookId) return;
         const patch = (c: Chapter): Chapter =>
           c.id === activeChapterId
-            ? { ...c, enhanced_layout_text: res.enhanced_layout_text, extraction_status: 'ready' }
+            ? {
+                ...c,
+                enhanced_layout_text: res.enhanced_layout_text,
+                extraction_status: 'ready',
+                issues: res.issues ?? [],
+                fixes: res.fixes ?? [],
+                too_short: Boolean(res.too_short),
+              }
             : c;
         setChapters((prev) => prev.map(patch));
         setActiveChapter((curr) => (curr ? patch(curr) : curr));
@@ -339,6 +360,121 @@ export default function Home() {
     setAudioUrl(null);
     setIsPlaying(false);
   };
+
+  /**
+   * Runs a fix request for one chapter and patches that chapter with the result.
+   * The text changed, so for the chapter on screen the old audio and summary go too.
+   */
+  const runFix = async (chapterId: string, key: string, call: () => Promise<ChapterFixResponse>) => {
+    const fullKey = `${chapterId}:${key}`;
+    const forBook = bookId;
+    setFixingKeys((prev) => new Set(prev).add(fullKey));
+    try {
+      const res = await call();
+      if (bookIdRef.current !== forBook) return;
+      const patch = (c: Chapter): Chapter =>
+        c.id === chapterId
+          ? {
+              ...c,
+              enhanced_layout_text: res.enhanced_layout_text,
+              clean_script: res.clean_script ?? null,
+              issues: res.issues ?? [],
+              fixes: res.fixes ?? [],
+              too_short: Boolean(res.too_short),
+            }
+          : c;
+      setChapters((prev) => prev.map(patch));
+      setActiveChapter((curr) => (curr ? patch(curr) : curr));
+      if (chapterId === activeChapterIdRef.current) {
+        resetChapterState();
+        setUseCleanScript(false);
+      }
+      if (res.fix_error) setErrorMessage(res.fix_error);
+    } catch (err) {
+      const message = errorText(err, 'Could not fix this');
+      if (message === 'Connect AI to fix this.') setIsGatewayOpen(true);
+      else setErrorMessage(message);
+    } finally {
+      setFixingKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(fullKey);
+        return next;
+      });
+    }
+  };
+
+  // The background effect below calls the latest runFix without re-running on every render.
+  const runFixRef = useRef(runFix);
+  useEffect(() => {
+    runFixRef.current = runFix;
+  });
+
+  const isAiConfigured = Boolean(modelConfig?.configured);
+
+  const handleFixIssue = (issue: ChapterIssue) => {
+    if (!bookId || !activeChapter) return;
+    if (issue.kind === 'ai' && !isAiConfigured) {
+      setIsGatewayOpen(true);
+      return;
+    }
+    const b = bookId;
+    const chapterId = activeChapter.id;
+    runFix(chapterId, issue.id, () => applyFixes(b, chapterId, { issueIds: [issue.id], useAi: issue.kind === 'ai' }));
+  };
+
+  const handleFixAll = () => {
+    if (!bookId || !activeChapter) return;
+    const b = bookId;
+    const chapterId = activeChapter.id;
+    runFix(chapterId, 'all', () => applyFixes(b, chapterId, { all: true, useAi: isAiConfigured }));
+  };
+
+  const handleUndoFix = (fix: ChapterFix) => {
+    if (!bookId || !activeChapter) return;
+    const b = bookId;
+    const chapterId = activeChapter.id;
+    runFix(chapterId, `undo:${fix.id}`, () => undoFix(b, chapterId, fix.id));
+  };
+
+  const handleToggleAutoFix = () => {
+    setAutoFixAi((on) => {
+      try {
+        localStorage.setItem(AUTO_FIX_KEY, on ? '0' : '1');
+      } catch {
+        // Not saved; the switch still works for this visit.
+      }
+      return !on;
+    });
+  };
+
+  // With AI connected, get AI fixes ready for the open chapter and the next one while
+  // the reader reads: a click then applies them at once (or, with auto-fix, they are applied).
+  useEffect(() => {
+    if (!isAiConfigured || !bookId || !activeChapterId) return;
+    const at = chapters.findIndex((c) => c.id === activeChapterId);
+    if (at < 0) return;
+    for (const ch of [chapters[at], chapters[at + 1]]) {
+      if (!ch) continue;
+      const waiting = (ch.issues ?? []).filter((i) => i.kind === 'ai' && !i.prepared);
+      const key = `${bookId}:${ch.id}`;
+      if (waiting.length === 0 || aiPrepTried.current.has(key)) continue;
+      aiPrepTried.current.add(key);
+      const b = bookId;
+      const chapterId = ch.id;
+      if (autoFixAi) {
+        runFixRef.current(chapterId, 'all', () => applyFixes(b, chapterId, { all: true, useAi: true }));
+        continue;
+      }
+      prepareFixes(b, chapterId)
+        .then((res) => {
+          if (bookIdRef.current !== b) return;
+          const patch = (c: Chapter): Chapter => (c.id === chapterId ? { ...c, issues: res.issues ?? [] } : c);
+          setChapters((prev) => prev.map(patch));
+          setActiveChapter((curr) => (curr ? patch(curr) : curr));
+        })
+        .catch((err) => console.warn('Could not prepare AI fixes:', err));
+    }
+  }, [isAiConfigured, bookId, activeChapterId, chapters, autoFixAi]);
 
   const handleToggleScriptMode = () => {
     setUseCleanScript((v) => !v);
@@ -527,6 +663,14 @@ export default function Home() {
             useCleanScript={useCleanScript}
             onToggleScriptMode={handleToggleScriptMode}
             isEnhancingLayout={isEnhancingLayout}
+            isAiConfigured={isAiConfigured}
+            fixingKeys={fixingKeys}
+            onFixIssue={handleFixIssue}
+            onFixAll={handleFixAll}
+            onUndoFix={handleUndoFix}
+            onConnectAi={() => setIsGatewayOpen(true)}
+            autoFixAi={autoFixAi}
+            onToggleAutoFix={handleToggleAutoFix}
           />
 
           {/* Floating Immersion Audio Ribbon */}

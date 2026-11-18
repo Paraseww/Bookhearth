@@ -41,7 +41,36 @@ export interface Chapter {
   kind?: ChapterKind | null;
   /** Some pages are scanned (no text inside): extraction reads them with OCR and takes longer. */
   needs_ocr?: boolean;
+  /** Extraction problems found in the text, marked in the reader. */
+  issues?: ChapterIssue[];
+  /** Fixes applied to the text (can be undone). */
+  fixes?: ChapterFix[];
+  /** Much less text than the pages should hold: some text could not be read. */
+  too_short?: boolean;
 }
+
+export interface ChapterIssue {
+  id: string;
+  code: string;
+  /** "free": fixed by rules, no AI. "ai": needs AI. */
+  kind: 'free' | 'ai';
+  block: number;
+  /** The exact text the problem covers. */
+  anchor: string;
+  /** An AI fix is ready: applying it is instant. */
+  prepared: boolean;
+}
+
+export interface ChapterFix {
+  id: string;
+  code: string;
+  by: 'free' | 'ai';
+  /** The start of the fixed text, used to place the "Fixed" mark. */
+  anchor: string;
+}
+
+/** A chapter after fixes were applied, undone or prepared. */
+export type ChapterFixResponse = Chapter & { fix_error?: string | null };
 
 export interface UploadResponse {
   success: boolean;
@@ -181,6 +210,9 @@ export interface EnhancedLayoutResponse {
   enhanced_layout_text: string;
   cached: boolean;
   engine: string;
+  issues?: ChapterIssue[];
+  fixes?: ChapterFix[];
+  too_short?: boolean;
 }
 
 export interface SynthesizeResponse {

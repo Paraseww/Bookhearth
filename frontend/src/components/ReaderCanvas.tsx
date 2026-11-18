@@ -1,11 +1,13 @@
 'use client';
 
 import React from 'react';
-import { Chapter } from '@/lib/types';
+import { Chapter, ChapterFix, ChapterIssue } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
-import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, Wand2, AlertTriangle } from 'lucide-react';
 import { ContentsGrid } from './ContentsGrid';
+import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
+import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -13,6 +15,15 @@ interface ReaderCanvasProps {
   useCleanScript: boolean;
   onToggleScriptMode: () => void;
   isEnhancingLayout?: boolean;
+  isAiConfigured?: boolean;
+  /** Keys `${chapterId}:${issueId}`, `${chapterId}:undo:${fixId}` and `${chapterId}:all` being worked on. */
+  fixingKeys?: Set<string>;
+  onFixIssue?: (issue: ChapterIssue) => void;
+  onFixAll?: () => void;
+  onUndoFix?: (fix: ChapterFix) => void;
+  onConnectAi?: () => void;
+  autoFixAi?: boolean;
+  onToggleAutoFix?: () => void;
 }
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
@@ -21,6 +32,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   useCleanScript,
   onToggleScriptMode,
   isEnhancingLayout = false,
+  isAiConfigured = false,
+  fixingKeys,
+  onFixIssue,
+  onFixAll,
+  onUndoFix,
+  onConnectAi,
+  autoFixAi = false,
+  onToggleAutoFix,
 }) => {
   if (!chapter) {
     return (
@@ -124,8 +143,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
 
 
-  // Clean any remaining unmapped control codes or mojibake glyphs
-  preprocessedContent = preprocessedContent.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]/g, '');
+  // Clean any remaining unmapped control codes. Unreadable characters (U+FFFD) stay: they are
+  // marked as extraction problems so the reader can fix them.
+  preprocessedContent = preprocessedContent.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 
   const allParagraphs = preprocessedContent
     .split(/\n\s*\n|\r\n\s*\r\n/)
@@ -413,6 +433,43 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     fusedParagraphs.push(para);
   }
 
+  // Extraction problems (red) and applied fixes (green), placed by the text they cover.
+  // Only on the extracted text: the AI speech script is a different text.
+  const showsExtractedText = !(useCleanScript && chapter.clean_script) && Boolean(chapter.enhanced_layout_text);
+  const issues = showsExtractedText ? chapter.issues ?? [] : [];
+  const fixes = showsExtractedText ? chapter.fixes ?? [] : [];
+  const issueByKey = new Map(issues.map((i) => [`i:${i.id}`, i]));
+  const fixByKey = new Map(fixes.map((f) => [`f:${f.id}`, f]));
+  const issueMarksPerPara = assignMarks(fusedParagraphs, issues.map((i): Mark => ({ key: `i:${i.id}`, anchor: i.anchor })));
+  const fixMarksPerPara = assignMarks(fusedParagraphs, fixes.map((f): Mark => ({ key: `f:${f.id}`, anchor: f.anchor })));
+  const isFixing = (key: string) => Boolean(fixingKeys?.has(`${chapter.id}:${key}`));
+  const fixingAll = isFixing('all');
+
+  /** A paragraph's text with its marks; `text` is the paragraph or the part of it that is shown. */
+  const renderMarked = (text: string, idx: number): React.ReactNode => {
+    const marks = [...(issueMarksPerPara[idx] ?? []), ...(fixMarksPerPara[idx] ?? [])];
+    if (marks.length === 0) return text;
+    return splitByAnchors(text, marks).map((part, i) => {
+      if (typeof part === 'string') return <React.Fragment key={i}>{part}</React.Fragment>;
+      const issue = issueByKey.get(part.key);
+      const fix = fixByKey.get(part.key);
+      return (
+        <IssueMark
+          key={part.key}
+          text={part.text}
+          issue={issue}
+          fix={fix}
+          isAiConfigured={isAiConfigured}
+          isBusy={fixingAll || (issue ? isFixing(issue.id) : fix ? isFixing(`undo:${fix.id}`) : false)}
+          isDark={settings.theme === 'dark'}
+          onFix={onFixIssue}
+          onUndo={onUndoFix}
+          onConnectAi={onConnectAi}
+        />
+      );
+    });
+  };
+
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
   const estMinutes = Math.max(1, Math.round((chapter.word_count || 1) / 150));
 
@@ -537,6 +594,47 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           )}
         </div>
       </header>
+
+      {/* Extraction problems in this chapter: count, Fix all, missing text */}
+      {showsExtractedText && (issues.length > 0 || chapter.too_short) && (
+        <div
+          className={`mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 font-reader-sans text-sm ${
+            isDark
+              ? 'border-red-500/25 bg-red-500/5 text-slate-200'
+              : isSepia
+              ? 'border-red-800/20 bg-red-800/5 text-[#4A3820]'
+              : 'border-red-700/20 bg-red-700/5 text-[#2C241B]'
+          }`}
+        >
+          <AlertTriangle className="h-4 w-4 flex-shrink-0 text-red-500" />
+          <span className="flex-1">
+            {chapter.too_short && <span className="block">Some text in this chapter could not be read.</span>}
+            {issues.length > 0 && (
+              <span className="block">
+                {issues.length === 1 ? '1 reading problem' : `${issues.length} reading problems`} marked in red.
+                Point at one to fix it.
+              </span>
+            )}
+          </span>
+          {issues.length > 0 && (
+            <button
+              type="button"
+              onClick={onFixAll}
+              disabled={fixingAll}
+              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black hover:bg-amber-400 disabled:opacity-60"
+            >
+              {fixingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
+              <span>{fixingAll ? 'Fixing…' : 'Fix all in this chapter'}</span>
+            </button>
+          )}
+          {isAiConfigured && issues.some((i) => i.kind === 'ai') && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs opacity-80">
+              <input type="checkbox" checked={autoFixAi} onChange={onToggleAutoFix} className="accent-amber-500" />
+              <span>Auto-fix with AI</span>
+            </label>
+          )}
+        </div>
+      )}
 
       {/* Book Reading Paragraphs */}
       <article
@@ -750,7 +848,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                   style={{ lineHeight: settings.lineHeight }}
                   className="text-base sm:text-lg leading-relaxed flex-1 text-left [text-wrap:pretty]"
                 >
-                  {content}
+                  {renderMarked(content, idx)}
                 </p>
               </div>
             );
@@ -772,7 +870,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                     : ''
                 }`}
               >
-                {para}
+                {renderMarked(para, idx)}
               </p>
 
               {showExtractedImages && (

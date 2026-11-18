@@ -4,6 +4,7 @@ import {
   BookStatusResponse,
   CastAssignmentResponse,
   Chapter,
+  ChapterFixResponse,
   CinematicSynthesizeResponse,
   ClaudeAccountChoice,
   ClaudeEngineStatus,
@@ -254,4 +255,29 @@ export function getAudioStreamUrl(filename: string): string {
     return apiUrl(filename);
   }
   return apiUrl(`/api/audio/${encodeURIComponent(filename)}`);
+}
+
+
+/** Fixes chapter problems: chosen ones (`issueIds`) or all (`all`); AI ones only with `useAi`. */
+export function applyFixes(
+  bookId: string,
+  chapterId: string,
+  body: { issueIds?: string[]; all?: boolean; useAi?: boolean }
+): Promise<ChapterFixResponse> {
+  return postJson<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/fixes`, {
+    issue_ids: body.issueIds ?? [],
+    all: Boolean(body.all),
+    use_ai: Boolean(body.useAi),
+  });
+}
+
+export function undoFix(bookId: string, chapterId: string, fixId: string): Promise<ChapterFixResponse> {
+  return request<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/fixes/${encodeURIComponent(fixId)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Asks AI for the chapter's fixes ahead of time (kept, not applied). */
+export function prepareFixes(bookId: string, chapterId: string): Promise<ChapterFixResponse> {
+  return postJson<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/fixes/prepare`);
 }
