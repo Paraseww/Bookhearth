@@ -55,7 +55,9 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 5: headings and page headers checked against the PDF's fonts and positions (heading_check).
 # 6: sentences cut by a page break joined when the line fills the column, and list items continued.
 # 7: scrambled pieces read again from the page picture instead of OCR-ing whole pages (ocr_patch).
-EXPORT_VERSION = 7
+# 8: side-by-side two-column charts written as tables (side_by_side).
+# 9: a bullet list printed in two columns is written as one list.
+EXPORT_VERSION = 9
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:

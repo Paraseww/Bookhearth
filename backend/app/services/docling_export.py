@@ -17,6 +17,8 @@ from typing import Dict, List, Optional, Tuple
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
 
+from app.services.side_by_side import chart_tables
+
 _DROPPED = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER, DocItemLabel.PICTURE}
 _PARAGRAPH = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.REFERENCE}
 _TABLES = {DocItemLabel.TABLE, DocItemLabel.DOCUMENT_INDEX}
@@ -120,6 +122,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
     """
     labels = labels or {}
     cols = _columns(doc)
+    charts, chart_members = chart_tables(doc, lambda it: labels.get(getattr(it, "self_ref", ""), getattr(it, "label", None)))
     # The last list item, while a page break may still cut it: (page, fills the column).
     list_tail: Optional[Tuple[Optional[int], bool]] = None
     blocks: List[str] = []
@@ -149,6 +152,13 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         if getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels:
             continue
         label = labels.get(ref, getattr(item, "label", None))
+        if ref in chart_members:
+            if isinstance(charts.get(ref), list):
+                paragraph = None
+                list_lines.extend(charts[ref])  # a list printed in two columns
+            elif ref in charts:
+                add(charts[ref])  # a side-by-side chart, written once as a table
+            continue
         # Running headers, page numbers and footnotes sit between a page's last
         # paragraph and the next page's first one; they must not stop the join.
         if label in _DROPPED:
