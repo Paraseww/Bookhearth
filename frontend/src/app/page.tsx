@@ -520,6 +520,11 @@ export default function Home() {
     );
 
   const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
+    // Full Cast needs AI to find who speaks: without it, offer to connect instead of failing.
+    if (newMode === 'cinematic' && !isAiConfigured) {
+      setIsGatewayOpen(true);
+      return;
+    }
     setPlaybackMode(newMode);
     if (newMode === 'cinematic') {
       handlePlayCinematic();
@@ -541,6 +546,10 @@ export default function Home() {
   };
 
   const handleGenerateSummary = async () => {
+    if (!isAiConfigured) {
+      setIsGatewayOpen(true);
+      return;
+    }
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
     const seq = ++summarySeq.current;
@@ -559,6 +568,10 @@ export default function Home() {
   };
 
   const handleRunScriptDoctor = async () => {
+    if (!isAiConfigured) {
+      setIsGatewayOpen(true);
+      return;
+    }
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
     const requestBookId = bookId;
@@ -690,6 +703,7 @@ export default function Home() {
             onToggleMode={handleToggleAudioMode}
             isSynthesizing={isSynthesizing}
             theme={displaySettings.theme}
+            isAiConfigured={isAiConfigured}
           />
         </>
       )}
@@ -722,6 +736,7 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         isLoadingScriptDoctor={isLoadingScriptDoctor}
         onRunScriptDoctor={handleRunScriptDoctor}
+        isAiConfigured={isAiConfigured}
         theme={displaySettings.theme}
       />
 

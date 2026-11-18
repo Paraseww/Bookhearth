@@ -32,6 +32,8 @@ interface ReaderAudioRibbonProps {
   onToggleMode: (mode: 'narrator' | 'cinematic') => void;
   isSynthesizing: boolean;
   theme: ReaderTheme;
+  /** Full Cast needs AI (it finds who speaks); without it the button shows "Needs AI". */
+  isAiConfigured?: boolean;
 }
 
 const formatSeconds = (sec: number) => {
@@ -55,6 +57,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   onVoiceChange,
   mode,
   onToggleMode,
+  isAiConfigured = false,
   isSynthesizing,
   theme,
 }) => {
@@ -260,6 +263,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               >
                 <Theater className="w-3 h-3" />
                 <span>Full Cast</span>
+                {!isAiConfigured && <span className="ml-1 rounded px-1 py-px text-[9px] font-bold uppercase tracking-wide bg-amber-500/15 text-amber-500">Needs AI</span>}
               </button>
             </div>
 
