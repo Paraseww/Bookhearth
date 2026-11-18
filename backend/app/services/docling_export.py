@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Tuple
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
 
-from app.services.side_by_side import chart_tables
+from app.services.side_by_side import chart_tables, continue_table
 
 _DROPPED = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER, DocItemLabel.PICTURE}
 _PARAGRAPH = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.REFERENCE}
@@ -138,8 +138,11 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
             blocks.append("\n".join(list_lines))
         list_lines, list_count = [], 0
 
+    chart_last = False  # the last block written is a chart table
+
     def add(block: str) -> None:
-        nonlocal paragraph
+        nonlocal paragraph, chart_last
+        chart_last = False
         flush_list()
         paragraph = None
         if block.strip():
@@ -155,9 +158,17 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         if ref in chart_members:
             if isinstance(charts.get(ref), list):
                 paragraph = None
+                chart_last = False
                 list_lines.extend(charts[ref])  # a list printed in two columns
             elif ref in charts:
-                add(charts[ref])  # a side-by-side chart, written once as a table
+                # A chart running on from the previous page (nothing written in
+                # between) continues the table above; otherwise it starts a new one.
+                joined = continue_table(blocks[-1], charts[ref]) if chart_last and blocks else None
+                if joined:
+                    blocks[-1] = joined
+                else:
+                    add(charts[ref])
+                chart_last = True
             continue
         # Running headers, page numbers and footnotes sit between a page's last
         # paragraph and the next page's first one; they must not stop the join.
@@ -204,6 +215,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
             continue
 
         if label == DocItemLabel.LIST_ITEM:
+            chart_last = False
             if paragraph is not None:
                 paragraph = None
             if not text:

@@ -165,3 +165,34 @@ def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object]) -> 
             run = []
     return tables, members
 
+
+
+_OPEN_END = re.compile(r"[A-Za-z,;-]$")
+_LOWER_START = re.compile(r"^[a-z]")
+
+
+def _rows(table: str) -> List[List[str]]:
+    rows = []
+    for line in table.split("\n"):
+        cells = [c.strip() for c in line.strip()[1:-1].split(" | ")]
+        if not all(set(c) <= set("-: ") for c in cells):  # skip the separator line
+            rows.append(cells)
+    return rows
+
+
+def continue_table(previous: str, table: str) -> Optional[str]:
+    """Joins ``table`` (a chart's next page) onto ``previous``, or None when they don't match.
+
+    The next page's first row is a header only in look: it carries on the row
+    the page break cut ("...and need" / "empathy.") when its cells start in
+    lower case or the cut row's cells stop mid-sentence.
+    """
+    before, after = _rows(previous), _rows(table)
+    if not before or not after or len(before[-1]) != len(after[0]):
+        return None
+    first, last = after[0], before[-1]
+    if all(_LOWER_START.match(c) for c in first if c) or all(_OPEN_END.search(c) for c in last if c):
+        before[-1] = [f"{a} {b}".strip() for a, b in zip(last, first, strict=True)]
+        after = after[1:]
+    lines = ["| " + " | ".join(r) + " |" for r in before + after]
+    return "\n".join(lines[:1] + ["| --- | --- |"] + lines[1:])
