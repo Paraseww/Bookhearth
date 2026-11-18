@@ -3,7 +3,7 @@
 import React from 'react';
 import { Chapter, ChapterFix, ChapterIssue } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
-import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, Wand2, AlertTriangle } from 'lucide-react';
+import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, Wand2, AlertTriangle, RefreshCw } from 'lucide-react';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
@@ -24,6 +24,8 @@ interface ReaderCanvasProps {
   onConnectAi?: () => void;
   autoFixAi?: boolean;
   onToggleAutoFix?: () => void;
+  /** Missing text: try the other extraction methods. */
+  onExtractAgain?: () => void;
 }
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
@@ -40,6 +42,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   onConnectAi,
   autoFixAi = false,
   onToggleAutoFix,
+  onExtractAgain,
 }) => {
   if (!chapter) {
     return (
@@ -444,6 +447,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const fixMarksPerPara = assignMarks(fusedParagraphs, fixes.map((f): Mark => ({ key: `f:${f.id}`, anchor: f.anchor })));
   const isFixing = (key: string) => Boolean(fixingKeys?.has(`${chapter.id}:${key}`));
   const fixingAll = isFixing('all');
+  const extracting = isFixing('extract');
 
   /** A paragraph's text with its marks; `text` is the paragraph or the part of it that is shown. */
   const renderMarked = (text: string, idx: number): React.ReactNode => {
@@ -608,7 +612,18 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         >
           <AlertTriangle className="h-4 w-4 flex-shrink-0 text-red-500" />
           <span className="flex-1">
-            {chapter.too_short && <span className="block">Some text in this chapter could not be read.</span>}
+            {chapter.too_short && (
+              <span className="block">
+                Some text in this chapter could not be read.
+                {extracting && (
+                  <span className="block text-xs opacity-75">
+                    {chapter.needs_ocr
+                      ? 'Reading the pages again. Scanned pages can take a few minutes.'
+                      : 'Reading the pages again. If the PDF text is broken, Echo reads the page images, which takes a few minutes.'}
+                  </span>
+                )}
+              </span>
+            )}
             {issues.length > 0 && (
               <span className="block">
                 {issues.length === 1 ? '1 reading problem' : `${issues.length} reading problems`} marked in red.
@@ -616,6 +631,17 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               </span>
             )}
           </span>
+          {chapter.too_short && (
+            <button
+              type="button"
+              onClick={onExtractAgain}
+              disabled={extracting}
+              className="inline-flex items-center gap-1.5 rounded-md border border-current/30 px-3 py-1.5 text-xs font-semibold hover:bg-white/5 disabled:opacity-60"
+            >
+              {extracting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              <span>{extracting ? 'Extracting again…' : 'Extract again'}</span>
+            </button>
+          )}
           {issues.length > 0 && (
             <button
               type="button"

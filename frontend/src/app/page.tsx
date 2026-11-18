@@ -37,6 +37,7 @@ import {
   applyFixes,
   undoFix,
   prepareFixes,
+  extractAgain,
 } from '@/lib/api';
 
 const DEFAULT_SETTINGS: ReaderDisplaySettings = {
@@ -365,13 +366,17 @@ export default function Home() {
    * Runs a fix request for one chapter and patches that chapter with the result.
    * The text changed, so for the chapter on screen the old audio and summary go too.
    */
-  const runFix = async (chapterId: string, key: string, call: () => Promise<ChapterFixResponse>) => {
+  const runFix = async (
+    chapterId: string,
+    key: string,
+    call: () => Promise<ChapterFixResponse>
+  ): Promise<ChapterFixResponse | null> => {
     const fullKey = `${chapterId}:${key}`;
     const forBook = bookId;
     setFixingKeys((prev) => new Set(prev).add(fullKey));
     try {
       const res = await call();
-      if (bookIdRef.current !== forBook) return;
+      if (bookIdRef.current !== forBook) return null;
       const patch = (c: Chapter): Chapter =>
         c.id === chapterId
           ? {
@@ -390,10 +395,12 @@ export default function Home() {
         setUseCleanScript(false);
       }
       if (res.fix_error) setErrorMessage(res.fix_error);
+      return res;
     } catch (err) {
       const message = errorText(err, 'Could not fix this');
       if (message === 'Connect AI to fix this.') setIsGatewayOpen(true);
       else setErrorMessage(message);
+      return null;
     } finally {
       setFixingKeys((prev) => {
         const next = new Set(prev);
@@ -427,6 +434,16 @@ export default function Home() {
     const b = bookId;
     const chapterId = activeChapter.id;
     runFix(chapterId, 'all', () => applyFixes(b, chapterId, { all: true, useAi: isAiConfigured }));
+  };
+
+  const handleExtractAgain = async () => {
+    if (!bookId || !activeChapter) return;
+    const b = bookId;
+    const chapterId = activeChapter.id;
+    const res = await runFix(chapterId, 'extract', () => extractAgain(b, chapterId));
+    if (res && !res.extract_improved) {
+      setErrorMessage('Echo could not find more text for this chapter in the PDF.');
+    }
   };
 
   const handleUndoFix = (fix: ChapterFix) => {
@@ -682,6 +699,7 @@ export default function Home() {
             onFixAll={handleFixAll}
             onUndoFix={handleUndoFix}
             onConnectAi={() => setIsGatewayOpen(true)}
+            onExtractAgain={handleExtractAgain}
             autoFixAi={autoFixAi}
             onToggleAutoFix={handleToggleAutoFix}
           />

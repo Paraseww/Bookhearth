@@ -339,6 +339,33 @@ def prepare_fixes(book_id: str, chapter_id: str):
     return {**chapter.model_dump(), "fix_error": error}
 
 
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/extract-again")
+def extract_again(book_id: str, chapter_id: str):
+    """For a chapter with missing text: tries the other extraction methods, keeps the fullest."""
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    pdf_path = entry.get("file_path")
+    if not pdf_path or not os.path.exists(pdf_path):
+        raise HTTPException(status_code=404, detail="Source PDF file not found")
+    result = docling_service.extract_again(
+        book_id=book_id,
+        chapter_id=chapter.id,
+        pdf_path=pdf_path,
+        start_page=chapter.start_page,
+        end_page=chapter.end_page,
+        title=chapter.title,
+        start_marker=chapter.start_marker,
+        end_marker=chapter.end_marker,
+        kind=chapter.kind or "chapter",
+        expected_words=chapter.word_count,
+    )
+    if result["improved"]:
+        chapter = _text_changed(book_id, entry, chapter, result["enhanced_layout_text"])
+    else:
+        chapter.enhanced_layout_text = result["enhanced_layout_text"] or chapter.enhanced_layout_text
+        _fill_quality(book_id, chapter)
+    return {**chapter.model_dump(), "extract_improved": result["improved"], "extract_engine": result["engine"]}
+
+
 @router.delete("/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}")
 def undo_fix(book_id: str, chapter_id: str, fix_id: str):
     entry, chapter = resolve_book_chapter(book_id, chapter_id)

@@ -70,7 +70,12 @@ export interface ChapterFix {
 }
 
 /** A chapter after fixes were applied, undone or prepared. */
-export type ChapterFixResponse = Chapter & { fix_error?: string | null };
+export type ChapterFixResponse = Chapter & {
+  fix_error?: string | null;
+  /** Extract again: whether more text was found, and how ("plain" or "ocr"). */
+  extract_improved?: boolean;
+  extract_engine?: string | null;
+};
 
 export interface UploadResponse {
   success: boolean;

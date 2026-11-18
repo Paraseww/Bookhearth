@@ -370,14 +370,16 @@ class DoclingService:
     # ------------------------------------------------------------------
     # Conversion
     # ------------------------------------------------------------------
-    def _get_converter(self, ocr: bool = False):
+    def _get_converter(self, ocr: bool = False, full_page: bool = False):
         """Thread-safe lazy Docling converter.
 
         The default skips OCR, which is 5-10x faster and right for computer-made
         PDFs. ``ocr=True`` returns a second converter that also reads text from
         pictures; it is used only for page ranges that contain scanned pages.
+        ``full_page=True`` (with OCR) reads every page as a picture, ignoring the
+        text stored in the PDF: for "Extract again" when that text is broken.
         """
-        attr = "_ocr_converter" if ocr else "_converter"
+        attr = "_full_ocr_converter" if full_page else "_ocr_converter" if ocr else "_converter"
         if getattr(self, attr, None) is None:
             with self._lock:
                 if getattr(self, attr, None) is None:
@@ -387,7 +389,9 @@ class DoclingService:
                     from docling.document_converter import DocumentConverter, PdfFormatOption
 
                     # TableFormer table reconstruction stays on either way.
-                    pipeline_options = PdfPipelineOptions(do_ocr=ocr, do_table_structure=True)
+                    pipeline_options = PdfPipelineOptions(do_ocr=ocr or full_page, do_table_structure=True)
+                    if full_page:
+                        pipeline_options.ocr_options.force_full_page_ocr = True
                     format_options = {
                         InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
                     }
@@ -395,7 +399,7 @@ class DoclingService:
                     logger.info(f"Docling DocumentConverter ready (do_ocr={ocr}).")
         return getattr(self, attr)
 
-    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int) -> Tuple[str, str]:
+    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int, force_ocr: bool = False) -> Tuple[str, str]:
         """Runs the Docling layout conversion. Caller holds ``self._lock``.
 
         Returns ``(raw, cleaned)``: the exporter's own output, and the same text
@@ -404,7 +408,7 @@ class DoclingService:
         """
         try:
             scanned = pages_needing_ocr(pdf_path, p_from, p_to)
-            converter = self._get_converter(ocr=bool(scanned))
+            converter = self._get_converter(full_page=True) if force_ocr else self._get_converter(ocr=bool(scanned))
             if scanned:
                 logger.info(f"Pages {scanned} of {pdf_path} are scanned: reading them with OCR.")
             logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
@@ -528,6 +532,62 @@ class DoclingService:
         finally:
             with self._state_lock:
                 self._active_extractions.discard(key)
+
+    def extract_again(
+        self,
+        book_id: str,
+        chapter_id: str,
+        pdf_path: str,
+        start_page: int,
+        end_page: int,
+        title: str = "",
+        start_marker: Optional[str] = None,
+        end_marker: Optional[str] = None,
+        kind: str = "chapter",
+        expected_words: int = 0,
+    ) -> Dict[str, Any]:
+        """Tries other extraction methods for a chapter with missing text.
+
+        First the plain text stored in the PDF (fast); then, if that is still
+        too short, OCR of every page (slow: also reads pages whose stored text
+        is broken). The version with the most words replaces the cached text,
+        and the chapter's old fixes are dropped. When nothing finds more words,
+        the text is kept as it is.
+        """
+        current = self.get_cached_markdown(book_id, chapter_id) or ""
+        best_text, best_engine = current, None
+        p_from = max(1, start_page)
+        p_to = max(p_from, end_page)
+
+        def _plain() -> str:
+            return self._plain_text(pdf_path, p_from, p_to)
+
+        def _ocr() -> str:
+            with self._lock:
+                text = self._docling_markdown(pdf_path, p_from, p_to, force_ocr=True)[1]
+            return (contents_only(text) or text) if kind == "front" else text
+
+        for engine, run in (("plain", _plain), ("ocr", _ocr)):
+            if best_engine is not None and not is_too_short(best_text, expected_words, kind):
+                break  # enough text now: skip the slower method
+            try:
+                text = finish_chapter_text(run(), title, start_marker or "", end_marker or "")
+            except Exception as e:
+                logger.warning(f"Extract again ({engine}) failed for {book_id}/{chapter_id}: {e}")
+                continue
+            if len(text.split()) > len(best_text.split()):
+                best_text, best_engine = text, engine
+
+        if best_engine is None:
+            return {"enhanced_layout_text": current, "engine": None, "improved": False}
+        self._write(self._cache_path(book_id, chapter_id), best_text)
+        for stale in (self._plain_cache_path(book_id, chapter_id), self._fixes_path(book_id, chapter_id)):
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+        logger.info(f"Extract again for {book_id}/{chapter_id}: {len(best_text.split())} words via {best_engine}.")
+        return {"enhanced_layout_text": best_text, "engine": best_engine, "improved": True}
 
     @staticmethod
     def _result(chapter_id: str, text: str, cached: bool, engine: str) -> Dict[str, Any]:

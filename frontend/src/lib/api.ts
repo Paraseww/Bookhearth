@@ -281,3 +281,8 @@ export function undoFix(bookId: string, chapterId: string, fixId: string): Promi
 export function prepareFixes(bookId: string, chapterId: string): Promise<ChapterFixResponse> {
   return postJson<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/fixes/prepare`);
 }
+
+/** For a chapter with missing text: tries the other extraction methods (OCR can take minutes). */
+export function extractAgain(bookId: string, chapterId: string): Promise<ChapterFixResponse> {
+  return postJson<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/extract-again`);
+}
