@@ -50,7 +50,8 @@ def test_letters_real_languages_use_are_not_marked():
     assert find_issues("Știință și țară, spuse Əli.") == []
 
 
-def test_only_broken_pages_get_full_page_ocr(tmp_path, monkeypatch):
+def test_broken_pages_are_read_normally_and_patched_from_ocr(tmp_path, monkeypatch):
+    """The whole range is read once as usual; only broken pages get an extra OCR read."""
     from docling_core.types.doc import DoclingDocument
 
     from app.services import docling_service as ds
@@ -76,5 +77,5 @@ def test_only_broken_pages_get_full_page_ocr(tmp_path, monkeypatch):
 
     raw, _ = svc._docling_markdown("book.pdf", 24, 30)
 
-    assert calls == [("fast", (24, 27)), ("full", (28, 29)), ("fast", (30, 30))]
-    assert raw.index("page 24") < raw.index("page 28") < raw.index("page 30")
+    assert calls == [("fast", (24, 30)), ("full", (28, 29))]
+    assert "page 24" in raw and "page 28" not in raw  # OCR text only replaces scrambled pieces

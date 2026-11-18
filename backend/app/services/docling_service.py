@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
 from app.services.heading_check import label_fixes
+from app.services.ocr_patch import patch_scrambled
 from app.services.quality_check import find_issues, is_too_short, split_blocks
 from app.services.text_layer import ocr_runs, pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
@@ -53,7 +54,8 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 4: pages with scrambled stored text are read with OCR (text_layer.pages_with_broken_text).
 # 5: headings and page headers checked against the PDF's fonts and positions (heading_check).
 # 6: sentences cut by a page break joined when the line fills the column, and list items continued.
-EXPORT_VERSION = 6
+# 7: scrambled pieces replaced from OCR by position instead of OCR-ing whole pages (ocr_patch).
+EXPORT_VERSION = 7
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -412,40 +414,35 @@ class DoclingService:
         """
         try:
             if force_ocr:
-                runs = [(p_from, p_to, True)]
+                logger.info(f"Running Docling with full-page OCR on {pdf_path} (pages {p_from}..{p_to})...")
+                doc = self._get_converter(full_page=True).convert(pdf_path, page_range=(p_from, p_to)).document
             else:
-                # Pages with scrambled stored text are read from the picture; the rest as usual.
+                scanned = pages_needing_ocr(pdf_path, p_from, p_to)
+                if scanned:
+                    logger.info(f"Pages {scanned} of {pdf_path} are scanned: reading them with OCR.")
+                logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
+                doc = self._get_converter(ocr=bool(scanned)).convert(pdf_path, page_range=(p_from, p_to)).document
+                # Pages with scrambled stored text: keep the good pieces (text, columns,
+                # fonts) and take only the scrambled ones from an OCR read of the page.
                 broken = pages_with_broken_text(pdf_path, p_from, p_to)
                 if broken:
-                    logger.info(f"Pages {broken} of {pdf_path} have scrambled text: reading them with OCR.")
-                runs = ocr_runs(p_from, p_to, broken)
-            docs = []
-            for start, end, full in runs:
-                if full:
-                    converter = self._get_converter(full_page=True)
-                else:
-                    scanned = pages_needing_ocr(pdf_path, start, end)
-                    if scanned:
-                        logger.info(f"Pages {scanned} of {pdf_path} are scanned: reading them with OCR.")
-                    converter = self._get_converter(ocr=bool(scanned))
-                logger.info(f"Running Docling native conversion on {pdf_path} (pages {start}..{end})...")
-                docs.append(converter.convert(pdf_path, page_range=(start, end)).document)
+                    logger.info(f"Pages {broken} of {pdf_path} have scrambled text: patching it from OCR.")
+                    ocr_docs = [
+                        self._get_converter(full_page=True).convert(pdf_path, page_range=(start, end)).document
+                        for start, end, full in ocr_runs(p_from, p_to, broken)
+                        if full
+                    ]
+                    patch_scrambled(doc, ocr_docs)
         except (ImportError, OSError) as e:
             # Native extension blocked or missing (e.g. "DLL load failed"): stop retrying.
             self._docling_unavailable = str(e) or e.__class__.__name__
             raise
-        if len(docs) == 1:
-            doc = docs[0]
-        else:
-            from docling_core.types.doc import DoclingDocument
-
-            doc = DoclingDocument.concatenate(docs)
         try:
             contents_blocks = rebuild_contents(doc)
         except Exception as e:  # never lose the Docling text over the contents grid
             logger.warning(f"Could not rebuild the contents layout, keeping Docling's: {e}")
             contents_blocks = {}
-        # Joining pieces renumbers pages from 1; map them back to the PDF's.
+        # Docling numbers pages as in the PDF; map them back if it ever starts at 1.
         offset = p_from - min(doc.pages) if doc.pages else 0
         md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset))
         for marker, block in contents_blocks.items():

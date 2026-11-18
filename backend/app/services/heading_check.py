@@ -15,8 +15,9 @@ layer and corrects those two guesses:
   top of nearby pages (a real running header); otherwise it is kept as text, or
   as a heading when it stands out.
 
-Pages without usable stored text (scans, scrambled font maps) are left as
-Docling made them: there is nothing reliable to measure.
+Pages without stored text (scans), and pieces whose letters come through a
+broken font map (scrambled), are left as Docling made them: there is nothing
+reliable to measure. The rest of such a page is still checked.
 """
 import logging
 import re
@@ -27,7 +28,7 @@ from typing import Dict, List, Optional, Tuple
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
 
-from app.services.text_layer import is_scrambled_text
+from app.services.text_layer import _SCRAMBLED
 
 logger = logging.getLogger("echo.heading_check")
 
@@ -59,6 +60,7 @@ class _Char:
     height: float  # loose box height: follows the font size, not the letter's shape
     font: str
     ch: str
+    bad: bool = False  # set in a font with a broken letter map: not to be trusted
 
 
 @dataclass
@@ -101,18 +103,19 @@ class _Pdf:
             page = self.pdf[page_no - 1]
             tp = page.get_textpage()
             text = tp.get_text_range()
-            if text.strip() and not is_scrambled_text(text):
+            if text.strip():
                 result = []
                 buf = ctypes.create_string_buffer(128)
                 flags = ctypes.c_int()
                 for i in range(tp.count_chars()):
                     ch = chr(pdfium_c.FPDFText_GetUnicode(tp, i))
-                    if not ch.isalnum():
+                    bad = bool(_SCRAMBLED.match(ch)) or ch == "\ufffd"
+                    if not (ch.isalnum() or bad):
                         continue
                     x0, y0, x1, y1 = tp.get_charbox(i, loose=True)
                     pdfium_c.FPDFText_GetFontInfo(tp, i, buf, 128, ctypes.byref(flags))
                     font = buf.value.decode("utf-8", "ignore")
-                    result.append(_Char(x0, y0, x1, y1, y1 - y0, font, ch))
+                    result.append(_Char(x0, y0, x1, y1, y1 - y0, font, ch, bad))
             tp.close()
             page.close()
         self._chars[page_no] = result
@@ -140,7 +143,7 @@ class _Pdf:
 
 
 def _page_style(chars: List[_Char], doc: DoclingDocument, page_no: int, page_size) -> Optional[_PageStyle]:
-    letters = [c for c in chars if c.ch.isalpha()]
+    letters = [c for c in chars if c.ch.isalpha() and not c.bad]
     if not letters:
         return None
     font = Counter(c.font for c in letters).most_common(1)[0][0]
@@ -258,7 +261,7 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
         if style is None:
             continue
         inside = _chars_in(chars, prov.bbox.to_bottom_left_origin(page.size.height))
-        if sum(1 for c in inside if c.ch.isalpha()) < MIN_LETTERS:
+        if sum(1 for c in inside if c.ch.isalpha()) < MIN_LETTERS or any(c.bad for c in inside):
             continue
         if label == DocItemLabel.SECTION_HEADER:
             if not _stands_out(inside, text, style):

@@ -217,3 +217,54 @@ def test_page_numbers_shifted_by_joining_are_mapped_back(tmp_path, pdf):
     doc.pages[1].page_no = 1
     assert label_fixes(doc, path) != label_fixes(doc, path, page_offset=2)
     assert "## 2. For Sadness" not in structured_markdown(doc, label_fixes(doc, path, page_offset=2))
+
+
+# --- pages with some scrambled pieces ------------------------------------
+
+
+class _FakePdf:
+    """Stands in for the PDF reader: letters of page 1 with a scrambled run."""
+
+    def __init__(self, chars):
+        self._chars = chars
+
+    def chars(self, page_no):
+        return self._chars if page_no == 1 else None
+
+    def top_lines(self, page_no):
+        return []
+
+
+def _letters(text, x, y, bad=False):
+    from app.services.heading_check import _Char
+
+    out = []
+    for n, ch in enumerate(text):
+        if ch != " ":
+            out.append(_Char(x + n * 6, y, x + n * 6 + 6, y + 11, 11.0, "Body", ch, bad))
+    return out
+
+
+def test_page_with_a_scrambled_piece_still_checks_its_clean_headings():
+    """Page 132: one scrambled bullet must not stop the check of 'Dear Paul,'."""
+    from app.services.heading_check import _label_fixes
+
+    doc = DoclingDocument(name="t")
+    doc.add_page(page_no=1, size=Size(width=W, height=H))
+
+    def box(y, width):
+        return BoundingBox(l=71, t=y + 12, r=72 + width, b=y - 1, coord_origin=CoordOrigin.BOTTOMLEFT)
+
+    chars = []
+    for y in (700, 680, 660):
+        line = "When we are upset it is hard to talk in a loving way with the people"
+        chars += _letters(line, 72, y)
+        doc.add_text(label=DocItemLabel.TEXT, text=line, prov=ProvenanceItem(page_no=1, bbox=box(y, 6 * len(line)), charspan=(0, 1)))
+    chars += _letters("Dear Paul,", 72, 600)
+    dear = doc.add_heading(text="Dear Paul,", prov=ProvenanceItem(page_no=1, bbox=box(600, 60), charspan=(0, 1)))
+    chars += _letters("xx garbled xx", 72, 560, bad=True)
+    garbled = doc.add_heading(text="xx garbled xx", prov=ProvenanceItem(page_no=1, bbox=box(560, 80), charspan=(0, 1)))
+
+    fixes = _label_fixes(doc, _FakePdf(chars), 0)
+    assert fixes.get(dear.self_ref) == DocItemLabel.TEXT
+    assert garbled.self_ref not in fixes  # its letters can't be trusted: Docling's guess stands
