@@ -185,3 +185,11 @@ def test_fix_all_with_ai_fixes_everything(client, book, ai):
     r = client.post(f"/api/books/{BOOK_ID}/chapters/{CH}/fixes", json={"all": True, "use_ai": True})
     assert sorted((f["code"], f["by"]) for f in r.json()["fixes"]) == [("garbled", "ai"), ("missing_space", "free")]
     assert r.json()["issues"] == []
+
+
+def test_ai_that_leaves_the_spot_unchanged_says_so(client, book, ai):
+    ai.answer = lambda block: block  # AI could not work out what belongs there
+    r = client.post(f"/api/books/{BOOK_ID}/chapters/{CH}/fixes", json={"issue_ids": [_garbled_id()], "use_ai": True})
+    assert r.status_code == 200
+    assert r.json()["fix_error"] == "AI couldn't work out what belongs there, so it is still marked."
+    assert [i["code"] for i in r.json()["issues"]] == ["garbled"]

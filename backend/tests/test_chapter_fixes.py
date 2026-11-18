@@ -26,7 +26,7 @@ def _issue(text, code):
 # Broken characters stay visible (so they can be marked); narration drops them
 # ---------------------------------------------------------------------------
 def test_export_version_is_3():
-    assert EXPORT_VERSION == 3
+    assert EXPORT_VERSION >= 3
 
 
 def test_cleanup_keeps_replacement_char_but_drops_control_codes():

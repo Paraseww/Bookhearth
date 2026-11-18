@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
 from app.services.quality_check import find_issues, is_too_short, split_blocks
-from app.services.text_layer import pages_needing_ocr
+from app.services.text_layer import ocr_runs, pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,8 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # old files are then ignored and each chapter is extracted once more.
 # 2: chapter markdown built from Docling structure labels (docling_export).
 # 3: broken characters (U+FFFD) are kept so the reader can mark them.
-EXPORT_VERSION = 3
+# 4: pages with scrambled stored text are read with OCR (text_layer.pages_with_broken_text).
+EXPORT_VERSION = 4
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -407,17 +408,35 @@ class DoclingService:
         broken characters that clean-up deletes, so they can be counted.
         """
         try:
-            scanned = pages_needing_ocr(pdf_path, p_from, p_to)
-            converter = self._get_converter(full_page=True) if force_ocr else self._get_converter(ocr=bool(scanned))
-            if scanned:
-                logger.info(f"Pages {scanned} of {pdf_path} are scanned: reading them with OCR.")
-            logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
-            conv_result = converter.convert(pdf_path, page_range=(p_from, p_to))
+            if force_ocr:
+                runs = [(p_from, p_to, True)]
+            else:
+                # Pages with scrambled stored text are read from the picture; the rest as usual.
+                broken = pages_with_broken_text(pdf_path, p_from, p_to)
+                if broken:
+                    logger.info(f"Pages {broken} of {pdf_path} have scrambled text: reading them with OCR.")
+                runs = ocr_runs(p_from, p_to, broken)
+            docs = []
+            for start, end, full in runs:
+                if full:
+                    converter = self._get_converter(full_page=True)
+                else:
+                    scanned = pages_needing_ocr(pdf_path, start, end)
+                    if scanned:
+                        logger.info(f"Pages {scanned} of {pdf_path} are scanned: reading them with OCR.")
+                    converter = self._get_converter(ocr=bool(scanned))
+                logger.info(f"Running Docling native conversion on {pdf_path} (pages {start}..{end})...")
+                docs.append(converter.convert(pdf_path, page_range=(start, end)).document)
         except (ImportError, OSError) as e:
             # Native extension blocked or missing (e.g. "DLL load failed"): stop retrying.
             self._docling_unavailable = str(e) or e.__class__.__name__
             raise
-        doc = conv_result.document
+        if len(docs) == 1:
+            doc = docs[0]
+        else:
+            from docling_core.types.doc import DoclingDocument
+
+            doc = DoclingDocument.concatenate(docs)
         try:
             contents_blocks = rebuild_contents(doc)
         except Exception as e:  # never lose the Docling text over the contents grid

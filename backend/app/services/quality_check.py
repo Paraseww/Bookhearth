@@ -19,6 +19,8 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Tuple
 
+from app.services.text_layer import SCRAMBLED_CHARS
+
 FREE = "free"
 AI = "ai"
 KIND = {"garbled": AI, "glued_words": AI, "missing_space": FREE, "broken_lines": FREE}
@@ -36,8 +38,9 @@ SHORT_RATIO = 0.5
 # broken_lines: the anchor is the end of the first paragraph, at most this many words.
 ANCHOR_WORDS = 8
 
-# Broken characters: replacement char, control codes, private-use glyphs, UTF-8 read as Latin-1.
-_BAD_CHAR = re.compile("[�\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f-]|Ã|â€|Â")
+# Broken characters: replacement char, control codes, private-use glyphs, UTF-8 read as Latin-1,
+# and the rare letters a broken font map puts in place of punctuation (``itǯ``).
+_BAD_CHAR = re.compile(f"[{SCRAMBLED_CHARS}]|[�\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f-]|Ã|â€|Â")
 # "together.Though" / "telescopes,discovered": punctuation between two words, no space after it.
 _MISSING_SPACE = re.compile(r"[a-z]{2}[.?!][A-Z][a-z]|[a-z]{2}[,;:][a-z]{2}")
 # "fromVenus": a lowercase word directly followed by a capitalised one.

@@ -264,6 +264,9 @@ def _ai_repairs(chapter: Chapter, text: str, issues: List[dict]) -> Tuple[Dict[s
     return repaired, result.get("error")
 
 
+AI_UNSURE = "AI couldn't work out what belongs there, so it is still marked."
+
+
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes")
 def apply_fixes(book_id: str, chapter_id: str, request: FixRequest):
     """Applies fixes for the given issues, or for all of them (``all``).
@@ -296,6 +299,7 @@ def apply_fixes(book_id: str, chapter_id: str, request: FixRequest):
         repaired, error = _ai_repairs(chapter, text, to_ask)
         prepared = {**prepared, **repaired}
 
+    unfixed = False
     # Free fixes first, then AI ones; each looked up again in the current text,
     # because an earlier fix may have changed or removed its paragraph.
     for issue_id in [i for i in wanted if issues[i]["kind"] == FREE] + [i["id"] for i in ai_wanted]:
@@ -309,8 +313,11 @@ def apply_fixes(book_id: str, chapter_id: str, request: FixRequest):
         elif issue_id in prepared:
             after, by = prepared[issue_id], AI
         else:
-            continue  # AI could not fix it; the issue stays open
+            unfixed = True  # AI could not fix it; the issue stays open
+            continue
         text = docling_service.apply_fix(book_id, chapter.id, issue_id, after, by=by)
+    if unfixed and not error:
+        error = AI_UNSURE
     chapter = _text_changed(book_id, entry, chapter, docling_service.get_cached_markdown(book_id, chapter.id) or text)
     return {**chapter.model_dump(), "fix_error": error}
 
