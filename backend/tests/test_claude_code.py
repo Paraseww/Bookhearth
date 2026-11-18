@@ -302,6 +302,8 @@ def test_http_existing_account_is_offered_not_used(client):
     forgot = client.post("/api/settings/claude/forget", json={"confirm": True}).json()
     assert forgot["selected"] is None and forgot["active"] is False
     assert forgot["system"]["signed_in"] is True
+    # ...and the app no longer counts AI as connected.
+    assert client.get("/api/llm/status").json()["configured"] is False
 
 
 def test_http_sign_in_with_a_different_account(client, system_state):

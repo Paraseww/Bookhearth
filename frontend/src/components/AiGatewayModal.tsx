@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
   Zap,
@@ -17,6 +17,7 @@ import {
   UserPlus,
   ArrowLeftRight,
   ArrowLeft,
+  Unplug,
 } from 'lucide-react';
 import {
   ClaudeAccountChoice,
@@ -29,6 +30,7 @@ import {
   activateClaude,
   cancelClaudeLogin,
   claudeLogout,
+  forgetClaudeAccount,
   getClaudeLoginState,
   getClaudeStatus,
   getModelConfig,
@@ -57,7 +59,7 @@ const MODEL_LABELS: Record<string, string> = {
 };
 const FALLBACK_MODELS = ['sonnet', 'haiku', 'opus', 'default'];
 
-type Busy = null | 'load' | 'start' | 'code' | 'cancel' | 'use-system' | 'use-app' | 'model' | 'logout' | 'test';
+type Busy = null | 'load' | 'start' | 'code' | 'cancel' | 'use-system' | 'use-app' | 'model' | 'logout' | 'forget' | 'test';
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -98,6 +100,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   const [busy, setBusy] = useState<Busy>(null);
   const [choosing, setChoosing] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; msg: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,15 +117,24 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     [onConfigUpdated]
   );
 
+  // The latest refresh, so the effect below runs only when the dialog opens. It used to
+  // depend on `refresh`, which changes whenever the page re-renders: every refresh then
+  // re-rendered the page, re-ran the effect and reset the screen (Switch account bounced back).
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
+
   // Load fresh status, and pick up a sign-in already in progress, whenever the dialog opens.
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     setChoosing(false);
     setConfirmSignOut(false);
+    setConfirmDisconnect(false);
     setTestResult(null);
     setError(null);
-    refresh(true).catch((err) => {
+    refreshRef.current(true).catch((err) => {
       if (!cancelled) setLoadFailed(errorText(err, 'Backend unreachable'));
     });
     getClaudeLoginState()
@@ -133,7 +145,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, refresh]);
+  }, [isOpen]);
 
   // While a sign-in is waiting, check every two seconds whether it finished in the browser.
   const waiting = login?.phase === 'waiting';
@@ -256,6 +268,19 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
         await refresh(true);
       },
       'Could not sign out'
+    );
+
+  const handleDisconnect = () =>
+    run(
+      'forget',
+      async () => {
+        await forgetClaudeAccount();
+        setConfirmDisconnect(false);
+        setChoosing(false);
+        setTestResult(null);
+        await refresh(true);
+      },
+      'Could not disconnect'
     );
 
   const handleTest = () =>
@@ -466,6 +491,36 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
             <ArrowLeftRight className="w-3.5 h-3.5" />
             <span>Switch account</span>
           </button>
+        </div>
+        <div className="pt-3 border-t border-[#222837] flex items-center justify-between gap-2 flex-wrap">
+          <p className="text-[11px] text-slate-500 max-w-[240px]">
+            {confirmDisconnect
+              ? fromApp
+                ? 'Echo stops using this account. It stays signed in for Echo, so you can choose it again later.'
+                : 'Echo stops using this account. Claude Code on this computer stays signed in.'
+              : 'Stop using Claude in Echo. Reading and narration keep working.'}
+          </p>
+          {confirmDisconnect ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                disabled={busy === 'forget'}
+                className={`${quietButton} !border-rose-800/60 !text-rose-300`}
+              >
+                {busy === 'forget' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unplug className="w-3.5 h-3.5" />}
+                <span>Yes, disconnect</span>
+              </button>
+              <button type="button" onClick={() => setConfirmDisconnect(false)} className={quietButton}>
+                Keep it
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmDisconnect(true)} className={quietButton}>
+              <Unplug className="w-3.5 h-3.5" />
+              <span>Disconnect</span>
+            </button>
+          )}
         </div>
         {testResult && (
           <div

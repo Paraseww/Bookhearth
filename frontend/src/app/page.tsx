@@ -746,7 +746,7 @@ export default function Home() {
         isOpen={isGatewayOpen}
         onClose={() => setIsGatewayOpen(false)}
         config={modelConfig}
-        onConfigUpdated={(updated) => setModelConfig(updated)}
+        onConfigUpdated={setModelConfig}
       />
     </div>
   );
