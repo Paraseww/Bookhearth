@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict
+from typing import Any, Dict, List, Optional
 
 class Chapter(BaseModel):
     id: str
@@ -21,6 +21,12 @@ class Chapter(BaseModel):
     # Heading lines used to cut the extracted text exactly at the chapter's edges.
     start_marker: Optional[str] = None
     end_marker: Optional[str] = None
+    # Some pages are scanned (no text inside), so extraction uses OCR and takes longer.
+    needs_ocr: bool = False
+    # Extraction problems found in the text (quality_check), fixes applied to it, and lost text.
+    issues: List[Dict[str, Any]] = Field(default_factory=list)
+    fixes: List[Dict[str, Any]] = Field(default_factory=list)
+    too_short: bool = False
 
 class BookMetadata(BaseModel):
     book_id: str
@@ -73,6 +79,14 @@ class EnhancedLayoutResponse(BaseModel):
     enhanced_layout_text: str
     cached: bool = False
     engine: str = "Docling Layout Engine"
+    issues: List[Dict[str, Any]] = Field(default_factory=list)
+    fixes: List[Dict[str, Any]] = Field(default_factory=list)
+    too_short: bool = False
+
+class FixRequest(BaseModel):
+    issue_ids: List[str] = Field(default_factory=list)
+    all: bool = False
+    use_ai: bool = False
 
 class ChapterSummaryResponse(BaseModel):
     quick_summary: str

@@ -10,7 +10,9 @@ from app.models import BookMetadata, Chapter
 from app.services import chapter_detector
 from app.services.chapter_detector import KIND_CHAPTER, PageLines
 from app.services.docling_service import pdfium_page_texts
+from app.services.scanned_layout import ocr_section_lines
 from app.services.structure_agent import DocumentStructureAgent
+from app.services.text_layer import pages_needing_ocr
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +21,8 @@ PageText = Tuple[int, str, str]
 
 # Bumped whenever chapter detection changes in a way that makes stored chapter
 # lists (and the text cached for them) out of date.
-STRUCTURE_VERSION = 2
+# 3: scanned books without bookmarks are detected from OCR'd page tops.
+STRUCTURE_VERSION = 3
 
 WORDS_PER_MINUTE = 150.0
 
@@ -235,7 +238,10 @@ class PDFService:
             source.close()
 
         pages = self._read_page_lines(p)
-        sections, method = self._detect_sections(pages, total_pages, outline_sections, original_filename)
+        detect_pages = pages
+        if len(outline_sections) < 2:
+            detect_pages = self._with_scanned_headings(p, pages)
+        sections, method = self._detect_sections(detect_pages, total_pages, outline_sections, original_filename)
         logger.info(f"Chapter detection for {p.name}: {len(sections)} sections via {method}.")
 
         clean_name = os.path.splitext(original_filename)[0]
@@ -255,6 +261,28 @@ class PDFService:
             structure_method=method,
         )
         return book_meta, chapters
+
+    @staticmethod
+    def _with_scanned_headings(path: Path, pages: List[PageLines]) -> List[PageLines]:
+        """``pages`` with OCR'd lines for scanned pages, for chapter detection only.
+
+        A scanned page has no text layer, so headings can't be found in it.
+        ``ocr_section_lines`` reads just the likely section openings. Chapters
+        are still built from ``pages``: the OCR'd lines are partial (page tops)
+        and would make word counts and previews wrong.
+        """
+        scanned = pages_needing_ocr(str(path))
+        if not scanned:
+            return pages
+        logger.info(f"{path.name}: {len(scanned)} scanned pages and no bookmarks; reading their headings with OCR.")
+        ocr_lines = ocr_section_lines(str(path), scanned)
+        if not ocr_lines:
+            return pages
+        by_page = dict(pages)
+        for page_no, lines in ocr_lines.items():
+            if lines:
+                by_page[page_no] = lines
+        return sorted(by_page.items())
 
     def _detect_sections(
         self,

@@ -47,6 +47,11 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/settings/claude/logout"),
     ("POST", "/api/settings/claude/forget"),
     ("GET", "/api/books"),  # WP3: library listing
+    # Fix extraction problems in a chapter, and undo a fix
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes"),
+    ("DELETE", "/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes/prepare"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/extract-again"),
 }
 
 BOOK_ID = "routes_book"
@@ -108,7 +113,7 @@ def store_book(books_db):
 
 @pytest.fixture
 def cached_markdown():
-    path = os.path.join(deps.docling_service.cache_dir, f"{BOOK_ID}_{CHAPTER_ID}.md")
+    path = deps.docling_service._cache_path(BOOK_ID, CHAPTER_ID)
     with open(path, "w", encoding="utf-8") as f:
         f.write(FULL_TEXT)
     yield path

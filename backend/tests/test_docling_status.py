@@ -1,5 +1,4 @@
 import builtins
-import os
 import threading
 
 import pytest
@@ -31,7 +30,7 @@ def test_chapter_status_lifecycle(docling_service):
 
     # 3. Ready
     docling_service._active_extractions.discard((TEST_BOOK, TEST_CH))
-    cache_file = os.path.join(docling_service.cache_dir, f"{TEST_BOOK}_{TEST_CH}.md")
+    cache_file = docling_service._cache_path(TEST_BOOK, TEST_CH)
     with open(cache_file, "w", encoding="utf-8") as f:
         f.write("# Chapter Test Content")
 
@@ -130,7 +129,7 @@ def test_enhance_falls_back_to_plain_text(docling_service, sample_pdf):
 def test_blocked_docling_dll_is_not_retried(docling_service, sample_pdf, monkeypatch):
     calls = []
 
-    def _blocked(self):
+    def _blocked(self, ocr=False):
         calls.append(1)
         raise ImportError("DLL load failed while importing pdf_parsers: An Application Control policy has blocked this file.")
 
@@ -143,9 +142,13 @@ def test_blocked_docling_dll_is_not_retried(docling_service, sample_pdf, monkeyp
 
 
 def test_docling_result_is_preferred_and_cached(docling_service, sample_pdf, monkeypatch):
-    class _Doc:
-        def export_to_markdown(self):
-            return "# Heading\n\nBody"
+    from docling_core.types.doc import DocItemLabel, DoclingDocument
+
+    def _Doc():
+        doc = DoclingDocument(name="t")
+        doc.add_title("Heading")
+        doc.add_text(label=DocItemLabel.TEXT, text="Body")
+        return doc
 
     class _Conv:
         def __init__(self):
@@ -156,7 +159,7 @@ def test_docling_result_is_preferred_and_cached(docling_service, sample_pdf, mon
             return type("R", (), {"document": _Doc()})()
 
     conv = _Conv()
-    monkeypatch.setattr(DoclingService, "_get_converter", lambda self: conv)
+    monkeypatch.setattr(DoclingService, "_get_converter", lambda self, ocr=False: conv)
     res = docling_service.enhance_chapter(TEST_BOOK, TEST_CH, sample_pdf, 1, 1)
     assert res["engine"] == "Docling Layout Engine"
     assert res["enhanced_layout_text"] == "# Heading\n\nBody"

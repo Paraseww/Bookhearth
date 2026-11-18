@@ -80,6 +80,7 @@ def get_chapter_source_text(book_id: str, entry: Dict[str, Any], chapter: Chapte
                 title=chapter.title,
                 start_marker=chapter.start_marker,
                 end_marker=chapter.end_marker,
+                kind=chapter.kind or "chapter",
             )
             text = res.get("enhanced_layout_text") or ""
             if text.strip():

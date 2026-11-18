@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -7,6 +8,12 @@ import time
 import types
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.services.contents_layout import contents_only, rebuild_contents
+from app.services.docling_export import structured_markdown
+from app.services.heading_check import label_fixes
+from app.services.ocr_patch import PieceReader, patch_scrambled
+from app.services.quality_check import find_issues, is_too_short, split_blocks
+from app.services.text_layer import pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
 logger = logging.getLogger(__name__)
@@ -39,6 +46,18 @@ if "pypdfium2" not in sys.modules:
         sys.modules["pypdfium2._helpers.misc"] = mock_pdfium._helpers.misc
 
 PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
+
+# Part of every cache file name. Bump it when the extracted text changes shape:
+# old files are then ignored and each chapter is extracted once more.
+# 2: chapter markdown built from Docling structure labels (docling_export).
+# 3: broken characters (U+FFFD) are kept so the reader can mark them.
+# 4: pages with scrambled stored text are read with OCR (text_layer.pages_with_broken_text).
+# 5: headings and page headers checked against the PDF's fonts and positions (heading_check).
+# 6: sentences cut by a page break joined when the line fills the column, and list items continued.
+# 7: scrambled pieces read again from the page picture instead of OCR-ing whole pages (ocr_patch).
+# 8: side-by-side two-column charts written as tables (side_by_side).
+# 9: a bullet list printed in two columns is written as one list.
+EXPORT_VERSION = 9
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -132,8 +151,9 @@ def post_process_docling_markdown(md: str) -> str:
     # 2. Normalize non-breaking and thin spaces
     md = md.replace("\xa0", " ").replace("\u202f", " ").replace("\u2007", " ").replace("\u200b", "")
 
-    # 3. Clean stray control characters and replacement glyphs
-    md = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]", "", md)
+    # 3. Clean stray control characters. Replacement glyphs (U+FFFD) stay: they mark
+    #    text that could not be read, which the reader underlines for fixing.
+    md = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", "", md)
 
     # 4. Remove empty heading artifacts (e.g. # **** or bare # )
     md = re.sub(r"#{1,6}\s*[\*_\s]+(?:\n|$)", "", md)
@@ -144,6 +164,9 @@ def post_process_docling_markdown(md: str) -> str:
     for line in md.split("\n"):
         if _PAGE_NUMBER_LINE.match(line):
             continue  # a printed page number that ended up as its own paragraph
+        if _HTML_COMMENT_LINE.match(line):
+            lines.append(line.strip())  # markers such as <!-- image -->: hyphen repair would break them
+            continue
         body = line.lstrip(" ")
         lines.append(line[: len(line) - len(body)] + clean_text(body).rstrip())
     md = "\n".join(lines)
@@ -153,6 +176,7 @@ def post_process_docling_markdown(md: str) -> str:
 
 
 _PAGE_NUMBER_LINE = re.compile(r"^\s*\d{1,4}\s*$")
+_HTML_COMMENT_LINE = re.compile(r"^\s*<!--.*-->\s*$")
 
 
 def finish_chapter_text(text: str, title: str = "", start_marker: str = "", end_marker: str = "") -> str:
@@ -179,6 +203,7 @@ class DoclingService:
         self.cache_dir = os.path.join(storage_dir, "docling_cache")
         os.makedirs(self.cache_dir, exist_ok=True)
         self._converter = None
+        self._ocr_converter = None  # created only when a scanned page is met
         self._lock = threading.RLock()  # serialises Docling conversions
         self._state_lock = threading.Lock()  # guards the bookkeeping sets below
         self._active_extractions: set = set()
@@ -195,10 +220,10 @@ class DoclingService:
     # Cache helpers
     # ------------------------------------------------------------------
     def _cache_path(self, book_id: str, chapter_id: str) -> str:
-        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.md")
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.md")
 
     def _plain_cache_path(self, book_id: str, chapter_id: str) -> str:
-        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.plain.md")
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.plain.md")
 
     @staticmethod
     def _read(path: str) -> Optional[str]:
@@ -235,56 +260,202 @@ class DoclingService:
                 return "extracting"
         return "queued"
 
-    def get_cached_markdown(self, book_id: str, chapter_id: str) -> Optional[str]:
-        """Cached text for this chapter: Docling layout first, then the plain-text fallback."""
+    def _extracted_text(self, book_id: str, chapter_id: str) -> Optional[str]:
+        """The extracted text as cached: Docling layout first, then the plain-text fallback."""
         return self._read(self._cache_path(book_id, chapter_id)) or self._read(
             self._plain_cache_path(book_id, chapter_id)
         )
 
+    def get_cached_markdown(self, book_id: str, chapter_id: str) -> Optional[str]:
+        """The chapter's text as the reader sees it: the cached extraction with applied fixes."""
+        base = self._extracted_text(book_id, chapter_id)
+        if base is None:
+            return None
+        applied = self._load_fixes(book_id, chapter_id)["applied"]
+        return self._replay(base, applied)[0] if applied else base
+
+    # ------------------------------------------------------------------
+    # Fixes (see quality_check): stored next to the cache, replayed on read
+    # ------------------------------------------------------------------
+    def _fixes_path(self, book_id: str, chapter_id: str) -> str:
+        return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.fixes.json")
+
+    def _load_fixes(self, book_id: str, chapter_id: str) -> Dict[str, Any]:
+        raw = self._read(self._fixes_path(book_id, chapter_id))
+        data: Dict[str, Any] = {}
+        if raw:
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                logger.warning(f"Ignoring unreadable fixes file for {book_id}/{chapter_id}")
+        return {"applied": list(data.get("applied") or []), "prepared": dict(data.get("prepared") or {})}
+
+    def _save_fixes(self, book_id: str, chapter_id: str, fixes: Dict[str, Any]) -> None:
+        self._write(self._fixes_path(book_id, chapter_id), json.dumps(fixes, ensure_ascii=False))
+
+    @staticmethod
+    def _replay(base: str, applied: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
+        """``base`` with each fix applied in order, and the fixes that still applied.
+
+        A fix replaces the exact run of blocks it was made on (``before``) with
+        ``after``. One whose ``before`` is gone (the text was extracted again)
+        is skipped.
+        """
+        blocks = split_blocks(base)
+        kept = []
+        for fix in applied:
+            before, after = fix["before"], [b for b in fix["after"] if b.strip()]
+            n = len(before)
+            at = next((i for i in range(len(blocks) - n + 1) if blocks[i:i + n] == before), None)
+            if at is None:
+                continue
+            blocks[at:at + n] = after
+            kept.append(fix)
+        return "\n\n".join(blocks), kept
+
+    def apply_fix(self, book_id: str, chapter_id: str, issue_id: str, after: List[str], by: str) -> str:
+        """Replaces the blocks of issue ``issue_id`` with ``after``; returns the new text.
+
+        Raises ``KeyError`` when the chapter has no such issue (any more).
+        """
+        with self._state_lock:
+            text = self.get_cached_markdown(book_id, chapter_id)
+            issue = next((i for i in find_issues(text or "") if i["id"] == issue_id), None)
+            if issue is None:
+                raise KeyError(issue_id)
+            blocks = split_blocks(text)
+            span = 2 if issue["code"] == "broken_lines" else 1
+            fixes = self._load_fixes(book_id, chapter_id)
+            fixes["applied"].append({
+                "id": issue_id, "code": issue["code"], "by": by,
+                "before": blocks[issue["block"]:issue["block"] + span], "after": list(after),
+            })
+            fixes["prepared"].pop(issue_id, None)
+            self._save_fixes(book_id, chapter_id, fixes)
+            return self.get_cached_markdown(book_id, chapter_id) or ""
+
+    def undo_fix(self, book_id: str, chapter_id: str, fix_id: str) -> str:
+        """Removes one applied fix (later fixes stay); returns the new text. ``KeyError`` if unknown."""
+        with self._state_lock:
+            fixes = self._load_fixes(book_id, chapter_id)
+            remaining = [f for f in fixes["applied"] if f["id"] != fix_id]
+            if len(remaining) == len(fixes["applied"]):
+                raise KeyError(fix_id)
+            base = self._extracted_text(book_id, chapter_id) or ""
+            text, fixes["applied"] = self._replay(base, remaining)
+            self._save_fixes(book_id, chapter_id, fixes)
+            return text
+
+    def prepared_fixes(self, book_id: str, chapter_id: str) -> Dict[str, List[str]]:
+        """AI fixes made ahead of time: issue id -> new blocks (not applied yet)."""
+        return self._load_fixes(book_id, chapter_id)["prepared"]
+
+    def save_prepared(self, book_id: str, chapter_id: str, prepared: Dict[str, List[str]]) -> None:
+        with self._state_lock:
+            fixes = self._load_fixes(book_id, chapter_id)
+            fixes["prepared"].update(prepared)
+            self._save_fixes(book_id, chapter_id, fixes)
+
+    def chapter_quality(self, book_id: str, chapter_id: str, expected_words: int, kind: str) -> Dict[str, Any]:
+        """Open issues, applied fixes and the missing-text flag of a chapter's current text."""
+        text = self.get_cached_markdown(book_id, chapter_id)
+        if text is None:
+            return {"issues": [], "fixes": [], "too_short": False}
+        fixes = self._load_fixes(book_id, chapter_id)
+        _, live = self._replay(self._extracted_text(book_id, chapter_id) or "", fixes["applied"])
+        issues = find_issues(text)
+        for issue in issues:
+            issue["prepared"] = issue["id"] in fixes["prepared"]
+        return {
+            "issues": issues,
+            "fixes": [
+                {"id": f["id"], "code": f["code"], "by": f["by"], "anchor": " ".join(" ".join(f["after"]).split()[:8])}
+                for f in live
+            ],
+            "too_short": is_too_short(text, expected_words, kind),
+        }
+
     # ------------------------------------------------------------------
     # Conversion
     # ------------------------------------------------------------------
-    def _get_converter(self):
-        """Thread-safe lazy initialization of the optimized fast Docling DocumentConverter."""
-        if self._converter is None:
+    def _get_converter(self, ocr: bool = False, full_page: bool = False):
+        """Thread-safe lazy Docling converter.
+
+        The default skips OCR, which is 5-10x faster and right for computer-made
+        PDFs. ``ocr=True`` returns a second converter that also reads text from
+        pictures; it is used only for page ranges that contain scanned pages.
+        ``full_page=True`` (with OCR) reads every page as a picture, ignoring the
+        text stored in the PDF: for "Extract again" when that text is broken.
+        """
+        attr = "_full_ocr_converter" if full_page else "_ocr_converter" if ocr else "_converter"
+        if getattr(self, attr, None) is None:
             with self._lock:
-                if self._converter is None:
-                    logger.info("Initializing high-speed Docling DocumentConverter engine (do_ocr=False)...")
+                if getattr(self, attr, None) is None:
+                    logger.info(f"Initializing Docling DocumentConverter (do_ocr={ocr})...")
                     from docling.datamodel.base_models import InputFormat
                     from docling.datamodel.pipeline_options import PdfPipelineOptions
                     from docling.document_converter import DocumentConverter, PdfFormatOption
 
-                    # High-speed pipeline: Disable OCR for digital text PDFs (5x-10x faster)
-                    # while keeping full TableFormer AI table reconstruction
-                    pipeline_options = PdfPipelineOptions(
-                        do_ocr=False,
-                        do_table_structure=True
-                    )
+                    # TableFormer table reconstruction stays on either way.
+                    pipeline_options = PdfPipelineOptions(do_ocr=ocr or full_page, do_table_structure=True)
+                    if full_page:
+                        pipeline_options.ocr_options.force_full_page_ocr = True
                     format_options = {
                         InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
                     }
-                    self._converter = DocumentConverter(format_options=format_options)
-                    logger.info("Docling DocumentConverter engine ready for instant inference.")
-        return self._converter
+                    setattr(self, attr, DocumentConverter(format_options=format_options))
+                    logger.info(f"Docling DocumentConverter ready (do_ocr={ocr}).")
+        return getattr(self, attr)
 
-    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int) -> str:
-        """Runs the Docling layout conversion. Caller holds ``self._lock``."""
+    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int, force_ocr: bool = False) -> Tuple[str, str]:
+        """Runs the Docling layout conversion. Caller holds ``self._lock``.
+
+        Returns ``(raw, cleaned)``: the exporter's own output, and the same text
+        after ``post_process_docling_markdown``. The raw text still holds the
+        broken characters that clean-up deletes, so they can be counted.
+        """
         try:
-            converter = self._get_converter()
-            logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
-            conv_result = converter.convert(pdf_path, page_range=(p_from, p_to))
+            if force_ocr:
+                logger.info(f"Running Docling with full-page OCR on {pdf_path} (pages {p_from}..{p_to})...")
+                doc = self._get_converter(full_page=True).convert(pdf_path, page_range=(p_from, p_to)).document
+            else:
+                scanned = pages_needing_ocr(pdf_path, p_from, p_to)
+                if scanned:
+                    logger.info(f"Pages {scanned} of {pdf_path} are scanned: reading them with OCR.")
+                logger.info(f"Running Docling native conversion on {pdf_path} (pages {p_from}..{p_to})...")
+                doc = self._get_converter(ocr=bool(scanned)).convert(pdf_path, page_range=(p_from, p_to)).document
+                # Pages with scrambled stored text: keep the good pieces (text, columns,
+                # fonts) and read only the scrambled ones again from the page picture.
+                broken = pages_with_broken_text(pdf_path, p_from, p_to)
+                if broken:
+                    logger.info(f"Pages {broken} of {pdf_path} have scrambled text: reading those pieces with OCR.")
+                    reader = PieceReader(pdf_path)
+                    try:
+                        patch_scrambled(doc, reader)
+                    finally:
+                        reader.close()
         except (ImportError, OSError) as e:
             # Native extension blocked or missing (e.g. "DLL load failed"): stop retrying.
             self._docling_unavailable = str(e) or e.__class__.__name__
             raise
-        return post_process_docling_markdown(conv_result.document.export_to_markdown())
+        try:
+            contents_blocks = rebuild_contents(doc)
+        except Exception as e:  # never lose the Docling text over the contents grid
+            logger.warning(f"Could not rebuild the contents layout, keeping Docling's: {e}")
+            contents_blocks = {}
+        # Docling numbers pages as in the PDF; map them back if it ever starts at 1.
+        offset = p_from - min(doc.pages) if doc.pages else 0
+        md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset))
+        for marker, block in contents_blocks.items():
+            md = md.replace(marker, block)
+        return md, post_process_docling_markdown(md)
 
     def _plain_text(self, pdf_path: str, p_from: int, p_to: int) -> str:
         pages = pdfium_page_texts(pdf_path, p_from, p_to)
         return post_process_docling_markdown("\n\n".join(reflow_plain_text(t) for _, t in pages if t.strip()))
 
     def purge_book(self, book_id: str) -> int:
-        """Deletes every cached chapter text of a book (after its chapter list changed)."""
+        """Deletes every cache file of a book (texts and sidecars), e.g. after its chapter list changed."""
         removed = 0
         prefix = f"{book_id}_"
         try:
@@ -292,7 +463,7 @@ class DoclingService:
         except OSError:
             return 0
         for name in names:
-            if name.startswith(prefix) and name.endswith(".md"):
+            if name.startswith(prefix):
                 try:
                     os.remove(os.path.join(self.cache_dir, name))
                     removed += 1
@@ -321,11 +492,15 @@ class DoclingService:
         title: str = "",
         start_marker: Optional[str] = None,
         end_marker: Optional[str] = None,
+        kind: str = "chapter",
     ) -> Dict[str, Any]:
         """
         Extracts high-fidelity AI layout markdown on demand for a single chapter's page range.
         Caches the result to disk for instant subsequent retrieval. Falls back to the
         plain page text when Docling is unavailable or fails.
+
+        A front-matter section (``kind == "front"``) that contains a contents page
+        keeps only the contents.
         """
         # 1. Return cached Docling markdown if present
         cached = self._read(self._cache_path(book_id, chapter_id))
@@ -350,9 +525,10 @@ class DoclingService:
                         cached = self._read(self._cache_path(book_id, chapter_id))
                         if cached:
                             return self._result(chapter_id, cached, True, "Docling AI (Cached)")
-                        markdown_text = finish_chapter_text(
-                            self._docling_markdown(pdf_path, p_from, p_to), title, start_marker, end_marker
-                        )
+                        _raw, docling_md = self._docling_markdown(pdf_path, p_from, p_to)
+                        if kind == "front":
+                            docling_md = contents_only(docling_md) or docling_md
+                        markdown_text = finish_chapter_text(docling_md, title, start_marker, end_marker)
                     if markdown_text.strip():
                         self._write(self._cache_path(book_id, chapter_id), markdown_text)
                         return self._result(chapter_id, markdown_text, False, "Docling Layout Engine")
@@ -378,6 +554,62 @@ class DoclingService:
         finally:
             with self._state_lock:
                 self._active_extractions.discard(key)
+
+    def extract_again(
+        self,
+        book_id: str,
+        chapter_id: str,
+        pdf_path: str,
+        start_page: int,
+        end_page: int,
+        title: str = "",
+        start_marker: Optional[str] = None,
+        end_marker: Optional[str] = None,
+        kind: str = "chapter",
+        expected_words: int = 0,
+    ) -> Dict[str, Any]:
+        """Tries other extraction methods for a chapter with missing text.
+
+        First the plain text stored in the PDF (fast); then, if that is still
+        too short, OCR of every page (slow: also reads pages whose stored text
+        is broken). The version with the most words replaces the cached text,
+        and the chapter's old fixes are dropped. When nothing finds more words,
+        the text is kept as it is.
+        """
+        current = self.get_cached_markdown(book_id, chapter_id) or ""
+        best_text, best_engine = current, None
+        p_from = max(1, start_page)
+        p_to = max(p_from, end_page)
+
+        def _plain() -> str:
+            return self._plain_text(pdf_path, p_from, p_to)
+
+        def _ocr() -> str:
+            with self._lock:
+                text = self._docling_markdown(pdf_path, p_from, p_to, force_ocr=True)[1]
+            return (contents_only(text) or text) if kind == "front" else text
+
+        for engine, run in (("plain", _plain), ("ocr", _ocr)):
+            if best_engine is not None and not is_too_short(best_text, expected_words, kind):
+                break  # enough text now: skip the slower method
+            try:
+                text = finish_chapter_text(run(), title, start_marker or "", end_marker or "")
+            except Exception as e:
+                logger.warning(f"Extract again ({engine}) failed for {book_id}/{chapter_id}: {e}")
+                continue
+            if len(text.split()) > len(best_text.split()):
+                best_text, best_engine = text, engine
+
+        if best_engine is None:
+            return {"enhanced_layout_text": current, "engine": None, "improved": False}
+        self._write(self._cache_path(book_id, chapter_id), best_text)
+        for stale in (self._plain_cache_path(book_id, chapter_id), self._fixes_path(book_id, chapter_id)):
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+        logger.info(f"Extract again for {book_id}/{chapter_id}: {len(best_text.split())} words via {best_engine}.")
+        return {"enhanced_layout_text": best_text, "engine": best_engine, "improved": True}
 
     @staticmethod
     def _result(chapter_id: str, text: str, cached: bool, engine: str) -> Dict[str, Any]:
@@ -463,6 +695,7 @@ class DoclingService:
                             title=ch_title or "",
                             start_marker=self._chapter_field(ch, "start_marker"),
                             end_marker=self._chapter_field(ch, "end_marker"),
+                            kind=self._chapter_field(ch, "kind") or "chapter",
                         )
                         if self.get_chapter_status(book_id, ch_id) != "ready":
                             failed.add(ch_id)  # nothing extractable; do not loop on it
