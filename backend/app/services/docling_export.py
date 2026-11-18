@@ -13,9 +13,9 @@ items and writes each kind on purpose:
 - headings, lists, tables, captions, formulas and code keep their markdown form.
 """
 import re
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from docling_core.types.doc import DocItemLabel, DoclingDocument, GroupLabel
+from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
 
 _DROPPED = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER, DocItemLabel.PICTURE}
 _PARAGRAPH = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.REFERENCE}
@@ -71,8 +71,13 @@ class _Paragraph:
         )
 
 
-def structured_markdown(doc: DoclingDocument) -> str:
-    """Returns the document as markdown, one blank line between blocks."""
+def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None) -> str:
+    """Returns the document as markdown, one blank line between blocks.
+
+    ``labels`` maps an item's reference to a corrected label (see
+    ``heading_check.label_fixes``); other items keep Docling's label.
+    """
+    labels = labels or {}
     blocks: List[str] = []
     notes: List[str] = []
     paragraph: Optional[_Paragraph] = None  # the last block, while it is a paragraph that may continue
@@ -92,8 +97,13 @@ def structured_markdown(doc: DoclingDocument) -> str:
         if block.strip():
             blocks.append(block)
 
-    for item, _level in doc.iterate_items():
-        label = getattr(item, "label", None)
+    for item, _level in doc.iterate_items(included_content_layers=set(ContentLayer)):
+        ref = getattr(item, "self_ref", "")
+        # Running headers and page numbers live outside the body ("furniture");
+        # only those the heading check kept as real text come back in.
+        if getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels:
+            continue
+        label = labels.get(ref, getattr(item, "label", None))
         # Running headers, page numbers and footnotes sit between a page's last
         # paragraph and the next page's first one; they must not stop the join.
         if label in _DROPPED:

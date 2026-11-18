@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
+from app.services.heading_check import label_fixes
 from app.services.quality_check import find_issues, is_too_short, split_blocks
 from app.services.text_layer import ocr_runs, pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
@@ -50,7 +51,8 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 2: chapter markdown built from Docling structure labels (docling_export).
 # 3: broken characters (U+FFFD) are kept so the reader can mark them.
 # 4: pages with scrambled stored text are read with OCR (text_layer.pages_with_broken_text).
-EXPORT_VERSION = 4
+# 5: headings and page headers checked against the PDF's fonts and positions (heading_check).
+EXPORT_VERSION = 5
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -442,7 +444,9 @@ class DoclingService:
         except Exception as e:  # never lose the Docling text over the contents grid
             logger.warning(f"Could not rebuild the contents layout, keeping Docling's: {e}")
             contents_blocks = {}
-        md = structured_markdown(doc)
+        # Joining pieces renumbers pages from 1; map them back to the PDF's.
+        offset = p_from - min(doc.pages) if doc.pages else 0
+        md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset))
         for marker, block in contents_blocks.items():
             md = md.replace(marker, block)
         return md, post_process_docling_markdown(md)

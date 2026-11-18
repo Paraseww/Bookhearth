@@ -78,7 +78,7 @@ class _Conv:
 
     def convert(self, path, page_range):
         self.calls.append((self.name, page_range))
-        doc = type("D", (), {"export_to_markdown": lambda self: "text", "iterate_items": lambda self: iter(())})()
+        doc = type("D", (), {"export_to_markdown": lambda self: "text", "iterate_items": lambda self, **kw: iter(()), "pages": {}})()
         return type("R", (), {"document": doc})()
 
 
