@@ -145,7 +145,22 @@ def no_network(monkeypatch):
 # Shared fixtures
 # ---------------------------------------------------------------------------
 @pytest.fixture
-def client():
+def signed_in():
+    """Makes the AI gate (``require_ai``) pass, as if Claude were connected.
+
+    ``client`` uses it, so most tests need nothing extra. A test module that checks the
+    signed-out case overrides this fixture with a no-op.
+    """
+    from app.deps import require_ai
+    from app.main import app
+
+    app.dependency_overrides[require_ai] = lambda: None
+    yield
+    app.dependency_overrides.pop(require_ai, None)
+
+
+@pytest.fixture
+def client(signed_in):
     from fastapi.testclient import TestClient
 
     from app.main import app

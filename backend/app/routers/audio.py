@@ -3,12 +3,12 @@ import os
 import re
 from typing import Optional, Tuple
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.config import AUDIO_DIR
-from app.deps import get_chapter_source_text, resolve_book_chapter, tts_service
+from app.deps import get_chapter_source_text, require_ai, resolve_book_chapter, tts_service
 from app.models import SynthesizeRequest, SynthesizeResponse, VoicesResponse
 from app.services.tts_service import DEFAULT_VOICE
 
@@ -75,7 +75,7 @@ def _synthesis_text(book_id: str, chapter_id: str, use_clean_script: bool):
     return chapter, get_chapter_source_text(book_id, entry, chapter)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/synthesize", response_model=SynthesizeResponse)
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/synthesize", response_model=SynthesizeResponse, dependencies=[Depends(require_ai)])
 async def synthesize_chapter_audio(
     book_id: str,
     chapter_id: str,

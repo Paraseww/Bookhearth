@@ -27,6 +27,12 @@ docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
 
 
+def require_ai() -> None:
+    """Dependency for every route that needs AI: Echo does nothing until Claude is connected."""
+    if not llm_service.is_configured():
+        raise HTTPException(status_code=409, detail="Connect Claude to use Echo.")
+
+
 def resolve_book(book_id: str) -> Dict[str, Any]:
     """Returns the store entry for ``book_id`` or raises 404."""
     entry = store.get_or_rehydrate(book_id)

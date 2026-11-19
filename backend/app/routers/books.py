@@ -6,12 +6,12 @@ import re
 import uuid
 from typing import Annotated, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app import config
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import docling_service, llm_service, pdf_service, resolve_book, resolve_book_chapter, store
+from app.deps import docling_service, llm_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
 from app.services.text_layer import pages_needing_ocr
@@ -72,7 +72,7 @@ def list_books():
     return store.list_books()
 
 
-@router.post("/api/upload", response_model=UploadResponse)
+@router.post("/api/upload", response_model=UploadResponse, dependencies=[Depends(require_ai)])
 async def upload_pdf(file: Annotated[UploadFile, File()]):
     """Ingests and parses PDF, extracting chapter segments and front matter.
 
@@ -130,7 +130,7 @@ async def upload_pdf(file: Annotated[UploadFile, File()]):
     return UploadResponse(success=True, book=book_meta, chapters=chapters)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/enhance-layout", response_model=EnhancedLayoutResponse)
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/enhance-layout", response_model=EnhancedLayoutResponse, dependencies=[Depends(require_ai)])
 def enhance_chapter_layout(book_id: str, chapter_id: str):
     """Pillar 5: AI Layout Engine (Docling) - Parses active chapter on demand into structured markdown."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
@@ -172,7 +172,7 @@ def enhance_chapter_layout(book_id: str, chapter_id: str):
         raise HTTPException(status_code=500, detail=f"Failed to enhance layout: {str(e)}") from e
 
 
-@router.get("/api/books/{book_id}/status", response_model=BookStatusResponse)
+@router.get("/api/books/{book_id}/status", response_model=BookStatusResponse, dependencies=[Depends(require_ai)])
 def get_book_status(book_id: str):
     """Real-time extraction status for all chapters of a book."""
     chapters = resolve_book(book_id)["chapters"]
@@ -199,7 +199,7 @@ def _fill_quality(book_id: str, chapter: Chapter) -> None:
     chapter.issues, chapter.fixes, chapter.too_short = quality["issues"], quality["fixes"], quality["too_short"]
 
 
-@router.get("/api/books/{book_id}")
+@router.get("/api/books/{book_id}", dependencies=[Depends(require_ai)])
 def get_book(book_id: str):
     entry = resolve_book(book_id)
     chapters_list = list(entry["chapters"].values())
@@ -216,7 +216,7 @@ def get_book(book_id: str):
     }
 
 
-@router.get("/api/books/{book_id}/chapters/{chapter_id}")
+@router.get("/api/books/{book_id}/chapters/{chapter_id}", dependencies=[Depends(require_ai)])
 def get_chapter(book_id: str, chapter_id: str):
     _, chapter = resolve_book_chapter(book_id, chapter_id)
     if not chapter.enhanced_layout_text:
@@ -267,7 +267,7 @@ def _ai_repairs(chapter: Chapter, text: str, issues: List[dict]) -> Tuple[Dict[s
 AI_UNSURE = "AI couldn't work out what belongs there, so it is still marked."
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes")
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes", dependencies=[Depends(require_ai)])
 def apply_fixes(book_id: str, chapter_id: str, request: FixRequest):
     """Applies fixes for the given issues, or for all of them (``all``).
 
@@ -322,7 +322,7 @@ def apply_fixes(book_id: str, chapter_id: str, request: FixRequest):
     return {**chapter.model_dump(), "fix_error": error}
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes/prepare")
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/fixes/prepare", dependencies=[Depends(require_ai)])
 def prepare_fixes(book_id: str, chapter_id: str):
     """Asks AI for fixes of the chapter's AI issues now and keeps them, without applying.
 
@@ -346,7 +346,7 @@ def prepare_fixes(book_id: str, chapter_id: str):
     return {**chapter.model_dump(), "fix_error": error}
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/extract-again")
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/extract-again", dependencies=[Depends(require_ai)])
 def extract_again(book_id: str, chapter_id: str):
     """For a chapter with missing text: tries the other extraction methods, keeps the fullest."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
@@ -373,7 +373,7 @@ def extract_again(book_id: str, chapter_id: str):
     return {**chapter.model_dump(), "extract_improved": result["improved"], "extract_engine": result["engine"]}
 
 
-@router.delete("/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}")
+@router.delete("/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}", dependencies=[Depends(require_ai)])
 def undo_fix(book_id: str, chapter_id: str, fix_id: str):
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     try:
