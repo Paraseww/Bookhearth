@@ -155,7 +155,8 @@ class ClaudeCodeEngine:
         self._flow_lock = threading.Lock()
         self._workdir = workdir
         # Usage of the most recent completion (tokens, cost, time), for measuring each stage.
-        self.last_usage: Optional[Dict[str, Any]] = None
+        # Kept per thread: parallel calls each run in their own worker thread.
+        self._local = threading.local()
 
     # ------------------------------------------------------------------
     # Finding the program
@@ -337,6 +338,11 @@ class ClaudeCodeEngine:
     # ------------------------------------------------------------------
     # Completions
     # ------------------------------------------------------------------
+    @property
+    def last_usage(self) -> Optional[Dict[str, Any]]:
+        """Usage of this thread's most recent completion (None if it had no result)."""
+        return getattr(self._local, "usage", None)
+
     def complete(
         self,
         system_prompt: str,
@@ -347,6 +353,7 @@ class ClaudeCodeEngine:
         images: Optional[List[bytes]] = None,
     ) -> str:
         """Sends one task (optionally with JPEG page images) to Claude Code and returns its text answer."""
+        self._local.usage = None
         account = check_account(self.account)
         output_format = "stream-json" if images else "json"
         args = [
@@ -400,14 +407,17 @@ class ClaudeCodeEngine:
             for key in ("total_cost_usd", "duration_ms"):
                 if data.get(key) is not None:
                     usage[key] = data[key]
-            self.last_usage = usage
+            self._local.usage = usage
         if data is not None and not data.get("is_error") and proc.returncode == 0:
             return str(data.get("result") or "").strip()
 
         detail = ""
         if data is not None:
             detail = str(data.get("result") or data.get("error") or "")
-        detail = (detail or proc.stderr or proc.stdout or "").strip()
+        if not detail:
+            last_line = next((ln for ln in reversed((proc.stdout or "").splitlines()) if ln.strip()), "")
+            detail = (proc.stderr or "").strip() or last_line
+        detail = detail.strip()
         lowered = detail.lower()
         if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
             self._forget_status(account)

@@ -79,3 +79,37 @@ def test_key_based_provider_rejects_images():
     with pytest.raises(ValueError, match="Page images need Claude."):
         REAL_DISPATCH(gw, provider_id="openai", model="m", api_key="k", base_url="",
                       system_prompt="s", user_prompt="u", images=[b"x"])
+
+
+def test_last_usage_is_per_thread(engine):
+    import threading
+    seen = {}
+
+    def run(n):
+        engine.complete("sys", f"USAGE-{n}", images=[b"x"])
+        seen[n] = engine.last_usage["input_tokens"]
+
+    threads = [threading.Thread(target=run, args=(n,)) for n in (111, 222)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert seen == {111: 111, 222: 222}
+    assert engine.last_usage is None  # this thread made no call
+
+
+def test_last_usage_reset_when_no_result(engine):
+    from app.services.claude_code import ClaudeCodeError
+    engine.complete("sys", "ok")
+    assert engine.last_usage is not None
+    with pytest.raises(ClaudeCodeError):
+        engine.complete("sys", "NO-RESULT", images=[b"x"])
+    assert engine.last_usage is None
+
+
+def test_error_detail_falls_back_to_stderr_then_last_line(engine):
+    from app.services.claude_code import ClaudeCodeError
+    with pytest.raises(ClaudeCodeError, match="boom from stderr"):
+        engine.complete("sys", "NO-RESULT STDERR", images=[b"x"])
+    with pytest.raises(ClaudeCodeError, match=r"returned an error: .*init"):
+        engine.complete("sys", "NO-RESULT", images=[b"x"])

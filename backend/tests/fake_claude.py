@@ -67,9 +67,17 @@ def main():
             return emit({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}, streaming, 1)
         if "FAIL-LIMIT" in prompt:
             return emit({"type": "result", "is_error": True, "result": "Usage limit reached. Resets at 5pm."}, streaming, 1)
+        if "NO-RESULT" in prompt:
+            if "STDERR" in prompt:
+                print("boom from stderr", file=sys.stderr)
+            print(json.dumps({"type": "system", "subtype": "init"}))
+            return 1
+        tokens = 10
+        if "USAGE-" in prompt:
+            tokens = int(prompt.split("USAGE-")[1].split()[0])
         answer = f"images={images}" if streaming else json.dumps({"args": args, "prompt": prompt, "email": EMAIL})
         return emit({"type": "result", "subtype": "success", "is_error": False, "result": answer,
-                     "usage": {"input_tokens": 10, "output_tokens": 3}, "total_cost_usd": 0.01,
+                     "usage": {"input_tokens": tokens, "output_tokens": 3}, "total_cost_usd": 0.01,
                      "duration_ms": 5}, streaming, 0)
     print("unknown command", args)
     return 2
