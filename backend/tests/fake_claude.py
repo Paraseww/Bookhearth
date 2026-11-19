@@ -18,6 +18,14 @@ def signed_in():
     return os.path.exists(STATE)
 
 
+def emit(result, streaming, code):
+    """Like the real program: stream-json prints events line by line, json prints the result alone."""
+    if streaming:
+        print(json.dumps({"type": "system", "subtype": "init"}))
+    print(json.dumps(result))
+    return code
+
+
 def main():
     args = sys.argv[1:]
     if args[:2] == ["auth", "status"]:
@@ -44,16 +52,25 @@ def main():
             os.remove(STATE)
         return 0
     if "-p" in args:
-        prompt = sys.stdin.read()
+        stdin = sys.stdin.read()
+        if os.environ.get("FAKE_CLAUDE_STDIN"):
+            with open(os.environ["FAKE_CLAUDE_STDIN"], "w", encoding="utf-8") as f:
+                f.write(stdin)
+        streaming = "--input-format" in args
+        prompt = stdin
+        images = 0
+        if streaming:
+            blocks = json.loads(stdin.splitlines()[0])["message"]["content"]
+            images = sum(1 for b in blocks if b.get("type") == "image")
+            prompt = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
         if not signed_in():
-            print(json.dumps({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}))
-            return 1
+            return emit({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}, streaming, 1)
         if "FAIL-LIMIT" in prompt:
-            print(json.dumps({"type": "result", "is_error": True, "result": "Usage limit reached. Resets at 5pm."}))
-            return 1
-        print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
-                          "result": json.dumps({"args": args, "prompt": prompt, "email": EMAIL})}))
-        return 0
+            return emit({"type": "result", "is_error": True, "result": "Usage limit reached. Resets at 5pm."}, streaming, 1)
+        answer = f"images={images}" if streaming else json.dumps({"args": args, "prompt": prompt, "email": EMAIL})
+        return emit({"type": "result", "subtype": "success", "is_error": False, "result": answer,
+                     "usage": {"input_tokens": 10, "output_tokens": 3}, "total_cost_usd": 0.01,
+                     "duration_ms": 5}, streaming, 0)
     print("unknown command", args)
     return 2
 

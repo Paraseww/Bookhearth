@@ -888,13 +888,17 @@ class UniversalAIGateway:
         base_url: str,
         system_prompt: str,
         user_prompt: str,
-        json_mode: bool = False
+        json_mode: bool = False,
+        images: Optional[List[bytes]] = None,
     ) -> str:
         """Dispatches completion request across Claude Code, Gemini, Anthropic, or OpenAI-compatible endpoints."""
 
         # 0. The person's own Claude subscription, through the Claude Code program
         if is_cli_provider(provider_id):
-            return self.claude_code.complete(system_prompt, user_prompt, model=model, json_mode=json_mode)
+            return self.claude_code.complete(system_prompt, user_prompt, model=model, json_mode=json_mode,
+                                             images=images)
+        if images:
+            raise ValueError("Page images need Claude.")
 
         # 1. Google Gemini via google-genai SDK
         if provider_id == "gemini":
@@ -956,9 +960,11 @@ class UniversalAIGateway:
             data = resp.json()
             return (data["choices"][0]["message"].get("content") or "").strip()
 
-    def _complete(self, model: str, system_prompt: str, user_prompt: str, json_mode: bool = False) -> str:
+    def _complete(self, model: str, system_prompt: str, user_prompt: str, json_mode: bool = False,
+                  images: Optional[List[bytes]] = None) -> str:
         """Dispatches to the active provider with its stored key and allowed base URL."""
         pid = self.active_provider_id
+        extra = {"images": images} if images else {}
         return self._dispatch_completion(
             provider_id=pid,
             model=model,
@@ -966,7 +972,8 @@ class UniversalAIGateway:
             base_url=self.active_base_url,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            json_mode=json_mode
+            json_mode=json_mode,
+            **extra,
         )
 
     def _not_configured_error(self) -> str:
