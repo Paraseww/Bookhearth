@@ -130,3 +130,43 @@ def test_bullet_list_printed_in_two_columns_is_one_list():
         "- Read a book\n- Listen to music\n- Exercise\n- Call a girlfriend\n- Write in a journal\n- Go shopping",
         "The Martians also recommended that the Venusians do something enjoyable.",
     ]
+
+
+def test_chart_continued_on_the_next_page_is_one_table():
+    """Row 2 is cut by the page break: 'need' / 'empathy.' and 'how' / 'you would feel...'."""
+    doc = DoclingDocument(name="t")
+    _page(doc, 1)
+    _page(doc, 2)
+    _add(doc, "What To Remember", LEFT, 300, 289, DocItemLabel.SECTION_HEADER)
+    _add(doc, "What To Do", RIGHT, 300, 289, DocItemLabel.SECTION_HEADER)
+    _add(doc, "Remember anger comes from not understanding.", LEFT, 280, 260, marker="1.")
+    _add(doc, "Take responsibility to understand.", RIGHT, 280, 260, marker="1.")
+    _add(doc, "Remember that feelings are valid and need", LEFT, 250, 230, marker="2.")
+    _add(doc, "Breathe deeply. Try to imagine how", RIGHT, 250, 230, marker="2.")
+    _add(doc, "empathy.", LEFT, 780, 769, DocItemLabel.TEXT, page=2)
+    _add(doc, "you would feel in her place.", RIGHT, 780, 769, DocItemLabel.TEXT, page=2)
+    _add(doc, "Remember you don't have to agree.", LEFT, 760, 740, marker="3.", page=2)
+    _add(doc, "Wait until she is finished.", RIGHT, 760, 740, marker="3.", page=2)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "| What To Remember | What To Do |\n"
+        "| --- | --- |\n"
+        "| 1. Remember anger comes from not understanding. | 1. Take responsibility to understand. |\n"
+        "| 2. Remember that feelings are valid and need empathy. "
+        "| 2. Breathe deeply. Try to imagine how you would feel in her place. |\n"
+        "| 3. Remember you don't have to agree. | 3. Wait until she is finished. |",
+    ]
+
+
+def test_charts_with_a_list_between_them_stay_apart():
+    doc = DoclingDocument(name="t")
+    _page(doc, 1)
+    _page(doc, 2)
+    for page, word in ((1, "first"), (2, "second")):
+        _add(doc, f"Left {word}", LEFT, 300, 289, DocItemLabel.SECTION_HEADER, page=page)
+        _add(doc, f"Right {word}", RIGHT, 300, 289, DocItemLabel.SECTION_HEADER, page=page)
+        _add(doc, "a", LEFT, 280, 269, DocItemLabel.TEXT, page=page)
+        _add(doc, "b", RIGHT, 280, 269, DocItemLabel.TEXT, page=page)
+        if page == 1:
+            _add(doc, "A list item between the charts", (58, 540), 200, 189, page=1)
+    tables = [b for b in _paragraphs(structured_markdown(doc)) if b.startswith("|")]
+    assert len(tables) == 2

@@ -57,7 +57,8 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 7: scrambled pieces read again from the page picture instead of OCR-ing whole pages (ocr_patch).
 # 8: side-by-side two-column charts written as tables (side_by_side).
 # 9: a bullet list printed in two columns is written as one list.
-EXPORT_VERSION = 9
+# 10: a chart running on to the next page continues the table above.
+EXPORT_VERSION = 10
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
