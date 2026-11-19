@@ -15,8 +15,6 @@ interface ReaderNotesDrawerProps {
   onGenerateSummary: () => void;
   isLoadingScriptDoctor: boolean;
   onRunScriptDoctor: () => void;
-  /** Summary and Script Doctor need AI; without it they show "Needs AI". */
-  isAiConfigured?: boolean;
   theme: ReaderTheme;
 }
 
@@ -29,7 +27,6 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   onGenerateSummary,
   isLoadingScriptDoctor,
   onRunScriptDoctor,
-  isAiConfigured = false,
   theme,
 }) => {
   useEscapeKey(isOpen, onClose);
@@ -99,7 +96,6 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
               <Sparkles className="w-3.5 h-3.5" />
             )}
             <span>{isLoadingSummary ? 'Summarizing...' : '2-Min Summary'}</span>
-            {!isAiConfigured && <span className="ml-1 rounded px-1 py-px text-[9px] font-bold uppercase tracking-wide bg-amber-500/15 text-amber-500">Needs AI</span>}
           </button>
 
           <button
@@ -113,7 +109,6 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
               <Stethoscope className="w-3.5 h-3.5" />
             )}
             <span>{isLoadingScriptDoctor ? 'Optimizing...' : 'Script Doctor'}</span>
-            {!isAiConfigured && <span className="ml-1 rounded px-1 py-px text-[9px] font-bold uppercase tracking-wide bg-amber-500/15 text-amber-500">Needs AI</span>}
           </button>
         </div>
 

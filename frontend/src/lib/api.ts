@@ -1,4 +1,4 @@
-import {
+import type {
   BookDetailResponse,
   BookMetadata,
   BookStatusResponse,
@@ -57,6 +57,20 @@ function extractDetail(body: unknown): string | null {
   return null;
 }
 
+/** The exact message the backend sends (HTTP 409) when no Claude account is connected. */
+export const AI_REQUIRED_DETAIL = 'Connect Claude to use Echo.';
+
+export function isAiRequiredError(status: number, detail: string | null): boolean {
+  return status === 409 && detail === AI_REQUIRED_DETAIL;
+}
+
+let aiRequiredHandler: (() => void) | null = null;
+
+/** Registers the function called when any request finds that Claude is no longer connected. */
+export function setAiRequiredHandler(handler: (() => void) | null): void {
+  aiRequiredHandler = handler;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), init);
   if (!res.ok) {
@@ -66,6 +80,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Non-JSON error body
     }
+    if (isAiRequiredError(res.status, detail)) aiRequiredHandler?.();
     throw new Error(detail || res.statusText || `Request failed (${res.status})`);
   }
   return (await res.json()) as T;

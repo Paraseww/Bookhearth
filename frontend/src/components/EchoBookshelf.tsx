@@ -13,8 +13,6 @@ import {
 import { BookMetadata, Chapter } from '@/lib/types';
 import { uploadPdf } from '@/lib/api';
 import { ReaderTheme } from './ReaderDisplayModal';
-import { AiUploadPrompt } from './AiUploadPrompt';
-import { rememberSkipAiUploadPrompt, shouldAskAiOnUpload } from '@/lib/aiPrompt';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -26,7 +24,6 @@ interface EchoBookshelfProps {
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }) => void;
   theme: ReaderTheme;
   onOpenGateway: () => void;
-  isAiConfigured?: boolean;
   activeProviderName?: string;
 }
 
@@ -40,28 +37,12 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   onUploadSuccess,
   theme,
   onOpenGateway,
-  isAiConfigured,
   activeProviderName,
 }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [askAi, setAskAi] = useState(false);
-
-  const storage = (): Storage | null => {
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  };
-
-  /** Add PDF: without AI, recommend connecting it first (once, unless the person opted out). */
-  const handleAddClick = () => {
-    if (shouldAskAiOnUpload(Boolean(isAiConfigured), storage())) setAskAi(true);
-    else fileInputRef.current?.click();
-  };
   // Book whose "Remove?" confirmation is showing, and the one being removed right now
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -146,25 +127,12 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         <button
           type="button"
           onClick={onOpenGateway}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-2 transition ${
-            !isAiConfigured
-              ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 shadow-sm shadow-amber-500/10'
-              : `${cardBg} ${cardHover} text-slate-300 hover:text-white`
-          }`}
-          title={isAiConfigured ? 'AI Engine Ready' : 'AI not connected - click to sign in with Claude'}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-2 transition ${cardBg} ${cardHover} text-slate-300 hover:text-white`}
+          title="AI Engine Ready"
         >
-          {!isAiConfigured ? (
-            <>
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-              <span className="font-semibold text-amber-300">Sign in to AI</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="font-medium">{activeProviderName || 'AI Ready'}</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-            </>
-          )}
+          <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="font-medium">{activeProviderName || 'AI Ready'}</span>
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
         </button>
       </div>
 
@@ -239,22 +207,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             tabIndex={-1}
             aria-hidden="true"
           />
-          <AiUploadPrompt
-            open={askAi}
-            onClose={() => setAskAi(false)}
-            onConnect={() => {
-              setAskAi(false);
-              onOpenGateway();
-            }}
-            onContinue={(dontAskAgain) => {
-              if (dontAskAgain) rememberSkipAiUploadPrompt(storage());
-              setAskAi(false);
-              fileInputRef.current?.click();
-            }}
-          />
           <button
             type="button"
-            onClick={handleAddClick}
+            onClick={() => fileInputRef.current?.click()}
             disabled={isUploading}
             aria-busy={isUploading}
             className={`cursor-pointer disabled:cursor-wait rounded-2xl border-2 border-dashed p-6 text-center flex flex-col items-center justify-center transition min-h-[220px] ${cardBg} ${cardHover}`}
