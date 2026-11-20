@@ -257,3 +257,24 @@ def test_done_steps_not_rerun(tmp_path, rules_file):
     assert again.state("b1", "c1")["steps"]["voices"]["status"] == "waiting"
     _run(again, "b1", ["c1"])
     assert calls == [("c1", "voices")]
+
+
+def test_focus_while_worker_exits_is_not_lost(tmp_path, rules_file):
+    """A focus landing after the worker saw an empty queue, but before its thread ended, still runs."""
+    calls = []
+    agent = BookAgent(_recorder(["extract"], calls), str(tmp_path))
+    hooked, refocused = [], threading.Event()
+
+    def exiting(book_id):
+        if not hooked:
+            hooked.append(book_id)
+            agent.focus("b1", ["c2"])  # the reader opens another chapter at this exact moment
+            refocused.set()
+
+    agent._exiting = exiting
+    agent.focus("b1", ["c1"])
+    assert refocused.wait(5)
+    assert agent.wait_idle("b1", timeout=5)
+
+    assert hooked == ["b1"]
+    assert calls == [("c1", "extract"), ("c2", "extract")]

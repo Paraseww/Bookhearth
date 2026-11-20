@@ -149,6 +149,9 @@ class BookAgent:
     def _owns(self, book_id: str, token: object) -> bool:
         return self._workers.get(book_id) is token
 
+    def _exiting(self, book_id: str) -> None:
+        """Test hook: runs outside the lock just before the worker thread ends."""
+
     def _work(self, book_id: str, token: object) -> None:
         try:
             while True:
@@ -157,6 +160,10 @@ class BookAgent:
                         return
                     queue = self._queues.get(book_id)
                     if not queue:
+                        # Give up the token in the same locked block that saw the empty queue,
+                        # so a focus arriving now starts a new worker instead of being lost.
+                        del self._workers[book_id]
+                        self._cond.notify_all()
                         return
                     chapter_id = queue.pop(0)
                     gen = self._focus_gen.get(book_id, 0)
@@ -172,6 +179,7 @@ class BookAgent:
         except Exception:
             logger.exception(f"Book agent worker for {book_id} crashed")
         finally:
+            self._exiting(book_id)
             with self._cond:
                 if self._owns(book_id, token):
                     del self._workers[book_id]
