@@ -11,8 +11,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app import config
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import docling_service, llm_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
-from app.models import BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
+from app.deps import book_agent, docling_service, llm_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
+from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
 from app.services.text_layer import pages_needing_ocr
 
@@ -386,6 +386,7 @@ def undo_fix(book_id: str, chapter_id: str, fix_id: str):
 @router.delete("/api/books/{book_id}", status_code=204)
 def delete_book(book_id: str):
     """Removes a book from the library with its PDF, extracted chapter texts and audio."""
+    book_agent.stop(book_id)  # before the purge, so no agent sidecar is written afterwards
     if not store.delete(book_id):
         raise HTTPException(status_code=404, detail="Book not found")
     prefix = f"audio_{book_id}_"
@@ -397,3 +398,30 @@ def delete_book(book_id: str):
         if name.startswith(prefix) and name.endswith(".mp3"):
             _remove_quietly(os.path.join(AUDIO_DIR, name))
     return Response(status_code=204)
+
+
+_AGENT = "/api/books/{book_id}/chapters/{chapter_id}/agent"
+
+
+@router.get(_AGENT, response_model=AgentState, dependencies=[Depends(require_ai)])
+def get_agent_state(book_id: str, chapter_id: str):
+    """The book agent's progress on this chapter."""
+    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    return book_agent.state(book_id, chapter.id)
+
+
+@router.post(f"{_AGENT}/focus", response_model=AgentState, dependencies=[Depends(require_ai)])
+def focus_agent(book_id: str, chapter_id: str):
+    """The reader opened this chapter: the agent prepares it and the next one in reading order."""
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    order = list(entry["chapters"].values())
+    pos = next(i for i, ch in enumerate(order) if ch.id == chapter.id)
+    book_agent.focus(book_id, [ch.id for ch in order[pos : pos + 2]])
+    return book_agent.state(book_id, chapter.id)
+
+
+@router.post(f"{_AGENT}/retry", response_model=AgentState, dependencies=[Depends(require_ai)])
+def retry_agent(book_id: str, chapter_id: str):
+    """Runs this chapter's failed step again (the agent never retries on its own)."""
+    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    return book_agent.retry(book_id, chapter.id)

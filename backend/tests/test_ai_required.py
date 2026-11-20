@@ -32,6 +32,9 @@ GATED = [
     ("post", "/api/books/b/chapters/c/clean-script"),
     ("post", "/api/books/b/chapters/c/cast-dialogue"),
     ("post", "/api/books/b/chapters/c/synthesize"),
+    ("get", "/api/books/b/chapters/c/agent"),
+    ("post", "/api/books/b/chapters/c/agent/focus"),
+    ("post", "/api/books/b/chapters/c/agent/retry"),
 ]
 
 
