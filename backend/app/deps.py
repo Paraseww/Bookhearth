@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensure_dirs
 from app.models import Chapter
+from app.services.book_agent import BookAgent
 from app.services.cinematic_service import CinematicService
 from app.services.docling_service import DoclingService
 from app.services.llm_service import UniversalAIGateway
@@ -25,6 +26,12 @@ tts_service = TTSService(audio_dir=AUDIO_DIR, concurrency=TTS_CONCURRENCY)
 cinematic_service = CinematicService(tts_service=tts_service)
 docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
+
+
+def require_ai() -> None:
+    """Dependency for every route that needs AI: Echo does nothing until Claude is connected."""
+    if not llm_service.is_configured():
+        raise HTTPException(status_code=409, detail="Connect Claude to use Echo.")
 
 
 def resolve_book(book_id: str) -> Dict[str, Any]:
@@ -91,6 +98,39 @@ def get_chapter_source_text(book_id: str, entry: Dict[str, Any], chapter: Chapte
             logger.warning(f"Full-text extraction failed for {book_id}/{chapter.id}, using preview text: {e}")
 
     return chapter.text or chapter.preview_text or chapter.title or ""
+
+
+def _extract_step(book_id: str, chapter_id: str) -> None:
+    """Agent step ``extract``: the chapter's Docling text (a cache hit when prefetch already made it)."""
+    entry = store.get_or_rehydrate(book_id)
+    if entry is None:
+        raise RuntimeError("This book is no longer in the library.")
+    chapter = _find_chapter(entry["chapters"], chapter_id)
+    if chapter is None:
+        raise RuntimeError("This chapter is no longer in the book.")
+    pdf_path = entry.get("file_path")
+    if not pdf_path or not os.path.exists(pdf_path):
+        raise RuntimeError("The PDF file of this book is missing.")
+    docling_service.enhance_chapter(
+        book_id=book_id,
+        chapter_id=chapter.id,
+        pdf_path=pdf_path,
+        start_page=chapter.start_page,
+        end_page=chapter.end_page,
+        title=chapter.title,
+        start_marker=chapter.start_marker,
+        end_marker=chapter.end_marker,
+        kind=chapter.kind or "chapter",
+    )
+    text = docling_service.get_cached_markdown(book_id, chapter.id)
+    if text:
+        chapter.enhanced_layout_text = text
+        chapter.extraction_status = "ready"
+
+
+# One agent for the whole process. Later tasks register the find/fix/script/voices steps;
+# until then a chapter's chain stops after extract.
+book_agent = BookAgent(steps={"extract": _extract_step}, storage_dir=docling_service.cache_dir)
 
 
 def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:

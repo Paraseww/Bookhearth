@@ -20,7 +20,6 @@ interface ReaderNavbarProps {
   onOpenVoiceStudio: () => void;
   onOpenNotes: () => void;
   onOpenGateway: () => void;
-  isAiConfigured?: boolean;
   activeProviderName?: string;
 }
 
@@ -34,7 +33,6 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   onOpenVoiceStudio,
   onOpenNotes,
   onOpenGateway,
-  isAiConfigured,
   activeProviderName,
 }) => {
   const isDark = theme === 'dark';
@@ -125,30 +123,19 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
           {/* Universal AI Gateway Hub */}
           <button
             onClick={onOpenGateway}
-            aria-label={isAiConfigured ? `AI settings (${activeProviderName || 'ready'})` : 'Connect an AI key'}
+            aria-label={`AI settings (${activeProviderName || 'ready'})`}
             className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium transition border ${
-              !isAiConfigured
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 shadow-sm shadow-amber-500/10'
-                : isDark
+              isDark
                 ? 'border-slate-800 bg-[#17191E] text-slate-300 hover:text-white'
                 : isSepia
                 ? 'border-[#DECFA9] bg-[#EDE2C6] text-[#4A3B29] hover:text-[#2A2114]'
                 : 'border-[#E0D4C0] bg-[#F2E8D7] text-[#524637] hover:text-[#1E1914]'
             }`}
-            title={isAiConfigured ? 'AI Engine Ready' : 'AI not connected - click to sign in with Claude'}
+            title="AI Engine Ready"
           >
-            {!isAiConfigured ? (
-              <>
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                <span className="text-[11px] font-semibold text-amber-300">Sign in to AI</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="text-[11px] font-semibold">{activeProviderName || 'AI Ready'}</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-              </>
-            )}
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="text-[11px] font-semibold">{activeProviderName || 'AI Ready'}</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
           </button>
         </div>
       </div>

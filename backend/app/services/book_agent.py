@@ -1,0 +1,221 @@
+"""The book agent: prepares chapters in the background through fixed steps.
+
+Each chapter goes through ``extract, find, fix, script, voices`` in that order.
+Only the open chapter and the next one are queued (``focus``), so automatic AI
+work stays within the user's plan limits. A failed step is never retried
+automatically, and finished steps are never redone (unless rules.md changed).
+
+State per chapter lives in the sidecar ``<book>_<chapter>.agent.json`` in
+``storage_dir`` (the Docling cache dir, so deleting a book removes it).
+
+Threading: one worker thread per book. Every shared structure is guarded by
+``self._cond``; the lock is never held while a step runs. A worker owns a token;
+``stop`` takes it away, and a worker writes a sidecar only while it still holds
+its token (checked under the lock), so nothing is written after ``stop`` returns.
+"""
+import copy
+import json
+import logging
+import os
+import threading
+from typing import Callable, Dict, List, Optional, Tuple
+
+from app.agent.rules import rules_version
+
+logger = logging.getLogger("echo.agent")
+
+ORDER = ("extract", "find", "fix", "script", "voices")
+AI_STEPS = ("find", "fix", "script", "voices")
+
+Step = Callable[[str, str], None]
+
+
+def _current_rules() -> Optional[str]:
+    try:
+        return rules_version()
+    except OSError as e:
+        logger.warning(f"Could not read the agent rules file: {e}")
+        return None
+
+
+def _blank_state() -> Dict:
+    return {
+        "steps": {name: {"status": "waiting", "error": None} for name in ORDER},
+        "rules_version": _current_rules() or "",
+    }
+
+
+class BookAgent:
+    def __init__(self, steps: Dict[str, Step], storage_dir: str):
+        unknown = set(steps) - set(ORDER)
+        if unknown:
+            raise ValueError(f"Unknown agent steps: {', '.join(sorted(unknown))}")
+        self.steps = dict(steps)
+        self.storage_dir = storage_dir
+        self._cond = threading.Condition()
+        self._queues: Dict[str, List[str]] = {}
+        self._workers: Dict[str, object] = {}  # book -> token of its running worker
+        self._focus_gen: Dict[str, int] = {}
+        self._states: Dict[Tuple[str, str], Dict] = {}
+
+    # ------------------------------------------------------------------ state
+    def _path(self, book_id: str, chapter_id: str) -> str:
+        return os.path.join(self.storage_dir, f"{book_id}_{chapter_id}.agent.json")
+
+    def _load(self, book_id: str, chapter_id: str) -> Dict:
+        """Cached state of a chapter. Call with the lock held."""
+        key = (book_id, chapter_id)
+        state = self._states.get(key)
+        if state is not None:
+            return state
+        state = _blank_state()
+        try:
+            with open(self._path(book_id, chapter_id), encoding="utf-8") as f:
+                stored = json.load(f)
+            for name in ORDER:
+                step = (stored.get("steps") or {}).get(name) or {}
+                status = step.get("status")
+                if status not in ("waiting", "running", "done", "failed"):
+                    status = "waiting"
+                if status == "running":  # the server stopped mid-step
+                    status = "waiting"
+                state["steps"][name] = {"status": status, "error": step.get("error") if status == "failed" else None}
+            state["rules_version"] = str(stored.get("rules_version") or "")
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError) as e:
+            logger.warning(f"Unreadable agent state for {book_id}/{chapter_id}, starting over: {e}")
+        self._states[key] = state
+        return state
+
+    def _save(self, book_id: str, chapter_id: str, state: Dict) -> None:
+        """Writes the sidecar atomically. Call with the lock held."""
+        path = self._path(book_id, chapter_id)
+        tmp = f"{path}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            os.replace(tmp, path)
+        except OSError as e:
+            logger.warning(f"Could not save agent state for {book_id}/{chapter_id}: {e}")
+
+    def state(self, book_id: str, chapter_id: str) -> Dict:
+        with self._cond:
+            return copy.deepcopy(self._load(book_id, chapter_id))
+
+    # --------------------------------------------------------------- control
+    def focus(self, book_id: str, chapter_ids: List[str]) -> None:
+        """Replaces the book's queue with these chapters (the open one and the next one)."""
+        with self._cond:
+            self._queues[book_id] = list(dict.fromkeys(chapter_ids))
+            self._focus_gen[book_id] = self._focus_gen.get(book_id, 0) + 1
+            self._ensure_worker(book_id)
+
+    def retry(self, book_id: str, chapter_id: str) -> Dict:
+        """Resets the chapter's failed step to waiting and queues the chapter first."""
+        with self._cond:
+            state = self._load(book_id, chapter_id)
+            for step in state["steps"].values():
+                if step["status"] == "failed":
+                    step["status"], step["error"] = "waiting", None
+            self._save(book_id, chapter_id, state)
+            queue = [c for c in self._queues.get(book_id, []) if c != chapter_id]
+            self._queues[book_id] = [chapter_id] + queue
+            self._ensure_worker(book_id)
+            return copy.deepcopy(state)
+
+    def stop(self, book_id: str) -> None:
+        """Clears the queue; the worker exits after its current step and writes nothing more."""
+        with self._cond:
+            self._queues.pop(book_id, None)
+            self._workers.pop(book_id, None)
+            for key in [k for k in self._states if k[0] == book_id]:
+                del self._states[key]
+            self._cond.notify_all()
+
+    def wait_idle(self, book_id: str, timeout: float) -> bool:
+        """Waits until the book has no worker. Returns False on timeout (used by tests)."""
+        with self._cond:
+            return self._cond.wait_for(lambda: book_id not in self._workers, timeout=timeout)
+
+    def _ensure_worker(self, book_id: str) -> None:
+        if book_id in self._workers:
+            return
+        token = object()
+        self._workers[book_id] = token
+        threading.Thread(target=self._work, args=(book_id, token), name=f"book-agent-{book_id}", daemon=True).start()
+
+    # ---------------------------------------------------------------- worker
+    def _owns(self, book_id: str, token: object) -> bool:
+        return self._workers.get(book_id) is token
+
+    def _exiting(self, book_id: str) -> None:
+        """Test hook: runs outside the lock just before the worker thread ends."""
+
+    def _work(self, book_id: str, token: object) -> None:
+        try:
+            while True:
+                with self._cond:
+                    if not self._owns(book_id, token):
+                        return
+                    queue = self._queues.get(book_id)
+                    if not queue:
+                        # Give up the token in the same locked block that saw the empty queue,
+                        # so a focus arriving now starts a new worker instead of being lost.
+                        del self._workers[book_id]
+                        self._cond.notify_all()
+                        return
+                    chapter_id = queue.pop(0)
+                    gen = self._focus_gen.get(book_id, 0)
+                    state = self._load(book_id, chapter_id)
+                    current = _current_rules()
+                    if current is not None and state["rules_version"] != current:
+                        for name in AI_STEPS:
+                            state["steps"][name] = {"status": "waiting", "error": None}
+                        state["rules_version"] = current
+                        self._save(book_id, chapter_id, state)
+                if not self._run_chapter(book_id, chapter_id, token, gen):
+                    return
+        except Exception:
+            logger.exception(f"Book agent worker for {book_id} crashed")
+        finally:
+            self._exiting(book_id)
+            with self._cond:
+                if self._owns(book_id, token):
+                    del self._workers[book_id]
+                self._cond.notify_all()
+
+    def _run_chapter(self, book_id: str, chapter_id: str, token: object, gen: int) -> bool:
+        """Runs the chapter's remaining steps. Returns False when the worker was stopped."""
+        for name in ORDER:
+            with self._cond:
+                if not self._owns(book_id, token):
+                    return False
+                state = self._load(book_id, chapter_id)
+                step = state["steps"][name]
+                if step["status"] == "done":
+                    continue
+                if step["status"] == "failed" or name not in self.steps:
+                    return True
+                step["status"], step["error"] = "running", None
+                self._save(book_id, chapter_id, state)
+                fn = self.steps[name]
+
+            try:
+                fn(book_id, chapter_id)
+                result = {"status": "done", "error": None}
+            except Exception as e:
+                logger.warning(f"Agent step {name} failed for {book_id}/{chapter_id}: {e}")
+                result = {"status": "failed", "error": str(e) or e.__class__.__name__}
+
+            with self._cond:
+                if not self._owns(book_id, token):
+                    return False
+                state = self._load(book_id, chapter_id)
+                state["steps"][name] = result
+                self._save(book_id, chapter_id, state)
+                if result["status"] == "failed":
+                    return True
+                if self._focus_gen.get(book_id, 0) != gen:
+                    return True  # the reader moved on; its chapters come first
+        return True

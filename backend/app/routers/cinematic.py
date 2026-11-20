@@ -1,10 +1,10 @@
 """Cinematic multi-voice drama endpoints."""
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from starlette.concurrency import run_in_threadpool
 
-from app.deps import cinematic_service, get_chapter_source_text, get_or_create_cast, resolve_book_chapter
+from app.deps import cinematic_service, require_ai, get_chapter_source_text, get_or_create_cast, resolve_book_chapter
 from app.models import (
     CastAssignmentResponse,
     CastCharacterAssignment,
@@ -80,6 +80,7 @@ def _speaker_stats(segments: List[Dict[str, str]]) -> Dict[str, Dict[str, Any]]:
 @router.get(
     "/api/books/{book_id}/chapters/{chapter_id}/cast-assignment",
     response_model=CastAssignmentResponse,
+    dependencies=[Depends(require_ai)],
 )
 def get_chapter_cast_assignment(
     book_id: str,
@@ -140,6 +141,7 @@ def _cast_with_fallback(book_id: str, chapter_id: str):
 @router.post(
     "/api/books/{book_id}/chapters/{chapter_id}/cinematic-synthesize",
     response_model=CinematicSynthesizeResponse,
+    dependencies=[Depends(require_ai)],
 )
 async def synthesize_cinematic_chapter_audio(
     book_id: str,

@@ -21,6 +21,7 @@ Two accounts can be used, and the person chooses which:
   folder of its own (``CLAUDE_CONFIG_DIR``), so signing in or out here leaves the
   terminal's sign-in alone.
 """
+import base64
 import json
 import logging
 import os
@@ -153,6 +154,9 @@ class ClaudeCodeEngine:
         self._flow: Optional[_LoginFlow] = None
         self._flow_lock = threading.Lock()
         self._workdir = workdir
+        # Usage of the most recent completion (tokens, cost, time), for measuring each stage.
+        # Kept per thread: parallel calls each run in their own worker thread.
+        self._local = threading.local()
 
     # ------------------------------------------------------------------
     # Finding the program
@@ -334,6 +338,11 @@ class ClaudeCodeEngine:
     # ------------------------------------------------------------------
     # Completions
     # ------------------------------------------------------------------
+    @property
+    def last_usage(self) -> Optional[Dict[str, Any]]:
+        """Usage of this thread's most recent completion (None if it had no result)."""
+        return getattr(self._local, "usage", None)
+
     def complete(
         self,
         system_prompt: str,
@@ -341,13 +350,19 @@ class ClaudeCodeEngine:
         model: Optional[str] = None,
         json_mode: bool = False,
         timeout: float = COMPLETION_TIMEOUT,
+        images: Optional[List[bytes]] = None,
     ) -> str:
-        """Sends one task to Claude Code (on the chosen account) and returns its text answer."""
+        """Sends one task (optionally with JPEG page images) to Claude Code and returns its text answer."""
+        self._local.usage = None
         account = check_account(self.account)
+        output_format = "stream-json" if images else "json"
         args = [
-            "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
+            "-p", "--output-format", output_format, "--tools", "", "--strict-mcp-config",
             "--disable-slash-commands", "--no-session-persistence", "--system-prompt", SYSTEM_PROMPT,
         ]
+        if images:
+            # Images only travel as stream-json input, which needs stream-json output (and --verbose).
+            args += ["--input-format", "stream-json", "--verbose"]
         chosen = (model or "").strip()
         if chosen and chosen != "default":
             if not _MODEL_RE.match(chosen):
@@ -358,22 +373,51 @@ class ClaudeCodeEngine:
         if json_mode:
             parts.append("Reply with JSON only: no code fences and no text before or after it.")
         prompt = "\n\n".join(p for p in parts if p) + "\n"
+        if images:
+            content: List[Dict[str, Any]] = [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                             "data": base64.b64encode(img).decode("ascii")}}
+                for img in images
+            ]
+            content.append({"type": "text", "text": prompt})
+            prompt = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
 
         with self._slots:
             proc = self._run(args, account=account, input_text=prompt, timeout=timeout)
+        return self._read_result(proc, account)
 
-        data: Any = None
-        try:
-            data = json.loads(proc.stdout) if proc.stdout.strip() else None
-        except ValueError:
-            data = None
-        if isinstance(data, dict) and data.get("type") == "result" and not data.get("is_error") and proc.returncode == 0:
+    @staticmethod
+    def _result_event(stdout: str) -> Optional[Dict[str, Any]]:
+        """The ``result`` event: the whole output (json) or its last such line (stream-json)."""
+        text = (stdout or "").strip()
+        candidates = [text] + text.splitlines()[::-1]
+        for candidate in candidates:
+            try:
+                data = json.loads(candidate)
+            except ValueError:
+                continue
+            if isinstance(data, dict) and data.get("type") == "result":
+                return data
+        return None
+
+    def _read_result(self, proc: subprocess.CompletedProcess, account: str) -> str:
+        data = self._result_event(proc.stdout)
+        if data is not None:
+            usage = dict(data["usage"]) if isinstance(data.get("usage"), dict) else {}
+            for key in ("total_cost_usd", "duration_ms"):
+                if data.get(key) is not None:
+                    usage[key] = data[key]
+            self._local.usage = usage
+        if data is not None and not data.get("is_error") and proc.returncode == 0:
             return str(data.get("result") or "").strip()
 
         detail = ""
-        if isinstance(data, dict):
+        if data is not None:
             detail = str(data.get("result") or data.get("error") or "")
-        detail = (detail or proc.stderr or proc.stdout or "").strip()
+        if not detail:
+            last_line = next((ln for ln in reversed((proc.stdout or "").splitlines()) if ln.strip()), "")
+            detail = (proc.stderr or "").strip() or last_line
+        detail = detail.strip()
         lowered = detail.lower()
         if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
             self._forget_status(account)

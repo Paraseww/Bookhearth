@@ -5,7 +5,7 @@ Handlers are plain ``def`` so the blocking LLM calls run in FastAPI's threadpool
 import logging
 import os
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
 
 from app.deps import (
@@ -13,6 +13,7 @@ from app.deps import (
     get_or_create_cast,
     llm_service,
     pdf_service,
+    require_ai,
     resolve_book,
     resolve_book_chapter,
     store,
@@ -37,7 +38,7 @@ def _build(response_cls, result):
         raise HTTPException(status_code=502, detail="Model returned malformed output") from None
 
 
-@router.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse)
+@router.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse, dependencies=[Depends(require_ai)])
 def refine_metadata(book_id: str):
     """Pillar 1: Metadata Detective - Recovers Title, Subtitle, Author, and Genre."""
     entry = resolve_book(book_id)
@@ -74,7 +75,7 @@ def refine_metadata(book_id: str):
     return _build(RefineMetadataResponse, result)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/clean-script", response_model=CleanScriptResponse)
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/clean-script", response_model=CleanScriptResponse, dependencies=[Depends(require_ai)])
 def clean_script(book_id: str, chapter_id: str):
     """Pillar 2: Audio Script Doctor - Rewrites print text into spoken narration with selected LLM."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
@@ -87,7 +88,7 @@ def clean_script(book_id: str, chapter_id: str):
     return _build(CleanScriptResponse, result)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse)
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse, dependencies=[Depends(require_ai)])
 def chapter_summary(book_id: str, chapter_id: str):
     """Pillar 4: Study Companion - Generates 2-minute summary & takeaways with selected LLM."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
@@ -96,7 +97,7 @@ def chapter_summary(book_id: str, chapter_id: str):
     return _build(ChapterSummaryResponse, result)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue", response_model=CastingResponse)
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue", response_model=CastingResponse, dependencies=[Depends(require_ai)])
 def cast_dialogue(book_id: str, chapter_id: str):
     """Pillar 3: Casting Director - Identifies character dialogue turns with selected LLM."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)

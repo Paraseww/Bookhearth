@@ -87,12 +87,16 @@ function accountLine(info: ClaudeAccountInfo): string {
   return [info.email, planLabel(info.plan)].filter(Boolean).join(' · ');
 }
 
-export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
-  isOpen,
-  onClose,
-  config,
-  onConfigUpdated,
-}) => {
+interface AiSignInPanelProps {
+  config: ModelConfigResponse | null;
+  onConfigUpdated: (updated: ModelConfigResponse) => void;
+}
+
+/**
+ * The Claude account choice and sign-in flow. It loads its own status when it appears, so the
+ * dialog (switch account / disconnect) and the full-page sign-in screen both render it as is.
+ */
+export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUpdated }) => {
   const [claude, setClaude] = useState<ClaudeEngineStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
   const [login, setLogin] = useState<ClaudeLoginState | null>(null);
@@ -104,9 +108,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   const [testResult, setTestResult] = useState<{ success: boolean; msg: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEscapeKey(isOpen, onClose);
-
-  /** Reloads the Claude accounts and the app-wide AI status shown outside this dialog. */
+  /** Reloads the Claude accounts and the app-wide AI status shown outside this panel. */
   const refresh = useCallback(
     async (fresh = false) => {
       const [status, modelConfig] = await Promise.all([getClaudeStatus(fresh), getModelConfig()]);
@@ -117,7 +119,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     [onConfigUpdated]
   );
 
-  // The latest refresh, so the effect below runs only when the dialog opens. It used to
+  // The latest refresh, so the effect below runs only when the panel mounts. It used to
   // depend on `refresh`, which changes whenever the page re-renders: every refresh then
   // re-rendered the page, re-ran the effect and reset the screen (Switch account bounced back).
   const refreshRef = useRef(refresh);
@@ -125,9 +127,8 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     refreshRef.current = refresh;
   });
 
-  // Load fresh status, and pick up a sign-in already in progress, whenever the dialog opens.
+  // Load fresh status, and pick up a sign-in already in progress, when the panel appears.
   useEffect(() => {
-    if (!isOpen) return;
     let cancelled = false;
     setChoosing(false);
     setConfirmSignOut(false);
@@ -145,12 +146,12 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, []);
 
   // While a sign-in is waiting, check every two seconds whether it finished in the browser.
   const waiting = login?.phase === 'waiting';
   useEffect(() => {
-    if (!isOpen || !waiting) return;
+    if (!waiting) return;
     let cancelled = false;
     const timer = window.setInterval(async () => {
       try {
@@ -170,9 +171,7 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [isOpen, waiting, refresh]);
-
-  if (!isOpen) return null;
+  }, [waiting, refresh]);
 
   const run = async (kind: NonNullable<Busy>, action: () => Promise<void>, fallback: string) => {
     setBusy(kind);
@@ -654,6 +653,44 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   }
 
   return (
+    <>
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 text-xs px-3 py-2 rounded-xl border bg-rose-950/40 border-rose-800/50 text-rose-300 flex items-start gap-2"
+        >
+          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="flex-1 break-words">{error}</span>
+          <button type="button" onClick={() => setError(null)} aria-label="Dismiss error" className="text-rose-300 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {body}
+
+      <p className="mt-5 pt-4 border-t border-[#222837] text-[11px] text-slate-500 flex items-start gap-2 leading-relaxed">
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" aria-hidden="true" />
+        <span>
+          Sign-in happens on Anthropic&apos;s page and stays inside Claude Code on this computer. Echo never sees or
+          stores your password or sign-in token.
+        </span>
+      </p>
+    </>
+  );
+};
+
+export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
+  isOpen,
+  onClose,
+  config,
+  onConfigUpdated,
+}) => {
+  useEscapeKey(isOpen, onClose);
+
+  if (!isOpen) return null;
+
+  return (
     <div
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
@@ -687,28 +724,8 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
           </button>
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-4 text-xs px-3 py-2 rounded-xl border bg-rose-950/40 border-rose-800/50 text-rose-300 flex items-start gap-2"
-          >
-            <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <span className="flex-1 break-words">{error}</span>
-            <button type="button" onClick={() => setError(null)} aria-label="Dismiss error" className="text-rose-300 hover:text-white">
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+        <AiSignInPanel config={config} onConfigUpdated={onConfigUpdated} />
 
-        {body}
-
-        <p className="mt-5 pt-4 border-t border-[#222837] text-[11px] text-slate-500 flex items-start gap-2 leading-relaxed">
-          <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" aria-hidden="true" />
-          <span>
-            Sign-in happens on Anthropic&apos;s page and stays inside Claude Code on this computer. Echo never sees or
-            stores your password or sign-in token. Without AI, Echo still reads your books with one narrator voice.
-          </span>
-        </p>
       </div>
     </div>
   );

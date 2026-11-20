@@ -2,6 +2,7 @@ import asyncio
 import os
 import unittest
 import unittest.mock
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -16,6 +17,7 @@ from app.models import Chapter, BookMetadata
 books_db = store.books
 
 
+@pytest.mark.usefixtures("signed_in")
 class TestChunk5CinematicMultiVoice(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)

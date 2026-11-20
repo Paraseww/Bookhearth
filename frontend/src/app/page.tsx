@@ -11,6 +11,7 @@ import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
 import { ReaderDisplayModal, ReaderDisplaySettings } from '@/components/ReaderDisplayModal';
 import { VoiceStudio } from '@/components/VoiceStudio';
 import { AiGatewayModal } from '@/components/AiGatewayModal';
+import { AiGate } from '@/components/AiGate';
 
 import {
   BookMetadata,
@@ -38,6 +39,7 @@ import {
   undoFix,
   prepareFixes,
   extractAgain,
+  setAiRequiredHandler,
 } from '@/lib/api';
 
 const DEFAULT_SETTINGS: ReaderDisplaySettings = {
@@ -101,6 +103,8 @@ export default function Home() {
 
   // Configuration state
   const [modelConfig, setModelConfig] = useState<ModelConfigResponse | null>(null);
+  // False until the first status answer (or failure), so the sign-in screen does not flash.
+  const [configChecked, setConfigChecked] = useState(false);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string>('en-US-ChristopherNeural');
 
@@ -159,7 +163,8 @@ export default function Home() {
 
     getModelConfig()
       .then(setModelConfig)
-      .catch((e) => console.warn('Backend currently offline or unreachable:', e));
+      .catch((e) => console.warn('Backend currently offline or unreachable:', e))
+      .finally(() => setConfigChecked(true));
 
     getVoices()
       .then((v) => {
@@ -183,6 +188,25 @@ export default function Home() {
         // Library listing is optional (older backends lack GET /api/books).
       });
   }, []);
+
+  // Any request that finds Claude disconnected (signed out, account removed) brings the
+  // sign-in screen back. The open book and chapter stay in state, so signing in resumes them.
+  useEffect(() => {
+    setAiRequiredHandler(() => {
+      getModelConfig()
+        .then(setModelConfig)
+        .catch((e) => console.warn('Could not check the AI status:', e));
+    });
+    return () => setAiRequiredHandler(null);
+  }, []);
+
+  // Back at the gate: close the AI dialog and drop any "Connect Claude" error behind it.
+  const isAiReady = Boolean(modelConfig?.configured);
+  useEffect(() => {
+    if (isAiReady) return;
+    setIsGatewayOpen(false);
+    setErrorMessage(null);
+  }, [isAiReady]);
 
   const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
@@ -416,14 +440,9 @@ export default function Home() {
     runFixRef.current = runFix;
   });
 
-  const isAiConfigured = Boolean(modelConfig?.configured);
 
   const handleFixIssue = (issue: ChapterIssue) => {
     if (!bookId || !activeChapter) return;
-    if (issue.kind === 'ai' && !isAiConfigured) {
-      setIsGatewayOpen(true);
-      return;
-    }
     const b = bookId;
     const chapterId = activeChapter.id;
     runFix(chapterId, issue.id, () => applyFixes(b, chapterId, { issueIds: [issue.id], useAi: issue.kind === 'ai' }));
@@ -433,7 +452,7 @@ export default function Home() {
     if (!bookId || !activeChapter) return;
     const b = bookId;
     const chapterId = activeChapter.id;
-    runFix(chapterId, 'all', () => applyFixes(b, chapterId, { all: true, useAi: isAiConfigured }));
+    runFix(chapterId, 'all', () => applyFixes(b, chapterId, { all: true, useAi: true }));
   };
 
   const handleExtractAgain = async () => {
@@ -467,7 +486,7 @@ export default function Home() {
   // With AI connected, get AI fixes ready for the open chapter and the next one while
   // the reader reads: a click then applies them at once (or, with auto-fix, they are applied).
   useEffect(() => {
-    if (!isAiConfigured || !bookId || !activeChapterId) return;
+    if (!isAiReady || !bookId || !activeChapterId) return;
     const at = chapters.findIndex((c) => c.id === activeChapterId);
     if (at < 0) return;
     for (const ch of [chapters[at], chapters[at + 1]]) {
@@ -491,7 +510,7 @@ export default function Home() {
         })
         .catch((err) => console.warn('Could not prepare AI fixes:', err));
     }
-  }, [isAiConfigured, bookId, activeChapterId, chapters, autoFixAi]);
+  }, [isAiReady, bookId, activeChapterId, chapters, autoFixAi]);
 
   const handleToggleScriptMode = () => {
     setUseCleanScript((v) => !v);
@@ -537,11 +556,6 @@ export default function Home() {
     );
 
   const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
-    // Full Cast needs AI to find who speaks: without it, offer to connect instead of failing.
-    if (newMode === 'cinematic' && !isAiConfigured) {
-      setIsGatewayOpen(true);
-      return;
-    }
     setPlaybackMode(newMode);
     if (newMode === 'cinematic') {
       handlePlayCinematic();
@@ -563,10 +577,6 @@ export default function Home() {
   };
 
   const handleGenerateSummary = async () => {
-    if (!isAiConfigured) {
-      setIsGatewayOpen(true);
-      return;
-    }
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
     const seq = ++summarySeq.current;
@@ -585,10 +595,6 @@ export default function Home() {
   };
 
   const handleRunScriptDoctor = async () => {
-    if (!isAiConfigured) {
-      setIsGatewayOpen(true);
-      return;
-    }
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
     const requestBookId = bookId;
@@ -633,6 +639,12 @@ export default function Home() {
     (p) => p.id === modelConfig?.active_provider
   )?.name;
 
+  // The gate comes first: nothing else shows until a Claude account is connected.
+  if (!configChecked) return <div className="min-h-screen bg-[#121316]" />;
+  if (!isAiReady) {
+    return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
+  }
+
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-200 ${themeClass}`}>
       {errorMessage && (
@@ -665,7 +677,6 @@ export default function Home() {
           onUploadSuccess={handleUploadSuccess}
           theme={displaySettings.theme}
           onOpenGateway={() => setIsGatewayOpen(true)}
-          isAiConfigured={Boolean(modelConfig?.configured)}
           activeProviderName={activeProviderName}
         />
       ) : (
@@ -682,8 +693,7 @@ export default function Home() {
             onOpenVoiceStudio={() => setIsVoiceStudioOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
             onOpenGateway={() => setIsGatewayOpen(true)}
-            isAiConfigured={Boolean(modelConfig?.configured)}
-            activeProviderName={activeProviderName}
+              activeProviderName={activeProviderName}
           />
 
           {/* Central Editorial Reading Column */}
@@ -693,7 +703,7 @@ export default function Home() {
             useCleanScript={useCleanScript}
             onToggleScriptMode={handleToggleScriptMode}
             isEnhancingLayout={isEnhancingLayout}
-            isAiConfigured={isAiConfigured}
+            isAiConfigured
             fixingKeys={fixingKeys}
             onFixIssue={handleFixIssue}
             onFixAll={handleFixAll}
@@ -721,7 +731,6 @@ export default function Home() {
             onToggleMode={handleToggleAudioMode}
             isSynthesizing={isSynthesizing}
             theme={displaySettings.theme}
-            isAiConfigured={isAiConfigured}
           />
         </>
       )}
@@ -754,7 +763,6 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         isLoadingScriptDoctor={isLoadingScriptDoctor}
         onRunScriptDoctor={handleRunScriptDoctor}
-        isAiConfigured={isAiConfigured}
         theme={displaySettings.theme}
       />
 

@@ -83,6 +83,15 @@ class EnhancedLayoutResponse(BaseModel):
     fixes: List[Dict[str, Any]] = Field(default_factory=list)
     too_short: bool = False
 
+class AgentStepState(BaseModel):
+    status: str  # "waiting", "running", "done" or "failed"
+    error: Optional[str] = None
+
+class AgentState(BaseModel):
+    """The book agent's progress on one chapter (steps extract, find, fix, script, voices)."""
+    steps: Dict[str, AgentStepState]
+    rules_version: str
+
 class FixRequest(BaseModel):
     issue_ids: List[str] = Field(default_factory=list)
     all: bool = False
