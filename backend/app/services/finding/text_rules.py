@@ -20,11 +20,12 @@ from app.services.finding.spots import WORD, Spot, blocks_with_spans, combine, s
 
 NAME = "text_rules"
 
-RARE_ZIPF = 1.5  # below this a word is treated as not English
-COMMON_ZIPF = 3.0  # both halves of a glued word must be at least this common
-SWAP_MAX_ZIPF = 3.5  # letter_swap only looks at words rarer than this...
-SWAP_MIN_ZIPF = 5.0  # ...whose corrected form is at least this common
-SWAP_GAIN = 2.5  # ...and this much more common than the word as read
+# wordfreq zipf = log10 of uses per billion words (7 = "the", 3 = once per million, 0 = unseen).
+RARE_ZIPF = 1.5  # below this a word is treated as not English (about 1 use in 30 million words)
+COMMON_ZIPF = 3.0  # both halves of a glued word must be everyday words, so rare pieces don't make a split
+SWAP_MAX_ZIPF = 3.5  # letter_swap only looks at uncommon words; everyday words are left alone...
+SWAP_MIN_ZIPF = 5.0  # ...whose corrected form is a very common word (top few thousand)...
+SWAP_GAIN = 2.5  # ...and over 300x more common than the word as read, so real rare words survive
 
 # Typical OCR letter confusions: (as read, meant).
 LETTER_SWAPS = (
@@ -113,14 +114,14 @@ def _check(word: str, next_word: str, seen: int) -> Optional[str]:
     if seen >= 2 or not _is_lower_word(word):
         return None
     rare = _zipf(word) < RARE_ZIPF
-    if rare:
-        split = _glued_split(word)
-        if split:
-            return f"glued: '{word}' looks like '{split[0]} {split[1]}'"
+    # One OCR letter slip is a more specific explanation than two glued words ("rnore": "more", not "rn ore").
     swap = _letter_swap(word)
     if swap:
         return f"letter_swap: '{word}' may be '{swap}'"
     if rare:
+        split = _glued_split(word)
+        if split:
+            return f"glued: '{word}' looks like '{split[0]} {split[1]}'"
         return f"non_word: '{word}' is not a known word"
     return None
 

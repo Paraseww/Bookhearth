@@ -9,13 +9,13 @@ def _spots(text):
 
 def test_clean_layout_has_no_spots():
     text = (
-        "# Chapter 3: Men Go to Their Caves\n\n"
-        "## COPING WITH STRESS\n\n"
-        "He was quiet. She talked.\n\n"
-        "Then they listened:\n\n"
-        "- \"I'm not getting paid enough.\"\n"
-        "- \"Our house is small.\"\n\n"
-        "Only 5 percent of his mind was there.\n\n"
+        "# Part 2: A Walk by the River\n\n"
+        "## THE MORNING\n\n"
+        "The garden was quiet. The birds sang.\n\n"
+        "They made a list:\n\n"
+        "- \"We need more bread.\"\n"
+        "- \"The fence is broken.\"\n\n"
+        "Only 5 percent of the town was awake.\n\n"
         "**Notes**\n\n"
         "- 1 A real footnote linked from the text.\n"
         "- * Another footnote."
@@ -24,24 +24,34 @@ def test_clean_layout_has_no_spots():
 
 
 def test_paragraph_split_mid_sentence():
-    text = "He became distant and preoccupied in his\n\nrelationships. For example, at home."
-    assert _spots(text) == [("layout", "his\n\nrelationships.")]
+    text = "The boat drifted slowly towards the\n\nharbour. Nobody was waiting."
+    assert _spots(text) == [("layout", "the\n\nharbour.")]
 
 
 def test_paragraph_split_open_end_capital_start():
-    text = "He talked to his wife,\n\nMary, about it."
-    assert _spots(text) == [("layout", "wife,\n\nMary,")]
+    text = "She wrote a letter to her cousin,\n\nAnna, about the trip."
+    assert _spots(text) == [("layout", "cousin,\n\nAnna,")]
 
 
-def test_complete_sentence_then_lowercase_quote_is_not_split():
-    assert find("He was done.\n\nThen she spoke.", {}) == []
+def test_split_after_lowercase_word_before_lowercase_start():
+    text = "We packed the tent and\n\nthe stove before dawn."
+    assert _spots(text) == [("layout", "and\n\nthe")]
+
+
+def test_complete_sentence_then_capital_is_not_split():
+    assert find("The rain stopped.\n\nThen the sun came out.", {}) == []
 
 
 def test_heading_split_into_two():
-    text = "## Chapter 3\n\n## Men Go to Their Caves\n\nText here."
+    text = "## Chapter 7\n\n## The Long Road Home\n\nText here."
     (spot,) = find(text, {})
     assert spot["kind"] == "layout"
-    assert text[spot["start"]:spot["end"]] == "## Chapter 3\n\n## Men Go to Their Caves"
+    assert text[spot["start"]:spot["end"]] == "## Chapter 7\n\n## The Long Road Home"
+
+
+def test_heading_split_with_roman_part_and_lowercase_rest():
+    assert len(find("# Part IV\n\n# Winter Comes\n\nText.", {})) == 1
+    assert len(find("## The Shape of\n\n## things to come\n\nText.", {})) == 1
 
 
 def test_part_then_chapter_label_is_not_a_split():
@@ -49,15 +59,20 @@ def test_part_then_chapter_label_is_not_a_split():
 
 
 def test_list_item_in_notes_without_footnote_marker():
-    text = "Some text.\n\n**Notes**\n\n- · \"I'm not getting paid enough at work.\""
-    assert _spots(text) == [("layout", "\"I'm not getting paid enough at work.\"")]
+    text = "Some text.\n\n**Notes**\n\n- · \"Please bring the blue umbrella.\""
+    assert _spots(text) == [("layout", "\"Please bring the blue umbrella.\"")]
+
+
+def test_paragraph_under_footnotes_heading_without_marker():
+    text = "Body.\n\n## Footnotes\n\nThe river was cold that year.\n\n## Next Part\n\nMore body."
+    assert _spots(text) == [("layout", "The river was cold that year.")]
 
 
 def test_stray_repeated_number():
-    text = "## Chapter 3 3\n\nText."
-    assert _spots(text) == [("word", "3")]
+    text = "## Chapter 7 7\n\nText."
+    assert _spots(text) == [("word", "7")]
     (spot,) = find(text, {})
-    assert spot["start"] == text.index("3 3") + 2
+    assert spot["start"] == text.index("7 7") + 2
 
 
 def test_lone_page_number_block_and_number_after_sentence():

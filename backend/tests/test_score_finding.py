@@ -1,34 +1,34 @@
 """Scoring harness: answer key from truth vs OCR, and found / missed / false-alarm counts."""
 from scripts.score_finding import answer_key, hits, score
 
-TRUTH = """# Chapter 3: Men Go to Their Caves
+TRUTH = """# Part 2: A Walk by the River
 
-He talked about his problems with her, then he left.
+The boat drifted past the mill, sailing with her, then the bridge came.
 
-Then they rested. He said "I'm tired."
+Then they rested. She said "I'm tired."
 
-- "I'm not getting paid enough at work."
-- "Our house is small."
+- "Please bring the blue umbrella."
+- "The fence is broken."
 
-The end of it. They slept well that night and woke up early, ready for a new day of work and talk."""
+The end of it. They slept well that night and woke up early, ready for a new day of rowing and fishing."""
 
-OCR = """## Chapter 3 3
+OCR = """## Part 2 2
 
-## Men Go to Their Caves
+## A Walk by the River
 
-He talked about his probiems with het, then
+The boat drifted past the rnill, sailing witb her, then
 
-he left.
+the bridge came.
 
-Then they rested. He said "I’m tired."
+Then they rested. She said "I’m tired."
 
-- "Our house is small."
+- "The fence is broken."
 
-The endof it. They slept well that night and woke up early, ready for a new day of work and talk.
+The endof it. They slept well that night and woke up early, ready for a new day of rowing and fishing.
 
 **Notes**
 
-- · "T'm not getting paid enough at work.\""""
+- · "Pleasc bring the blue umbrella.\""""
 
 
 def _key(truth, ocr):
@@ -47,12 +47,12 @@ def test_formatting_differences_are_not_errors():
 
 def test_answer_key_word_errors():
     word = [(what, text) for kind, what, text in _key(TRUTH, OCR) if kind == "word"]
-    assert ("extra", "3") in word
-    assert ("replace", "probiems") in word
-    assert ("replace", "het") in word
+    assert ("extra", "2") in word
+    assert ("replace", "rnill") in word
+    assert ("replace", "witb") in word
     assert ("replace", "endof") in word
-    # The moved list item is aligned with its truth text, so "T'm" is a word error too.
-    assert ("replace", "T'm") in word
+    # The moved list item is aligned with its truth text, so "Pleasc" is a word error too.
+    assert ("replace", "Pleasc") in word
     assert len(word) == 5
 
 
@@ -60,8 +60,8 @@ def test_answer_key_layout_errors():
     layout = [(what, text) for kind, what, text in _key(TRUTH, OCR) if kind == "layout"]
     # Title split in two counts once; one paragraph split; one list item moved into Notes.
     assert [what for what, _ in layout] == ["split", "split", "moved"]
-    assert layout[1][1] == "then\n\nhe"
-    assert "getting paid enough" in layout[2][1]
+    assert layout[1][1] == "then\n\nthe"
+    assert "blue umbrella" in layout[2][1]
 
 
 def test_missing_word_is_a_point_error_matched_within_one_word():
@@ -94,3 +94,29 @@ def test_score_counts_each_error_and_spot_once():
     assert result["layout"]["recall"] == 1.0 and result["layout"]["precision"] == 1.0
     assert [s["start"] for s in result["false_alarms"]] == [50]
     assert [e["start"] for e in result["missed"]] == [10]
+
+
+def test_spots_match_only_errors_of_their_own_kind():
+    # A wide layout spot covering a word error does not find it, and a word spot inside a
+    # layout error does not find that; each is a false alarm for its own kind.
+    errors = [{"start": 5, "end": 8, "kind": "word"}, {"start": 40, "end": 60, "kind": "layout"}]
+    spots = [
+        {"start": 0, "end": 20, "kind": "layout", "detector": "wide", "reason": ""},
+        {"start": 45, "end": 48, "kind": "word", "detector": "words", "reason": ""},
+    ]
+    result = score(errors, spots)
+    assert result["word"]["found"] == 0 and result["word"]["hits"] == 0
+    assert result["layout"]["found"] == 0 and result["layout"]["hits"] == 0
+    assert len(result["missed"]) == 2 and len(result["false_alarms"]) == 2
+
+
+def test_repeated_extra_word_matches_either_copy():
+    # "2 2": which copy is the extra one is arbitrary, so a spot on either copy finds it.
+    truth = "Walk 2 by the river."
+    ocr = "Walk 2 2 by the river."
+    (err,) = answer_key(truth, ocr)
+    assert err["what"] == "extra"
+    first, second = ocr.index("2"), ocr.rindex("2")
+    assert hits({"start": first, "end": first + 1}, err)
+    assert hits({"start": second, "end": second + 1}, err)
+    assert not hits({"start": ocr.index("river"), "end": ocr.index("river") + 5}, err)

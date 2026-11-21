@@ -1,4 +1,6 @@
-"""Detector 4: dictionary and OCR-pattern rules over chapter words."""
+"""Detector 4: dictionary and OCR-pattern rules over chapter words (neutral, made-up text)."""
+import pytest
+
 from app.services.finding import DETECTORS, combine
 from app.services.finding.text_rules import find
 
@@ -7,19 +9,24 @@ def _flagged(text):
     return [text[s["start"]:s["end"]] for s in find(text, {})]
 
 
+def _reasons(text):
+    return [s["reason"].split(":")[0] for s in find(text, {})]
+
+
 def test_clean_prose_has_no_spots():
     text = (
-        "# Chapter 3: Men Go to Their Caves\n\n"
-        "Men and women cope with stress differently. \"Are you okay?\" she asked. "
-        "He said, \"I'm fine, and I don't need help.\" Only 5 percent of his mind was there in 1990.\n\n"
-        "- a bullet point with the 3rd item\n\n"
-        "Zorblax the Martian visited www.example.com on Mondays."
+        "# Part 2: A Walk by the River\n\n"
+        "The garden was quiet in the morning. \"Is it raining?\" she asked. "
+        "He said, \"I'm fine, and I don't need an umbrella.\" Only 5 percent of the town was awake in 1990.\n\n"
+        "- a bullet point with the 3rd item and 5km to go\n\n"
+        "Qwelrin the baker visited www.example.com on Mondays."
     )
     assert find(text, {}) == []
 
 
-def test_non_word_is_flagged():
-    assert _flagged("He talked about his probiems every day.") == ["probiems"]
+@pytest.mark.parametrize("word", ["kitchcn", "gardcn", "yesterdav", "walkecl"])
+def test_non_word_is_flagged(word):
+    assert _flagged(f"They sat in the {word} for a while.") == [word]
 
 
 def test_capitalised_and_repeated_rare_words_are_ignored():
@@ -28,35 +35,51 @@ def test_capitalised_and_repeated_rare_words_are_ignored():
     assert find(text, {}) == []
 
 
-def test_glued_lowercase_words():
-    spots = find("They need understandingin greater detail.", {})
+@pytest.mark.parametrize("word", ["becausethe", "windowand", "readingthe"])
+def test_glued_lowercase_words(word):
+    spots = find(f"She stopped {word} rain started.", {})
     assert [(s["kind"], s["detector"]) for s in spots] == [("word", "text_rules")]
-    assert "glued" in spots[0]["reason"]
+    assert spots[0]["reason"].startswith("glued")
 
 
-def test_one_used_as_pronoun_i():
-    assert _flagged("Why do you think 1 am trying to solve this?") == ["1"]
+@pytest.mark.parametrize("text", ["Why do you think 1 am late?", "Then 1 think we should go.", "Yes, 1 was there."])
+def test_one_used_as_pronoun_i(text):
+    assert _flagged(text) == ["1"]
+
+
+def test_one_as_a_number_is_kept():
     assert find("He waited 1 day and then 1 more.", {}) == []
 
 
 def test_l_or_t_for_capital_i():
-    assert _flagged('She said, "T\'m not getting paid enough."') == ["T'm"]
-    assert _flagged("lt was late. lf only.") == ["lt", "lf"]
+    assert _flagged('She said, "T\'m busy today."') == ["T'm"]
+    assert _flagged("We met; l've heard of you.") == ["l've"]
+    assert _flagged("lt was late. Tf only.") == ["lt", "Tf"]
 
 
-def test_rn_for_m_and_letter_confusions():
-    assert _flagged("He wanted rnore time.") == ["rnore"]
-    assert _flagged("She asked what was bothering het, then left.") == ["het"]
+@pytest.mark.parametrize(
+    "word, meant",
+    [("rnore", "more"), ("sornething", "something"), ("vvhen", "when"), ("cloes", "does"),
+     ("tbe", "the"), ("aud", "and")],
+)
+def test_ocr_letter_swaps(word, meant):
+    spots = find(f"We will see {word} it comes.", {})
+    assert [s["reason"] for s in spots] == [f"letter_swap: '{word}' may be '{meant}'"]
 
 
-def test_digits_inside_words():
-    assert _flagged("He needed he1p with the 2nd task.") == ["he1p"]
+def test_common_words_with_swappable_letters_are_kept():
+    assert find("A modern clock can turn and burn.", {}) == []
+
+
+@pytest.mark.parametrize("word", ["he1p", "f1ower", "rnay0r"])
+def test_digits_inside_words(word):
+    assert word in _flagged(f"They needed {word} with the 2nd task.")
 
 
 def test_spot_offsets_point_at_the_word():
-    text = 'One "probiems," two.'
+    text = 'One "kitchcn," two.'
     (spot,) = find(text, {})
-    assert text[spot["start"]:spot["end"]] == "probiems"
+    assert text[spot["start"]:spot["end"]] == "kitchcn"
 
 
 def test_registered_detector():

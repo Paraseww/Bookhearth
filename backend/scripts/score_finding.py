@@ -12,8 +12,9 @@ That gives an answer key of errors as character spans in the OCR text:
   (truth text that turns up elsewhere in the OCR text, e.g. a list item moved into a Notes block).
 
 Each detector runs on the OCR text. An error is found when any spot overlaps it; a spot is a hit
-when it overlaps any error. Recall = found / errors, precision = hit spots / spots, per detector
-and for the union, for word and layout separately (a spot's kind decides where it is counted).
+when it overlaps any error. Spots are matched only against errors of their own kind (a word spot
+never finds a layout error and the other way round). Recall = found / errors, precision = hit
+spots / spots, per detector and for the union, for word and layout separately.
 """
 import argparse
 import difflib
@@ -28,8 +29,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.services.finding import DETECTORS, combine  # noqa: E402
 from app.services.finding.spots import LAYOUT, WORD, blocks_with_spans  # noqa: E402
 
-MOVE_MIN_WORDS = 3  # a moved run has at least this many words...
-MOVE_MIN_SHARE = 0.6  # ...and this share of them found again elsewhere
+MOVE_MIN_WORDS = 3  # a moved run has at least this many words (shorter runs match by chance)...
+MOVE_MIN_SHARE = 0.6  # ...and this share of them found again elsewhere (room for OCR slips inside)
 CONTEXT_WORDS = 3  # words of context on each side in the printed lists
 
 _EDGE = "\"'“”‘’()[]{}<>*_.,;:!?…—–-·•#|"
@@ -76,7 +77,14 @@ def _word_errors(tt: List[Tok], ot: List[Tok], ops, ocr: str) -> List[Dict[str, 
             errors.append(_error(WORD, "missing", at, at, window, truth=truth))
         elif op in ("replace", "insert"):
             start, end = ot[c].start, ot[d - 1].end
-            errors.append(_error(WORD, "extra" if op == "insert" else "replace", start, end,
+            window = (start, end)
+            if op == "insert":
+                # An extra copy of a neighbouring word ("3 3"): either copy may be the extra one.
+                if c > 0 and ot[c - 1].norm == ot[c].norm:
+                    window = (ot[c - 1].start, end)
+                if d < len(ot) and ot[d].norm == ot[d - 1].norm:
+                    window = (window[0], ot[d].end)
+            errors.append(_error(WORD, "extra" if op == "insert" else "replace", start, end, window,
                                  truth=truth, ocr=ocr[start:end]))
     return errors
 
@@ -178,15 +186,15 @@ def score(errors: List[Dict[str, Any]], spots: List[Dict[str, Any]]) -> Dict[str
     for kind in (WORD, LAYOUT):
         errs = [e for e in errors if e["kind"] == kind]
         mine = [s for s in spots if s["kind"] == kind]
-        found = sum(1 for e in errs if any(hits(s, e) for s in spots))
-        hit = sum(1 for s in mine if any(hits(s, e) for e in errors))
+        found = sum(1 for e in errs if any(hits(s, e) for s in mine))
+        hit = sum(1 for s in mine if any(hits(s, e) for e in errs))
         result[kind] = {
             "errors": len(errs), "found": found, "spots": len(mine), "hits": hit,
             "recall": found / len(errs) if errs else 1.0,
             "precision": hit / len(mine) if mine else 1.0,
         }
-    result["missed"] = [e for e in errors if not any(hits(s, e) for s in spots)]
-    result["false_alarms"] = [s for s in spots if not any(hits(s, e) for e in errors)]
+    result["missed"] = [e for e in errors if not any(hits(s, e) for s in spots if s["kind"] == e["kind"])]
+    result["false_alarms"] = [s for s in spots if not any(hits(s, e) for e in errors if e["kind"] == s["kind"])]
     return result
 
 
