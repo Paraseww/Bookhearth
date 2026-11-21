@@ -34,7 +34,7 @@ def test_tsv_lines_group_words_by_line_and_drop_list_markers():
     lines = tsv_lines(_tsv((1, 1, 1, [("1.", 95), ("Pack", 96), ("the", 91)]), (1, 1, 2, _words("bags now"))), page=4)
     assert [[w for w, _ in words] for words, _ in lines] == [["Pack", "the"], ["bags", "now"]]
     assert lines[0][0][1][1] == {"conf": 91.0}
-    assert lines[0][1] == {"page": 4, "block": 1, "par": 1, "line": 1, "edge": True, "top": 100}
+    assert lines[0][1] == {"page": 4, "block": 1, "par": 1, "line": 1, "edge": True, "top": 100, "line_words": 2}
     assert [info["edge"] for _, info in lines] == [True, True]  # first and last line of the page
 
 
@@ -254,3 +254,33 @@ def test_rotated_or_transformed_picture_is_rendered(tmp_path):
     pdf.close()
     [(_, image, dpi)] = list(page_pictures(str(tmp_path / "rot.pdf"), [1]))
     assert dpi == 300 and image.width > image.height  # rendered as shown: turned a quarter
+
+
+def test_a_number_read_against_words_is_no_evidence():
+    text = "She was also smothering him with care."
+    words = _words("She was 68 with care.")
+    words[2] = ("68", 92.0)
+    assert _spots(text, (1, 1, 1, words)) == []
+    words[2] = ("68", 80.0)
+    assert _spots(text, (1, 1, 1, words)) == []
+
+
+def test_lower_bar_needs_an_equal_word_count():
+    text = "She walked to the market and bougbt some bread."
+    words = _words("She walked to the market and bou ght some bread.")
+    words[6], words[7] = ("bou", 82.0), ("ght", 82.0)
+    assert _spots(text, (1, 1, 1, words)) == []
+
+
+def test_numbers_against_numbers_still_count():
+    text = "The house was built in 1996 by the river."
+    words = _words("The house was built in 1990 by the river.")
+    assert [text[s["start"]:s["end"]] for s in _spots(text, (1, 1, 1, words))] == ["1996"]
+
+
+def test_a_lowercase_word_like_a_roman_numeral_is_not_a_page_number():
+    text = "He opened the door and left the house early."
+    lines = [(1, 1, 1, _words("Top line")), (2, 1, 1, _words("He opened the door and mix left the house early.")),
+             (3, 1, 1, _words("Bottom line"))]
+    spots = _spots(text, *lines)
+    assert [s["start"] == s["end"] for s in spots] == [True]

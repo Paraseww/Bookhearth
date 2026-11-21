@@ -43,7 +43,8 @@ NAME = "second_reader"
 # 90 keeps the confident readings only. A conservative bar: every spot costs Claude usage later.
 CONF_MIN = 90.0
 # A reading far more common than the chapter's (>= PLAUSIBLE_GAIN zipf = 10x more frequent) is
-# evidence on its own, so less confidence is needed: on 150 dpi scans Tesseract's correct readings
+# evidence on its own, so less confidence is needed, but only for like-for-like readings (as many
+# words, all letters; a number's frequency says nothing about whether it is the right reading): on 150 dpi scans Tesseract's correct readings
 # often sit at 80-89 (punctuation attached to a word lowers its confidence).
 CONF_PLAUSIBLE = 80.0
 PLAUSIBLE_GAIN = 1.0
@@ -114,8 +115,9 @@ def tsv_lines(tsv: str, page: int) -> List[Tuple[List[Tuple[str, Dict[str, Any]]
     found = [entry for entry in lines.values() if entry[0]]
     if found:
         tops = [info["top"] for _, info in found]
-        for _, info in found:
+        for words, info in found:
             info["edge"] = info["top"] in (min(tops), max(tops))
+            info["line_words"] = len(words)
     return found
 
 
@@ -131,8 +133,21 @@ def _mean(values: List[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
+def _is_numeric(word: str) -> bool:
+    return any(c.isdigit() for c in word) and not any(c.isalpha() for c in word)
+
+
+def _is_alpha(word: str) -> bool:
+    core = _EDGE.sub("", word)
+    return bool(core) and all(c.isalpha() or c in "'’-" for c in core)
+
+
 def _is_page_number(word: ReadWord) -> bool:
-    return bool(_NUMBER.fullmatch(word.norm) or _ROMAN.fullmatch(word.norm))
+    """An arabic number, or a roman numeral written in capitals or alone on its line ("xii")."""
+    if _NUMBER.fullmatch(word.norm):
+        return True
+    roman = _ROMAN.fullmatch(word.norm)
+    return bool(roman) and (_EDGE.sub("", word.text).isupper() or word.info.get("line_words") == 1)
 
 
 def _replace_reason(theirs: List[ReadWord], mine: List[TextWord], words: List[str]) -> Optional[str]:
@@ -143,8 +158,18 @@ def _replace_reason(theirs: List[ReadWord], mine: List[TextWord], words: List[st
     if len(theirs) <= MAX_RUN and len(mine) <= MAX_RUN:
         if len(theirs) > len(mine) and "".join(w.norm for w in theirs) == "".join(w.norm for w in mine):
             return f"glued: Tesseract reads '{said}' (conf {shown})" if min(confs) >= CONF_GLUED else None
-        gain = _least([w.text for w in theirs]) - _least(words)
-        needed = CONF_PLAUSIBLE if gain >= PLAUSIBLE_GAIN else CONF_MIN
+        # Word frequency says nothing about numbers, so they stay out of the comparison.
+        their_words = [w.text for w in theirs if not _is_numeric(w.text)]
+        my_words = [w for w in words if not _is_numeric(w)]
+        if not their_words and my_words:
+            return None  # a number read where the chapter has words: no evidence of a better reading
+        if their_words and my_words:
+            gain = _least(their_words) - _least(my_words)
+        else:
+            gain = 0.0  # numbers against numbers, or words where the chapter has a number
+        # The lower bar only for like-for-like readings: as many words, all made of letters.
+        like_for_like = len(theirs) == len(mine) and all(_is_alpha(w.text) for w in theirs)
+        needed = CONF_PLAUSIBLE if like_for_like and gain >= PLAUSIBLE_GAIN else CONF_MIN
         if min(confs) >= needed and gain >= -RARER_LIMIT:
             return f"Tesseract reads '{said}' (conf {shown})"
         return None
