@@ -4,7 +4,8 @@
   (each within ``CLUSTER_GAP`` characters of the next, the whole region at most ``REGION_MAX``
   characters; a longer chain is cut into several regions) become one region spot that replaces them.
   The members are kept on the region as ``parts`` (start, end, reason) for the fixing step.
-  Layout spots that overlap a region spot are absorbed into it. Word spots are kept as they are.
+  Layout spots that overlap a region spot are absorbed into it, and overlapping regions merge, but only
+  while the result stays within ``REGION_MAX``. Word spots are kept as they are.
 - ``find(text, context)`` (the ``regions`` detector): a speaker-label script (``NAME: ...`` lines, at
   least ``SCRIPT_MIN_LABELS`` labels and two names close together) that shows a sign of being read in the
   wrong order: an ALL-CAPS label in the middle of a line, for a name that also starts a line in the area (two columns read across), two labels with no speech
@@ -52,11 +53,23 @@ def is_region(s: Spot) -> bool:
 
 
 def group(spots: List[Spot]) -> List[Spot]:
-    """``spots`` with close layout clusters made into one region spot each (see the module notes)."""
+    """``spots`` with close layout clusters made into one region spot each (see the module notes).
+    No absorption or merge grows a region past ``REGION_MAX``; what doesn't fit stays separate."""
     others = [s for s in spots if s["kind"] != LAYOUT]
     layout = sorted((s for s in spots if s["kind"] == LAYOUT), key=lambda s: (s["start"], s["end"]))
     regions = [dict(s) for s in layout if is_region(s)]
-    plain = [s for s in layout if not is_region(s)]
+    for r in regions:
+        r.setdefault("parts", [])
+
+    plain = []
+    for s in (s for s in layout if not is_region(s)):
+        home = next((r for r in regions if s["start"] < r["end"] and r["start"] < s["end"]
+                     and _fits(r, s["start"], s["end"])), None)
+        if home is None:
+            plain.append(s)
+        else:
+            home["start"], home["end"] = min(home["start"], s["start"]), max(home["end"], s["end"])
+            home["parts"].append(_part(s))  # type: ignore[union-attr]
 
     clusters: List[List[Spot]] = []
     for s in plain:
@@ -66,31 +79,27 @@ def group(spots: List[Spot]) -> List[Spot]:
             clusters[-1].append(s)
         else:
             clusters.append([s])
-    kept = []
     for cluster in clusters:
         if len(cluster) < CLUSTER_MIN:
-            kept.extend(cluster)
+            others.extend(cluster)
             continue
         kinds = ", ".join(dict.fromkeys(c["reason"].split(":")[0] for c in cluster))
         regions.append(_region(cluster[0]["start"], max(c["end"] for c in cluster),
                                f"{len(cluster)} layout spots close together ({kinds})", cluster))  # type: ignore[arg-type]
 
-    merged: List[Spot] = []
+    merged: List[Dict[str, Any]] = []
     for r in sorted(regions, key=lambda s: s["start"]):
-        r.setdefault("parts", [])
-        if merged and r["start"] <= merged[-1]["end"]:
+        if merged and r["start"] <= merged[-1]["end"] and _fits(merged[-1], r["start"], r["end"]):
             merged[-1]["end"] = max(merged[-1]["end"], r["end"])
             merged[-1]["parts"] += r["parts"]
         else:
-            merged.append(r)  # type: ignore[arg-type]
-    for s in kept:
-        home = next((r for r in merged if s["start"] < r["end"] and r["start"] < s["end"]), None)
-        if home is None:
-            others.append(s)
-        else:
-            home["start"], home["end"] = min(home["start"], s["start"]), max(home["end"], s["end"])
-            home["parts"].append(_part(s))
-    return sorted(others + merged, key=lambda s: (s["start"], s["end"]))
+            merged.append(r)
+    return sorted(others + merged, key=lambda s: (s["start"], s["end"]))  # type: ignore[operator]
+
+
+def _fits(region: Dict[str, Any], start: int, end: int) -> bool:
+    """Whether ``region`` grown to cover ``start..end`` stays within ``REGION_MAX``."""
+    return max(region["end"], end) - min(region["start"], start) <= REGION_MAX
 
 
 def _labels(text: str) -> List[Label]:

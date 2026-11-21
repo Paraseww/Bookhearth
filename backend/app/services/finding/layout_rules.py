@@ -46,7 +46,7 @@ _NUMBER = re.compile(r"\d{1,4}")
 _NUMBERED = re.compile(r"(\d{1,2})\.\s*(\S.*)")
 _NUMBER_GLUED = re.compile(r"\d{1,2}\.[A-Za-z]")
 NUMBERED_SHORT_WORDS = 4  # with a list signal, numbered headings this short are list points...
-NUMBERED_GAP_CHARS = 3000  # ...when at most this much text (about a page) stands between two of them
+NUMBERED_GAP_CHARS = 1500  # ...when at most this much text (about half a page) stands between two of them
 REPEAT_MIN_LETTERS = 3  # "## Garden Walk Garden Walk": a heading read twice (at least 3 letters repeated)
 HEADING_MAX_WORDS = 6  # a longer "heading" right after an unfinished paragraph is more likely text
 

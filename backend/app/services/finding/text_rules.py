@@ -9,8 +9,8 @@ General rules only (no book-specific wording):
   Beyond the fixed ``I_FOLLOWERS`` list, ``1`` before any verb-like word (a past form: ``-ed`` on a
   real stem or a common irregular past or base form; or a regular base form whose past form is common and at least as
   common as its ``-s`` form, so nouns like ``point`` or ``book`` don't count), unless a number is
-  near, and only where a clause can start: after punctuation or a word like ``and``/``when``/``then``
-  (``I_CONTEXT``), never after a label that stands before another number too (``Phase 2`` ... ``Phase 1``).
+  near, and only where a clause can start: after punctuation, a word like ``and``/``when``/``then``
+  (``I_CONTEXT``), or a short phrase opening the sentence with a preposition (``After lunch 1 walked``), never after a label that stands before another number too (``Phase 2`` ... ``Phase 1``).
 - ``garbled_run``: three or more letter fragments in a row (1-2 letters, or up to 4 without a vowel),
   at least two of them, and at least half, not real short words (``wh e e e a e``, ``WH M O EN``).
   Initials (``J.``), short words (``I am a``) and, in a mixed-case block, ALL-CAPS acronyms (``TV``,
@@ -85,6 +85,13 @@ I_CONTEXT = frozenset(
     """and but so that when if because then where while which who what how now today yesterday tomorrow
     later soon once finally first also sometimes often""".split()
 )
+# Prepositions that open a sentence with a short phrase before its subject ("After lunch I walked").
+OPENING_PREPOSITIONS = frozenset(
+    """in after for at on during before since with from by over through within without throughout until
+    across among around behind beside between beyond inside outside under""".split()
+)
+OPENING_MAX_WORDS = 4  # the opening phrase, preposition included, is at most this many words
+
 # Real English words of one or two letters, and short words / abbreviations without a vowel.
 SHORT_WORDS = frozenset(
     """a i o am an as at be by do go he hi if in is it me my no of oh ok on or ox so to up us we ah eh ha
@@ -200,6 +207,20 @@ def _verb_like(word: str) -> bool:
     return past >= VERB_PAST_ZIPF and past >= _zipf(word + "s")
 
 
+def _after_opening_phrase(text: str, words: List[Tuple[int, int, str]], i: int) -> bool:
+    """Word ``i`` follows a short phrase opening its sentence with a preposition ("For many years 1 ..."):
+    at most ``OPENING_MAX_WORDS`` words, no punctuation, no verb-like word, not ending in a capitalised
+    word (``In Room 1`` is a number)."""
+    j = i - 1
+    while j > 0 and not text[words[j - 1][1]:words[j][0]].strip():
+        j -= 1
+    if j > 0 and not re.search(r"[.!?]|\n\s*\n", text[words[j - 1][1]:words[j][0]]):
+        return False  # the phrase must open a sentence (or a block)
+    phrase = [w for _, _, w in words[j:i]]
+    return (len(phrase) <= OPENING_MAX_WORDS and phrase[0].lower() in OPENING_PREPOSITIONS
+            and not phrase[-1][:1].isupper() and not any(_verb_like(w.lower()) for w in phrase[1:]))
+
+
 def _number_labels(words: List[Tuple[int, int, str]]) -> Counter:
     """Capitalised words standing before a number (``Phase 2``), with how often they do."""
     return Counter(w for (_, _, w), (_, _, n) in zip(words, words[1:], strict=False)
@@ -218,8 +239,10 @@ def _pronoun_one(text: str, words: List[Tuple[int, int, str]], i: int, labels: C
         return None
     if i > 0 and text[words[i - 1][1]:words[i][0]].strip() == "":
         prev = words[i - 1][2]
-        if labels[prev] > 1 or prev.lower() not in I_CONTEXT:
+        if labels[prev] > 1:
             return None  # "Phase" is a label when it stands before another number elsewhere
+        if prev.lower() not in I_CONTEXT and not _after_opening_phrase(text, words, i):
+            return None
     return f"pronoun_i: '1' where 'I' fits (before '{nxt}')"
 
 

@@ -112,3 +112,15 @@ def test_region_keeps_its_member_spots_as_parts():
     (region,) = group([_layout(10, 20), _layout(100, 110), _layout(300, 320)])
     assert [(p["start"], p["end"], p["reason"]) for p in region["parts"]] == [
         (10, 20, "split_paragraph: x"), (100, 110, "split_paragraph: x"), (300, 320, "split_paragraph: x")]
+
+
+def test_merged_and_absorbing_regions_stay_capped():
+    script = spot(0, 1200, LAYOUT, "regions", "region: speaker lines out of order")
+    cluster = [_layout(1100, 1110), _layout(1400, 1410), _layout(1700, 1710), _layout(2000, 2010),
+               _layout(2300, 2310), _layout(2600, 2700)]
+    out = group([script, *cluster])
+    regions = [s for s in out if s["reason"].startswith("region:")]
+    assert all(s["end"] - s["start"] <= REGION_MAX for s in regions)
+    covered = {(p["start"], p["end"]) for s in regions for p in s["parts"]}
+    loose = {(s["start"], s["end"]) for s in out if not s["reason"].startswith("region:")}
+    assert {(s["start"], s["end"]) for s in cluster} <= covered | loose

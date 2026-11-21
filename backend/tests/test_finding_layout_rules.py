@@ -180,3 +180,9 @@ def test_real_numbered_sections_are_kept():
 def test_a_single_numbered_heading_is_kept():
     text = "## 1. Rest\n\nSleep well at night. Rest is the first need.\n\n## The Next Part\n\nMore text."
     assert find(text, {}) == []
+
+
+def test_list_intro_points_too_far_apart_are_kept():
+    long_body = "\n\n".join([BODY] * 6)  # about 1,750 characters between the points
+    text = f"Contents:\n\n## 1. Rest\n\n{long_body}\n\n## 2. Food\n\n{long_body}"
+    assert find(text, {}) == []

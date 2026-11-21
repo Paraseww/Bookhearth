@@ -169,3 +169,21 @@ def test_real_short_words_and_initials_are_not_garbled(text):
 def test_capitalised_label_seen_before_another_number_is_kept():
     text = "Phase 2 was long. Phase 1 began again."
     assert find(text, {}) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["In my classes 1 demonstrate the knot.", "After lunch 1 walked to the lake.", "For many years 1 believed it.",
+     "The rain stopped. During the night 1 heard an owl."],
+)
+def test_one_after_a_short_opening_phrase(text):
+    assert _flagged(text) == ["1"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["In Room 1 stood a chair.", "After the long walk along the cold river 1 noticed the boat.",
+     "In the plan they made 1 demonstrated it."],
+)
+def test_one_after_a_capitalised_label_long_or_verb_phrase_is_kept(text):
+    assert find(text, {}) == []
