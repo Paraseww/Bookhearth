@@ -5,7 +5,8 @@
   characters; a longer chain is cut into several regions) become one region spot that replaces them.
   The members are kept on the region as ``parts`` (start, end, reason) for the fixing step.
   Layout spots that overlap a region spot are absorbed into it, and overlapping regions merge, but only
-  while the result stays within ``REGION_MAX``. Word spots are kept as they are.
+  while the result stays within ``REGION_MAX``; a region that can't merge is trimmed to start where the
+  one before ends, so picture pieces never overlap. Word spots are kept as they are.
 - ``find(text, context)`` (the ``regions`` detector): a speaker-label script (``NAME: ...`` lines, at
   least ``SCRIPT_MIN_LABELS`` labels and two names close together) that shows a sign of being read in the
   wrong order: an ALL-CAPS label in the middle of a line, for a name that also starts a line in the area (two columns read across), two labels with no speech
@@ -89,9 +90,15 @@ def group(spots: List[Spot]) -> List[Spot]:
 
     merged: List[Dict[str, Any]] = []
     for r in sorted(regions, key=lambda s: s["start"]):
-        if merged and r["start"] <= merged[-1]["end"] and _fits(merged[-1], r["start"], r["end"]):
+        if merged and r["start"] < merged[-1]["end"] and _fits(merged[-1], r["start"], r["end"]):
             merged[-1]["end"] = max(merged[-1]["end"], r["end"])
             merged[-1]["parts"] += r["parts"]
+        elif merged and r["start"] < merged[-1]["end"]:
+            if r["end"] > merged[-1]["end"]:  # too big to merge: trim, so picture pieces don't overlap
+                r["start"] = merged[-1]["end"]
+                merged.append(r)
+            else:
+                merged[-1]["parts"] += r["parts"]  # wholly inside the one before
         else:
             merged.append(r)
     return sorted(others + merged, key=lambda s: (s["start"], s["end"]))  # type: ignore[operator]

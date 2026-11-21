@@ -124,3 +124,10 @@ def test_merged_and_absorbing_regions_stay_capped():
     covered = {(p["start"], p["end"]) for s in regions for p in s["parts"]}
     loose = {(s["start"], s["end"]) for s in out if not s["reason"].startswith("region:")}
     assert {(s["start"], s["end"]) for s in cluster} <= covered | loose
+
+
+def test_overlapping_regions_that_cannot_merge_do_not_overlap():
+    first = spot(0, 1200, LAYOUT, "regions", "region: speaker lines out of order")
+    second = spot(1000, 2000, LAYOUT, "regions", "region: speaker labels parted from their lines")
+    out = sorted(group([first, second]), key=lambda s: s["start"])
+    assert [(s["start"], s["end"]) for s in out] == [(0, 1200), (1200, 2000)]

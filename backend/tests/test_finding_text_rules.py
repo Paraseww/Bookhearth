@@ -187,3 +187,13 @@ def test_one_after_a_short_opening_phrase(text):
 )
 def test_one_after_a_capitalised_label_long_or_verb_phrase_is_kept(text):
     assert find(text, {}) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["On page 1 explained the rest.", "In step 1 opened the lid.", "At level 1 learned the steps.",
+     "In week 1 covered the basics.", "On day 1 arrived the boxes.", "In verse 1 spoke the singer.",
+     "With version 1 shipped, we slept.", "In chapter 1 demonstrated a trick."],
+)
+def test_one_after_a_number_neighbour_noun_in_an_opening_phrase_is_kept(text):
+    assert find(text, {}) == []

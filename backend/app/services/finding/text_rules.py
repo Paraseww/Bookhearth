@@ -90,6 +90,11 @@ OPENING_PREPOSITIONS = frozenset(
     """in after for at on during before since with from by over through within without throughout until
     across among around behind beside between beyond inside outside under""".split()
 )
+# Nouns that stand before a number ("on page 1", "in step 1"): an opening phrase ending in one keeps "1".
+NUMBER_NEIGHBOURS = frozenset(
+    """page chapter step part day week year level verse line version figure table item rule point grade size
+    number""".split()
+)
 OPENING_MAX_WORDS = 4  # the opening phrase, preposition included, is at most this many words
 
 # Real English words of one or two letters, and short words / abbreviations without a vowel.
@@ -210,7 +215,7 @@ def _verb_like(word: str) -> bool:
 def _after_opening_phrase(text: str, words: List[Tuple[int, int, str]], i: int) -> bool:
     """Word ``i`` follows a short phrase opening its sentence with a preposition ("For many years 1 ..."):
     at most ``OPENING_MAX_WORDS`` words, no punctuation, no verb-like word, not ending in a capitalised
-    word (``In Room 1`` is a number)."""
+    word (``In Room 1``) or a number-neighbour noun (``On page 1``): those are numbers."""
     j = i - 1
     while j > 0 and not text[words[j - 1][1]:words[j][0]].strip():
         j -= 1
@@ -218,7 +223,7 @@ def _after_opening_phrase(text: str, words: List[Tuple[int, int, str]], i: int) 
         return False  # the phrase must open a sentence (or a block)
     phrase = [w for _, _, w in words[j:i]]
     return (len(phrase) <= OPENING_MAX_WORDS and phrase[0].lower() in OPENING_PREPOSITIONS
-            and not phrase[-1][:1].isupper() and not any(_verb_like(w.lower()) for w in phrase[1:]))
+            and not phrase[-1][:1].isupper() and phrase[-1].lower() not in NUMBER_NEIGHBOURS and not any(_verb_like(w.lower()) for w in phrase[1:]))
 
 
 def _number_labels(words: List[Tuple[int, int, str]]) -> Counter:
