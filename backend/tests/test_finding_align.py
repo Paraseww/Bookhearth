@@ -3,7 +3,8 @@ from app.services.finding.align import chapter_index, norm, opcodes, read_words,
 
 
 def test_norm_ignores_case_quotes_and_punctuation():
-    assert norm("“Don’t,”") == norm("don't") == "dont"
+    assert norm("“Don’t,”") == norm("don't") == "don't"
+    assert norm("'dont'") == "dont"
     assert norm("well-known.") == "wellknown"
     assert norm("—") == ""
 

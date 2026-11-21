@@ -92,3 +92,18 @@ def test_blocks_match_split_blocks_with_one_char_block():
     spans = list(blocks_with_spans(text))
     assert [b for _, _, b in spans] == split_blocks(text)
     assert all(text[s:e] == b for s, e, b in spans)
+
+
+def test_paragraph_continued_as_a_false_heading():
+    text = "The garden was quiet and the birds sang from one\n\n## tree to the next. Nobody came.\n\nThe end."
+    assert _spots(text) == [("layout", "one\n\n## tree to the next. Nobody came.")]
+
+
+def test_long_sentence_heading_after_an_open_paragraph():
+    text = "The garden was quiet and the birds sang from the\n\n## Old Oak Tree That Stood Beside The River Bank"
+    assert [k for k, _ in _spots(text)] == ["layout"]
+
+
+def test_real_heading_after_an_open_paragraph_is_kept():
+    text = "They made a list of what to bring\n\n## The Morning\n\nThe garden was quiet."
+    assert find(text, {}) == []

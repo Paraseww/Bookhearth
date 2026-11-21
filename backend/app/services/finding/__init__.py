@@ -19,12 +19,17 @@ DETECTORS: Dict[str, Detector] = {
 }
 
 
+# Run unless asked otherwise. ocr_confidence is opt-in: on the eval scans RapidOCR scored every
+# real mistake 0.99-1.0, so it found nothing, while costing a full RapidOCR pass (~5 s per page).
+DEFAULT_DETECTORS: List[str] = [name for name in DETECTORS if name != ocr_confidence.NAME]
+
+
 def find_all(text: str, context: Dict[str, Any], names: Optional[List[str]] = None) -> List[Spot]:
-    """Spots from the named detectors (all by default), overlapping ones merged."""
+    """Spots from the named detectors (``DEFAULT_DETECTORS`` by default), overlapping ones merged."""
     spots: List[Spot] = []
-    for name in names or list(DETECTORS):
+    for name in names or DEFAULT_DETECTORS:
         spots.extend(DETECTORS[name](text, context))
     return combine(spots)
 
 
-__all__ = ["DETECTORS", "LAYOUT", "WORD", "Detector", "Spot", "combine", "find_all"]
+__all__ = ["DEFAULT_DETECTORS", "DETECTORS", "LAYOUT", "WORD", "Detector", "Spot", "combine", "find_all"]

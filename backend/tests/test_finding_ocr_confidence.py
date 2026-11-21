@@ -58,3 +58,11 @@ def test_read_page_keeps_a_score_per_word(monkeypatch):
 
     lines = ocr_confidence.read_page(Image.new("RGB", (10, 10), "white"))
     assert lines == [([("The", {"score": 0.99}), ("rain", {"score": 0.42})], {})]
+
+
+def test_ocr_confidence_is_opt_in():
+    from app.services.finding import DEFAULT_DETECTORS, find_all
+
+    assert "ocr_confidence" not in DEFAULT_DETECTORS and "second_reader" in DEFAULT_DETECTORS
+    assert set(DEFAULT_DETECTORS) < set(DETECTORS)
+    find_all("Some text.", {})  # runs only the default detectors

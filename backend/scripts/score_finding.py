@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.services.finding import DETECTORS, combine  # noqa: E402
+from app.services.finding import DEFAULT_DETECTORS, DETECTORS, combine  # noqa: E402
 from app.services.finding.spots import LAYOUT, WORD, blocks_with_spans  # noqa: E402
 
 MOVE_MIN_WORDS = 3  # a moved run has at least this many words (shorter runs match by chance)...
@@ -234,7 +234,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--truth", required=True)
     parser.add_argument("--ocr", required=True)
-    parser.add_argument("--detectors", nargs="+", default=list(DETECTORS), choices=list(DETECTORS))
+    parser.add_argument("--detectors", nargs="+", default=list(DEFAULT_DETECTORS), choices=list(DETECTORS))
     parser.add_argument("--pdf", help="the chapter's PDF, for detectors that read the page pictures")
     parser.add_argument("--pages", help="the chapter's pages in the PDF, e.g. 3-9 (default: all)")
     args = parser.parse_args(argv)

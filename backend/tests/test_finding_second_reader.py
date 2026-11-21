@@ -12,12 +12,13 @@ HEADER = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twi
 
 
 def _tsv(*lines):
-    """lines: (block, par, line, [(word, conf), ...]) -> Tesseract TSV text."""
+    """lines: (block, par, line, [(word, conf), ...]) -> Tesseract TSV text, one line below the other."""
     rows = [HEADER, "1\t1\t0\t0\t0\t0\t0\t0\t100\t100\t-1\t"]
-    for block, par, line, words in lines:
-        rows.append(f"4\t1\t{block}\t{par}\t{line}\t0\t0\t0\t10\t10\t-1\t")
+    for k, (block, par, line, words) in enumerate(lines):
+        top = 100 + 40 * k
+        rows.append(f"4\t1\t{block}\t{par}\t{line}\t0\t0\t{top}\t10\t30\t-1\t")
         for n, (word, conf) in enumerate(words, 1):
-            rows.append(f"5\t1\t{block}\t{par}\t{line}\t{n}\t0\t0\t10\t10\t{conf}\t{word}")
+            rows.append(f"5\t1\t{block}\t{par}\t{line}\t{n}\t{20 * n}\t{top}\t10\t30\t{conf}\t{word}")
     return "\n".join(rows) + "\n"
 
 
@@ -33,7 +34,8 @@ def test_tsv_lines_group_words_by_line_and_drop_list_markers():
     lines = tsv_lines(_tsv((1, 1, 1, [("1.", 95), ("Pack", 96), ("the", 91)]), (1, 1, 2, _words("bags now"))), page=4)
     assert [[w for w, _ in words] for words, _ in lines] == [["Pack", "the"], ["bags", "now"]]
     assert lines[0][0][1][1] == {"conf": 91.0}
-    assert lines[0][1] == {"page": 4, "block": 1, "par": 1, "line": 1}
+    assert lines[0][1] == {"page": 4, "block": 1, "par": 1, "line": 1, "edge": True, "top": 100}
+    assert [info["edge"] for _, info in lines] == [True, True]  # first and last line of the page
 
 
 def test_confident_disagreement_is_a_word_spot():
@@ -75,7 +77,8 @@ def test_punctuation_case_quotes_and_line_end_hyphens_are_not_disagreements():
 
 def test_a_word_the_chapter_lacks_is_a_missing_point():
     text = "He opened the door and left."
-    spots = _spots(text, (1, 1, 1, _words("He opened the front door and left.")))
+    spots = _spots(text, (1, 1, 1, _words("Top line")), (2, 1, 1, _words("He opened the front door and left.")),
+                   (3, 1, 1, _words("Bottom line")))
     assert len(spots) == 1
     assert spots[0]["start"] == spots[0]["end"] == text.index("the") + 3
     assert "'front'" in spots[0]["reason"]
@@ -166,3 +169,88 @@ def test_real_tesseract_reads_a_generated_page():
     read = " ".join(w for words, _ in lines for w, _ in words)
     assert "garden" in read and "flowers" in read
     assert find_in_lines("The quiet garden was full of yellow flowers in the summer.", lines) == []
+
+
+def test_far_more_plausible_reading_needs_less_confidence():
+    text = "She walked to the market and bougbt some bread."
+    words = _words("She walked to the market and bought some bread.")
+    words[6] = ("bought", 82.0)
+    assert [text[s["start"]:s["end"]] for s in _spots(text, (1, 1, 1, words))] == ["bougbt"]
+    words[6] = ("bought", 75.0)
+    assert _spots(text, (1, 1, 1, words)) == []
+
+
+def test_similar_plausibility_still_needs_high_confidence():
+    text = "The train left the station at noon and he waved."
+    words = _words("The train left the station at noon and be waved.")
+    words[8] = ("be", 85.0)
+    assert _spots(text, (1, 1, 1, words)) == []
+
+
+def test_glued_words_split_by_tesseract_need_little_confidence():
+    text = "They walked past theHarbour slowly."
+    words = _words("They walked past the Harbour. slowly.")
+    words[3], words[4] = ("the", 93.0), ("Harbour.", 55.0)
+    assert [text[s["start"]:s["end"]] for s in _spots(text, (1, 1, 1, words))] == ["theHarbour"]
+
+
+def test_words_split_in_the_chapter_but_joined_by_tesseract_need_full_confidence():
+    text = "They walked past the harbour slowly."
+    words = _words("They walked past theharbour slowly.")
+    words[3] = ("theharbour", 60.0)
+    assert _spots(text, (1, 1, 1, words)) == []
+
+
+def test_garbled_run_in_the_chapter_is_marked():
+    text = "The morning was calm. ae se e ae e es ot. The end came."
+    words = _words("The morning was calm. She opened the window and looked at the garden. The end came.")
+    spots = _spots(text, (1, 1, 1, words))
+    assert [text[s["start"]:s["end"]] for s in spots] == ["ae se e ae e es ot"]
+
+
+def test_long_disagreement_of_real_words_is_not_marked():
+    text = "The morning was calm and the river was very quiet today. The end came."
+    words = _words("The morning was calm. She opened the window and looked at the garden. The end came.")
+    assert _spots(text, (1, 1, 1, words)) == []
+
+
+def test_apostrophes_count_in_the_comparison():
+    text = "He said dont go."
+    spots = _spots(text, (1, 1, 1, _words("He said don't go.")))
+    assert [text[s["start"]:s["end"]] for s in spots] == ["dont"]
+
+
+def test_running_header_and_footer_lines_give_no_missing_points():
+    text = "He opened the door and left the house early."
+    lines = tsv_lines(_tsv((1, 1, 1, _words("Rivers Contents")), (2, 1, 1, _words("He opened the door")),
+                           (2, 1, 2, _words("and left the house early.")), (3, 1, 1, _words("Page xii"))), page=1)
+    assert find_in_lines(text, lines) == []
+
+
+def test_roman_page_numbers_are_page_numbers():
+    text = "He opened the door and left the house early."
+    lines = [(2, 1, 1, _words("He opened the door")), (2, 1, 2, _words("xiv")),
+             (2, 1, 3, _words("and left the house early.")), (3, 1, 1, _words("Last line here"))]
+    assert _spots(text, (1, 1, 1, _words("Top line")), *lines) == []
+
+
+def test_a_missing_word_mid_page_is_still_found():
+    text = "He opened the door and left."
+    lines = [(1, 1, 1, _words("Top line")), (2, 1, 1, _words("He opened the front door and left.")),
+             (3, 1, 1, _words("Bottom line"))]
+    spots = _spots(text, *lines)
+    assert [s["start"] == s["end"] for s in spots] == [True]
+
+
+def test_rotated_or_transformed_picture_is_rendered(tmp_path):
+    from tests.finding_scans import make_scan
+
+    import pypdfium2
+
+    scan = make_scan(tmp_path / "scan.pdf", [["One line of text."]], dpi=150)
+    pdf = pypdfium2.PdfDocument(scan)
+    pdf[0].set_rotation(90)
+    pdf.save(str(tmp_path / "rot.pdf"))
+    pdf.close()
+    [(_, image, dpi)] = list(page_pictures(str(tmp_path / "rot.pdf"), [1]))
+    assert dpi == 300 and image.width > image.height  # rendered as shown: turned a quarter

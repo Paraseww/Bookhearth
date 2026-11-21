@@ -2,7 +2,7 @@
 
 Both page detectors (``ocr_confidence``, ``second_reader``) read the scanned pages again and need
 to know which chapter words each word they read stands for. Words are compared normalised: case,
-quote style and all punctuation are ignored (``“Don’t,”`` == ``dont``), long dashes between words
+quote style and punctuation other than an inner apostrophe are ignored (``“Don’t,”`` == ``don't``), long dashes between words
 split them, and a word hyphenated at a line end is joined again (``exam-`` + ``ple``).
 """
 import difflib
@@ -17,8 +17,12 @@ _QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
 
 
 def norm(word: str) -> str:
-    """Lowercase letters and digits only: ``“Don’t,”`` -> ``dont``."""
-    return re.sub(r"[\W_]", "", word.translate(_QUOTES).lower())
+    """Lowercase letters, digits and inner apostrophes only: ``“Don’t,”`` -> ``don't``.
+
+    The apostrophe stays so that a lost one ("dont", "Im") is a difference.
+    """
+    word = re.sub(r"(?<=\w)'(?=\w)", "\x01", word.translate(_QUOTES).lower())
+    return re.sub(r"[^\w\x01]|_", "", word).replace("\x01", "'")
 
 
 @dataclass

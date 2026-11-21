@@ -9,6 +9,10 @@ General rules only (no book-specific wording):
 - ``letter_swap``: a rare word that becomes a common one after undoing one typical OCR letter
   confusion (``rnore`` -> ``more``, ``het`` -> ``her``, ``clay`` is safe because it is common).
 - ``digit_in_word``: a digit inside a lowercase word (``he1p``), not ordinals or units (``2nd``, ``5km``).
+- ``glued`` also covers a common lowercase word glued to a capitalised one (``theHarbour``), when the
+  whole token is not a known word (``YouTube``, ``iPhone`` and ``McDonald`` are left alone).
+- ``apostrophe``: a lost apostrophe (``dont``, ``Im``, ``theyre``): the form with an apostrophe
+  before a final ``m``/``t``/``s``/``d``/``ll``/``re``/``ve`` is over 10x more common.
 """
 import re
 from collections import Counter
@@ -26,6 +30,10 @@ COMMON_ZIPF = 3.0  # both halves of a glued word must be everyday words, so rare
 SWAP_MAX_ZIPF = 3.5  # letter_swap only looks at uncommon words; everyday words are left alone...
 SWAP_MIN_ZIPF = 5.0  # ...whose corrected form is a very common word (top few thousand)...
 SWAP_GAIN = 2.5  # ...and over 300x more common than the word as read, so real rare words survive
+# The apostrophe form must be this much more common (1.0 = 10x): "dont" / "don't" differ by 1.5, while
+# real words that also have an apostrophe form stay below it ("its" / "it's" 0.2, "lets" / "let's" 0.7).
+APOSTROPHE_GAIN = 1.0
+APOSTROPHE_ENDINGS = ("ll", "re", "ve", "m", "t", "s", "d")
 
 # Typical OCR letter confusions: (as read, meant).
 LETTER_SWAPS = (
@@ -40,7 +48,7 @@ I_FOLLOWERS = frozenset(
     need needed said say see saw love loved like liked just really also never always still guess mean
     hope wish believe remember get got go went tried try told asked""".split()
 )
-_I_LOOKALIKE = re.compile(r"[lT1|][’'](?:m|ll|ve|d)|[lT][ft]")
+_I_LOOKALIKE = re.compile(r"[lT1|][’'](?:m|ll|ve|d)|[lT][ftm]")
 _DIGIT_IN_WORD = re.compile(r"[a-z]\d|\d[a-z]")
 _ORDINAL_OR_UNIT = re.compile(r"\d+(?:st|nd|rd|th|s|am|pm|km|kg|cm|mm|ml|lb|lbs|k|m|g|x|d|h|min)", re.I)
 _EDGE = "\"'“”‘’()[]{}<>*_.,;:!?…—–-·•"
@@ -103,6 +111,30 @@ def _letter_swap(word: str) -> Optional[str]:
     return None
 
 
+def _apostrophe(word: str) -> Optional[str]:
+    """The word with its lost apostrophe put back, when that form is far more common."""
+    if not word.isalpha():
+        return None
+    here = _zipf(word)
+    for ending in APOSTROPHE_ENDINGS:
+        if len(word) > len(ending) and word.lower().endswith(ending):
+            candidate = f"{word[: -len(ending)]}'{word[-len(ending):]}"
+            if _zipf(candidate) >= here + APOSTROPHE_GAIN:
+                return candidate
+    return None
+
+
+def _capital_glued(word: str) -> Optional[Tuple[str, str]]:
+    """``theHarbour`` -> (``the``, ``Harbour``): a common lowercase word glued to a capitalised one."""
+    m = re.fullmatch(r"([a-z]+)([A-Z][a-z]+)", word)
+    if not m or _zipf(word) >= RARE_ZIPF:
+        return None
+    left, right = m.groups()
+    if _zipf(left) >= COMMON_ZIPF and (len(left) >= 2 or left == "a"):
+        return left, right
+    return None
+
+
 def _check(word: str, next_word: str, seen: int) -> Optional[str]:
     """The reason ``word`` looks wrong, or ``None``."""
     if word == "1" and next_word.lower() in I_FOLLOWERS:
@@ -111,7 +143,15 @@ def _check(word: str, next_word: str, seen: int) -> Optional[str]:
         return f"pronoun_i: '{word}' looks like 'I' misread"
     if _DIGIT_IN_WORD.search(word) and not _ORDINAL_OR_UNIT.fullmatch(word) and word == word.lower():
         return f"digit_in_word: digit inside '{word}'"
-    if seen >= 2 or not _is_lower_word(word):
+    restored = _apostrophe(word)
+    if restored:
+        return f"apostrophe: '{word}' may be '{restored}'"
+    if seen >= 2:
+        return None
+    split = _capital_glued(word)
+    if split:
+        return f"glued: '{word}' looks like '{split[0]} {split[1]}'"
+    if not _is_lower_word(word):
         return None
     rare = _zipf(word) < RARE_ZIPF
     # One OCR letter slip is a more specific explanation than two glued words ("rnore": "more", not "rn ore").

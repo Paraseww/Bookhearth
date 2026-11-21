@@ -5,9 +5,13 @@ slips, so where it reads a word confidently and differently, one of the two is w
 word read wrongly ("be" for "he") can show up even though every word is in the dictionary.
 
 - **word spots**: a short run of chapter words that Tesseract reads differently, with every
-  Tesseract word at confidence >= ``CONF_MIN``, and Tesseract's reading at least as plausible as
-  the chapter's (word frequency, see ``RARER_LIMIT``). A word or two that Tesseract reads and the
-  chapter lacks gives a missing-text point (page numbers are left out: Echo drops them on purpose).
+  Tesseract word at confidence >= ``CONF_MIN`` (``CONF_PLAUSIBLE`` when Tesseract's reading is far
+  more common than the chapter's), and Tesseract's reading at least as plausible as the chapter's
+  (word frequency, see ``RARER_LIMIT``). Words glued in the chapter that Tesseract reads apart
+  (same letters) need only ``CONF_GLUED``. A long garbled run of short non-words in the chapter
+  that Tesseract reads as ordinary words is marked whole. A word or two that Tesseract reads and
+  the chapter lacks gives a missing-text point, except page numbers (arabic or roman) and words on
+  a page's first or last line (running headers and footers): Echo drops those on purpose.
 - **layout spots**: a block break in the chapter text between two words that Tesseract reads as
   one paragraph (same page, block and paragraph number): a paragraph split in two. Breaks next to
   a heading are left alone (a heading printed tight above its paragraph is read as one).
@@ -38,6 +42,19 @@ NAME = "second_reader"
 # words Tesseract gets right sit at 90-97, while its own misreadings spread from 0 to the low 90s;
 # 90 keeps the confident readings only. A conservative bar: every spot costs Claude usage later.
 CONF_MIN = 90.0
+# A reading far more common than the chapter's (>= PLAUSIBLE_GAIN zipf = 10x more frequent) is
+# evidence on its own, so less confidence is needed: on 150 dpi scans Tesseract's correct readings
+# often sit at 80-89 (punctuation attached to a word lowers its confidence).
+CONF_PLAUSIBLE = 80.0
+PLAUSIBLE_GAIN = 1.0
+# Chapter words glued together that Tesseract reads as separate words with exactly the same letters:
+# the letters agree, only a space differs, so a low bar is enough. Only in this direction: when the
+# chapter has the space and Tesseract glues the words, the slip is usually Tesseract's.
+CONF_GLUED = 50.0
+# A garbled run: at least GARBLED_MIN chapter words averaging <= GARBLED_LETTERS letters ("ae se e"),
+# which Tesseract reads with median confidence >= CONF_MIN as words PLAUSIBLE_GAIN more common.
+GARBLED_MIN = 3
+GARBLED_LETTERS = 3.0
 # Tesseract's reading may be at most this much rarer than the chapter's (zipf = log10 frequency;
 # 0.3 = a factor of 2). When the chapter has the far more common word ("feel" vs Tesseract's
 # "feet", "over" vs "aver"), the slip is more likely Tesseract's own; when the chapter has the odd
@@ -54,6 +71,8 @@ TIMEOUT_SECONDS = 120
 
 _LIST_MARKER = re.compile(r"\d{1,3}[.,)]|[•·▪●◦‣∙*-]")
 _NUMBER = re.compile(r"\d+")
+# A roman numeral of two letters or more (one letter would swallow the pronoun "I").
+_ROMAN = re.compile(r"(?=[mdclxvi]{2,}$)m*(?:c[md]|d?c{0,3})(?:x[cl]|l?x{0,3})(?:i[xv]|v?i{0,3})")
 _EDGE = re.compile(r"^[^\w]+|[^\w]+$")
 
 
@@ -73,9 +92,10 @@ def run_tesseract(image, dpi: int) -> str:
 
 
 def tsv_lines(tsv: str, page: int) -> List[Tuple[List[Tuple[str, Dict[str, Any]]], Dict[str, Any]]]:
-    """Tesseract's words grouped by line: ``[([(word, {"conf"}), ...], {"page", "block", "par", "line"}), ...]``.
+    """Tesseract's words grouped by line: ``[([(word, {"conf"}), ...], {"page", "block", "par", "line", "edge"}), ...]``.
 
     A list marker or bullet at the start of a line is dropped (the chapter text drops it too).
+    ``edge`` is true for the page's top and bottom text lines (where running headers and footers sit).
     """
     lines: Dict[Tuple[int, int, int], Tuple[List[Tuple[str, Dict[str, Any]]], Dict[str, Any]]] = {}
     for row in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
@@ -84,21 +104,59 @@ def tsv_lines(tsv: str, page: int) -> List[Tuple[List[Tuple[str, Dict[str, Any]]
         block, par, line = int(row["block_num"]), int(row["par_num"]), int(row["line_num"])
         key = (block, par, line)
         if key not in lines:
-            lines[key] = ([], {"page": page, "block": block, "par": par, "line": line})
+            lines[key] = ([], {"page": page, "block": block, "par": par, "line": line, "edge": False,
+                               "top": int(row.get("top") or 0)})
         words = lines[key][0]
         word = row["text"].strip()
         if not words and _LIST_MARKER.fullmatch(word):
             continue
         words.append((word, {"conf": float(row["conf"])}))
-    return [entry for entry in lines.values() if entry[0]]
+    found = [entry for entry in lines.values() if entry[0]]
+    if found:
+        tops = [info["top"] for _, info in found]
+        for _, info in found:
+            info["edge"] = info["top"] in (min(tops), max(tops))
+    return found
 
 
-def _plausible(read: List[ReadWord], chapter: List[str]) -> bool:
-    """Tesseract's words are not much rarer than the chapter's."""
-    def least(words: List[str]) -> float:
-        return min(zipf_frequency(_EDGE.sub("", w), "en") for w in words) if words else 0.0
+def _zipf(word: str) -> float:
+    return zipf_frequency(_EDGE.sub("", word), "en")
 
-    return least([w.text for w in read]) >= least(chapter) - RARER_LIMIT
+
+def _least(words: List[str]) -> float:
+    return min(_zipf(w) for w in words) if words else 0.0
+
+
+def _mean(values: List[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def _is_page_number(word: ReadWord) -> bool:
+    return bool(_NUMBER.fullmatch(word.norm) or _ROMAN.fullmatch(word.norm))
+
+
+def _replace_reason(theirs: List[ReadWord], mine: List[TextWord], words: List[str]) -> Optional[str]:
+    """Why Tesseract's reading of a replaced run is evidence, or ``None``."""
+    confs = [w.info.get("conf", 0.0) for w in theirs]
+    said = " ".join(w.text for w in theirs)
+    shown = "/".join(f"{c:.0f}" for c in confs)
+    if len(theirs) <= MAX_RUN and len(mine) <= MAX_RUN:
+        if len(theirs) > len(mine) and "".join(w.norm for w in theirs) == "".join(w.norm for w in mine):
+            return f"glued: Tesseract reads '{said}' (conf {shown})" if min(confs) >= CONF_GLUED else None
+        gain = _least([w.text for w in theirs]) - _least(words)
+        needed = CONF_PLAUSIBLE if gain >= PLAUSIBLE_GAIN else CONF_MIN
+        if min(confs) >= needed and gain >= -RARER_LIMIT:
+            return f"Tesseract reads '{said}' (conf {shown})"
+        return None
+    # A long run: only a garbled stretch of the chapter that Tesseract reads as ordinary words.
+    if len(mine) < GARBLED_MIN or _mean([len(w.norm) for w in mine]) > GARBLED_LETTERS:
+        return None
+    confs.sort()
+    median = confs[len(confs) // 2]
+    gain = _mean([_zipf(w.text) for w in theirs]) - _mean([_zipf(w) for w in words])
+    if median >= CONF_MIN and gain >= PLAUSIBLE_GAIN:
+        return f"garbled: Tesseract reads '{said}' (median conf {median:.0f})"
+    return None
 
 
 def _word_spots(text: str, read: List[ReadWord], chapter: List[TextWord], ops) -> List[Spot]:
@@ -107,22 +165,21 @@ def _word_spots(text: str, read: List[ReadWord], chapter: List[TextWord], ops) -
         if op == "equal" or op == "insert":
             continue  # "insert": chapter words Tesseract did not read; no evidence either way
         theirs = read[a1:a2]
-        if len(theirs) > MAX_RUN or b2 - b1 > MAX_RUN:
+        if op == "replace":
+            mine = chapter[b1:b2]
+            reason = _replace_reason(theirs, mine, [text[w.start:w.end] for w in mine])
+            if reason:
+                spots.append(spot(mine[0].start, mine[-1].end, WORD, NAME, reason))
             continue
-        if min(w.info.get("conf", 0.0) for w in theirs) < CONF_MIN:
+        # "delete": words Tesseract read that the chapter lacks
+        if len(theirs) > MAX_MISSING or min(w.info.get("conf", 0.0) for w in theirs) < CONF_MIN:
             continue
+        if all(_is_page_number(w) for w in theirs) or any(w.info.get("edge") for w in theirs):
+            continue  # page numbers, running headers and footers: Echo drops them on purpose
         said = " ".join(w.text for w in theirs)
         confs = "/".join(f"{w.info.get('conf', 0):.0f}" for w in theirs)
-        if op == "replace":
-            start, end = chapter[b1].start, chapter[b2 - 1].end
-            if not _plausible(theirs, [text[w.start:w.end] for w in chapter[b1:b2]]):
-                continue
-            spots.append(spot(start, end, WORD, NAME, f"Tesseract reads '{said}' (conf {confs})"))
-        else:  # "delete": words Tesseract read that the chapter lacks
-            if len(theirs) > MAX_MISSING or all(_NUMBER.fullmatch(w.norm) for w in theirs):
-                continue  # page numbers: Echo drops them on purpose
-            at = chapter[b1 - 1].end if b1 > 0 else (chapter[0].start if chapter else 0)
-            spots.append(spot(at, at, WORD, NAME, f"Tesseract reads '{said}' here (conf {confs})"))
+        at = chapter[b1 - 1].end if b1 > 0 else (chapter[0].start if chapter else 0)
+        spots.append(spot(at, at, WORD, NAME, f"Tesseract reads '{said}' here (conf {confs})"))
     return spots
 
 

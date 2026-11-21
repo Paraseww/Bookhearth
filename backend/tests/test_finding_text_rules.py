@@ -94,3 +94,28 @@ def test_combine_merges_overlapping_spots():
     ]
     merged = combine(spots)
     assert [(s["start"], s["end"], s["detector"]) for s in merged] == [(0, 8, "a+b"), (20, 22, "a")]
+
+
+@pytest.mark.parametrize("word", ["theHarbour", "ofGardens", "andWindows"])
+def test_glued_word_with_a_capital_inside(word):
+    spots = find(f"They walked past {word} slowly.", {})
+    assert [s["reason"].split(":")[0] for s in spots] == ["glued"]
+
+
+def test_names_with_a_capital_inside_are_kept():
+    assert find("She bought an iPhone at McDonald's and watched YouTube with DeShawn.", {}) == []
+
+
+@pytest.mark.parametrize("word", ["Im", "dont", "cant", "Ive", "theyre", "thats"])
+def test_missing_apostrophe(word):
+    spots = find(f"Well, {word} sure about the garden.", {})
+    assert [(t["reason"].split(":")[0]) for t in spots] == ["apostrophe"]
+
+
+def test_words_that_are_fine_without_an_apostrophe_are_kept():
+    text = "Its roof was red. We were well, and the shed lets light in. Hell froze. Years passed."
+    assert find(text, {}) == []
+
+
+def test_t_or_l_for_i_without_the_apostrophe():
+    assert _flagged("Then Tm going home.") == ["Tm"]

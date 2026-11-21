@@ -35,13 +35,21 @@ def scanned_pages(context: Dict[str, Any]) -> List[int]:
 
 
 def _single_picture(page):
-    """The page's only image object, when the page shows nothing else; else ``None``."""
+    """The page's only image object, when the page shows nothing else and shows it upright; else ``None``.
+
+    The raw picture ignores the page's /Rotate and the picture's own placement, so a turned,
+    flipped or sheared picture is rendered instead, as the page shows it.
+    """
     objects = list(page.get_objects())
-    if len(objects) != 1:
+    if len(objects) != 1 or page.get_rotation() != 0:
         return None
     import pypdfium2.raw as pdfium_c
 
-    return objects[0] if objects[0].type == pdfium_c.FPDF_PAGEOBJ_IMAGE else None
+    picture = objects[0]
+    if picture.type != pdfium_c.FPDF_PAGEOBJ_IMAGE:
+        return None
+    m = picture.get_matrix()
+    return picture if m.b == 0 and m.c == 0 and m.a > 0 and m.d > 0 else None
 
 
 def page_pictures(pdf_path: str, pages: List[int]) -> Iterator[Tuple[int, Any, int]]:

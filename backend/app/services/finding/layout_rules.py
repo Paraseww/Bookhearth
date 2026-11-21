@@ -4,6 +4,9 @@
   carries on (it starts lowercase, or the first one stops mid-sentence: ``[a-z,;-]``).
 - ``heading_split``: a heading that is only a label (``Chapter 3``, ``Part One``, ``12``) or stops
   mid-phrase, directly followed by a heading that is not a label itself: one title cut in two.
+- ``false_heading``: a plain paragraph ends without a sentence end and the next block is a heading
+  that reads like the rest of the sentence: it starts lowercase, or has a full stop, or runs over
+  ``HEADING_MAX_WORDS`` words (``... from one`` / ``## tree to the next. Nobody came.``).
 - ``notes_item``: an item under a Notes / Footnotes heading with no footnote mark (number, ``*``,
   ``†``...) linking it to the text: a list item or quote that was moved there.
 - ``stray_number``: a page number left in the text: a block that is only a number, the same number
@@ -31,6 +34,7 @@ _NOTES_HEAD = re.compile(r"(?i)^(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:notes|footnotes|
 _BULLET = re.compile(r"^\s*(?:[-*+]\s+)?(?:[·•▪●◦‣∙]\s*)?")
 _FOOTNOTE_MARK = re.compile(r"^(?:\d+|[*†‡§¶]+|\[\d+\]|\^\d+|[¹²³⁴⁵⁶⁷⁸⁹⁰]+)")
 _NUMBER = re.compile(r"\d{1,4}")
+HEADING_MAX_WORDS = 6  # a longer "heading" right after an unfinished paragraph is more likely text
 
 
 def _first_word(block: str) -> re.Match:
@@ -67,6 +71,18 @@ def _heading_splits(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
             continue
         if _LABEL.fullmatch(one) or re.search(r"[,:;–—-]$|[a-z]$", one) and two[:1].islower():
             spots.append(spot(s1, e2, LAYOUT, NAME, "heading_split: one title split into two headings"))
+    return spots
+
+
+def _false_headings(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
+    spots = []
+    for (s1, _, prev), (_, e2, nxt) in zip(blocks, blocks[1:], strict=False):
+        heading = _heading_text(nxt)
+        if heading is None or not _is_prose(prev) or prev.startswith("<!--") or _SENTENCE_END.search(prev):
+            continue
+        if heading[:1].islower() or "." in heading or len(heading.split()) > HEADING_MAX_WORDS:
+            spots.append(spot(s1 + _last_word(prev).start(), e2, LAYOUT, NAME,
+                              "false_heading: the paragraph carries on in a block marked as a heading"))
     return spots
 
 
@@ -117,5 +133,6 @@ def _stray_numbers(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
 def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     """Layout suspects in ``text`` (chapter markdown). ``context`` is unused."""
     blocks = list(blocks_with_spans(text))
-    spots = _split_paragraphs(blocks) + _heading_splits(blocks) + _notes_items(blocks) + _stray_numbers(blocks)
+    spots = (_split_paragraphs(blocks) + _heading_splits(blocks) + _false_headings(blocks) + _notes_items(blocks)
+             + _stray_numbers(blocks))
     return combine(spots)
