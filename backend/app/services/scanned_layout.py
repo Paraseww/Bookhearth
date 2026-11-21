@@ -114,6 +114,7 @@ _engines: Dict[str, object] = {}
 
 def _engine(kind: str):
     """``"detect"``: finds text boxes only, on a shrunk image. ``"read"``: finds and reads text.
+    ``"words"``: like ``"read"``, plus each word's own score (``result.word_results``).
 
     Two separate engines: one RapidOCR object called with different steps
     switched off keeps those settings for later calls.
@@ -122,7 +123,10 @@ def _engine(kind: str):
         if kind not in _engines:
             from rapidocr import RapidOCR
 
-            params = {"Det.limit_side_len": DETECT_SIDE, "Det.limit_type": "max"} if kind == "detect" else None
+            params = {
+                "detect": {"Det.limit_side_len": DETECT_SIDE, "Det.limit_type": "max"},
+                "words": {"Global.return_word_box": True},
+            }.get(kind)
             _engines[kind] = RapidOCR(params=params)
         return _engines[kind]
 
