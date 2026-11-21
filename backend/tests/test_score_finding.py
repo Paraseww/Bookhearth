@@ -138,3 +138,18 @@ def test_pdf_and_pages_reach_the_detectors(tmp_path, sample_pdf, monkeypatch, ca
     assert score_finding.main(argv + ["--pdf", sample_pdf, "--pages", "2-3"]) == 0
     assert seen[0]["pdf_path"] == sample_pdf and seen[0]["pages"] == [2, 3]
     assert "s per page" in capsys.readouterr().out
+
+
+def test_harness_reports_regions_and_errors_found_only_through_them(tmp_path, monkeypatch, capsys):
+    truth = "The boat drifted towards the harbour. Nobody was waiting there today."
+    ocr = "The boat drifted towards the\n\nharbour. Nobody was waiting there today."
+    cut = ocr.index("\n\n")
+    region = {"start": 0, "end": cut + 4, "kind": "layout", "detector": "regions", "reason": "region: test"}
+    monkeypatch.setitem(score_finding.DETECTORS, "fake_region", lambda text, context: [dict(region)])
+    (tmp_path / "t.md").write_text(truth)
+    (tmp_path / "o.md").write_text(ocr)
+    argv = ["--truth", str(tmp_path / "t.md"), "--ocr", str(tmp_path / "o.md"), "--detectors", "fake_region"]
+    assert score_finding.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "regions (union):" in out and f"{cut + 4} chars" in out
+    assert "errors found only via regions: 1" in out

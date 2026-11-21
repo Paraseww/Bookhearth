@@ -31,7 +31,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.services.finding import DEFAULT_DETECTORS, DETECTORS, finish  # noqa: E402
+from app.services.finding import DEFAULT_DETECTORS, DETECTORS, combine, finish  # noqa: E402
+from app.services.finding.regions import is_region  # noqa: E402
 from app.services.finding.spots import LAYOUT, WORD, blocks_with_spans  # noqa: E402
 
 MOVE_MIN_WORDS = 3  # a moved run has at least this many words (shorter runs match by chance)...
@@ -273,7 +274,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("\nfalse alarms (union):")
     for s in results["union"]["false_alarms"]:
         print(f"  {s['kind']:<6} {s['detector']:<12} {snippet(ocr, s['start'], s['end'])}   ({s['reason']})")
+    print_regions(errors, union, [s for spots in per_detector.values() for s in spots])
     return 0
+
+
+def print_regions(errors: List[Dict[str, Any]], union: List[Dict[str, Any]], raw: List[Dict[str, Any]]) -> None:
+    """Each region's size and the errors it covers, and the errors that only a region finds, so a big
+    region can't quietly buy recall."""
+    print("\nregions (union):")
+    for r in (s for s in union if is_region(s)):
+        found = sum(1 for e in errors if e["kind"] == r["kind"] and hits(r, e))
+        print(f"  {r['start']}-{r['end']}   {r['end'] - r['start']} chars   errors found {found}   ({r['reason']})")
+    plain = combine([s for s in raw if not is_region(s)])
+    found_union = [e for e in errors if any(hits(s, e) for s in union if s["kind"] == e["kind"])]
+    only = [e for e in found_union if not any(hits(s, e) for s in plain if s["kind"] == e["kind"])]
+    print(f"errors found only via regions: {len(only)}")
+    for e in only:
+        print(f"  {e['kind']:<6} {e['what']:<8} {' '.join((e['ocr'] or e['truth']).split())[:80]}")
 
 
 if __name__ == "__main__":

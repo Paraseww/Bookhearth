@@ -1,6 +1,6 @@
 """Region spots: one spot for a jumbled area (several layout spots close together, or a disordered script)."""
 from app.services.finding import DETECTORS, find_all
-from app.services.finding.regions import find, group
+from app.services.finding.regions import REGION_MAX, find, group
 from app.services.finding.spots import LAYOUT, WORD, spot
 
 
@@ -35,6 +35,7 @@ SCRIPT_ACROSS = (
     "TOM: Where were you last night when the ANNA: I was at home reading\n\n"
     "lights went out? a book.\n\n"
     "TOM: Did you hear the storm? ANNA: Only the wind.\n\n"
+    "ANNA: And you? TOM: I slept.\n\n"
     "The play ended there."
 )
 SCRIPT_GOOD = (
@@ -53,7 +54,7 @@ def test_script_read_across_two_columns_is_one_region():
     (s,) = spots
     assert s["kind"] == LAYOUT and s["detector"] == "regions" and s["reason"].startswith("region:")
     assert SCRIPT_ACROSS[s["start"]:s["end"]].startswith("TOM: Where")
-    assert SCRIPT_ACROSS[s["start"]:s["end"]].endswith("Only the wind.")
+    assert SCRIPT_ACROSS[s["start"]:s["end"]].endswith("TOM: I slept.")
 
 
 def test_script_with_labels_parted_from_their_lines():
@@ -85,3 +86,29 @@ def test_a_dialogue_table_is_kept():
     table = ("| TOM: | Where were you? |\n|-|-|\n| ANNA: | At home. |\n| TOM: | Did you hear? |\n"
              "| ANNA: | Only wind. |")
     assert find(table, {}) == []
+
+
+def test_mid_line_caps_label_needs_the_name_at_a_line_start():
+    text = ("Smith: Slowly, as always.\n\nJones: Not at all. NOTE: this was 1990.\n\n"
+            "Smith: They phoned the BBC: they called twice.\n\nJones: Fine.")
+    assert find(text, {}) == []
+
+
+def test_common_label_words_are_not_speakers():
+    text = "Note: one.\n\nTip: two.\n\nNote: three.\n\nNote:\n\nTip: four."
+    assert find(text, {}) == []
+
+
+def test_long_chain_of_close_spots_is_split_into_capped_regions():
+    chain = [_layout(i * 350, i * 350 + 10) for i in range(20)]
+    regions = [s for s in group(chain) if s["reason"].startswith("region:")]
+    assert len(regions) >= 2
+    assert all(s["end"] - s["start"] <= REGION_MAX for s in regions)
+    covered = sum(len(s["parts"]) for s in regions) + len([s for s in group(chain) if not s["reason"].startswith("region:")])
+    assert covered == 20
+
+
+def test_region_keeps_its_member_spots_as_parts():
+    (region,) = group([_layout(10, 20), _layout(100, 110), _layout(300, 320)])
+    assert [(p["start"], p["end"], p["reason"]) for p in region["parts"]] == [
+        (10, 20, "split_paragraph: x"), (100, 110, "split_paragraph: x"), (300, 320, "split_paragraph: x")]

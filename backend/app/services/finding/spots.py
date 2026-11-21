@@ -1,6 +1,6 @@
 """The shared spot type and helpers every finding detector uses."""
 import re
-from typing import Iterator, List, Tuple, TypedDict
+from typing import Any, Dict, Iterator, List, NotRequired, Tuple, TypedDict
 
 
 class Spot(TypedDict):
@@ -15,6 +15,7 @@ class Spot(TypedDict):
     kind: str
     detector: str
     reason: str
+    parts: NotRequired[List[Dict[str, Any]]]  # a region's member spots: ``{start, end, reason}`` each
 
 
 WORD = "word"

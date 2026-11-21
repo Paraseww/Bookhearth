@@ -9,10 +9,13 @@ General rules only (no book-specific wording):
   Beyond the fixed ``I_FOLLOWERS`` list, ``1`` before any verb-like word (a past form: ``-ed`` on a
   real stem or a common irregular past or base form; or a regular base form whose past form is common and at least as
   common as its ``-s`` form, so nouns like ``point`` or ``book`` don't count), unless a number is
-  near or the word before is a number's usual neighbour (``of 1``, ``page 1``, ``Step 1``).
+  near, and only where a clause can start: after punctuation or a word like ``and``/``when``/``then``
+  (``I_CONTEXT``), never after a label that stands before another number too (``Phase 2`` ... ``Phase 1``).
 - ``garbled_run``: three or more letter fragments in a row (1-2 letters, or up to 4 without a vowel),
   at least two of them, and at least half, not real short words (``wh e e e a e``, ``WH M O EN``).
-  Initials (``J.``) and short words (``I am a``) don't count. One spot for the run.
+  Initials (``J.``), short words (``I am a``) and, in a mixed-case block, ALL-CAPS acronyms (``TV``,
+  ``DVD``) don't count; a run whose junk is only distinct single letters is a letter list (``W A S D``,
+  ``x y z``). One spot for the run.
 - ``letter_swap``: a rare word that becomes a common one after undoing one typical OCR letter
   confusion (``rnore`` -> ``more``, ``het`` -> ``her``, ``clay`` is safe because it is common).
 - ``digit_in_word``: a digit inside a lowercase word (``he1p``), not ordinals or units (``2nd``, ``5km``).
@@ -75,11 +78,12 @@ VERB_PAST_ZIPF = 3.0  # a base form counts as a verb when its past form is at le
 # ...and at least as common as its "-s" form ("demonstrated" 4.2 >= "demonstrates" 3.9; "pointed" 4.5
 # < "points" 5.2, so "1 point" stays a number).
 NUMBER_NEAR = 3  # no other number within this many words before, or two after
-# Words that usually stand before a number, so "1" after them is the number.
-NUMBER_BEFORE = frozenset(
-    """of than to from by at in on for page pages step chapter part number no only just about around nearly
-    almost over under minus plus times per top level grade version size verse line item rule point day week
-    year figure table exactly least most another every each the a""".split()
+# Words after which a clause, and so the pronoun "I", can start ("and 1 gave", "when 1 walked",
+# "Yesterday 1 met"). Mid-sentence, "1" is flagged only after one of these (or after punctuation), so
+# "Phase 1 began", "Group 1 learned" and "won 1 match" keep their number.
+I_CONTEXT = frozenset(
+    """and but so that when if because then where while which who what how now today yesterday tomorrow
+    later soon once finally first also sometimes often""".split()
 )
 # Real English words of one or two letters, and short words / abbreviations without a vowel.
 SHORT_WORDS = frozenset(
@@ -196,16 +200,14 @@ def _verb_like(word: str) -> bool:
     return past >= VERB_PAST_ZIPF and past >= _zipf(word + "s")
 
 
-def _sentence_start(text: str, words: List[Tuple[int, int, str]], i: int) -> bool:
-    """Whether word ``i`` starts a sentence (or a block)."""
-    if i == 0:
-        return True
-    between = text[words[i - 1][1]:words[i][0]]
-    return bool(re.search(r"[.!?]|\n\s*\n", between))
+def _number_labels(words: List[Tuple[int, int, str]]) -> Counter:
+    """Capitalised words standing before a number (``Phase 2``), with how often they do."""
+    return Counter(w for (_, _, w), (_, _, n) in zip(words, words[1:], strict=False)
+                   if w[:1].isupper() and n.isdigit())
 
 
-def _pronoun_one(text: str, words: List[Tuple[int, int, str]], i: int) -> Optional[str]:
-    """``1`` read for ``I`` before a verb-like word, with no number context around it."""
+def _pronoun_one(text: str, words: List[Tuple[int, int, str]], i: int, labels: Counter) -> Optional[str]:
+    """``1`` read for ``I`` before a verb-like word, where a clause can start and no number is near."""
     if words[i][2] != "1" or i + 1 >= len(words) or text[words[i][1]:words[i + 1][0]] != " ":
         return None
     nxt = words[i + 1][2]
@@ -216,8 +218,8 @@ def _pronoun_one(text: str, words: List[Tuple[int, int, str]], i: int) -> Option
         return None
     if i > 0 and text[words[i - 1][1]:words[i][0]].strip() == "":
         prev = words[i - 1][2]
-        if prev.lower() in NUMBER_BEFORE or (prev[:1].isupper() and not _sentence_start(text, words, i - 1)):
-            return None
+        if labels[prev] > 1 or prev.lower() not in I_CONTEXT:
+            return None  # "Phase" is a label when it stands before another number elsewhere
     return f"pronoun_i: '1' where 'I' fits (before '{nxt}')"
 
 
@@ -231,11 +233,13 @@ def _garbled_runs(text: str) -> List[Tuple[int, int]]:
     for b_start, _, block in blocks_with_spans(text):
         if block.startswith("<!--") or block.startswith("|"):
             continue
+        mixed_case = bool(re.search(r"[a-z]", block))
         run: List[Tuple[int, int, bool]] = []
         for m in [*re.finditer(r"\S+", block), None]:
             core = m.group().strip(_EDGE) if m else ""
             if m and core and _is_fragment(core):
-                junk = core.lower() not in SHORT_WORDS and not _INITIAL.fullmatch(m.group())
+                acronym = mixed_case and len(core) >= 2 and core.isupper()  # TV, DVD; not in a caps heading
+                junk = core.lower() not in SHORT_WORDS and not _INITIAL.fullmatch(m.group()) and not acronym
                 start = b_start + m.start() + m.group().index(core)
                 run.append((start, start + len(core), junk))
                 continue
@@ -246,7 +250,9 @@ def _garbled_runs(text: str) -> List[Tuple[int, int]]:
             while run and not run[-1][2]:
                 run.pop()
             junk = sum(j for _, _, j in run)
-            if len(run) >= GARBLED_RUN_MIN and junk >= GARBLED_JUNK_MIN and 2 * junk >= len(run):
+            junk_tokens = [text[a:b].lower() for a, b, j in run if j]
+            letter_list = all(len(t) == 1 for t in junk_tokens) and len(set(junk_tokens)) == len(junk_tokens)
+            if not letter_list and len(run) >= GARBLED_RUN_MIN and junk >= GARBLED_JUNK_MIN and 2 * junk >= len(run):
                 runs.append((run[0][0], run[-1][1]))
             run = []
     return runs
@@ -288,12 +294,13 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     words = list(_words(text))
     counts = Counter(_bare(w) for _, _, w in words)
     runs = _garbled_runs(text)
+    labels = _number_labels(words)
     spots = [spot(s, e, WORD, NAME, f"garbled_run: letter fragments '{text[s:e]}'") for s, e in runs]
     for i, (start, end, word) in enumerate(words):
         if any(s <= start and end <= e for s, e in runs):
             continue  # one spot for the whole run
         next_word = words[i + 1][2] if i + 1 < len(words) else ""
-        reason = _check(word, next_word, counts[_bare(word)]) or _pronoun_one(text, words, i)
+        reason = _check(word, next_word, counts[_bare(word)]) or _pronoun_one(text, words, i, labels)
         if reason:
             spots.append(spot(start, end, WORD, NAME, reason))
     return combine(spots)

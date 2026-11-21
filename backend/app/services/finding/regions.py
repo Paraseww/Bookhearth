@@ -1,11 +1,13 @@
 """Region spots: one ``layout`` spot for a jumbled area, so fixing sends one picture piece for it.
 
 - ``group(spots)``: three or more layout spots (from any detector) close together
-  (each within ``CLUSTER_GAP`` characters of the next) become one region spot that replaces them.
+  (each within ``CLUSTER_GAP`` characters of the next, the whole region at most ``REGION_MAX``
+  characters; a longer chain is cut into several regions) become one region spot that replaces them.
+  The members are kept on the region as ``parts`` (start, end, reason) for the fixing step.
   Layout spots that overlap a region spot are absorbed into it. Word spots are kept as they are.
 - ``find(text, context)`` (the ``regions`` detector): a speaker-label script (``NAME: ...`` lines, at
   least ``SCRIPT_MIN_LABELS`` labels and two names close together) that shows a sign of being read in the
-  wrong order: a label in the middle of a line (two columns read across), two labels with no speech
+  wrong order: an ALL-CAPS label in the middle of a line, for a name that also starts a line in the area (two columns read across), two labels with no speech
   between them (labels parted from their lines), or one name ``SAME_NAME_RUN`` times in a row while
   another name speaks too (columns read one after the other). A well-ordered script is left alone.
 """
@@ -18,19 +20,31 @@ NAME = "regions"
 
 CLUSTER_MIN = 3  # layout spots in a cluster...
 CLUSTER_GAP = 400  # ...each at most this many characters (about one paragraph) after the previous one
+REGION_MAX = 1500  # characters: about half a page, so a region stays one small picture piece
 SCRIPT_MIN_LABELS = 3  # speaker labels in a script area...
 SCRIPT_GAP = 300  # ...each at most this many characters after the previous label's line
 SAME_NAME_RUN = 3  # one speaker this many times in a row reads like a column read on its own
 
 _NAME = r"[A-Z][A-Za-z'.-]*(?: [A-Z][A-Za-z'.-]*){0,2}"
 _LINE_LABEL = re.compile(rf"^(?:#{{1,6}}\s+|[-*+]\s+)?(?:\*\*)?({_NAME})(?:\*\*)?:(?:\*\*)?(?=\s|$)")
+# Words that label a paragraph rather than a speaker ("Note: ...", "Answer: ...").
+NOT_SPEAKERS = frozenset(
+    """note notes tip tips example examples answer answers question questions warning hint step summary
+    solution exercise source remember caution important definition""".split()
+)
 _CAPS_LABEL = re.compile(r"(?<=\S )([A-Z]{2,}(?: [A-Z]{2,}){0,2}):(?=\s)")
 
 Label = Tuple[int, int, str, bool, bool]  # start, end of its line, name, at line start, speech follows
 
 
-def _region(start: int, end: int, reason: str) -> Spot:
-    return spot(start, end, LAYOUT, NAME, f"region: {reason}")
+def _region(start: int, end: int, reason: str, parts: List[Spot] = ()) -> Spot:  # type: ignore[assignment]
+    region = spot(start, end, LAYOUT, NAME, f"region: {reason}")
+    region["parts"] = [_part(p) for p in parts]
+    return region
+
+
+def _part(s: Spot) -> Dict[str, Any]:
+    return {"start": s["start"], "end": s["end"], "reason": s["reason"]}
 
 
 def is_region(s: Spot) -> bool:
@@ -46,7 +60,9 @@ def group(spots: List[Spot]) -> List[Spot]:
 
     clusters: List[List[Spot]] = []
     for s in plain:
-        if clusters and s["start"] - max(c["end"] for c in clusters[-1]) <= CLUSTER_GAP:
+        last = clusters[-1] if clusters else []
+        if (last and s["start"] - max(c["end"] for c in last) <= CLUSTER_GAP
+                and max(s["end"], *(c["end"] for c in last)) - last[0]["start"] <= REGION_MAX):
             clusters[-1].append(s)
         else:
             clusters.append([s])
@@ -57,12 +73,14 @@ def group(spots: List[Spot]) -> List[Spot]:
             continue
         kinds = ", ".join(dict.fromkeys(c["reason"].split(":")[0] for c in cluster))
         regions.append(_region(cluster[0]["start"], max(c["end"] for c in cluster),
-                               f"{len(cluster)} layout spots close together ({kinds})"))  # type: ignore[arg-type]
+                               f"{len(cluster)} layout spots close together ({kinds})", cluster))  # type: ignore[arg-type]
 
     merged: List[Spot] = []
     for r in sorted(regions, key=lambda s: s["start"]):
+        r.setdefault("parts", [])
         if merged and r["start"] <= merged[-1]["end"]:
             merged[-1]["end"] = max(merged[-1]["end"], r["end"])
+            merged[-1]["parts"] += r["parts"]
         else:
             merged.append(r)  # type: ignore[arg-type]
     for s in kept:
@@ -71,6 +89,7 @@ def group(spots: List[Spot]) -> List[Spot]:
             others.append(s)
         else:
             home["start"], home["end"] = min(home["start"], s["start"]), max(home["end"], s["end"])
+            home["parts"].append(_part(s))
     return sorted(others + merged, key=lambda s: (s["start"], s["end"]))
 
 
@@ -83,6 +102,8 @@ def _labels(text: str) -> List[Label]:
             pos = end + 1
             continue  # tables and Echo's markers: a dialogue set out as a table is in order
         m = _LINE_LABEL.match(line)
+        if m and m.group(1).lower() in NOT_SPEAKERS:
+            m = None
         if m:
             labels.append((pos + m.start(1), end, m.group(1), True, bool(line[m.end():].strip())))
         for c in _CAPS_LABEL.finditer(line):
@@ -116,6 +137,10 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
             areas.append([label])
     spots = []
     for area in areas:
+        # A caps label in the middle of a line counts only for a name that also starts a line here
+        # ("NOTE: this was 1990", "the BBC: they called" are not speakers).
+        starters = {label[2] for label in area if label[3]}
+        area = [label for label in area if label[3] or label[2] in starters]
         names = {label[2] for label in area}
         if len(area) < SCRIPT_MIN_LABELS or len(names) < 2:
             continue

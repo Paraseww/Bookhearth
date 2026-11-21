@@ -137,7 +137,9 @@ def test_one_before_a_verb_like_word(text):
     "text",
     ["It took 1 day to dry.", "Read 1 page each night.", "Only 1 of them came.", "He had 1 point to make.",
      "There was only 1 left on the shelf.", "Step 1 showed the way.", "See page 1 explained in full.",
-     "The score went 3 to 1 walked off the field.", "We sold 1 book and 1 hundred cards.", "They had 1 drink and 1 run."],
+     "The score went 3 to 1 walked off the field.", "We sold 1 book and 1 hundred cards.", "They had 1 drink and 1 run.",
+     "Phase 1 began in the spring.", "Exercise 1 helped the most.", "Group 1 learned fast.",
+     "Apartment 1 faced the sea.", "They won 1 match.", "The plan was simple. Phase 1 began at once."],
 )
 def test_one_as_a_number_before_nouns_or_near_numbers_is_kept(text):
     assert find(text, {}) == []
@@ -156,7 +158,14 @@ def test_garbled_run_of_letter_fragments(text, run):
 @pytest.mark.parametrize(
     "text",
     ["So I am a fan of it.", "Do so if I do go, as we do.", "J. R. R. Tolkien wrote it.", "Pick A or B as you like.",
-     "Mr. and Mrs. Day met Dr. Lee at 5 a.m. on a TV show.", "It is up to us, oh my, so be it."],
+     "Mr. and Mrs. Day met Dr. Lee at 5 a.m. on a TV show.", "It is up to us, oh my, so be it.",
+     "Use the keys W A S D to move.", "Watch it on TV, a DVD or a CD at home.", "Grade it A B C or D.",
+     "Name the letters x y z here."],
 )
 def test_real_short_words_and_initials_are_not_garbled(text):
+    assert find(text, {}) == []
+
+
+def test_capitalised_label_seen_before_another_number_is_kept():
+    text = "Phase 2 was long. Phase 1 began again."
     assert find(text, {}) == []

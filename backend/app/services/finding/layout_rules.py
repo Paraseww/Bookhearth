@@ -10,10 +10,14 @@
 - ``notes_item``: an item under a Notes / Footnotes heading with no footnote mark (number, ``*``,
   ``†``...) linking it to the text: a list item or quote that was moved there.
 - ``numbered_heading``: numbered points read as headings: consecutive headings ``1. ...``, ``2. ...``
-  that follow each other directly, or are short (up to ``NUMBERED_SHORT_WORDS`` words) with at most one
-  short block (``NUMBERED_GAP_WORDS``) between them; one spot for the run. Also a heading whose number is
-  glued to its first word (``## 1.Rest``). Real numbered sections (longer titles, or paragraphs of text
-  between them) are left alone.
+  that follow each other directly (one spot for the run), or short ones (up to ``NUMBERED_SHORT_WORDS``
+  words, within ``NUMBERED_GAP_CHARS`` of each other, whatever text is between: one spot per heading)
+  when a list signal is present: the ``1.`` heading follows a block ending in ``:`` (a list intro), or
+  the chapter's numbering goes back to 1 and repeats a point's text (1. Rest, 2. Food ... 1. Rest). Headings without a number between points
+  don't end the run. Real numbered sections (no intro colon, no restart, text between) are left alone.
+- ``glued_number`` (word): a heading whose number is glued to its first word (``## 1.Rest``).
+- ``repeated_text`` (word): a heading, or a short line with a number, whose letters are the same text
+  twice (``## Garden Walk Garden Walk``, ``1.Rest 1. Rest``): a line read twice.
 - ``stray_number``: a page number left in the text: a block that is only a number, the same number
   twice in a row (``3 3``), or a number between a sentence end and a capitalised word.
 """
@@ -41,8 +45,9 @@ _FOOTNOTE_MARK = re.compile(r"^(?:\d+|[*†‡§¶]+|\[\d+\]|\^\d+|[¹²³⁴⁵
 _NUMBER = re.compile(r"\d{1,4}")
 _NUMBERED = re.compile(r"(\d{1,2})\.\s*(\S.*)")
 _NUMBER_GLUED = re.compile(r"\d{1,2}\.[A-Za-z]")
-NUMBERED_SHORT_WORDS = 4  # a numbered heading this short reads like a list point...
-NUMBERED_GAP_WORDS = 30  # ...when at most one block of this many words stands between two of them
+NUMBERED_SHORT_WORDS = 4  # with a list signal, numbered headings this short are list points...
+NUMBERED_GAP_CHARS = 3000  # ...when at most this much text (about a page) stands between two of them
+REPEAT_MIN_LETTERS = 3  # "## Garden Walk Garden Walk": a heading read twice (at least 3 letters repeated)
 HEADING_MAX_WORDS = 6  # a longer "heading" right after an unfinished paragraph is more likely text
 
 
@@ -98,33 +103,68 @@ def _false_headings(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
 def _numbered_headings(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
     items = []  # (block index, number, words in the heading text)
     spots = []
-    for index, (start, end, block) in enumerate(blocks):
+    for index, (start, _, block) in enumerate(blocks):
         heading = _heading_text(block)
         m = _NUMBERED.fullmatch(heading or "")
         if not m:
             continue
         items.append((index, int(m.group(1)), len(m.group(2).split())))
         if _NUMBER_GLUED.match(heading):
-            spots.append(spot(start, end, LAYOUT, NAME, "numbered_heading: number glued to the heading's first word"))
+            at = start + block.index(heading)
+            spots.append(spot(at, at + len(heading), WORD, NAME, "glued_number: number glued to the heading's first word"))
+    # Numbering that goes back to 1 within the chapter and repeats a point (1. Rest, 2. Food ... 1. Rest)
+    # is a list read twice, not sections. A bare restart is not enough: a document with two parts
+    # numbers its real sections from 1 again ("1. Overview, 2. Dataset ... 1. Report, 2. Code").
+    texts = [_letters(blocks[i][2].lstrip("# ")[len(str(n)) + 1:]) for i, n, _ in items]
+    restart = any(b[1] == 1 and any(a[1] >= 2 for a in items[:k]) and texts[k] in texts[:k]
+                  for k, b in enumerate(items))
 
-    def linked(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> bool:
+    def list_intro(item: Tuple[int, int, int]) -> bool:
+        before = blocks[item[0] - 1][2].rstrip(" *_") if item[0] > 0 else ""
+        return item[1] == 1 and before.endswith(":")
+
+    def linked(a: Tuple[int, int, int], b: Tuple[int, int, int], signal: bool) -> bool:
         if b[1] != a[1] + 1:
             return False
         if b[0] == a[0] + 1:
             return True
-        between = blocks[a[0] + 1:b[0]]
-        return (max(a[2], b[2]) <= NUMBERED_SHORT_WORDS and len(between) == 1
-                and _heading_text(between[0][2]) is None and len(between[0][2].split()) <= NUMBERED_GAP_WORDS)
+        return (signal and max(a[2], b[2]) <= NUMBERED_SHORT_WORDS
+                and blocks[b[0]][0] - blocks[a[0]][1] <= NUMBERED_GAP_CHARS)
 
     run = items[:1]
     for item in [*items[1:], None]:
-        if item is not None and linked(run[-1], item):
+        if item is not None and linked(run[-1], item, restart or list_intro(run[0])):
             run.append(item)
             continue
         if len(run) >= 2:
-            spots.append(spot(blocks[run[0][0]][0], blocks[run[-1][0]][1], LAYOUT, NAME,
-                              f"numbered_heading: {len(run)} numbered points read as headings"))
+            reason = f"numbered_heading: {len(run)} numbered points read as headings"
+            if all(b[0] == a[0] + 1 for a, b in zip(run, run[1:], strict=False)):
+                spots.append(spot(blocks[run[0][0]][0], blocks[run[-1][0]][1], LAYOUT, NAME, reason))
+            else:  # text between the points: one spot per heading, so each picture piece stays small
+                spots.extend(spot(blocks[i][0], blocks[i][1], LAYOUT, NAME, reason) for i, _, _ in run)
         run = [item] if item is not None else []
+    return spots
+
+
+def _letters(text: str) -> str:
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
+def _repeated_text(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
+    spots = []
+    for start, _, block in blocks:
+        heading = _heading_text(block)
+        line = heading if heading is not None else block
+        short_numbered_line = "\n" not in block and len(block.split()) <= 10 and re.search(r"\d", block)
+        if heading is None and not short_numbered_line:
+            continue
+        if "](" in line or "http" in line:
+            continue  # a markdown link shows its address twice on purpose
+        letters = _letters(line)
+        half = len(letters) // 2
+        if half >= REPEAT_MIN_LETTERS and letters[:half] * 2 == letters:
+            at = start + block.index(line)
+            spots.append(spot(at, at + len(line), WORD, NAME, "repeated_text: the same text twice in one line"))
     return spots
 
 
@@ -176,5 +216,5 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     """Layout suspects in ``text`` (chapter markdown). ``context`` is unused."""
     blocks = list(blocks_with_spans(text))
     spots = (_split_paragraphs(blocks) + _heading_splits(blocks) + _false_headings(blocks) + _notes_items(blocks)
-             + _stray_numbers(blocks) + _numbered_headings(blocks))
+             + _stray_numbers(blocks) + _numbered_headings(blocks) + _repeated_text(blocks))
     return combine(spots)

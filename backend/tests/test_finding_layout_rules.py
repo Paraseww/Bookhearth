@@ -1,4 +1,6 @@
 """Detector 5: layout rules (split paragraphs, split headings, list items in Notes, stray numbers)."""
+import pytest
+
 from app.services.finding import DETECTORS
 from app.services.finding.layout_rules import find
 
@@ -119,14 +121,53 @@ def test_numbered_points_read_as_headings():
     assert _reason_names(text) == ["numbered_heading"]
 
 
-def test_short_numbered_headings_with_short_text_between():
-    text = "Kinds of need.\n\n## 1. Rest\n\nSleep well at night.\n\n## 2. Food\n\nEat with friends.\n\nThe end."
-    assert _spots(text) == [("layout", "## 1. Rest\n\nSleep well at night.\n\n## 2. Food")]
+BODY = "Sleep well at night and the day goes better for everyone in the house, young and old alike. " * 3
 
 
-def test_number_glued_to_the_heading_word():
+def test_list_intro_then_numbered_points_with_paragraphs():
+    text = (f"There are three needs:\n\n## 1. Rest\n\n{BODY}\n\n{BODY}\n\n## 2. Food\n\n{BODY}\n\n"
+            f"## 3. Play\n\n{BODY}\n\nThe end.")
+    spots = find(text, {})
+    assert [text[s["start"]:s["end"]] for s in spots] == ["## 1. Rest", "## 2. Food", "## 3. Play"]
+    assert {s["reason"].split(":")[0] for s in spots} == {"numbered_heading"}
+
+
+def test_restarted_numbering_marks_both_point_runs():
+    text = (f"Morning.\n\n## 1. Rest\n\n{BODY}\n\n## The Middle Part\n\n## 2. Food\n\n{BODY}\n\n"
+            f"Evening.\n\n## 1. Rest\n\n{BODY}\n\n## 2. Food\n\n{BODY}")
+    assert len([s for s in find(text, {}) if s["reason"].startswith("numbered_heading")]) == 4
+
+
+def test_restarted_numbering_of_different_sections_is_kept():
+    text = (f"Part one.\n\n## 1. Overview\n\n{BODY}\n\n## 2. Dataset\n\n{BODY}\n\n"
+            f"Part two.\n\n## 1. Report\n\n{BODY}\n\n## 2. Code\n\n{BODY}")
+    assert find(text, {}) == []
+
+
+def test_a_markdown_link_line_is_not_repeated_text():
+    assert find("See this.\n\n[https://example.com/a?id=12](https://example.com/a?id=12)\n\nText.", {}) == []
+
+
+def test_short_numbered_sections_without_list_signals_are_kept():
+    text = ("This report has three parts.\n\n## 1. Introduction\n\nWe set out the aim.\n\n"
+            "## 2. Methods\n\nWe asked people.\n\n## 3. Results\n\nMost said yes.")
+    assert find(text, {}) == []
+
+
+def test_number_glued_to_the_heading_word_is_a_word_slip():
     text = "Kinds of need.\n\n## 1.Rest\n\nSleep well at night."
-    assert _spots(text) == [("layout", "## 1.Rest")]
+    assert [(s["kind"], text[s["start"]:s["end"]]) for s in find(text, {})] == [("word", "1.Rest")]
+
+
+@pytest.mark.parametrize("text, part", [("## Garden Walk Garden Walk\n\nText.", "Garden Walk Garden Walk"),
+                                        ("Intro.\n\n1.Rest 1. Rest\n\nText.", "1.Rest 1. Rest")])
+def test_heading_or_short_line_repeated(text, part):
+    spots = [s for s in find(text, {}) if s["reason"].startswith("repeated_text")]
+    assert [(s["kind"], text[s["start"]:s["end"]]) for s in spots] == [("word", part)]
+
+
+def test_author_repetition_without_numbers_in_a_line_is_kept():
+    assert find("He knocked.\n\nKnock knock.\n\nBye bye.", {}) == []
 
 
 def test_real_numbered_sections_are_kept():
