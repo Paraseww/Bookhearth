@@ -9,6 +9,11 @@
   ``HEADING_MAX_WORDS`` words (``... from one`` / ``## tree to the next. Nobody came.``).
 - ``notes_item``: an item under a Notes / Footnotes heading with no footnote mark (number, ``*``,
   ``†``...) linking it to the text: a list item or quote that was moved there.
+- ``numbered_heading``: numbered points read as headings: consecutive headings ``1. ...``, ``2. ...``
+  that follow each other directly, or are short (up to ``NUMBERED_SHORT_WORDS`` words) with at most one
+  short block (``NUMBERED_GAP_WORDS``) between them; one spot for the run. Also a heading whose number is
+  glued to its first word (``## 1.Rest``). Real numbered sections (longer titles, or paragraphs of text
+  between them) are left alone.
 - ``stray_number``: a page number left in the text: a block that is only a number, the same number
   twice in a row (``3 3``), or a number between a sentence end and a capitalised word.
 """
@@ -34,6 +39,10 @@ _NOTES_HEAD = re.compile(r"(?i)^(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:notes|footnotes|
 _BULLET = re.compile(r"^\s*(?:[-*+]\s+)?(?:[·•▪●◦‣∙]\s*)?")
 _FOOTNOTE_MARK = re.compile(r"^(?:\d+|[*†‡§¶]+|\[\d+\]|\^\d+|[¹²³⁴⁵⁶⁷⁸⁹⁰]+)")
 _NUMBER = re.compile(r"\d{1,4}")
+_NUMBERED = re.compile(r"(\d{1,2})\.\s*(\S.*)")
+_NUMBER_GLUED = re.compile(r"\d{1,2}\.[A-Za-z]")
+NUMBERED_SHORT_WORDS = 4  # a numbered heading this short reads like a list point...
+NUMBERED_GAP_WORDS = 30  # ...when at most one block of this many words stands between two of them
 HEADING_MAX_WORDS = 6  # a longer "heading" right after an unfinished paragraph is more likely text
 
 
@@ -86,6 +95,39 @@ def _false_headings(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
     return spots
 
 
+def _numbered_headings(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
+    items = []  # (block index, number, words in the heading text)
+    spots = []
+    for index, (start, end, block) in enumerate(blocks):
+        heading = _heading_text(block)
+        m = _NUMBERED.fullmatch(heading or "")
+        if not m:
+            continue
+        items.append((index, int(m.group(1)), len(m.group(2).split())))
+        if _NUMBER_GLUED.match(heading):
+            spots.append(spot(start, end, LAYOUT, NAME, "numbered_heading: number glued to the heading's first word"))
+
+    def linked(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> bool:
+        if b[1] != a[1] + 1:
+            return False
+        if b[0] == a[0] + 1:
+            return True
+        between = blocks[a[0] + 1:b[0]]
+        return (max(a[2], b[2]) <= NUMBERED_SHORT_WORDS and len(between) == 1
+                and _heading_text(between[0][2]) is None and len(between[0][2].split()) <= NUMBERED_GAP_WORDS)
+
+    run = items[:1]
+    for item in [*items[1:], None]:
+        if item is not None and linked(run[-1], item):
+            run.append(item)
+            continue
+        if len(run) >= 2:
+            spots.append(spot(blocks[run[0][0]][0], blocks[run[-1][0]][1], LAYOUT, NAME,
+                              f"numbered_heading: {len(run)} numbered points read as headings"))
+        run = [item] if item is not None else []
+    return spots
+
+
 def _notes_items(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
     spots = []
     in_notes = False
@@ -134,5 +176,5 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     """Layout suspects in ``text`` (chapter markdown). ``context`` is unused."""
     blocks = list(blocks_with_spans(text))
     spots = (_split_paragraphs(blocks) + _heading_splits(blocks) + _false_headings(blocks) + _notes_items(blocks)
-             + _stray_numbers(blocks))
+             + _stray_numbers(blocks) + _numbered_headings(blocks))
     return combine(spots)

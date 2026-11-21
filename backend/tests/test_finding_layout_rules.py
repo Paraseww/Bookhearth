@@ -107,3 +107,35 @@ def test_long_sentence_heading_after_an_open_paragraph():
 def test_real_heading_after_an_open_paragraph_is_kept():
     text = "They made a list of what to bring\n\n## The Morning\n\nThe garden was quiet."
     assert find(text, {}) == []
+
+
+def _reason_names(text):
+    return [s["reason"].split(":")[0] for s in find(text, {})]
+
+
+def test_numbered_points_read_as_headings():
+    text = "There are three kinds:\n\n## 1. Rest\n\n## 2. Food\n\n## 3. Play\n\nEach matters."
+    assert _spots(text) == [("layout", "## 1. Rest\n\n## 2. Food\n\n## 3. Play")]
+    assert _reason_names(text) == ["numbered_heading"]
+
+
+def test_short_numbered_headings_with_short_text_between():
+    text = "Kinds of need.\n\n## 1. Rest\n\nSleep well at night.\n\n## 2. Food\n\nEat with friends.\n\nThe end."
+    assert _spots(text) == [("layout", "## 1. Rest\n\nSleep well at night.\n\n## 2. Food")]
+
+
+def test_number_glued_to_the_heading_word():
+    text = "Kinds of need.\n\n## 1.Rest\n\nSleep well at night."
+    assert _spots(text) == [("layout", "## 1.Rest")]
+
+
+def test_real_numbered_sections_are_kept():
+    body = "The garden was quiet in the morning and the birds sang from tree to tree. " * 4
+    text = (f"## 1. When the Morning Comes Early\n\n{body}\n\n{body}\n\n"
+            f"## 2. When the Evening Comes Late\n\n{body}\n\n## 3. When the Night Falls\n\n{body}")
+    assert find(text, {}) == []
+
+
+def test_a_single_numbered_heading_is_kept():
+    text = "## 1. Rest\n\nSleep well at night. Rest is the first need.\n\n## The Next Part\n\nMore text."
+    assert find(text, {}) == []

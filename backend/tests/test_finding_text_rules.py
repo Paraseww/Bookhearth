@@ -119,3 +119,44 @@ def test_words_that_are_fine_without_an_apostrophe_are_kept():
 
 def test_t_or_l_for_i_without_the_apostrophe():
     assert _flagged("Then Tm going home.") == ["Tm"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Yesterday 1 demonstrated the trick.", "Then 1 gave her the key.", "Let me show how 1 demonstrate it.",
+     "When 1 walked in, the room fell silent.", "So 1 decided to stay home.",
+     "Tomorrow 1 meet her at noon.", "Now 1 bring the bread."],
+)
+def test_one_before_a_verb_like_word(text):
+    spots = find(text, {})
+    assert [text[s["start"]:s["end"]] for s in spots] == ["1"]
+    assert spots[0]["reason"].startswith("pronoun_i")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["It took 1 day to dry.", "Read 1 page each night.", "Only 1 of them came.", "He had 1 point to make.",
+     "There was only 1 left on the shelf.", "Step 1 showed the way.", "See page 1 explained in full.",
+     "The score went 3 to 1 walked off the field.", "We sold 1 book and 1 hundred cards.", "They had 1 drink and 1 run."],
+)
+def test_one_as_a_number_before_nouns_or_near_numbers_is_kept(text):
+    assert find(text, {}) == []
+
+
+@pytest.mark.parametrize(
+    "text, run",
+    [("The sign said wh e e e a e on the door.", "wh e e e a e"), ("## WH M O EN\n\nThe story begins.", "WH M O EN"),
+     ("They saw it th rn e o b in the dark.", "th rn e o b")],
+)
+def test_garbled_run_of_letter_fragments(text, run):
+    spots = find(text, {})
+    assert [(text[s["start"]:s["end"]], s["reason"].split(":")[0]) for s in spots] == [(run, "garbled_run")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["So I am a fan of it.", "Do so if I do go, as we do.", "J. R. R. Tolkien wrote it.", "Pick A or B as you like.",
+     "Mr. and Mrs. Day met Dr. Lee at 5 a.m. on a TV show.", "It is up to us, oh my, so be it."],
+)
+def test_real_short_words_and_initials_are_not_garbled(text):
+    assert find(text, {}) == []

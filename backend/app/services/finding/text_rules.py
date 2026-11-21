@@ -6,6 +6,13 @@ General rules only (no book-specific wording):
   Capitalised words (names) and words the chapter uses at least twice are left alone.
 - ``glued``: a rare lowercase word that splits into two common words (``understandingin``).
 - ``pronoun_i``: ``1``, ``l`` or ``T`` read in place of the pronoun ``I`` (``1 am``, ``T'm``, ``lt``, ``lf``).
+  Beyond the fixed ``I_FOLLOWERS`` list, ``1`` before any verb-like word (a past form: ``-ed`` on a
+  real stem or a common irregular past or base form; or a regular base form whose past form is common and at least as
+  common as its ``-s`` form, so nouns like ``point`` or ``book`` don't count), unless a number is
+  near or the word before is a number's usual neighbour (``of 1``, ``page 1``, ``Step 1``).
+- ``garbled_run``: three or more letter fragments in a row (1-2 letters, or up to 4 without a vowel),
+  at least two of them, and at least half, not real short words (``wh e e e a e``, ``WH M O EN``).
+  Initials (``J.``) and short words (``I am a``) don't count. One spot for the run.
 - ``letter_swap``: a rare word that becomes a common one after undoing one typical OCR letter
   confusion (``rnore`` -> ``more``, ``het`` -> ``her``, ``clay`` is safe because it is common).
 - ``digit_in_word``: a digit inside a lowercase word (``he1p``), not ordinals or units (``2nd``, ``5km``).
@@ -48,6 +55,40 @@ I_FOLLOWERS = frozenset(
     need needed said say see saw love loved like liked just really also never always still guess mean
     hope wish believe remember get got go went tried try told asked""".split()
 )
+# Common irregular past forms (English grammar). Forms that are also common nouns or count words after
+# a number ("set", "cut", "hit", "shot", "left", "saw", "lay", "won"...) are left out on purpose.
+IRREGULAR_PAST = frozenset(
+    """arose awoke became began bent bit blew broke brought built bought caught chose came crept dealt dug
+    drew drank drove ate fell fed fought found fled flew forgot forgave froze gave grew heard hid held kept knelt
+    laid led lent made meant met paid rode rang rose ran sought sold sent shook sang sank sat slept slid spoke
+    spent stood stole stuck struck swore swept swam swung took taught tore thought threw understood woke
+    wore wept wrote""".split()
+)
+# Base forms of common irregular verbs, which the "-ed" test can't see; again without the ones that are
+# also everyday nouns after a number ("run", "drink", "drive", "draw", "sleep", "fall", "cost"...).
+IRREGULAR_BASE = frozenset(
+    """arise become begin bring build buy choose come creep dig eat feed fight find flee forget forgive
+    freeze give grow hear hide keep kneel lend make mean meet pay seek sell send shake sing sit speak
+    spend stand steal swear take teach tell think throw understand weep write""".split()
+)
+VERB_PAST_ZIPF = 3.0  # a base form counts as a verb when its past form is at least this common...
+# ...and at least as common as its "-s" form ("demonstrated" 4.2 >= "demonstrates" 3.9; "pointed" 4.5
+# < "points" 5.2, so "1 point" stays a number).
+NUMBER_NEAR = 3  # no other number within this many words before, or two after
+# Words that usually stand before a number, so "1" after them is the number.
+NUMBER_BEFORE = frozenset(
+    """of than to from by at in on for page pages step chapter part number no only just about around nearly
+    almost over under minus plus times per top level grade version size verse line item rule point day week
+    year figure table exactly least most another every each the a""".split()
+)
+# Real English words of one or two letters, and short words / abbreviations without a vowel.
+SHORT_WORDS = frozenset(
+    """a i o am an as at be by do go he hi if in is it me my no of oh ok on or ox so to up us we ah eh ha
+    ye yo ma pa ax lo ow uh um hm mm hmm shh mr mrs ms dr st jr sr vs mph pp""".split()
+)
+GARBLED_RUN_MIN = 3  # tokens in a run of letter fragments...
+GARBLED_JUNK_MIN = 2  # ...of which at least this many (and at least half) are not real short words
+_INITIAL = re.compile(r"[A-Z]\.")
 _I_LOOKALIKE = re.compile(r"[lT1|][’'](?:m|ll|ve|d)|[lT][ftm]")
 _DIGIT_IN_WORD = re.compile(r"[a-z]\d|\d[a-z]")
 _ORDINAL_OR_UNIT = re.compile(r"\d+(?:st|nd|rd|th|s|am|pm|km|kg|cm|mm|ml|lb|lbs|k|m|g|x|d|h|min)", re.I)
@@ -135,6 +176,82 @@ def _capital_glued(word: str) -> Optional[Tuple[str, str]]:
     return None
 
 
+def _past_forms(word: str) -> List[str]:
+    forms = [word + "ed", word + "d" if word.endswith("e") else "", word + word[-1] + "ed"]
+    if word.endswith("y") and word[-2:-1] not in "aeiou":
+        forms.append(word[:-1] + "ied")
+    return [f for f in forms if f]
+
+
+def _verb_like(word: str) -> bool:
+    """A lowercase word that reads as a verb form after the pronoun ``I``."""
+    if not re.fullmatch(r"[a-z]+", word):
+        return False
+    if word in I_FOLLOWERS or word in IRREGULAR_PAST or word in IRREGULAR_BASE:
+        return True
+    if word.endswith("ed") and len(word) >= 4 and _zipf(word) >= COMMON_ZIPF:
+        stems = (word[:-2], word[:-1], word[:-3], word[:-3] + "y")
+        return any(len(stem) >= 3 and _zipf(stem) >= COMMON_ZIPF for stem in stems)
+    past = max(_zipf(form) for form in _past_forms(word))
+    return past >= VERB_PAST_ZIPF and past >= _zipf(word + "s")
+
+
+def _sentence_start(text: str, words: List[Tuple[int, int, str]], i: int) -> bool:
+    """Whether word ``i`` starts a sentence (or a block)."""
+    if i == 0:
+        return True
+    between = text[words[i - 1][1]:words[i][0]]
+    return bool(re.search(r"[.!?]|\n\s*\n", between))
+
+
+def _pronoun_one(text: str, words: List[Tuple[int, int, str]], i: int) -> Optional[str]:
+    """``1`` read for ``I`` before a verb-like word, with no number context around it."""
+    if words[i][2] != "1" or i + 1 >= len(words) or text[words[i][1]:words[i + 1][0]] != " ":
+        return None
+    nxt = words[i + 1][2]
+    if not _verb_like(nxt):
+        return None
+    near = words[max(0, i - NUMBER_NEAR):i] + words[i + 1:i + 3]
+    if any(re.search(r"\d", w) for _, _, w in near):
+        return None
+    if i > 0 and text[words[i - 1][1]:words[i][0]].strip() == "":
+        prev = words[i - 1][2]
+        if prev.lower() in NUMBER_BEFORE or (prev[:1].isupper() and not _sentence_start(text, words, i - 1)):
+            return None
+    return f"pronoun_i: '1' where 'I' fits (before '{nxt}')"
+
+
+def _is_fragment(core: str) -> bool:
+    return core.isalpha() and (len(core) <= 2 or (len(core) <= 4 and not re.search(r"[aeiouyAEIOUY]", core)))
+
+
+def _garbled_runs(text: str) -> List[Tuple[int, int]]:
+    """``(start, end)`` of each run of letter fragments that is not made of real short words."""
+    runs = []
+    for b_start, _, block in blocks_with_spans(text):
+        if block.startswith("<!--") or block.startswith("|"):
+            continue
+        run: List[Tuple[int, int, bool]] = []
+        for m in [*re.finditer(r"\S+", block), None]:
+            core = m.group().strip(_EDGE) if m else ""
+            if m and core and _is_fragment(core):
+                junk = core.lower() not in SHORT_WORDS and not _INITIAL.fullmatch(m.group())
+                start = b_start + m.start() + m.group().index(core)
+                run.append((start, start + len(core), junk))
+                continue
+            if m and _MARKER.fullmatch(m.group()) and not run:
+                continue  # a heading or list marker before the run
+            while run and not run[0][2]:
+                run.pop(0)  # real short words at the edges belong to the sentence
+            while run and not run[-1][2]:
+                run.pop()
+            junk = sum(j for _, _, j in run)
+            if len(run) >= GARBLED_RUN_MIN and junk >= GARBLED_JUNK_MIN and 2 * junk >= len(run):
+                runs.append((run[0][0], run[-1][1]))
+            run = []
+    return runs
+
+
 def _check(word: str, next_word: str, seen: int) -> Optional[str]:
     """The reason ``word`` looks wrong, or ``None``."""
     if word == "1" and next_word.lower() in I_FOLLOWERS:
@@ -170,10 +287,13 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     """Word-level suspects in ``text`` (chapter markdown). ``context`` is unused."""
     words = list(_words(text))
     counts = Counter(_bare(w) for _, _, w in words)
-    spots = []
+    runs = _garbled_runs(text)
+    spots = [spot(s, e, WORD, NAME, f"garbled_run: letter fragments '{text[s:e]}'") for s, e in runs]
     for i, (start, end, word) in enumerate(words):
+        if any(s <= start and end <= e for s, e in runs):
+            continue  # one spot for the whole run
         next_word = words[i + 1][2] if i + 1 < len(words) else ""
-        reason = _check(word, next_word, counts[_bare(word)])
+        reason = _check(word, next_word, counts[_bare(word)]) or _pronoun_one(text, words, i)
         if reason:
             spots.append(spot(start, end, WORD, NAME, reason))
     return combine(spots)

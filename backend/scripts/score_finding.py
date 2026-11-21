@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.services.finding import DEFAULT_DETECTORS, DETECTORS, combine  # noqa: E402
+from app.services.finding import DEFAULT_DETECTORS, DETECTORS, finish  # noqa: E402
 from app.services.finding.spots import LAYOUT, WORD, blocks_with_spans  # noqa: E402
 
 MOVE_MIN_WORDS = 3  # a moved run has at least this many words (shorter runs match by chance)...
@@ -253,7 +253,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         started = time.perf_counter()
         per_detector[name] = DETECTORS[name](ocr, context)
         seconds[name] = time.perf_counter() - started
-    union = combine([s for spots in per_detector.values() for s in spots])
+    union = finish([s for spots in per_detector.values() for s in spots])
     results = {name: score(errors, spots) for name, spots in per_detector.items()}
     results["union"] = score(errors, union)
 
