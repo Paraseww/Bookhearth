@@ -1,6 +1,10 @@
 """Score the finding detectors against a known answer.
 
     backend/.venv/bin/python backend/scripts/score_finding.py --truth T.md --ocr O.md [--detectors a b]
+        [--pdf scan.pdf [--pages 3-9]]
+
+``--pdf`` / ``--pages`` give the detectors that read the page pictures the chapter's PDF and pages
+(1-based, inclusive; default all pages of the PDF).
 
 The truth (correct chapter text) and the OCR text (Echo's extraction) are aligned word by word
 (difflib, normalised so heading levels, list markers, quote styles and spacing don't count).
@@ -21,6 +25,7 @@ import difflib
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -211,11 +216,27 @@ def _row(name: str, r: Dict[str, Any]) -> str:
             f"{r['hits']:>3}/{r['spots']:<3} spots hit   precision {r['precision']:6.1%}")
 
 
+def parse_pages(spec: Optional[str], pdf_path: str) -> List[int]:
+    """``"3-9"`` -> ``[3, ..., 9]``, ``"4"`` -> ``[4]``; ``None`` -> every page of the PDF."""
+    if spec:
+        first, _, last = spec.partition("-")
+        return list(range(int(first), int(last or first) + 1))
+    import pypdfium2
+
+    pdf = pypdfium2.PdfDocument(pdf_path)
+    try:
+        return list(range(1, len(pdf) + 1))
+    finally:
+        pdf.close()
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--truth", required=True)
     parser.add_argument("--ocr", required=True)
     parser.add_argument("--detectors", nargs="+", default=list(DETECTORS), choices=list(DETECTORS))
+    parser.add_argument("--pdf", help="the chapter's PDF, for detectors that read the page pictures")
+    parser.add_argument("--pages", help="the chapter's pages in the PDF, e.g. 3-9 (default: all)")
     args = parser.parse_args(argv)
     with open(args.truth, encoding="utf-8") as f:
         truth = f.read()
@@ -223,8 +244,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         ocr = f.read()
 
     errors = answer_key(truth, ocr)
-    context = {"ocr_path": args.ocr}
-    per_detector = {name: DETECTORS[name](ocr, context) for name in args.detectors}
+    context: Dict[str, Any] = {"ocr_path": args.ocr}
+    if args.pdf:
+        context["pdf_path"] = args.pdf
+        context["pages"] = parse_pages(args.pages, args.pdf)
+    per_detector, seconds = {}, {}
+    for name in args.detectors:
+        started = time.perf_counter()
+        per_detector[name] = DETECTORS[name](ocr, context)
+        seconds[name] = time.perf_counter() - started
     union = combine([s for spots in per_detector.values() for s in spots])
     results = {name: score(errors, spots) for name, spots in per_detector.items()}
     results["union"] = score(errors, union)
@@ -233,6 +261,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"{kind} errors")
         for name, r in results.items():
             print(_row(name, r[kind]))
+    pages = len(context.get("pages") or [])
+    print("\ntime")
+    for name, secs in seconds.items():
+        per_page = f"   {secs / pages:6.2f} s per page" if pages else ""
+        print(f"  {name:<14} {secs:7.2f} s{per_page}")
     print("\nmissed (union):")
     for e in results["union"]["missed"]:
         truth_note = f"   (truth: {e['truth']})" if e["truth"] else ""

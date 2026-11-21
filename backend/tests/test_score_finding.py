@@ -1,5 +1,6 @@
 """Scoring harness: answer key from truth vs OCR, and found / missed / false-alarm counts."""
-from scripts.score_finding import answer_key, hits, score
+from scripts import score_finding
+from scripts.score_finding import answer_key, hits, parse_pages, score
 
 TRUTH = """# Part 2: A Walk by the River
 
@@ -120,3 +121,20 @@ def test_repeated_extra_word_matches_either_copy():
     assert hits({"start": first, "end": first + 1}, err)
     assert hits({"start": second, "end": second + 1}, err)
     assert not hits({"start": ocr.index("river"), "end": ocr.index("river") + 5}, err)
+
+
+def test_parse_pages(sample_pdf):
+    assert parse_pages("3-5", sample_pdf) == [3, 4, 5]
+    assert parse_pages("2", sample_pdf) == [2]
+    assert parse_pages(None, sample_pdf) == [1, 2, 3]
+
+
+def test_pdf_and_pages_reach_the_detectors(tmp_path, sample_pdf, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setitem(score_finding.DETECTORS, "recorder", lambda text, context: seen.append(context) or [])
+    (tmp_path / "t.md").write_text(TRUTH)
+    (tmp_path / "o.md").write_text(OCR)
+    argv = ["--truth", str(tmp_path / "t.md"), "--ocr", str(tmp_path / "o.md"), "--detectors", "recorder"]
+    assert score_finding.main(argv + ["--pdf", sample_pdf, "--pages", "2-3"]) == 0
+    assert seen[0]["pdf_path"] == sample_pdf and seen[0]["pages"] == [2, 3]
+    assert "s per page" in capsys.readouterr().out

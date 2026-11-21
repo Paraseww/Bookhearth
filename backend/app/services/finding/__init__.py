@@ -1,12 +1,12 @@
 """Finding: detectors that mark suspect spots in chapter markdown (wrong words, broken layout).
 
 Every detector is ``find(text, context) -> List[Spot]``. ``context`` is a dict that can carry
-the PDF path and pages for detectors that look at the page pictures; text-only detectors
-ignore it. ``DETECTORS`` maps each detector's name to its function.
+``{"pdf_path": str, "pages": [1-based chapter pages]}`` for the detectors that read the scanned
+page pictures again (``ocr_confidence``, ``second_reader``); text-only detectors ignore it. ``DETECTORS`` maps each detector's name to its function.
 """
 from typing import Any, Callable, Dict, List, Optional
 
-from app.services.finding import layout_rules, text_rules
+from app.services.finding import layout_rules, ocr_confidence, second_reader, text_rules
 from app.services.finding.spots import LAYOUT, WORD, Spot, combine
 
 Detector = Callable[[str, Dict[str, Any]], List[Spot]]
@@ -14,6 +14,8 @@ Detector = Callable[[str, Dict[str, Any]], List[Spot]]
 DETECTORS: Dict[str, Detector] = {
     text_rules.NAME: text_rules.find,
     layout_rules.NAME: layout_rules.find,
+    ocr_confidence.NAME: ocr_confidence.find,
+    second_reader.NAME: second_reader.find,
 }
 
 
