@@ -430,9 +430,12 @@ def retry_agent(book_id: str, chapter_id: str):
 
 @router.get("/api/books/{book_id}/chapters/{chapter_id}/spots", dependencies=[Depends(require_ai)])
 def get_chapter_spots(book_id: str, chapter_id: str):
-    """The find step's spots and jumbled pages for this chapter (404 until the step has run)."""
+    """The find step's spots and jumbled pages for this chapter (404 until the step has run); ``stale`` is true when the chapter text changed since."""
     _, chapter = resolve_book_chapter(book_id, chapter_id)
     data = finding_chapter.read_sidecar(finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id))
     if data is None:
         raise HTTPException(status_code=404, detail="No spots found for this chapter yet")
-    return data
+    # The text may have changed since (an applied fix, a new extraction): the spots then point at old offsets.
+    text = docling_service.get_cached_markdown(book_id, chapter.id)
+    stale = text is None or data.get("text_hash") != finding_chapter.text_hash(text)
+    return {**data, "stale": stale}

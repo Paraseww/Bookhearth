@@ -29,10 +29,28 @@ def _lines(words, per_line=8):
     return tsv_lines(_tsv(*rows), page=1)
 
 
-def _run(monkeypatch, text, lines, spots=()):
+def _run(monkeypatch, text, lines, spots=(), pages=(1,)):
     monkeypatch.setattr(fc, "find_all", lambda t, c, names=None: [dict(s) for s in spots])
     monkeypatch.setattr(second_reader, "read_lines", lambda context: lines)
-    return fc.find_chapter(text, "x.pdf", [1])
+    return fc.find_chapter(text, "x.pdf", list(pages))
+
+
+def _page(words, page):
+    return tsv_lines(_tsv(*_rows(words)), page=page)
+
+
+def _rows(words, per_line=8):
+    rows = [(1, 1, 1, [("Header", 96.0)])]
+    for k, i in enumerate(range(0, len(words), per_line), start=2):
+        rows.append((2, 1, k, [(w, 96.0) for w in words[i:i + per_line]]))
+    rows.append((3, 1, 99, [("Footer", 96.0)]))
+    return rows
+
+
+def _two_page_words():
+    first = VOCAB[:56]
+    second = [w + "x" for w in VOCAB[:56]]
+    return first, second
 
 
 def test_clean_page_not_jumbled(monkeypatch):
@@ -82,3 +100,35 @@ def test_chapter_starting_mid_page_is_not_jumbled(monkeypatch):
 def test_no_tesseract_reading_means_no_pages(monkeypatch):
     out = _run(monkeypatch, _page_text(), [])
     assert out == {"spots": [], "pages": []}
+
+
+def _spot(start, end=None):
+    return {"start": start, "end": start + 3 if end is None else end, "kind": "word", "detector": "d", "reason": f"at{start}"}
+
+
+def test_spot_inside_clean_neighbour_is_not_absorbed(monkeypatch):
+    first, second = _two_page_words()
+    shuffled = list(second)
+    random.Random(3).shuffle(shuffled)
+    text = " ".join(first + second)
+    lines = _page(first, 1) + _page(shuffled, 2)
+    end1 = len(" ".join(first))
+    out = _run(monkeypatch, text, lines, spots=[_spot(end1 - 8), _spot(end1 + 3)], pages=(1, 2))
+    assert [e["jumbled"] for e in out["pages"]] == [False, True]
+    page = next(s for s in out["spots"] if "page" in s)
+    assert page["start"] == end1
+    assert [p["reason"] for p in page["parts"]] == [f"at{end1 + 3}"]
+    assert any(s["reason"] == f"at{end1 - 8}" for s in out["spots"])
+
+
+def test_adjacent_jumbled_pages_do_not_overlap(monkeypatch):
+    first, second = _two_page_words()
+    a, b = list(first), list(second)
+    random.Random(5).shuffle(a)
+    random.Random(6).shuffle(b)
+    text = " ".join(first + second)
+    out = _run(monkeypatch, text, _page(a, 1) + _page(b, 2), pages=(1, 2))
+    assert [e["jumbled"] for e in out["pages"]] == [True, True]
+    one, two = sorted((s for s in out["spots"]), key=lambda s: s["page"])
+    assert one["start"] == 0 and two["end"] == len(text)
+    assert one["end"] == two["start"]

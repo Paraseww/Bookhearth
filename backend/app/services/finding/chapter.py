@@ -20,6 +20,7 @@ drops them on purpose.
 import hashlib
 import json
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 from app.services.finding import DEFAULT_DETECTORS, find_all, second_reader
@@ -99,24 +100,41 @@ def page_readings(text: str, lines) -> Dict[int, Dict[str, Any]]:
     return out
 
 
-def _widen(entry: Dict[str, Any], readings: Dict[int, Dict[str, Any]], chapter_pages: List[int], size: int) -> None:
+def _boundary(text: str, left: Dict[str, Any], right: Dict[str, Any]) -> int:
+    """Where two adjacent jumbled pages meet: midway between where the left one's mapped words end
+    and the right one's begin (their fragments can overlap), moved on to the next space."""
+    ends = [v for v in (left["end"], right["start"]) if v is not None]
+    at = sum(ends) // len(ends)
+    gap = re.compile(r"\s").search(text, at)
+    return gap.start() if gap else len(text)
+
+
+def _widen(entry: Dict[str, Any], readings: Dict[int, Dict[str, Any]], cuts: Dict[int, int],
+           chapter_pages: List[int], size: int) -> None:
     """A jumbled page's words barely match, so its mapped span is only a fragment of its text. The
     page's text runs from where the previous page's ends to where the next page's starts (the
-    chapter's start / end for its first / last page); a neighbour that was not read leaves that side."""
+    chapter's start / end for its first / last page); a neighbour that was not read leaves that side.
+    Next to another jumbled page the two meet at one cut (``cuts[page]`` = where ``page`` ends), so
+    spans never overlap or leave a gap. Next to a clean page the clean page's own end/start is used:
+    its words are matched, so its text is not pulled in."""
     page = entry["page"]
     before, after = readings.get(page - 1), readings.get(page + 1)
-    if before and before["end"] is not None:
+    if page - 1 in cuts:
+        entry["start"] = cuts[page - 1]
+    elif before and before["end"] is not None:
         entry["start"] = min(entry["start"], before["end"])
     elif page == min(chapter_pages, default=page):
         entry["start"] = 0
-    if after and after["start"] is not None:
+    if page in cuts:
+        entry["end"] = max(cuts[page], entry["start"])
+    elif after and after["start"] is not None:
         entry["end"] = max(entry["end"], after["start"])
     elif page == max(chapter_pages, default=page):
         entry["end"] = size
 
 
 def jumbled_pages(spots: List[Spot], readings: Dict[int, Dict[str, Any]], chapter_pages: List[int] = (),
-                  size: int = 0) -> List[Dict[str, Any]]:
+                  text: str = "") -> List[Dict[str, Any]]:
     """The ``pages`` entries: one per scanned page read, with whether it is jumbled and why."""
     entries = []
     for page, r in readings.items():
@@ -129,9 +147,11 @@ def jumbled_pages(spots: List[Spot], readings: Dict[int, Dict[str, Any]], chapte
                 entry.update(jumbled=True, reason=f"{share:.0%} of the words Tesseract read are not in the text, in order")
             elif inside >= SPOTS_MIN:
                 entry.update(jumbled=True, reason=f"{inside} spots on one page")
-            if entry["jumbled"]:
-                _widen(entry, readings, list(chapter_pages), size)
         entries.append(entry)
+    jumbled = {e["page"]: e for e in entries if e["jumbled"]}
+    cuts = {p: _boundary(text, readings[p], readings[p + 1]) for p in jumbled if p + 1 in jumbled}
+    for entry in jumbled.values():
+        _widen(entry, readings, cuts, list(chapter_pages), len(text))
     return entries
 
 
@@ -146,7 +166,7 @@ def _page_spots(spots: List[Spot], pages: List[Dict[str, Any]]) -> List[Spot]:
         inside = [s for s in spots if start <= s["start"] <= end]
         spots = [s for s in spots if not (start <= s["start"] <= end)]
         parts = [{"start": s["start"], "end": s["end"], "reason": s["reason"]} for s in inside]
-        page_spot: Spot = {"start": start, "end": max([end] + [s["end"] for s in inside]), "kind": LAYOUT,
+        page_spot: Spot = {"start": start, "end": end, "kind": LAYOUT,
                            "detector": NAME, "reason": f"page: {entry['reason']}", "page": entry["page"],
                            "parts": parts}
         page_spots.append(page_spot)
@@ -159,7 +179,7 @@ def find_chapter(text: str, pdf_path: str, pages: List[int]) -> Dict[str, Any]:
     Runs the default detectors, then the safety net above. ``pages`` are the chapter's 1-based PDF pages."""
     context = {"pdf_path": pdf_path, "pages": pages}
     spots = find_all(text, context, DEFAULT_DETECTORS)
-    page_entries = jumbled_pages(spots, page_readings(text, second_reader.read_lines(context)), pages, len(text))
+    page_entries = jumbled_pages(spots, page_readings(text, second_reader.read_lines(context)), pages, text)
     return {"spots": _page_spots(spots, page_entries), "pages": page_entries}
 
 
@@ -181,12 +201,18 @@ def read_sidecar(path: str) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
-def is_current(sidecar: Optional[Dict[str, Any]], text: str) -> bool:
-    return bool(sidecar) and sidecar.get("version") == FIND_VERSION and sidecar.get("text_hash") == text_hash(text)
+def page_range(pages: List[int]) -> List[int]:
+    return [min(pages), max(pages)] if pages else []
 
 
-def write_sidecar(path: str, text: str, result: Dict[str, Any]) -> None:
+def is_current(sidecar: Optional[Dict[str, Any]], text: str, pages: List[int]) -> bool:
+    """Made by this ``FIND_VERSION`` for this text and this page range."""
+    return (bool(sidecar) and sidecar.get("version") == FIND_VERSION and sidecar.get("text_hash") == text_hash(text)
+            and sidecar.get("page_range") == page_range(pages))
+
+
+def write_sidecar(path: str, text: str, pages: List[int], result: Dict[str, Any]) -> None:
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"version": FIND_VERSION, "text_hash": text_hash(text), **result}, f)
+        json.dump({"version": FIND_VERSION, "text_hash": text_hash(text), "page_range": page_range(pages), **result}, f)
     os.replace(tmp, path)

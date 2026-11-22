@@ -97,6 +97,14 @@ def test_no_write_after_stop(book, monkeypatch, tmp_path):
     assert not os.path.exists(sidecar)
 
 
+def test_find_step_reruns_when_page_range_changes(book):
+    calls, _, chapter = book
+    deps._find_step("bk", "bk_ch_1")
+    chapter.end_page = 4
+    deps._find_step("bk", "bk_ch_1")
+    assert [pages for _, pages in calls] == [[2, 3], [2, 3, 4]]
+
+
 def test_spots_route(client, book):
     calls, sidecar, _ = book
     assert client.get("/api/books/bk/chapters/bk_ch_1/spots").status_code == 404
@@ -104,3 +112,12 @@ def test_spots_route(client, book):
     res = client.get("/api/books/bk/chapters/bk_ch_1/spots")
     assert res.status_code == 200
     assert res.json()["spots"] == RESULT["spots"]
+    assert res.json()["stale"] is False
+
+
+def test_spots_route_flags_stale_sidecar(client, book):
+    deps._find_step("bk", "bk_ch_1")
+    with open(deps.docling_service._cache_path("bk", "bk_ch_1"), "w", encoding="utf-8") as f:
+        f.write(TEXT + "\nChanged.\n")
+    res = client.get("/api/books/bk/chapters/bk_ch_1/spots")
+    assert res.status_code == 200 and res.json()["stale"] is True

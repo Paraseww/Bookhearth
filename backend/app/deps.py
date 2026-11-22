@@ -145,13 +145,14 @@ def _find_step(book_id: str, chapter_id: str) -> None:
     if not text:
         raise RuntimeError("This chapter has no extracted text yet.")
     path = finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id)
-    if finding_chapter.is_current(finding_chapter.read_sidecar(path), text):
+    pages = list(range(chapter.start_page, chapter.end_page + 1))
+    if finding_chapter.is_current(finding_chapter.read_sidecar(path), text, pages):
         return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")
-    result = find_chapter(text, pdf_path, list(range(chapter.start_page, chapter.end_page + 1)))
-    book_agent.write_if_owned(book_id, lambda: finding_chapter.write_sidecar(path, text, result))
+    result = find_chapter(text, pdf_path, pages)
+    book_agent.write_if_owned(book_id, lambda: finding_chapter.write_sidecar(path, text, pages, result))
 
 
 # One agent for the whole process. Later tasks register the fix/script/voices steps;
