@@ -23,9 +23,12 @@ detector finds nothing.
 import csv
 import io
 import logging
+import os
 import re
 import shutil
 import subprocess
+import threading
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
 from wordfreq import zipf_frequency
@@ -92,8 +95,38 @@ def run_tesseract(image, dpi: int) -> str:
     return result.stdout.decode("utf-8", errors="replace")
 
 
+# Tesseract's output per page picture, so detectors reading the same pages (second_reader,
+# ink_coverage) run it once: ``(pdf path, file size, modified time, page) -> TSV``, newest last.
+_TSV_CACHE: "OrderedDict[Tuple[str, int, int, int], str]" = OrderedDict()
+_TSV_CACHE_PAGES = 256
+_tsv_lock = threading.Lock()
+
+
+def page_tsv(pdf_path: str, page: int, image, dpi: int) -> str:
+    """``run_tesseract`` on a page picture, remembered per PDF file and page."""
+    try:
+        stat = os.stat(pdf_path)
+        key: Optional[Tuple[str, int, int, int]] = (os.path.abspath(pdf_path), stat.st_size, stat.st_mtime_ns, page)
+    except OSError:
+        key = None
+    if key is not None:
+        with _tsv_lock:
+            if key in _TSV_CACHE:
+                _TSV_CACHE.move_to_end(key)
+                return _TSV_CACHE[key]
+    tsv = run_tesseract(image, dpi)
+    if key is not None:
+        with _tsv_lock:
+            _TSV_CACHE[key] = tsv
+            while len(_TSV_CACHE) > _TSV_CACHE_PAGES:
+                _TSV_CACHE.popitem(last=False)
+    return tsv
+
+
 def tsv_lines(tsv: str, page: int) -> List[Tuple[List[Tuple[str, Dict[str, Any]]], Dict[str, Any]]]:
-    """Tesseract's words grouped by line: ``[([(word, {"conf"}), ...], {"page", "block", "par", "line", "edge"}), ...]``.
+    """Tesseract's words grouped by line: ``[([(word, {"conf", "box"}), ...], {"page", "block", "par", "line", "edge"}), ...]``.
+
+    ``box`` is the word's ``(left, top, width, height)`` in the picture's pixels.
 
     A list marker or bullet at the start of a line is dropped (the chapter text drops it too).
     ``edge`` is true for the page's top and bottom text lines (where running headers and footers sit).
@@ -111,7 +144,8 @@ def tsv_lines(tsv: str, page: int) -> List[Tuple[List[Tuple[str, Dict[str, Any]]
         word = row["text"].strip()
         if not words and _LIST_MARKER.fullmatch(word):
             continue
-        words.append((word, {"conf": float(row["conf"])}))
+        box = tuple(int(row.get(k) or 0) for k in ("left", "top", "width", "height"))
+        words.append((word, {"conf": float(row["conf"]), "box": box}))
     found = [entry for entry in lines.values() if entry[0]]
     if found:
         tops = [info["top"] for _, info in found]
@@ -244,7 +278,7 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     lines = []
     for page, image, dpi in page_pictures(context["pdf_path"], pages):
         try:
-            lines.extend(tsv_lines(run_tesseract(image, dpi), page))
+            lines.extend(tsv_lines(page_tsv(context["pdf_path"], page, image, dpi), page))
         except (subprocess.SubprocessError, OSError) as e:
             logger.warning(f"Tesseract could not read page {page}: {e}")
     return find_in_lines(text, lines)
