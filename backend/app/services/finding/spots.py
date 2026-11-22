@@ -16,6 +16,7 @@ class Spot(TypedDict):
     detector: str
     reason: str
     parts: NotRequired[List[Dict[str, Any]]]  # a region's member spots: ``{start, end, reason}`` each
+    page: NotRequired[int]  # a whole-page spot (``jumbled_page``): the 1-based PDF page
 
 
 WORD = "word"

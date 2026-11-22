@@ -39,6 +39,8 @@ PLANNED_ADDITIONS = {
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/agent"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/focus"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/retry"),
+    # The find step's spots and jumbled pages
+    ("GET", "/api/books/{book_id}/chapters/{chapter_id}/spots"),
     # Remove a book from the library
     ("DELETE", "/api/books/{book_id}"),
     # Sign in with a Claude subscription through the Claude Code program

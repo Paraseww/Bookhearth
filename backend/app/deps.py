@@ -10,6 +10,8 @@ from app.models import Chapter
 from app.services.book_agent import BookAgent
 from app.services.cinematic_service import CinematicService
 from app.services.docling_service import DoclingService
+from app.services.finding import chapter as finding_chapter
+from app.services.finding.chapter import find_chapter
 from app.services.llm_service import UniversalAIGateway
 from app.services.pdf_service import PDFService
 from app.services.tts_service import TTSService
@@ -128,9 +130,34 @@ def _extract_step(book_id: str, chapter_id: str) -> None:
         chapter.extraction_status = "ready"
 
 
-# One agent for the whole process. Later tasks register the find/fix/script/voices steps;
-# until then a chapter's chain stops after extract.
-book_agent = BookAgent(steps={"extract": _extract_step}, storage_dir=docling_service.cache_dir)
+def _find_step(book_id: str, chapter_id: str) -> None:
+    """Agent step ``find``: spots and jumbled pages of the chapter, kept in ``<book>_<chapter>.spots.json``.
+
+    Skipped when the sidecar is current (same ``FIND_VERSION``, same text). The sidecar is written
+    only while the agent still owns the book, so nothing appears after the book was deleted."""
+    entry = store.get_or_rehydrate(book_id)
+    if entry is None:
+        raise RuntimeError("This book is no longer in the library.")
+    chapter = _find_chapter(entry["chapters"], chapter_id)
+    if chapter is None:
+        raise RuntimeError("This chapter is no longer in the book.")
+    text = docling_service.get_cached_markdown(book_id, chapter.id)
+    if not text:
+        raise RuntimeError("This chapter has no extracted text yet.")
+    path = finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id)
+    pages = list(range(chapter.start_page, chapter.end_page + 1))
+    if finding_chapter.is_current(finding_chapter.read_sidecar(path), text, pages):
+        return
+    pdf_path = entry.get("file_path")
+    if not pdf_path or not os.path.exists(pdf_path):
+        raise RuntimeError("The PDF file of this book is missing.")
+    result = find_chapter(text, pdf_path, pages)
+    book_agent.write_if_owned(book_id, lambda: finding_chapter.write_sidecar(path, text, pages, result))
+
+
+# One agent for the whole process. Later tasks register the fix/script/voices steps;
+# until then a chapter's chain stops after find.
+book_agent = BookAgent(steps={"extract": _extract_step, "find": _find_step}, storage_dir=docling_service.cache_dir)
 
 
 def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:
