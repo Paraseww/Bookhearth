@@ -8,6 +8,7 @@ A piece lying entirely inside a jumbled page spot is skipped: that page goes to 
 whole, with its full-page picture. A content-filter block on one piece skips that piece with a note.
 """
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -43,14 +44,25 @@ def split_pieces(text: str, words: int = 0) -> List[Tuple[int, int]]:
     return pieces
 
 
-def _quote_spots(items: List[Dict[str, Any]], text: str, start: int, end: int) -> List[Spot]:
+def _where(piece: str, quote: str, base: int, taken: List[Spot]) -> int:
+    """Index in ``piece`` of ``quote``: the first occurrence no other spot covers, else the first; -1 if absent."""
+    first = at = piece.find(quote)
+    while at >= 0:
+        lo, hi = base + at, base + at + len(quote)
+        if not any(t["start"] < hi and lo < t["end"] for t in taken):
+            return at
+        at = piece.find(quote, at + 1)
+    return first
+
+
+def _quote_spots(items: List[Dict[str, Any]], text: str, start: int, end: int, taken: List[Spot]) -> List[Spot]:
     piece = text[start:end]
     spots: List[Spot] = []
     for item in items:
         quote = str(item.get("quote") or "").strip()
         if not quote or len(quote.split()) > MAX_QUOTE_WORDS:
             continue
-        at = piece.find(quote)
+        at = _where(piece, quote, start, taken + spots)
         if at < 0:
             continue
         kind = LAYOUT if item.get("kind") == LAYOUT else WORD
@@ -70,15 +82,28 @@ def run_check(text: str, guide: Dict[str, Any], check: Check, page_spots: List[S
     usage: Dict[str, Any] = {}
     notes: List[str] = []
 
+    abort = threading.Event()
+
     def one(span: Tuple[int, int]):
+        if abort.is_set():
+            return "stopped", {}
         try:
             return check(guide, text[span[0]:span[1]])
         except ContentFilterBlocked:
             return "blocked", {}
+        except Exception:
+            abort.set()  # pieces not started yet make no Claude call
+            raise
 
     spots: List[Spot] = []
     with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
-        results = list(pool.map(one, pieces))
+        futures = [pool.submit(one, p) for p in pieces]
+        try:
+            results = [f.result() for f in futures]
+        except Exception:
+            for f in futures:
+                f.cancel()
+            raise
     for n, (span, (items, used)) in enumerate(zip(pieces, results, strict=True), 1):
         add_usage(usage, used)
         if items == "blocked":
@@ -86,7 +111,7 @@ def run_check(text: str, guide: Dict[str, Any], check: Check, page_spots: List[S
         elif items is None:
             notes.append(f"piece {n}: Claude's answer could not be read, so it was skipped")
         else:
-            spots.extend(s for s in _quote_spots(items, text, *span)
+            spots.extend(s for s in _quote_spots(items, text, *span, page_spots)
                          if not any(s["start"] < p["end"] and p["start"] < s["end"] for p in pages))
     return {"spots": spots, "pieces": len(pieces), "skipped": notes, "usage": usage}
 

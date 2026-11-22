@@ -110,4 +110,5 @@ def test_guide_sidecar_current_and_rerun_on_rules_change(make_book, tmp_path, mo
 
 def test_guide_one_line():
     assert guide_service.one_line({"summary": "First one. Second."}) == "First one"
+    assert guide_service.one_line({"summary": "Wow! Next? Last."}) == "Wow"
     assert guide_service.one_line(None) is None

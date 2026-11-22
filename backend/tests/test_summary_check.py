@@ -150,3 +150,40 @@ def test_find_reruns_when_guide_changes(book):
         json.dump(changed, f)
     deps._find_step("bk", "bk_ch_1")
     assert len(state["seen"]) == 2 * n
+
+
+def test_error_stops_remaining_pieces(book, monkeypatch):
+    import threading
+
+    state, path = book
+    text = "\n\n".join(para(f"p{i}") for i in range(6)) + "\n"
+    with open(deps.docling_service._cache_path("bk", "bk_ch_1"), "w", encoding="utf-8") as f:
+        f.write(text)
+    failed, calls = threading.Event(), []
+
+    def fake(model, system, user, json_mode=False, images=None):
+        n = int(user.split("PIECE:\np")[1].split("0 ")[0])
+        calls.append(n)
+        if n == 1:
+            failed.set()
+            raise RuntimeError("Your Claude plan's usage limit was reached.")
+        assert failed.wait(5)
+        return "[]"
+
+    monkeypatch.setattr(deps.llm_service, "_complete", fake)
+    with pytest.raises(RuntimeError, match="usage limit"):
+        deps._find_step("bk", "bk_ch_1")
+    assert len(calls) <= 3
+
+
+def test_repeated_quote_prefers_uncovered_occurrence(book):
+    state, path = book
+    text = "one0 two0 three. Then one0 two0 again.\n"
+    with open(deps.docling_service._cache_path("bk", "bk_ch_1"), "w", encoding="utf-8") as f:
+        f.write(text)
+    state["free"] = {"spots": [{"start": 0, "end": 9, "kind": "word", "detector": "text_rules", "reason": "r"}],
+                     "pages": []}
+    state["replies"]["one"] = [{"quote": "one0 two0", "reason": "odd", "kind": "word"}]
+    deps._find_step("bk", "bk_ch_1")
+    spots = read(path)["spots"]
+    assert [(s["start"], s["detector"]) for s in spots] == [(0, "text_rules"), (22, "summary_check")]

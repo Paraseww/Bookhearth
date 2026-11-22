@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 GUIDE_VERSION = 1
@@ -55,7 +56,7 @@ def one_line(guide: Optional[Dict[str, Any]]) -> Optional[str]:
     """The first sentence of a guide's summary (at most ``PREVIOUS_CHARS`` characters), or None."""
     if not guide or not guide.get("summary"):
         return None
-    first = guide["summary"].strip().split(". ")[0].strip()
+    first = re.split(r"[.!?](?:\s|$)", guide["summary"].strip(), maxsplit=1)[0].strip()
     return first[:PREVIOUS_CHARS] if first else None
 
 
