@@ -270,8 +270,9 @@ def find_in_lines(text: str, lines) -> List[Spot]:
     return combine(_word_spots(text, read, chapter, ops) + _layout_spots(read, chapter, ops))
 
 
-def find(text: str, context: Dict[str, Any]) -> List[Spot]:
-    """Spots on the scanned pages of ``context`` (``pdf_path``, ``pages``); ``[]`` without Tesseract."""
+def read_lines(context: Dict[str, Any]):
+    """Tesseract's lines (see ``tsv_lines``) for the scanned pages of ``context`` (``pdf_path``,
+    ``pages``); ``[]`` without Tesseract. Each page's TSV is remembered, so calling this twice is cheap."""
     pages = scanned_pages(context)
     if not pages or not tesseract_path():
         return []
@@ -281,4 +282,9 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
             lines.extend(tsv_lines(page_tsv(context["pdf_path"], page, image, dpi), page))
         except (subprocess.SubprocessError, OSError) as e:
             logger.warning(f"Tesseract could not read page {page}: {e}")
-    return find_in_lines(text, lines)
+    return lines
+
+
+def find(text: str, context: Dict[str, Any]) -> List[Spot]:
+    """Spots on the scanned pages of ``context`` (``pdf_path``, ``pages``); ``[]`` without Tesseract."""
+    return find_in_lines(text, read_lines(context))

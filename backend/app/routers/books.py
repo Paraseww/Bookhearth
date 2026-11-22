@@ -13,6 +13,7 @@ from app import config
 from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import book_agent, docling_service, llm_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
+from app.services.finding import chapter as finding_chapter
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
 from app.services.text_layer import pages_needing_ocr
 
@@ -425,3 +426,13 @@ def retry_agent(book_id: str, chapter_id: str):
     """Runs this chapter's failed step again (the agent never retries on its own)."""
     _, chapter = resolve_book_chapter(book_id, chapter_id)
     return book_agent.retry(book_id, chapter.id)
+
+
+@router.get("/api/books/{book_id}/chapters/{chapter_id}/spots", dependencies=[Depends(require_ai)])
+def get_chapter_spots(book_id: str, chapter_id: str):
+    """The find step's spots and jumbled pages for this chapter (404 until the step has run)."""
+    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    data = finding_chapter.read_sidecar(finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id))
+    if data is None:
+        raise HTTPException(status_code=404, detail="No spots found for this chapter yet")
+    return data

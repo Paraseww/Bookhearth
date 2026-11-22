@@ -57,6 +57,7 @@ class BookAgent:
         self._workers: Dict[str, object] = {}  # book -> token of its running worker
         self._focus_gen: Dict[str, int] = {}
         self._states: Dict[Tuple[str, str], Dict] = {}
+        self._local = threading.local()  # the token of the worker running this thread's step
 
     # ------------------------------------------------------------------ state
     def _path(self, book_id: str, chapter_id: str) -> str:
@@ -133,6 +134,17 @@ class BookAgent:
                 del self._states[key]
             self._cond.notify_all()
 
+    def write_if_owned(self, book_id: str, write: Callable[[], None]) -> bool:
+        """Steps write their files through this: ``write`` runs (under the lock, so ``stop`` cannot
+        interleave) only while the calling worker still owns the book. Returns False when it does
+        not, and nothing is written. Called outside a worker (direct use, tests), it just writes."""
+        with self._cond:
+            token = getattr(self._local, "token", None)
+            if token is not None and not self._owns(book_id, token):
+                return False
+            write()
+            return True
+
     def wait_idle(self, book_id: str, timeout: float) -> bool:
         """Waits until the book has no worker. Returns False on timeout (used by tests)."""
         with self._cond:
@@ -201,12 +213,15 @@ class BookAgent:
                 self._save(book_id, chapter_id, state)
                 fn = self.steps[name]
 
+            self._local.token = token
             try:
                 fn(book_id, chapter_id)
                 result = {"status": "done", "error": None}
             except Exception as e:
                 logger.warning(f"Agent step {name} failed for {book_id}/{chapter_id}: {e}")
                 result = {"status": "failed", "error": str(e) or e.__class__.__name__}
+            finally:
+                self._local.token = None
 
             with self._cond:
                 if not self._owns(book_id, token):
