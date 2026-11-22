@@ -8,7 +8,7 @@ from app.agent import rules
 def rules_file(tmp_path, monkeypatch):
     path = tmp_path / "rules.md"
     path.write_text(
-        "## General\nG-text\n\n## Find\nF-text\n\n## Fix\nX-text\n\n"
+        "## General\nG-text\n\n## Guide\nU-text\n\n## Find\nF-text\n\n## Fix\nX-text\n\n"
         "## Script\nS-text\n\n## Voices\nV-text\n",
         encoding="utf-8",
     )
@@ -47,5 +47,5 @@ def test_version_changes_when_file_changes(rules_file):
 
 def test_shipped_rules_have_every_section(monkeypatch):
     monkeypatch.delenv("ECHO_RULES_PATH", raising=False)
-    for step in ("find", "fix", "script", "voices"):
+    for step in ("guide", "find", "fix", "script", "voices"):
         assert rules.rules_for(step).strip()

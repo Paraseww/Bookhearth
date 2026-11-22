@@ -1,6 +1,6 @@
 """The book agent: prepares chapters in the background through fixed steps.
 
-Each chapter goes through ``extract, find, fix, script, voices`` in that order.
+Each chapter goes through ``extract, guide, find, fix, script, voices`` in that order.
 Only the open chapter and the next one are queued (``focus``), so automatic AI
 work stays within the user's plan limits. A failed step is never retried
 automatically, and finished steps are never redone (unless rules.md changed).
@@ -24,8 +24,8 @@ from app.agent.rules import rules_version
 
 logger = logging.getLogger("echo.agent")
 
-ORDER = ("extract", "find", "fix", "script", "voices")
-AI_STEPS = ("find", "fix", "script", "voices")
+ORDER = ("extract", "guide", "find", "fix", "script", "voices")
+AI_STEPS = ("guide", "find", "fix", "script", "voices")
 
 Step = Callable[[str, str], None]
 

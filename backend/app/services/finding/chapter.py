@@ -31,7 +31,7 @@ from app.services.finding.spots import LAYOUT, Spot
 NAME = "jumbled_page"
 
 # Bump when the spots or the jumbled rule change: stored sidecars are then made again.
-FIND_VERSION = 1
+FIND_VERSION = 2
 
 # Share of a page's Tesseract words that find no place in the chapter text, in order. On the eval
 # scans (not jumbled) the share stays under about 10% (a few misread words per page); a page read
@@ -205,10 +205,13 @@ def page_range(pages: List[int]) -> List[int]:
     return [min(pages), max(pages)] if pages else []
 
 
-def is_current(sidecar: Optional[Dict[str, Any]], text: str, pages: List[int]) -> bool:
-    """Made by this ``FIND_VERSION`` for this text and this page range."""
+def is_current(sidecar: Optional[Dict[str, Any]], text: str, pages: List[int],
+               check_key: Optional[Dict[str, Any]] = None) -> bool:
+    """Made by this ``FIND_VERSION`` for this text and this page range (and, when ``check_key`` is
+    given, by the summary check with the same guide and rules)."""
     return (bool(sidecar) and sidecar.get("version") == FIND_VERSION and sidecar.get("text_hash") == text_hash(text)
-            and sidecar.get("page_range") == page_range(pages))
+            and sidecar.get("page_range") == page_range(pages)
+            and (check_key is None or (sidecar.get("check") or {}).get("key") == check_key))
 
 
 def write_sidecar(path: str, text: str, pages: List[int], result: Dict[str, Any]) -> None:

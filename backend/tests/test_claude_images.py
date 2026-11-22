@@ -113,3 +113,10 @@ def test_error_detail_falls_back_to_stderr_then_last_line(engine):
         engine.complete("sys", "NO-RESULT STDERR", images=[b"x"])
     with pytest.raises(ClaudeCodeError, match=r"returned an error: .*init"):
         engine.complete("sys", "NO-RESULT", images=[b"x"])
+
+
+def test_content_filter_block_has_its_own_error(engine):
+    from app.services.claude_code import ContentFilterBlocked
+
+    with pytest.raises(ContentFilterBlocked, match="content filter"):
+        engine.complete("sys", "FILTER-BLOCK please")

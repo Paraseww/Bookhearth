@@ -92,6 +92,10 @@ class ClaudeCodeError(RuntimeError):
     """A problem a person can act on: not installed, not signed in, limit reached."""
 
 
+class ContentFilterBlocked(ClaudeCodeError):
+    """Claude's content filter refused to answer (it blocks replies that copy out book text)."""
+
+
 def sign_in_link(value: Optional[str]) -> Optional[str]:
     """Returns ``value`` only if it is an https link to one of Anthropic's sign-in sites."""
     if not value:
@@ -419,6 +423,8 @@ class ClaudeCodeEngine:
             detail = (proc.stderr or "").strip() or last_line
         detail = detail.strip()
         lowered = detail.lower()
+        if "content filtering policy" in lowered or "output blocked" in lowered:
+            raise ContentFilterBlocked("Claude's content filter blocked the answer.")
         if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
             self._forget_status(account)
             raise ClaudeCodeError("Claude is not signed in. Open AI settings and sign in.")

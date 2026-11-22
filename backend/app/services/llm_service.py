@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 
 from app.services.claude_code import MODEL_CHOICES as CLAUDE_CODE_MODELS
 from app.services.claude_code import ACCOUNTS as CLAUDE_ACCOUNTS
-from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError
+from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError, ContentFilterBlocked  # noqa: F401
 
 logger = logging.getLogger("ai_gateway")
 
@@ -39,6 +39,15 @@ def load_env_files() -> None:
 
 
 load_env_files()
+
+
+def add_usage(total: Dict[str, Any], usage: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Adds one call's usage into ``total`` (numbers are summed; ``calls`` counts the calls)."""
+    total["calls"] = total.get("calls", 0) + 1
+    for key, value in (usage or {}).items():
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            total[key] = total.get(key, 0) + value
+    return total
 
 
 def _safe_json_parse(raw_text: str) -> Optional[Any]:
@@ -975,6 +984,81 @@ class UniversalAIGateway:
             json_mode=json_mode,
             **extra,
         )
+
+    # ==============================================================
+    # Chapter guide and summary check (Claude only; never asked to copy the book's text)
+    # ==============================================================
+
+    def _ask(self, task: str, system_prompt: str, user_prompt: str,
+             images: Optional[List[bytes]] = None) -> Tuple[str, Dict[str, Any]]:
+        """One JSON-reply call with its usage (read in this thread, so parallel calls do not mix)."""
+        raw = self._complete(self.resolve_model_for_task(task), system_prompt, user_prompt,
+                             json_mode=True, images=images)
+        usage = self.claude_code.last_usage if is_cli_provider(self.active_provider_id) else None
+        return raw, dict(usage or {})
+
+    @staticmethod
+    def _read_guide(raw: str) -> Dict[str, Any]:
+        data = _safe_json_parse(raw)
+        summary = data.get("summary") if isinstance(data, dict) else None
+        if not isinstance(summary, str) or not summary.strip():
+            raise RuntimeError("Claude's summary of the chapter could not be read.")
+
+        def words(key: str) -> List[str]:
+            value = data.get(key)
+            return [str(w).strip() for w in value if str(w).strip()] if isinstance(value, list) else []
+
+        return {"summary": summary.strip(), "names": words("names"), "terms": words("terms")}
+
+    def make_guide(self, title: str, pages: List[int], pictures: Optional[List[bytes]] = None,
+                   text: Optional[str] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """``({"summary", "names", "terms"}, usage)`` for these chapter pages, shown as ``pictures``
+        (one JPEG per page) or as the PDF's raw ``text``."""
+        from app.agent.rules import rules_for
+
+        span = f"{pages[0]} to {pages[-1]}" if len(pages) > 1 else str(pages[0])
+        if pictures:
+            user = f'These pictures are pages {span} of the chapter "{title}". Write the guide.'
+        else:
+            user = f'This is the raw text of pages {span} of the chapter "{title}". Write the guide.\n\n{text or ""}'
+        raw, usage = self._ask("guide", rules_for("guide"), user, images=pictures or None)
+        return self._read_guide(raw), usage
+
+    def join_guides(self, title: str, parts: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """One guide from the guides of a long chapter's parts, in order (a short text-only call)."""
+        from app.agent.rules import rules_for
+
+        lines = [f'These are guides of the parts of one chapter, "{title}", in order. '
+                 "Join them into one guide of the whole chapter."]
+        for n, part in enumerate(parts, 1):
+            lines.append(f"Part {n}: {part['summary']} Names: {', '.join(part['names'])}. "
+                         f"Terms: {', '.join(part['terms'])}.")
+        raw, usage = self._ask("guide", rules_for("guide"), "\n".join(lines))
+        return self._read_guide(raw), usage
+
+    def check_against_guide(self, guide: Dict[str, Any], piece: str
+                            ) -> Tuple[Optional[List[Dict[str, Any]]], Dict[str, Any]]:
+        """``(items, usage)``: Claude's ``[{"quote", "reason", "kind"}]`` for one piece of the chapter
+        text, read against the guide. ``items`` is None when the reply could not be read."""
+        from app.agent.rules import rules_for
+
+        user = (f"Summary of the chapter: {guide['summary']}\n"
+                f"Names: {', '.join(guide.get('names') or [])}\nTerms: {', '.join(guide.get('terms') or [])}\n"
+                + (f"The chapter before: {guide['previous']}\n" if guide.get("previous") else "")
+                + f"\nPIECE:\n{piece}")
+        raw, usage = self._ask("summary_check", rules_for("find"), user)
+        data = _safe_json_parse(raw)
+        if data is None:
+            found = re.search(r"\[[\s\S]*\]", raw or "")
+            try:
+                data = json.loads(found.group(0)) if found else None
+            except ValueError:
+                data = None
+        if isinstance(data, dict):
+            data = next((v for v in data.values() if isinstance(v, list)), None)
+        if not isinstance(data, list):
+            return None, usage
+        return [d for d in data if isinstance(d, dict)], usage
 
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id

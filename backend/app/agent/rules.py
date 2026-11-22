@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 from typing import Dict, Tuple
 
-STEPS = {"find": "Find", "fix": "Fix", "script": "Script", "voices": "Voices"}
+STEPS = {"guide": "Guide", "find": "Find", "fix": "Fix", "script": "Script", "voices": "Voices"}
 DEFAULT_PATH = Path(__file__).with_name("rules.md")
 
 _lock = threading.Lock()
