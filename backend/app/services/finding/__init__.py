@@ -6,7 +6,7 @@ page pictures again (``ocr_confidence``, ``second_reader``); text-only detectors
 """
 from typing import Any, Callable, Dict, List, Optional
 
-from app.services.finding import layout_rules, ocr_confidence, regions, second_reader, text_rules
+from app.services.finding import ink_coverage, layout_rules, ocr_confidence, regions, second_reader, text_rules
 from app.services.finding.spots import LAYOUT, WORD, Spot, combine
 
 Detector = Callable[[str, Dict[str, Any]], List[Spot]]
@@ -17,6 +17,7 @@ DETECTORS: Dict[str, Detector] = {
     ocr_confidence.NAME: ocr_confidence.find,
     second_reader.NAME: second_reader.find,
     regions.NAME: regions.find,
+    ink_coverage.NAME: ink_coverage.find,
 }
 
 

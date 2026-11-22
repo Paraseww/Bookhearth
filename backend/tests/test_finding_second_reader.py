@@ -33,7 +33,7 @@ def _spots(text, *lines):
 def test_tsv_lines_group_words_by_line_and_drop_list_markers():
     lines = tsv_lines(_tsv((1, 1, 1, [("1.", 95), ("Pack", 96), ("the", 91)]), (1, 1, 2, _words("bags now"))), page=4)
     assert [[w for w, _ in words] for words, _ in lines] == [["Pack", "the"], ["bags", "now"]]
-    assert lines[0][0][1][1] == {"conf": 91.0}
+    assert lines[0][0][1][1] == {"conf": 91.0, "box": (60, 100, 10, 30)}
     assert lines[0][1] == {"page": 4, "block": 1, "par": 1, "line": 1, "edge": True, "top": 100, "line_words": 2}
     assert [info["edge"] for _, info in lines] == [True, True]  # first and last line of the page
 
