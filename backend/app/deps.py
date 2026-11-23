@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional, Tuple
 from fastapi import HTTPException
 
 from app.agent.rules import rules_version
+from app import config
 from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensure_dirs
 from app.models import Chapter
 from app.services.book_agent import BookAgent
@@ -150,15 +151,19 @@ def _find_step(book_id: str, chapter_id: str) -> None:
     path = finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id)
     pages = list(range(chapter.start_page, chapter.end_page + 1))
     guide = guide_service.read_guide(guide_service.guide_path(docling_service.cache_dir, book_id, chapter.id))
+    use_check = bool(config.SUMMARY_FINDER and guide)
     check_key = {"guide": guide_service.guide_hash(guide), "rules": rules_version()}
-    if finding_chapter.is_current(finding_chapter.read_sidecar(path), text, pages, check_key):
+    sidecar = finding_chapter.read_sidecar(path)
+    # With the finder off the sidecar must carry no check; with it on, the check must match.
+    if finding_chapter.is_current(sidecar, text, pages, check_key if use_check else None) \
+            and (use_check or not (sidecar or {}).get("check")):
         return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")
     result = find_chapter(text, pdf_path, pages)
-    check = {"key": check_key}
-    if guide:  # the summary check: Claude reads the text against the guide
+    check = {"key": check_key} if use_check else None
+    if use_check:  # the summary check (ECHO_SUMMARY_FINDER): Claude reads the text against the guide
         found = summary_check.run_check(text, guide, llm_service.check_against_guide, result["spots"])
         result = {**result, "spots": summary_check.merge(result["spots"], found["spots"])}
         check.update(pieces=found["pieces"], skipped=found["skipped"], usage=found["usage"])

@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from app import deps
+from app import config, deps
 from app.models import BookMetadata, Chapter
 from app.services import guide as guide_service
 from app.services.claude_code import ContentFilterBlocked
@@ -35,6 +35,7 @@ def book(books_db, tmp_path, monkeypatch):
         f.write(TEXT)
     with open(os.path.join(cache, "bk_bk_ch_1.guide.json"), "w", encoding="utf-8") as f:
         json.dump(GUIDE, f)
+    monkeypatch.setattr(config, "SUMMARY_FINDER", True)  # these tests cover the finder when it is on
     monkeypatch.setattr(sc, "PIECE_WORDS", 40)  # one block per piece
     state = {"free": FREE, "replies": {}, "seen": []}
 
@@ -187,3 +188,37 @@ def test_repeated_quote_prefers_uncovered_occurrence(book):
     deps._find_step("bk", "bk_ch_1")
     spots = read(path)["spots"]
     assert [(s["start"], s["detector"]) for s in spots] == [(0, "text_rules"), (22, "summary_check")]
+
+
+def test_find_step_skips_summary_check_by_default(book, monkeypatch):
+    state, path = book
+    monkeypatch.setattr(config, "SUMMARY_FINDER", False)
+    a = TEXT.index("alpha5")
+    free = {"spots": [{"start": a, "end": a + 6, "kind": "word", "detector": "text_rules", "reason": "r"}],
+            "pages": []}
+    state["free"] = free
+    state["replies"]["beta"] = [{"quote": "beta3 beta4", "reason": "odd", "kind": "word"}]
+    deps._find_step("bk", "bk_ch_1")
+    data = read(path)
+    assert state["seen"] == []
+    assert [s["detector"] for s in data["spots"]] == ["text_rules"]
+    assert data["check"] is None
+
+
+def test_find_step_runs_summary_check_when_enabled(book):
+    state, path = book
+    state["replies"]["beta"] = [{"quote": "beta3 beta4", "reason": "odd", "kind": "word"}]
+    deps._find_step("bk", "bk_ch_1")
+    data = read(path)
+    assert len(state["seen"]) == 3
+    assert [s["detector"] for s in data["spots"]] == ["summary_check"]
+    assert data["check"]["pieces"] == 3
+
+
+def test_find_reruns_when_setting_changes(book, monkeypatch):
+    state, path = book
+    deps._find_step("bk", "bk_ch_1")
+    monkeypatch.setattr(config, "SUMMARY_FINDER", False)
+    n = len(state["seen"])
+    deps._find_step("bk", "bk_ch_1")
+    assert len(state["seen"]) == n and read(path)["check"] is None
