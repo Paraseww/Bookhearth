@@ -1078,7 +1078,9 @@ class UniversalAIGateway:
         try:
             raw, usage = self._ask("fix", rules_for("fix"), user, images=images)
         except ContentFilterBlocked:
-            return None, {}, True
+            # Whatever usage the blocked call left in this thread; empty if the engine recorded none.
+            blocked_usage = self.claude_code.last_usage if is_cli_provider(self.active_provider_id) else None
+            return None, dict(blocked_usage or {}), True
         data = _safe_json_parse(raw)
         return (data if isinstance(data, dict) else None), usage, False
 
@@ -1103,12 +1105,15 @@ class UniversalAIGateway:
             out["blocked"] = True
         return out, usage
 
-    def blind_check(self, sentence_with_blank: str, guide: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
-        """``(word or None, usage)``: the word Claude puts in the blank. It never sees the proposal."""
+    def blind_check(self, sentence_with_blank: str, guide: Dict[str, Any]
+                    ) -> Tuple[Optional[str], Dict[str, Any], str]:
+        """``(word or None, usage, status)``: the word Claude puts in the blank (it never sees the
+        proposal). ``status`` is ``"answered"``, ``"unclear"`` (could not tell or unreadable) or ``"blocked"``."""
         user = f"Reply type: BLIND.\n{self._guide_text(guide)}\nSENTENCE: {sentence_with_blank}"
-        data, usage, _ = self._fix_reply(user)
+        data, usage, blocked = self._fix_reply(user)
         word = data.get("word") if data else None
-        return (str(word).strip() or None) if isinstance(word, str) else None, usage
+        word = (word.strip() or None) if isinstance(word, str) else None
+        return word, usage, "blocked" if blocked else ("answered" if word else "unclear")
 
     def from_picture(self, spot_text: str, images: List[bytes], guide: Dict[str, Any]
                      ) -> Tuple[Dict[str, Any], Dict[str, Any]]:

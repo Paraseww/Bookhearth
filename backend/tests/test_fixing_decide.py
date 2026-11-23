@@ -102,15 +102,24 @@ def test_guess_check_blind_when_not_a_typical_slip():
     prop("harb0ur", "harbour", sure=False),
     prop("harb0ur", "harbour", proof=""),
     prop("harb0ur", "harbour", alternatives=[]),
+    prop("harb0ur", "Harb0ur.", proof=""),  # same text, nothing proven: still a picture
     prop("harb0ur", "the harbour"),
     prop("harb0ur", "hrabour"),
     prop("", "harbour"),
-    prop("harb0ur", "harb0ur"),
     prop("elsewhere", "harbour"),  # not where the spot is
 ])
 def test_guess_check_picture(p):
     text = "The harb0ur was calm."
     assert decide.guess_check(p, place("harb0ur", text), GUIDE, text) == "picture"
+
+
+def test_guess_check_keep_when_proven_fine():
+    text = "The harb0ur was calm."
+    p = prop("harb0ur", "harb0ur", proof="the guide spells it so")
+    assert decide.guess_check(p, place("harb0ur", text), GUIDE, text) == "keep"
+    # not sure or layout still go to the picture
+    assert decide.guess_check({**p, "sure": False}, place("harb0ur", text), GUIDE, text) == "picture"
+    assert decide.guess_check(p, spot(0, 7, kind="layout"), GUIDE, "harb0ur") == "picture"
 
 
 def test_guess_check_sure_never_skips_rules():
@@ -181,15 +190,15 @@ def test_errors_propagate(gw):
 
 def test_blind_check_hides_the_proposal(gw):
     fake = Fake(gw, {"word": "harbour"})
-    word, usage = gw.blind_check("The ___ was calm.", GUIDE)
-    assert word == "harbour" and isinstance(usage, dict)
+    word, usage, status = gw.blind_check("The ___ was calm.", GUIDE)
+    assert word == "harbour" and isinstance(usage, dict) and status == "answered"
     assert "The ___ was calm." in fake.calls[0][1] and "Okonkwo" in fake.calls[0][1]
     Fake(gw, {"word": None})
-    assert gw.blind_check("The ___ was calm.", GUIDE)[0] is None
+    assert gw.blind_check("The ___ was calm.", GUIDE)[::2] == (None, "unclear")
     Fake(gw, "garbage")
-    assert gw.blind_check("The ___ was calm.", GUIDE)[0] is None
+    assert gw.blind_check("The ___ was calm.", GUIDE)[::2] == (None, "unclear")
     Fake(gw, ContentFilterBlocked("no"))
-    assert gw.blind_check("The ___ was calm.", GUIDE)[0] is None
+    assert gw.blind_check("The ___ was calm.", GUIDE)[::2] == (None, "blocked")
 
 
 def test_from_picture(gw):

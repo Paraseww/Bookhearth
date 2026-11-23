@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from wordfreq import zipf_frequency
 
-APPLY, BLIND, PICTURE, UNSURE = "apply", "blind", "picture", "unsure"
+APPLY, BLIND, PICTURE, UNSURE, KEEP = "apply", "blind", "picture", "unsure", "keep"
 DICT_MIN_ZIPF = 1.5  # the same line text_rules uses for "not a word"
 NEAR = 20  # characters around the spot where ``wrong`` may stand
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
@@ -138,12 +138,16 @@ def typical_slip(wrong: str, right: str) -> bool:
 
 
 def guess_check(proposal: Dict[str, Any], spot: Dict[str, Any], guide: Dict[str, Any], chapter_text: str) -> str:
-    """``"apply"``, ``"blind"`` or ``"picture"`` for one proposal. Every rule runs, sure or not."""
+    """``"apply"``, ``"blind"``, ``"picture"`` or ``"keep"`` (proven fine, no change) for one proposal. Every rule runs, sure or not."""
     wrong, right = (proposal.get("wrong") or "").strip(), (proposal.get("right") or "").strip()
     start, end = spot.get("start", 0), spot.get("end", 0)
     window = chapter_text[max(0, start - NEAR):end + NEAR]
-    if not wrong or not right or wrong == right or wrong not in window:
+    if not wrong or not right or wrong not in window:
         return PICTURE
+    if _norm(wrong) == _norm(right):  # "the text is fine": kept only when the proof says why
+        proven = (str(proposal.get("proof") or "").strip() and proposal.get("sure") is True
+                  and spot.get("kind") != "layout" and spot.get("page") is None)
+        return KEEP if proven else PICTURE
     clean = {**proposal, "wrong": wrong, "right": right}
     if (lacks_proof(clean) or is_layout_or_quote(spot, clean) or changes_word_count(clean)
             or touches_number(clean) or unknown_name(clean, spot, guide, chapter_text)

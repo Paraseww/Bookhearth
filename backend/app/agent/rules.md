@@ -46,7 +46,7 @@ Reply `{"wrong": "...", "right": "...", "proof": "...", "alternatives": ["..."],
 "proof" says why: a line from the guide, or the sentence itself. A guess is not proof.
 "alternatives" lists the other words that could fit. If none could fit, say why in the proof.
 "sure" is true only if the proof settles it. Say false when you are guessing. Be honest.
-If the text is fine, reply with "right" the same as "wrong" and "sure" false.
+If the text is fine, reply with "right" the same as "wrong", say why in the proof, and "sure" true only if the proof settles it.
 
 Reply type BLIND. You get a sentence with the suspect word replaced by ___, and the guide.
 Reply `{"word": "..."}` with the one word that fits the blank best. If you cannot tell, reply `{"word": null}`.
