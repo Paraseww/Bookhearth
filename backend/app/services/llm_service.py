@@ -1129,6 +1129,70 @@ class UniversalAIGateway:
             out["blocked"] = True
         return out, usage
 
+    def _fix_list_reply(self, user: str, images: Optional[List[bytes]] = None
+                        ) -> Tuple[Optional[Dict[str, Dict[str, Any]]], Dict[str, Any], bool]:
+        """``({id: answer dict} or None, usage, blocked)`` for a reply that is a list of answers with ids."""
+        from app.agent.rules import rules_for
+
+        try:
+            raw, usage = self._ask("fix", rules_for("fix"), user, images=images)
+        except ContentFilterBlocked:
+            blocked_usage = self.claude_code.last_usage if is_cli_provider(self.active_provider_id) else None
+            return None, dict(blocked_usage or {}), True
+        data = _safe_json_parse(raw)
+        if data is None:
+            found = re.search(r"\[[\s\S]*\]", raw or "")
+            try:
+                data = json.loads(found.group(0)) if found else None
+            except ValueError:
+                data = None
+        if isinstance(data, dict):
+            data = next((v for v in data.values() if isinstance(v, list)), None)
+        if not isinstance(data, list):
+            return None, usage, False
+        return {str(d["id"]): d for d in data if isinstance(d, dict) and d.get("id") is not None}, usage, False
+
+    def propose_batch(self, items: List[Dict[str, Any]], guide: Dict[str, Any]
+                      ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+        """``({id: {wrong, right, proof, alternatives, sure}}, usage)`` for up to a dozen spots in one call
+        (``items`` are ``{id, reason, before, suspect, after}``). A spot Claude did not answer (or an
+        unreadable or blocked reply) comes back ``sure`` False with no ``right`` (``blocked`` True if blocked)."""
+        lines = [f"Reply type: PROPOSE_BATCH.\n{self._guide_text(guide)}\nSPOTS:"]
+        for it in items:
+            lines.append(f"[{it['id']}] Why it was marked: {it.get('reason', '')}\nText before: {it.get('before', '')}\n"
+                         f"SUSPECT: {it.get('suspect', '')}\nText after: {it.get('after', '')}")
+        data, usage, blocked = self._fix_list_reply("\n".join(lines))
+        out: Dict[str, Dict[str, Any]] = {}
+        for it in items:
+            d = (data or {}).get(str(it["id"]))
+            alts = d.get("alternatives") if d else None
+            out[str(it["id"])] = {
+                "wrong": str(d.get("wrong") or "") if d else "", "right": str(d.get("right") or "") if d else "",
+                "proof": str(d.get("proof") or "") if d else "",
+                "alternatives": [str(a) for a in alts] if isinstance(alts, list) else [],
+                "sure": bool(d and d.get("sure") is True),
+                **({"blocked": True} if blocked else {}),
+            }
+        return out, usage
+
+    def from_picture_batch(self, items: List[Dict[str, Any]], images: List[bytes], guide: Dict[str, Any]
+                           ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+        """``({id: {wrong, right, sure, unclear}}, usage)``: one call with a page's picture(s) and all its
+        spots (``items`` are ``{id, text}``). Unknown ids in the reply are ignored; a spot with no
+        answer (or an unreadable or blocked reply) is ``unclear`` (``blocked`` True if blocked)."""
+        lines = [f"Reply type: PICTURE_BATCH.\n{self._guide_text(guide)}\nSPOTS (the pictures show them on the page):"]
+        lines += [f"[{it['id']}] {it.get('text', '')}" for it in items]
+        data, usage, blocked = self._fix_list_reply("\n".join(lines), images=images)
+        out: Dict[str, Dict[str, Any]] = {}
+        for it in items:
+            d = (data or {}).get(str(it["id"]))
+            out[str(it["id"])] = {
+                "wrong": str((d or {}).get("wrong") or ""), "right": str((d or {}).get("right") or ""),
+                "sure": bool(d and d.get("sure") is True), "unclear": bool(d is None or d.get("unclear") is True),
+                **({"blocked": True} if blocked else {}),
+            }
+        return out, usage
+
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
         if is_cli_provider(pid):

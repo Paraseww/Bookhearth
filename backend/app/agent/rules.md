@@ -56,6 +56,12 @@ Reply `{"wrong": "...", "right": "...", "sure": true, "unclear": false}`.
 Change only what the picture shows. If the picture and the text disagree, trust the picture.
 If you cannot read the picture well enough, reply with "unclear": true. If you are guessing, "sure": false.
 
+Reply type PROPOSE_BATCH. Like PROPOSE, for several spots. Each spot starts with its id in [brackets].
+Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "right": "...", "proof": "...", "alternatives": ["..."], "sure": true}]`. The same rules apply to each spot.
+
+Reply type PICTURE_BATCH. Like PICTURE, for several spots on the same page. Each spot starts with its id in [brackets]; the pictures are the page or cut-outs of it.
+Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "right": "...", "sure": true, "unclear": false}]`. Leave out spots with nothing to change.
+
 ## Script
 
 You turn one chapter into a narration script that a voice will read aloud.
