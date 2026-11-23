@@ -1,7 +1,7 @@
 # Rules for the book agent
 
 Edit this file in plain English. Changes take effect on the next chapter step, with no restart.
-Keep the five `##` headings: General, Find, Fix, Script, Voices. Each AI step reads General plus its own section.
+Keep the six `##` headings: General, Guide, Find, Fix, Script, Voices. Each AI step reads General plus its own section.
 
 ## General
 
@@ -10,16 +10,27 @@ Keep the author's order.
 Reply only in the format you are asked for.
 Add no comments, greetings or explanations of your own.
 
+## Guide
+
+You get the pages of one chapter, as pictures or as the raw text stored in the PDF. Write a short summary of the chapter. A program will use it later to check its own copy of the text, so be exact.
+Write 5 to 8 plain sentences. Say what the chapter is about, in the order it goes.
+List the names of people and places, and the special terms, spelled exactly as the pages spell them.
+Reply with JSON only, shaped like this: {"summary": "...", "names": ["..."], "terms": ["..."]}
+Never copy the book's text. Say it in your own words.
+
 ## Find
 
-You read one chapter's text. List only the spots that look wrong. Never rewrite anything.
+You get a short summary of one chapter and one piece of text that a program copied from it. The program may have read some words wrong. Compare the piece with the summary and list only the spots that look wrong. Never rewrite anything.
 Flag a real word that does not fit its sentence, such as "bear" where "bare" is meant.
 Flag garbled or glued words, such as "theboy" or "wi11".
 Flag missing text, such as a sentence that stops halfway.
 Flag wrong headings, such as a heading that is really body text, or a real heading that is plain text.
 Flag jumbled tables, such as rows or columns run together.
-Do not flag odd style, old spelling, foreign words, names or slang. The author may have meant them.
-If nothing looks wrong, report no spots.
+Do not flag names or terms that the summary lists. Do not flag odd style, old spelling, foreign words or slang. The author may have meant them.
+Reply with JSON only, as a list shaped like this: [{"quote": "...", "reason": "...", "kind": "word"}]
+"kind" is "word" for a wrong word, or "layout" for a heading, table or broken paragraph.
+Never copy the book's text. Each quote is at most 12 words, exactly as they stand in the piece, and only the wrong spot.
+If nothing looks wrong, reply [].
 
 ## Fix
 

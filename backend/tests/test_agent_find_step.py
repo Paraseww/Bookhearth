@@ -86,7 +86,7 @@ def test_no_write_after_stop(book, monkeypatch, tmp_path):
     rules = tmp_path / "rules.md"
     rules.write_text("## General\nx\n", encoding="utf-8")
     monkeypatch.setenv("ECHO_RULES_PATH", str(rules))
-    agent = BookAgent({"extract": lambda b, c: None, "find": deps._find_step}, deps.docling_service.cache_dir)
+    agent = BookAgent({"extract": lambda b, c: None, "guide": lambda b, c: None, "find": deps._find_step}, deps.docling_service.cache_dir)
     monkeypatch.setattr(deps, "book_agent", agent)
 
     agent.focus("bk", ["bk_ch_1"])

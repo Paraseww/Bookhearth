@@ -5,14 +5,18 @@ from typing import Any, Dict, Optional, Tuple
 
 from fastapi import HTTPException
 
+from app.agent.rules import rules_version
+from app import config
 from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensure_dirs
 from app.models import Chapter
 from app.services.book_agent import BookAgent
 from app.services.cinematic_service import CinematicService
 from app.services.docling_service import DoclingService
 from app.services.finding import chapter as finding_chapter
+from app.services import guide as guide_service
+from app.services.finding import summary_check
 from app.services.finding.chapter import find_chapter
-from app.services.llm_service import UniversalAIGateway
+from app.services.llm_service import UniversalAIGateway, add_usage
 from app.services.pdf_service import PDFService
 from app.services.tts_service import TTSService
 from app.store import BookStore
@@ -146,18 +150,67 @@ def _find_step(book_id: str, chapter_id: str) -> None:
         raise RuntimeError("This chapter has no extracted text yet.")
     path = finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id)
     pages = list(range(chapter.start_page, chapter.end_page + 1))
-    if finding_chapter.is_current(finding_chapter.read_sidecar(path), text, pages):
+    guide = guide_service.read_guide(guide_service.guide_path(docling_service.cache_dir, book_id, chapter.id))
+    use_check = bool(config.SUMMARY_FINDER and guide)
+    check_key = {"guide": guide_service.guide_hash(guide), "rules": rules_version()}
+    sidecar = finding_chapter.read_sidecar(path)
+    # With the finder off the sidecar must carry no check; with it on, the check must match.
+    if finding_chapter.is_current(sidecar, text, pages, check_key if use_check else None) \
+            and (use_check or not (sidecar or {}).get("check")):
         return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")
     result = find_chapter(text, pdf_path, pages)
+    check = {"key": check_key} if use_check else None
+    if use_check:  # the summary check (ECHO_SUMMARY_FINDER): Claude reads the text against the guide
+        found = summary_check.run_check(text, guide, llm_service.check_against_guide, result["spots"])
+        result = {**result, "spots": summary_check.merge(result["spots"], found["spots"])}
+        check.update(pieces=found["pieces"], skipped=found["skipped"], usage=found["usage"])
+    result = {**result, "check": check}
     book_agent.write_if_owned(book_id, lambda: finding_chapter.write_sidecar(path, text, pages, result))
+
+
+def _previous_line(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Optional[str]:
+    """The previous chapter's guide summary in one line, when that guide exists."""
+    ordered = sorted(entry["chapters"].values(), key=lambda c: c.index)
+    before = [c for c in ordered if c.index < chapter.index]
+    if not before:
+        return None
+    return guide_service.one_line(
+        guide_service.read_guide(guide_service.guide_path(docling_service.cache_dir, book_id, before[-1].id)))
+
+
+def _guide_step(book_id: str, chapter_id: str) -> None:
+    """Agent step ``guide``: a short summary of the chapter made by Claude from the real PDF
+    (pictures of scanned pages, the PDF's own stored text for computer-made pages), kept in
+    ``<book>_<chapter>.guide.json``. Skipped when the sidecar is current."""
+    from app.services.text_layer import pages_needing_ocr
+
+    entry = store.get_or_rehydrate(book_id)
+    if entry is None:
+        raise RuntimeError("This book is no longer in the library.")
+    chapter = _find_chapter(entry["chapters"], chapter_id)
+    if chapter is None:
+        raise RuntimeError("This chapter is no longer in the book.")
+    pdf_path = entry.get("file_path")
+    if not pdf_path or not os.path.exists(pdf_path):
+        raise RuntimeError("The PDF file of this book is missing.")
+    path = guide_service.guide_path(docling_service.cache_dir, book_id, chapter.id)
+    pages = list(range(chapter.start_page, chapter.end_page + 1))
+    rules = rules_version()
+    if guide_service.is_current(guide_service.read_guide(path), rules, pages):
+        return
+    scanned = pages_needing_ocr(pdf_path, chapter.start_page, chapter.end_page)
+    built = guide_service.build_guide(pdf_path, pages, chapter.title, scanned,
+                                      llm_service.make_guide, llm_service.join_guides, add_usage)
+    previous = _previous_line(book_id, entry, chapter)
+    book_agent.write_if_owned(book_id, lambda: guide_service.write_guide(path, rules, pages, previous, built))
 
 
 # One agent for the whole process. Later tasks register the fix/script/voices steps;
 # until then a chapter's chain stops after find.
-book_agent = BookAgent(steps={"extract": _extract_step, "find": _find_step}, storage_dir=docling_service.cache_dir)
+book_agent = BookAgent(steps={"extract": _extract_step, "guide": _guide_step, "find": _find_step}, storage_dir=docling_service.cache_dir)
 
 
 def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:
