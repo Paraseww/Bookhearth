@@ -1,0 +1,310 @@
+"""Picture pieces: a cut-out of the real PDF page around a spot, for Claude to compare with the text.
+
+Positions we already have, no block map:
+
+- **scanned pages**: Tesseract's word boxes (``second_reader``, TSV cached) aligned to the chapter
+  text (``align``); the piece is widened to the whole Tesseract paragraph (page, block, par).
+- **computer-made pages**: pdfium character boxes of the spot's words, found by searching the
+  words on the chapter's pages (a repeated phrase is told apart by the words around it); widened to
+  neighbouring lines with the same left edge and line spacing.
+
+The piece is padded ``PAD_PT``, rendered at ``SCALE`` x, and saved as a grayscale JPEG. A spot that
+runs over a page break gives one piece per page. A page spot gives the whole page (``PAGE_PX`` high).
+``piece_for`` returns ``None`` when the spot's words cannot be found.
+"""
+import io
+import logging
+import os
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.services.finding import second_reader
+from app.services.finding.align import _SPLIT, chapter_index, norm, opcodes, read_words, text_words
+from app.services.finding.page_pictures import _pdfium_lock, scanned_pages
+
+logger = logging.getLogger(__name__)
+
+PAD_PT = 6
+SCALE = 2.0
+PAGE_PX = 1000
+JPEG_QUALITY = 70
+CONTEXT_WORDS = 3  # words either side that tell apart repeated quotes
+ANCHOR_WORDS = 8  # a long spot is found by its first and last words
+LINE_GAP = 1.6  # a neighbouring line belongs to the paragraph up to this many line pitches away
+EDGE_TOL = 0.6  # ... when its left edge is within this many line heights
+
+Box = Tuple[float, float, float, float]  # left, top, right, bottom in points, origin top left
+
+_cache: Dict[Any, Any] = {}
+
+
+def _key(pdf_path: str, pages: List[int]) -> Optional[Tuple[Any, ...]]:
+    try:
+        stat = os.stat(pdf_path)
+    except OSError:
+        return None
+    return (os.path.abspath(pdf_path), stat.st_size, stat.st_mtime_ns, tuple(pages))
+
+
+def _alignment(text: str, pdf_path: str, pages: List[int]):
+    """``(chapter words, read words, chapter index)`` for the scanned pages; remembered for the last chapters."""
+    key = _key(pdf_path, pages)
+    full = (key, hash(text)) if key else None
+    if full is not None and full in _cache:
+        return _cache[full]
+    lines = second_reader.read_lines({"pdf_path": pdf_path, "pages": pages})
+    read, chapter = read_words(lines), text_words(text)
+    where = chapter_index(opcodes(read, chapter)) if read and chapter else {}
+    result = (chapter, read, where)
+    if full is not None:
+        if len(_cache) >= 8:
+            _cache.pop(next(iter(_cache)))
+        _cache[full] = result
+    return result
+
+
+def _chapter_range(chapter, start: int, end: int) -> Tuple[int, int]:
+    """Chapter word indices ``[ws, we)`` the span covers; for a point (missing text) ``ws == we``."""
+    ws = next((i for i, w in enumerate(chapter) if w.end > start), len(chapter))
+    we = next((i for i, w in enumerate(chapter) if w.start >= end), len(chapter))
+    return ws, max(ws, we)
+
+
+def _scanned_boxes(spot, text, pdf_path, pages, dpis) -> Dict[int, List[Box]]:
+    """Per page, the boxes (points) of the Tesseract paragraphs holding the spot's words."""
+    chapter, read, where = _alignment(text, pdf_path, pages)
+    if not chapter or not read:
+        return {}
+    ws, we = _chapter_range(chapter, spot["start"], spot["end"])
+    picked = []
+    for n, (b1, b2) in where.items():
+        if (b2 > b1 and b1 < max(we, ws + 1) and b2 > ws) or (b2 == b1 and ws <= b1 <= we):
+            picked.append(n)
+    if not picked:  # a point between words: the words either side
+        picked = [n for n, (b1, b2) in where.items() if b2 > b1 and (b2 == ws or b1 == we)]
+    if not picked:
+        return {}
+    wanted = {(read[n].info["page"], read[n].info["block"], read[n].info["par"]) for n in picked}
+    out: Dict[int, List[Box]] = {}
+    for word in read:
+        info = word.info
+        if (info["page"], info["block"], info["par"]) in wanted and "box" in info:
+            left, top, w, h = info["box"]
+            f = 72.0 / dpis[info["page"]]
+            out.setdefault(info["page"], []).append((left * f, top * f, (left + w) * f, (top + h) * f))
+    return out
+
+
+def _page_dpis(pdf_path: str, pages: List[int]) -> Dict[int, float]:
+    from app.services.finding.page_pictures import page_pictures
+
+    key = _key(pdf_path, pages)
+    if key is not None and ("dpi", key) in _cache:
+        return _cache[("dpi", key)]
+    dpis = {page: dpi for page, _image, dpi in page_pictures(pdf_path, pages)}
+    if key is not None:
+        _cache[("dpi", key)] = dpis
+    return dpis
+
+
+# ------------------------------------------------------------------ computer-made pages
+
+def _pdf_words(page) -> List[Tuple[str, Box]]:
+    """The page's words, ``(normalised, box in points from the top left)``, in reading order."""
+    height = page.get_height()
+    textpage = page.get_textpage()
+    try:
+        content = textpage.get_text_range()
+        words = []
+        for m in _SPLIT.finditer(content):
+            n = norm(m.group())
+            if not n:
+                continue
+            boxes = [textpage.get_charbox(i) for i in range(m.start(), m.end())]
+            boxes = [b for b in boxes if b[2] > b[0]]
+            if not boxes:
+                continue
+            words.append((n, (min(b[0] for b in boxes), height - max(b[3] for b in boxes),
+                              max(b[2] for b in boxes), height - min(b[1] for b in boxes))))
+        return words
+    finally:
+        textpage.close()
+
+
+def _find_run(words: List[str], run: List[str], before: List[str], after: List[str]) -> Optional[int]:
+    """Index in ``words`` where ``run`` starts; with repeats, the one best matching the words around it."""
+    best, best_score = None, -1
+    for i in range(len(words) - len(run) + 1):
+        if words[i:i + len(run)] != run:
+            continue
+        score = sum(1 for k, w in enumerate(reversed(before)) if i - 1 - k >= 0 and words[i - 1 - k] == w)
+        score += sum(1 for k, w in enumerate(after) if i + len(run) + k < len(words) and words[i + len(run) + k] == w)
+        if score > best_score:
+            best, best_score = i, score
+    return best
+
+
+def _paragraph(words: List[Tuple[str, Box]], first: int, last: int) -> List[Box]:
+    """Boxes of words ``[first, last]`` widened to whole lines and the paragraph's neighbouring lines."""
+    boxes = [b for _, b in words]
+    lines: List[List[int]] = []  # word indices per line
+    for i, b in enumerate(boxes):
+        mid = (b[1] + b[3]) / 2
+        if lines and abs(mid - (boxes[lines[-1][0]][1] + boxes[lines[-1][0]][3]) / 2) < (b[3] - b[1]) * 0.5:
+            lines[-1].append(i)
+        else:
+            lines.append([i])
+    info = [(min(boxes[i][0] for i in ln), min(boxes[i][1] for i in ln), max(boxes[i][3] for i in ln)) for ln in lines]
+    inside = [k for k, ln in enumerate(lines) if ln[-1] >= first and ln[0] <= last]
+    if not inside:
+        return []
+    lo, hi = inside[0], inside[-1]
+
+    def near(a: int, b: int) -> bool:
+        height = max(info[a][2] - info[a][1], 1.0)
+        return (abs(info[a][0] - info[b][0]) <= EDGE_TOL * height * 3  # a first line may be indented
+                and 0 <= abs(info[b][1] - info[a][1]) <= LINE_GAP * 1.4 * height)
+
+    while lo > 0 and near(lo, lo - 1):
+        lo -= 1
+    while hi < len(lines) - 1 and near(hi, hi + 1):
+        hi += 1
+    return [boxes[i] for k in range(lo, hi + 1) for i in lines[k]]
+
+
+def _pdf_boxes(spot, text, pdf_path, pages) -> Dict[int, List[Box]]:
+    import pypdfium2
+
+    chapter = text_words(text)
+    ws, we = _chapter_range(chapter, spot["start"], spot["end"])
+    norms = [w.norm for w in chapter]
+    if we > ws:
+        run = norms[ws:we]
+        head = run[:ANCHOR_WORDS]
+        tail = run[-ANCHOR_WORDS:] if len(run) > ANCHOR_WORDS else None
+        around_before, around_after = norms[max(0, ws - CONTEXT_WORDS):ws], norms[we:we + CONTEXT_WORDS]
+    else:  # missing text: the words either side of the point
+        head = norms[max(0, ws - 2):ws] + norms[ws:ws + 2]
+        tail = None
+        around_before, around_after = norms[max(0, ws - 2 - CONTEXT_WORDS):max(0, ws - 2)], norms[ws + 2:ws + 2 + CONTEXT_WORDS]
+    if not head:
+        return {}
+    with _pdfium_lock:
+        pdf = pypdfium2.PdfDocument(pdf_path)
+        try:
+            found = None
+            for number in pages:
+                page = pdf[number - 1]
+                try:
+                    words = _pdf_words(page)
+                finally:
+                    page.close()
+                if not words:
+                    continue
+                plain = [n for n, _ in words]
+                i = _find_run(plain, head, around_before, around_after if tail is None else [])
+                if i is None:
+                    continue
+                score = sum(1 for k, w in enumerate(reversed(around_before)) if i - 1 - k >= 0 and plain[i - 1 - k] == w)
+                if tail is None:
+                    score += sum(1 for k, w in enumerate(around_after) if i + len(head) + k < len(plain) and plain[i + len(head) + k] == w)
+                if found is None or score > found[0]:
+                    found = (score, number, words, i)
+            if found is None:
+                return {}
+            _, number, words, i = found
+            out: Dict[int, List[Box]] = {}
+            last_word = i + len(head) - 1
+            if tail is not None:
+                plain = [n for n, _ in words]
+                j = _find_run(plain[i:], tail, [], around_after)
+                if j is not None:
+                    last_word = i + j + len(tail) - 1
+                else:  # the rest of the spot runs onto the next page
+                    last_word = len(words) - 1
+                    nxt = pdf[number] if number < len(pdf) and number + 1 in pages else None
+                    if nxt is not None:
+                        try:
+                            more = _pdf_words(nxt)
+                        finally:
+                            nxt.close()
+                        k = _find_run([n for n, _ in more], tail, [], around_after)
+                        if k is not None:
+                            out[number + 1] = _paragraph(more, 0, k + len(tail) - 1)
+            out[number] = _paragraph(words, i, last_word)
+            return {p: b for p, b in out.items() if b}
+        finally:
+            pdf.close()
+
+
+# ------------------------------------------------------------------ pictures
+
+def _jpeg(image) -> bytes:
+    buffer = io.BytesIO()
+    image.convert("L").save(buffer, format="JPEG", quality=JPEG_QUALITY)
+    return buffer.getvalue()
+
+
+def _render(pdf_path: str, page_number: int, bbox: Optional[Box], height_px: Optional[int] = None):
+    """The page (or ``bbox`` of it, points) rendered; ``height_px`` fixes the whole page's pixel height."""
+    import pypdfium2
+
+    with _pdfium_lock:
+        pdf = pypdfium2.PdfDocument(pdf_path)
+        try:
+            page = pdf[page_number - 1]
+            try:
+                width_pt, height_pt = page.get_size()
+                scale = SCALE if height_px is None else height_px / height_pt
+                if bbox is None:
+                    bbox = (0.0, 0.0, width_pt, height_pt)
+                else:
+                    bbox = (max(0.0, bbox[0] - PAD_PT), max(0.0, bbox[1] - PAD_PT),
+                            min(width_pt, bbox[2] + PAD_PT), min(height_pt, bbox[3] + PAD_PT))
+                image = page.render(scale=scale).to_pil()
+            finally:
+                page.close()
+        finally:
+            pdf.close()
+    crop = tuple(round(v * scale) for v in bbox)
+    return bbox, image.crop(crop)
+
+
+def _piece(pdf_path: str, page: int, boxes: Optional[List[Box]], height_px: Optional[int] = None) -> Dict[str, Any]:
+    bbox = None
+    if boxes:
+        bbox = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+    bbox, image = _render(pdf_path, page, bbox, height_px)
+    return {"page": page, "bbox": [round(v, 1) for v in bbox], "image": _jpeg(image)}
+
+
+def piece_for(spot: Dict[str, Any], text: str, pdf_path: str, pages: List[int]) -> Optional[Dict[str, Any]]:
+    """``{"page", "bbox": [l, t, r, b] (points, top left origin), "image": JPEG bytes}`` for the spot.
+
+    A spot over a page break also carries every piece in ``"pieces"`` and every JPEG in ``"images"``
+    (the top-level keys are the first piece). ``None`` when the spot's words cannot be found.
+    """
+    try:
+        if spot.get("page"):
+            if spot["page"] not in pages:
+                return None
+            pieces = [_piece(pdf_path, spot["page"], None, PAGE_PX)]
+        elif not 0 <= spot["start"] <= spot["end"] <= len(text):
+            return None
+        else:
+            scanned = set(scanned_pages({"pdf_path": pdf_path, "pages": pages}))
+            per_page: Dict[int, List[Box]] = {}
+            if scanned:
+                per_page = _scanned_boxes(spot, text, pdf_path, sorted(scanned), _page_dpis(pdf_path, sorted(scanned)))
+            other = [p for p in pages if p not in scanned]
+            if not per_page and other:
+                per_page = _pdf_boxes(spot, text, pdf_path, other)
+            if not per_page:
+                return None
+            pieces = [_piece(pdf_path, p, per_page[p]) for p in sorted(per_page)]
+    except Exception as e:  # a broken file or page: the fix stays "unsure"
+        logger.warning(f"Could not cut a piece for the spot: {e}")
+        return None
+    first = dict(pieces[0])
+    first["pieces"] = pieces
+    first["images"] = [p["image"] for p in pieces]
+    return first
