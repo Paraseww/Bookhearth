@@ -15,6 +15,7 @@ runs over a page break gives one piece per page. A page spot gives the whole pag
 import io
 import logging
 import os
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.finding import second_reader
@@ -34,7 +35,11 @@ EDGE_TOL = 0.6  # ... when its left edge is within this many line heights
 
 Box = Tuple[float, float, float, float]  # left, top, right, bottom in points, origin top left
 
-_cache: Dict[Any, Any] = {}
+_cache: Dict[Any, Any] = {}  # alignments, newest last
+_dpi_cache: Dict[Any, Any] = {}  # page dpis, kept apart so they never evict alignments
+_cache_lock = threading.Lock()
+_DPI_CACHE_MAX = 16
+_CACHE_MAX = 8
 
 
 def _key(pdf_path: str, pages: List[int]) -> Optional[Tuple[Any, ...]]:
@@ -49,16 +54,19 @@ def _alignment(text: str, pdf_path: str, pages: List[int]):
     """``(chapter words, read words, chapter index)`` for the scanned pages; remembered for the last chapters."""
     key = _key(pdf_path, pages)
     full = (key, hash(text)) if key else None
-    if full is not None and full in _cache:
-        return _cache[full]
+    if full is not None:
+        with _cache_lock:
+            if full in _cache:
+                return _cache[full]
     lines = second_reader.read_lines({"pdf_path": pdf_path, "pages": pages})
     read, chapter = read_words(lines), text_words(text)
     where = chapter_index(opcodes(read, chapter)) if read and chapter else {}
     result = (chapter, read, where)
     if full is not None:
-        if len(_cache) >= 8:
-            _cache.pop(next(iter(_cache)))
-        _cache[full] = result
+        with _cache_lock:
+            while len(_cache) >= _CACHE_MAX:
+                _cache.pop(next(iter(_cache)), None)
+            _cache[full] = result
     return result
 
 
@@ -98,11 +106,16 @@ def _page_dpis(pdf_path: str, pages: List[int]) -> Dict[int, float]:
     from app.services.finding.page_pictures import page_pictures
 
     key = _key(pdf_path, pages)
-    if key is not None and ("dpi", key) in _cache:
-        return _cache[("dpi", key)]
+    if key is not None:
+        with _cache_lock:
+            if key in _dpi_cache:
+                return _dpi_cache[key]
     dpis = {page: dpi for page, _image, dpi in page_pictures(pdf_path, pages)}
     if key is not None:
-        _cache[("dpi", key)] = dpis
+        with _cache_lock:
+            while len(_dpi_cache) >= _DPI_CACHE_MAX:
+                _dpi_cache.pop(next(iter(_dpi_cache)), None)
+            _dpi_cache[key] = dpis
     return dpis
 
 
@@ -280,8 +293,8 @@ def _piece(pdf_path: str, page: int, boxes: Optional[List[Box]], height_px: Opti
 def piece_for(spot: Dict[str, Any], text: str, pdf_path: str, pages: List[int]) -> Optional[Dict[str, Any]]:
     """``{"page", "bbox": [l, t, r, b] (points, top left origin), "image": JPEG bytes}`` for the spot.
 
-    A spot over a page break also carries every piece in ``"pieces"`` and every JPEG in ``"images"``
-    (the top-level keys are the first piece). ``None`` when the spot's words cannot be found.
+    ``"pieces"`` (every piece, one per page) and ``"images"`` (every JPEG) are always present; the
+    top-level keys are the first piece, and a spot over a page break has two. ``None`` when the spot's words cannot be found.
     """
     try:
         if spot.get("page"):

@@ -20,8 +20,10 @@ LINES_B = ["Lamps were lit along the harbour", "as small boats came home at dusk
 @pytest.fixture(autouse=True)
 def _fresh_cache():
     pieces._cache.clear()
+    pieces._dpi_cache.clear()
     yield
     pieces._cache.clear()
+    pieces._dpi_cache.clear()
 
 
 def _scan(tmp_path, pages, name="scan.pdf"):
@@ -195,3 +197,78 @@ def test_real_tesseract_scan(tmp_path):
     piece = piece_for(spot, text, path, [1])
     assert piece is not None and piece["page"] == 1
     assert piece["bbox"][2] - piece["bbox"][0] > 100
+
+
+# ------------------------------------------------------------ the crop shows the right place
+
+def _two_paragraph_page(dpi, tmp_path, as_extra_object=False):
+    """A page with paragraph A (3 lines), a gap, paragraph B (2 lines); returns (path, lines, text)."""
+    items = [("text", s) for s in LINES_A] + [("gap",)] + [("text", s) for s in LINES_B]
+    image, lines = render_page(items, dpi=dpi)
+    path = tmp_path / f"two_{dpi}.pdf"
+    if as_extra_object:  # picture plus a second page object: pdfium renders it at 300 dpi
+        doc = pymupdf.open()
+        page = doc.new_page(width=612, height=792)
+        buffer = io.BytesIO()
+        image.convert("RGB").save(buffer, format="PNG")
+        page.insert_image(page.rect, stream=buffer.getvalue())
+        page.draw_rect(pymupdf.Rect(1, 1, 3, 3), color=(1, 1, 1), fill=(1, 1, 1))
+        doc.save(str(path))
+    else:
+        image.convert("RGB").save(str(path), "PDF", resolution=dpi)
+    text = " ".join(LINES_A) + "\n\n" + " ".join(LINES_B)
+    return str(path), lines, text
+
+
+def _paragraph_pars(lines):
+    return {n: (1, 1) if n < 3 else (2, 1) for n in range(len(lines))}
+
+
+def _pt(box_px, dpi):
+    left, top, w, h = box_px
+    f = 72 / dpi
+    return left * f, top * f, (left + w) * f, (top + h) * f
+
+
+def _check_crop(tmp_path, monkeypatch, dpi, extra_object):
+    path, lines, text = _two_paragraph_page(dpi, tmp_path, extra_object)
+    assert 1 in scanned_pages_of(path)
+    _patch(monkeypatch, {1: _tsv(lines, pars=_paragraph_pars(lines))})
+    start = text.index("train")
+    spot = {"start": start, "end": start + 5, "kind": "word", "detector": "d", "reason": "r"}
+    piece = piece_for(spot, text, path, [1])
+    left, top, right, bottom = piece["bbox"]
+    for n in (0, 1, 2):  # paragraph A is inside the crop
+        for _w, box in lines[n]:
+            bl, bt, br, bb = _pt(box, dpi)
+            assert left <= bl and top <= bt and br <= right and bb <= bottom
+    for n in (4, 5):  # paragraph B is outside it
+        for _w, box in lines[n]:
+            assert _pt(box, dpi)[1] >= bottom
+    image = Image.open(io.BytesIO(piece["image"]))
+    pixels = image.load()
+    dark = [(x, y) for y in range(image.height) for x in range(image.width) if pixels[x, y] < 100]
+    assert dark  # ink inside the crop
+    # the ink reaches the crop's inner area but the bottom padding strip (6 pt = 12 px) is blank
+    assert max(y for _x, y in dark) < image.height - 8
+    assert min(y for _x, y in dark) > 8
+
+
+def scanned_pages_of(path):
+    from app.services.finding.page_pictures import scanned_pages
+    return scanned_pages({"pdf_path": path, "pages": [1]})
+
+
+def test_crop_shows_paragraph_a_not_b_single_picture(tmp_path, monkeypatch):
+    _check_crop(tmp_path, monkeypatch, 150, False)
+
+
+def test_crop_at_300_dpi_rendered_page(tmp_path, monkeypatch):
+    from app.services.finding.page_pictures import page_pictures
+    path, _l, _t = _two_paragraph_page(300, tmp_path, True)
+    assert [dpi for _p, _i, dpi in page_pictures(path, [1])] == [300]
+    _check_crop(tmp_path, monkeypatch, 300, True)
+
+
+def test_cache_has_lock_and_separate_dpi_dict():
+    assert hasattr(pieces, "_cache_lock") and isinstance(pieces._dpi_cache, dict)
