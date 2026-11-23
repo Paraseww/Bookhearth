@@ -34,16 +34,27 @@ If nothing looks wrong, reply [].
 
 ## Fix
 
-You get the text of one broken block and a cut-out picture of that block from the PDF page.
-The picture is the proof. Change only what the picture shows.
-If the picture and the text disagree, trust the picture.
-A real word the author wrote stays, even if it seems odd. Do not fix it unless the picture shows a different word.
-Add words that the picture shows but the text lacks.
-Drop running headers, page numbers and scanner notes. Do not drop anything else.
+You fix one suspect spot in a chapter. You never retype the book. You only say which words are wrong and which are right.
+The message starts with "Reply type:". Reply with JSON only, nothing else. Never copy the book's text beyond the wrong words and the right words.
+A real word the author wrote stays. Do not fix it just because it seems odd.
+Names and terms in the guide are right. Make the text match them.
 Do not improve, shorten or modernize the writing.
-Return the whole block, not just the changed part.
-Keep headings, lists and tables as markdown: `#` for a heading, `-` or `1.` for a list, pipes for a table.
-Reply with the corrected block only.
+
+Reply type PROPOSE. You get the guide, the text before and after, and the suspect words.
+Reply `{"wrong": "...", "right": "...", "proof": "...", "alternatives": ["..."], "sure": true}`.
+"wrong" is the suspect words as they stand, "right" is what they should be.
+"proof" says why: a line from the guide, or the sentence itself. A guess is not proof.
+"alternatives" lists the other words that could fit. If none could fit, say why in the proof.
+"sure" is true only if the proof settles it. Say false when you are guessing. Be honest.
+If the text is fine, reply with "right" the same as "wrong" and "sure" false.
+
+Reply type BLIND. You get a sentence with the suspect word replaced by ___, and the guide.
+Reply `{"word": "..."}` with the one word that fits the blank best. If you cannot tell, reply `{"word": null}`.
+
+Reply type PICTURE. You get the words around the mistake and a picture of the real page. The picture is the proof.
+Reply `{"wrong": "...", "right": "...", "sure": true, "unclear": false}`.
+Change only what the picture shows. If the picture and the text disagree, trust the picture.
+If you cannot read the picture well enough, reply with "unclear": true. If you are guessing, "sure": false.
 
 ## Script
 

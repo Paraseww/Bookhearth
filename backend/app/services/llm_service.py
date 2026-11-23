@@ -1060,6 +1060,70 @@ class UniversalAIGateway:
             return None, usage
         return [d for d in data if isinstance(d, dict)], usage
 
+    # ==============================================================
+    # Fixing: propose, blind check, picture fallback (JSON replies; never asked to copy the book)
+    # ==============================================================
+
+    @staticmethod
+    def _guide_text(guide: Dict[str, Any]) -> str:
+        return (f"Summary of the chapter: {guide.get('summary', '')}\n"
+                f"Names: {', '.join(guide.get('names') or [])}\nTerms: {', '.join(guide.get('terms') or [])}\n"
+                + (f"The chapter before: {guide['previous']}\n" if guide.get("previous") else ""))
+
+    def _fix_reply(self, user: str, images: Optional[List[bytes]] = None
+                   ) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any], bool]:
+        """``(reply dict or None, usage, blocked)``. Usage-limit and sign-in errors are raised."""
+        from app.agent.rules import rules_for
+
+        try:
+            raw, usage = self._ask("fix", rules_for("fix"), user, images=images)
+        except ContentFilterBlocked:
+            return None, {}, True
+        data = _safe_json_parse(raw)
+        return (data if isinstance(data, dict) else None), usage, False
+
+    def propose(self, spot: Dict[str, Any], context_before: str, context_after: str, guide: Dict[str, Any],
+                suspect: str = "") -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """``({wrong, right, proof, alternatives, sure}, usage)`` for one spot. A reply that cannot be
+        read (or a blocked one) comes back with ``sure`` False and no ``right`` (``blocked`` True if blocked)."""
+        user = (f"Reply type: PROPOSE.\n{self._guide_text(guide)}\nWhy it was marked: {spot.get('reason', '')}\n"
+                f"Text before: {context_before}\nSUSPECT: {suspect}\nText after: {context_after}")
+        data, usage, blocked = self._fix_reply(user)
+        alts = data.get("alternatives") if data else None
+        out: Dict[str, Any] = {
+            "wrong": str(data.get("wrong") or "") if data else "",
+            "right": str(data.get("right") or "") if data else "",
+            "proof": str(data.get("proof") or "") if data else "",
+            "alternatives": [str(a) for a in alts] if isinstance(alts, list) else [],
+            "sure": bool(data and data.get("sure") is True),
+        }
+        if data is None:
+            out["sure"] = False
+        if blocked:
+            out["blocked"] = True
+        return out, usage
+
+    def blind_check(self, sentence_with_blank: str, guide: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
+        """``(word or None, usage)``: the word Claude puts in the blank. It never sees the proposal."""
+        user = f"Reply type: BLIND.\n{self._guide_text(guide)}\nSENTENCE: {sentence_with_blank}"
+        data, usage, _ = self._fix_reply(user)
+        word = data.get("word") if data else None
+        return (str(word).strip() or None) if isinstance(word, str) else None, usage
+
+    def from_picture(self, spot_text: str, images: List[bytes], guide: Dict[str, Any]
+                     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """``({wrong, right, sure, unclear}, usage)`` from the real page picture(s) of the spot.
+        Unreadable or blocked replies come back ``unclear`` (``blocked`` True if blocked)."""
+        user = (f"Reply type: PICTURE.\n{self._guide_text(guide)}\n"
+                f"TEXT around the mistake: {spot_text}\nThe pictures show it on the page.")
+        data, usage, blocked = self._fix_reply(user, images=images)
+        out = {"wrong": str((data or {}).get("wrong") or ""), "right": str((data or {}).get("right") or ""),
+               "sure": bool(data and data.get("sure") is True),
+               "unclear": bool(data is None or data.get("unclear") is True)}
+        if blocked:
+            out["blocked"] = True
+        return out, usage
+
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
         if is_cli_provider(pid):
