@@ -122,6 +122,13 @@ def test_guess_check_keep_when_proven_fine():
     assert decide.guess_check(p, spot(0, 7, kind="layout"), GUIDE, "harb0ur") == "picture"
 
 
+def test_keep_only_when_exactly_unchanged():
+    t1, t2 = "The har bour was calm.", "I dont know."
+    assert decide.guess_check(prop("har bour", "harbour"), place("har bour", t1), GUIDE, t1) == "apply"
+    assert decide.guess_check(prop("dont", "don't"), place("dont", t2), GUIDE, t2) != "keep"
+    assert decide.guess_check(prop("dont", "dont"), place("dont", t2), GUIDE, t2) == "keep"
+
+
 def test_guess_check_sure_never_skips_rules():
     text = "In 1999 it was calm."
     assert decide.guess_check(prop("1999", "1998"), place("1999", text), GUIDE, text) == "picture"

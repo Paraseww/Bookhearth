@@ -144,7 +144,7 @@ def guess_check(proposal: Dict[str, Any], spot: Dict[str, Any], guide: Dict[str,
     window = chapter_text[max(0, start - NEAR):end + NEAR]
     if not wrong or not right or wrong not in window:
         return PICTURE
-    if _norm(wrong) == _norm(right):  # "the text is fine": kept only when the proof says why
+    if wrong == right:  # exactly unchanged: "the text is fine": kept only when the proof says why
         proven = (str(proposal.get("proof") or "").strip() and proposal.get("sure") is True
                   and spot.get("kind") != "layout" and spot.get("page") is None)
         return KEEP if proven else PICTURE
