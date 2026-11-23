@@ -91,10 +91,31 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
         if reason:
             recs[i]["reason"] = reason
 
+    def route(i: int, prop: Dict[str, Any]) -> None:
+        recs[i].update(wrong=prop.get("wrong") or "", right=prop.get("right") or "", proof=prop.get("proof") or "")
+        if prop.get("blocked"):
+            settle(i, "unsure", "1", "Claude's content filter blocked this spot")
+            return
+        outcome = decide.guess_check(prop, spots[i], guide, text)
+        if outcome == decide.APPLY:
+            todo[i] = True
+            recs[i]["layer"] = "1"
+        elif outcome == decide.KEEP:
+            settle(i, "kept", "1", "the text is fine: " + str(prop.get("proof", "")))
+        elif outcome == decide.BLIND:
+            blind[i] = prop
+        else:
+            picture.append(i)
+
     try:
         ordinary = [i for i, s in enumerate(spots) if s.get("page") is None and i not in settled]
         picture = [i for i, s in enumerate(spots) if s.get("page") is not None and i not in settled]
         # ---- layer 1
+        known = {i: prior[i]["proposal"] for i in ordinary if prior and prior[i].get("proposal")}
+        for i, prop in known.items():  # asked in an earlier run: decided again from the logged answer
+            recs[i]["proposal"] = prop
+            route(i, prop)
+        ordinary = [i for i in ordinary if i not in known]
         for k in range(0, len(ordinary), BATCH):
             chunk = ordinary[k:k + BATCH]
             items = [{"id": str(i), "reason": spots[i].get("reason", ""),
@@ -105,20 +126,8 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
             add_usage(usage, used)
             for i in chunk:
                 prop = answers.get(str(i)) or {}
-                recs[i].update(wrong=prop.get("wrong", ""), right=prop.get("right", ""), proof=prop.get("proof", ""))
-                if prop.get("blocked"):
-                    settle(i, "unsure", "1", "Claude's content filter blocked this spot")
-                    continue
-                outcome = decide.guess_check(prop, spots[i], guide, text)
-                if outcome == decide.APPLY:
-                    todo[i] = True
-                    recs[i]["layer"] = "1"
-                elif outcome == decide.KEEP:
-                    settle(i, "kept", "1", "the text is fine: " + str(prop.get("proof", "")))
-                elif outcome == decide.BLIND:
-                    blind[i] = prop
-                else:
-                    picture.append(i)
+                recs[i]["proposal"] = {k: prop.get(k) for k in ("wrong", "right", "proof", "alternatives", "sure", "blocked")}
+                route(i, prop)
         # ---- blind checks
         for i, prop in blind.items():
             sentence = decide.sentence_with_blank(text, spots[i], prop["wrong"])
@@ -152,6 +161,9 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
             if good is not None:
                 recs[i].update(wrong=good["wrong"].strip(), right=good["right"].strip(), layer="2")
                 todo[i] = True
+            elif any(r.get("sure") is True and not r.get("unclear") and str(r.get("wrong") or "").strip()
+                     and str(r.get("wrong") or "").strip() == str(r.get("right") or "").strip() for r in replies):
+                settle(i, "kept", "2", "the picture shows the text is right")
             else:
                 blocked = any(r.get("blocked") for r in replies)
                 settle(i, "unsure", "2", "Claude's content filter blocked the picture" if blocked
@@ -161,7 +173,11 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
 
     # ---- apply, last spot first
     for i in sorted(todo, key=lambda n: (spots[n]["start"], spots[n]["end"]), reverse=True):
-        done = apply(spots[i]["start"], spots[i]["end"], recs[i]["wrong"], recs[i]["right"])
+        try:
+            done = apply(spots[i]["start"], spots[i]["end"], recs[i]["wrong"], recs[i]["right"])
+        except Exception as e:  # the fix store failed: log what was done, then raise
+            error = error or e
+            break
         if done is None:
             return  # the agent lost the book: write nothing
         if done:

@@ -76,10 +76,15 @@ def make(books_db, tmp_path):
         for words in pages:
             page = doc.new_page()
             for k, bad in enumerate(words):
-                line = SENTENCE.format(bad)
+                bads = bad if isinstance(bad, tuple) else (bad,)
+                line = SENTENCE.format(bads[0]) if len(bads) == 1 else f"The {bads[0]} stood near the old {bads[1]} wall"
                 page.insert_text((72, 100 + k * 150), line, fontsize=12)
-                spots.append({"start": pos + 4, "end": pos + 4 + len(bad), "kind": "word", "detector": "d",
-                              "reason": "odd word"})
+                at = 0
+                for b in bads:
+                    at = line.index(b, at)
+                    spots.append({"start": pos + at, "end": pos + at + len(b), "kind": "word", "detector": "d",
+                                  "reason": "odd word"})
+                    at += len(b)
                 paragraphs.append(line)
                 pos += len(line) + 2
         pdf = str(tmp_path / "b.pdf")
@@ -214,8 +219,7 @@ def test_retry_after_a_stop_continues_without_asking_again(make, claude):
     claude.fail_on, claude.calls = None, []
     deps._fix_step("bk", "bk_ch_1")
     assert "shore" in current() and "ocean" in current()
-    assert [c["kind"] for c in claude.calls] == ["PROPOSE_BATCH", "PICTURE_BATCH"]
-    assert "[0]" not in claude.calls[0]["user"].split("SPOTS:")[1].split("[1]")[0]  # the settled spot is not asked again
+    assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH"]  # nobody is asked at layer 1 again
     assert log()["complete"] is True
 
 
@@ -289,3 +293,71 @@ def test_no_write_after_stop(make, claude, monkeypatch, tmp_path):
     release.set()
     assert agent.wait_idle("bk", 5)
     assert current() == text and log() is None
+
+
+def test_two_spots_in_one_paragraph_with_length_changing_fixes(make, claude):
+    make([[("lampp", "shorre")]])
+    claude.propose = {"lampp": sure("lampp", "lamp"), "shorre": sure("shorre", "shore")}
+    deps._fix_step("bk", "bk_ch_1")
+    assert current() == "The lamp stood near the old shore wall"
+    assert [e["status"] for e in log()["spots"]] == ["fixed", "fixed"]
+
+
+def test_overlapping_spots_second_is_refused_safely(make, claude):
+    text, _ = make([["shorc"]])
+    cache = deps.docling_service.cache_dir
+    path = fc.spots_path(cache, "bk", "bk_ch_1")
+    data = fc.read_sidecar(path)
+    first = data["spots"][0]
+    data["spots"].append({**first, "end": first["end"] + 6})  # "shorc stood"
+    json.dump(data, open(path, "w", encoding="utf-8"))
+    claude.propose = {"shorc": sure("shorc", "shore"), "shorc stood": sure("shorc", "shore")}
+    deps._fix_step("bk", "bk_ch_1")
+    assert current() == "The shore stood near the old harbour wall"
+    assert sorted(e["status"] for e in log()["spots"]) == ["fixed", "skipped"]
+
+
+def test_resume_applies_a_later_spot_after_a_length_changing_fix_in_its_paragraph(make, claude):
+    make([[("lampp", "shorre")]])
+    claude.propose = {"lampp": sure("lampp", "lamp"), "shorre": unsure("shorre", "shore")}
+    claude.picture = {"shorre": {"wrong": "shorre", "right": "shore", "sure": True, "unclear": False}}
+    claude.fail_on = 2
+    with pytest.raises(ClaudeCodeError):
+        deps._fix_step("bk", "bk_ch_1")
+    assert current() == "The lamp stood near the old shorre wall"
+    claude.fail_on, claude.calls = None, []
+    deps._fix_step("bk", "bk_ch_1")
+    assert current() == "The lamp stood near the old shore wall"
+    assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH"]  # layer 1 is not asked again
+    assert [e["status"] for e in log()["spots"]] == ["fixed", "fixed"]
+
+
+def test_picture_says_the_text_is_right_is_kept_never_applied(make, claude):
+    text, _ = make([["harbuor"]])
+    claude.propose = {"harbuor": unsure("harbuor", "harbour")}
+    claude.picture = {"harbuor": {"wrong": "harbuor", "right": "harbuor", "sure": True, "unclear": False}}
+    deps._fix_step("bk", "bk_ch_1")
+    assert current() == text
+    assert (log()["spots"][0]["status"], log()["spots"][0]["layer"]) == ("kept", "2")
+
+
+def test_picture_batch_asks_for_an_answer_per_spot(make, claude):
+    assert "Answer every spot" in deps_rules()
+
+
+def deps_rules():
+    from app.agent.rules import rules_for
+    return rules_for("fix")
+
+
+def test_apply_error_still_writes_an_incomplete_log(make, claude, monkeypatch):
+    make([["shorc"]])
+    claude.propose = {"shorc": sure("shorc", "shore")}
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(deps.docling_service, "apply_correction", boom)
+    with pytest.raises(OSError):
+        deps._fix_step("bk", "bk_ch_1")
+    assert log()["complete"] is False and log()["spots"][0]["status"] == "skipped"

@@ -60,7 +60,7 @@ Reply type PROPOSE_BATCH. Like PROPOSE, for several spots. Each spot starts with
 Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "right": "...", "proof": "...", "alternatives": ["..."], "sure": true}]`. The same rules apply to each spot.
 
 Reply type PICTURE_BATCH. Like PICTURE, for several spots on the same page. Each spot starts with its id in [brackets]; the pictures are the page or cut-outs of it.
-Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "right": "...", "sure": true, "unclear": false}]`. Leave out spots with nothing to change.
+Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "right": "...", "sure": true, "unclear": false}]`. Answer every spot. If the picture shows the text is right, reply "right" the same as "wrong" (with "sure" true).
 
 ## Script
 

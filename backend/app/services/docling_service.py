@@ -363,8 +363,14 @@ class DoclingService:
                 return False
             offset = pos - spans[index][0]
             block = blocks[index]
-            if block[offset:offset + len(wrong)] != wrong or blocks.count(block) != 1:
+            if blocks.count(block) != 1:
                 return False
+            if block[offset:offset + len(wrong)] != wrong:
+                # An earlier fix in this block (an earlier run that was stopped) moved the text:
+                # find the words again, accepted only when they stand once in the block.
+                if block.count(wrong) != 1:
+                    return False
+                offset = block.index(wrong)
             changed = block[:offset] + right + block[offset + len(wrong):]
             fixes["applied"].append({"id": fix_id, "code": "ai_fix", "by": by, "before": [block], "after": [changed]})
             self._save_fixes(book_id, chapter_id, fixes)
