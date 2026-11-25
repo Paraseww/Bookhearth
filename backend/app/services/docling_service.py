@@ -13,6 +13,7 @@ from app.services.docling_export import structured_markdown
 from app.services.heading_check import label_fixes
 from app.services.ocr_patch import PieceReader, patch_scrambled
 from app.services.finding.spots import blocks_with_spans
+from app.services.fixing.layout_fix import Edit, apply_edit as layout_apply_edit
 from app.services.quality_check import find_issues, is_too_short, split_blocks
 from app.services.text_layer import pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
@@ -373,6 +374,30 @@ class DoclingService:
                 offset = block.index(wrong)
             changed = block[:offset] + right + block[offset + len(wrong):]
             fixes["applied"].append({"id": fix_id, "code": "ai_fix", "by": by, "before": [block], "after": [changed]})
+            self._save_fixes(book_id, chapter_id, fixes)
+            return True
+
+    def apply_edit(self, book_id: str, chapter_id: str, edit: Edit, fix_id: str) -> bool:
+        """Applies a layout edit (block numbers of the current text) as one fix, so Undo works on it.
+
+        Word fixes keep the block count, so the numbers of a spot still match the current text. Returns
+        False, changing nothing, when the edit does not fit (``ValueError``), ``fix_id`` exists, or the
+        replaced run of blocks is not unique in the current text."""
+        with self._state_lock:
+            current = self.get_cached_markdown(book_id, chapter_id)
+            fixes = self._load_fixes(book_id, chapter_id)
+            if current is None or any(f["id"] == fix_id for f in fixes["applied"]):
+                return False
+            blocks = split_blocks(current)
+            try:
+                lo, hi, new = layout_apply_edit(blocks, edit)
+            except ValueError:
+                return False
+            before = blocks[lo:hi + 1]
+            n = len(before)
+            if sum(blocks[i:i + n] == before for i in range(len(blocks) - n + 1)) != 1:
+                return False
+            fixes["applied"].append({"id": fix_id, "code": "layout_fix", "by": "free", "before": before, "after": new})
             self._save_fixes(book_id, chapter_id, fixes)
             return True
 

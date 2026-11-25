@@ -452,6 +452,96 @@ def _page(spot: Spot, text: str, layout: Layout) -> Decision:
                   {"op": "reorder", "first": order[lo], "last": order[hi], "order": new[lo:hi + 1]})
 
 
+def _fixed_text(block: str) -> bool:
+    """Tables and Echo comments are never changed."""
+    return block.startswith(("|", "<!--"))
+
+
+def _run(blocks: List[str], lo: int, hi: int) -> List[str]:
+    if lo < 0 or hi >= len(blocks) or lo > hi:
+        raise ValueError("block missing")
+    run = blocks[lo:hi + 1]
+    if any(_fixed_text(b) for b in run):
+        raise ValueError("a table or comment is never changed")
+    return run
+
+
+def _bare(block: str) -> str:
+    return re.sub(r"^#{1,6}\s*", "", block.strip()).strip()
+
+
+def _apply_move(blocks: List[str], edit: Edit) -> Tuple[int, int, List[str]]:
+    first, to = edit["first"], edit["to"]
+    lo, hi = min(first, to), max(first, to)
+    _run(blocks, lo, hi)
+    gone = {first}
+    if edit.get("drop_notes"):
+        head = next((i for i in range(first - 1, lo - 1, -1) if _NOTES_HEAD.match(blocks[i])), None)
+        if head is None:
+            raise ValueError("no Notes heading")
+        gone |= {head} | {i for i in range(head, first) if blocks[i].strip() == "---"}
+        if head - 1 >= lo and blocks[head - 1].strip() == "---":
+            gone.add(head - 1)
+    new: List[str] = []
+    for i in range(lo, hi + 1):
+        if i not in gone:
+            new.append(blocks[i])
+        if i == to:
+            new.append(blocks[first])
+    return lo, hi, new
+
+
+def apply_edit(blocks: List[str], edit: Edit) -> Tuple[int, int, List[str]]:
+    """``(lo, hi, new)``: the run ``blocks[lo..hi]`` the edit replaces and the blocks that take its place.
+
+    Raises ``ValueError`` when the edit does not fit (a block is missing, ``remove`` text is not in its block
+    exactly once, a table or comment would change, ``reorder`` is no permutation)."""
+    op, first, last = edit["op"], edit["first"], edit["last"]
+    if op == "join":
+        run = _run(blocks, first, last)
+        if edit.get("sep", " ") == "":
+            head = run[0].rstrip()
+            run = [head[:-1] if head[-1:] in _HYPHENS else head, *run[1:]]
+            return first, last, ["".join(b.strip() for b in run)]
+        return first, last, [" ".join(b.strip() for b in run)]
+    if op in ("join_heading", "to_list"):
+        run = _run(blocks, first, last)
+        if not all(b.startswith("#") for b in run):
+            raise ValueError("not headings")
+        if op == "join_heading":
+            level = re.match(r"#+", run[0]).group(0)  # type: ignore[union-attr]
+            return first, last, [f"{level} " + " ".join(_bare(b) for b in run)]
+        items = []
+        for n, b in enumerate(run, 1):
+            bare = _bare(b)
+            items.append(bare if re.match(r"\d+[.)]\s", bare) else f"{n}. {bare}")
+        return first, last, ["\n".join(items)]
+    if op == "plain":
+        lo = first - 1 if edit.get("join_prev") else first
+        run = _run(blocks, lo, first)
+        if not blocks[first].startswith("#"):
+            raise ValueError("not a heading")
+        return lo, first, [" ".join([*run[:-1], _bare(blocks[first])])]
+    if op == "remove":
+        (block,) = _run(blocks, first, first)
+        text = edit.get("text", "")
+        if not text or block.count(text) != 1:
+            raise ValueError("text not found exactly once")
+        changed = re.sub(r" {2,}", " ", block.replace(text, "", 1)).strip()
+        return first, first, [changed] if changed else []
+    if op == "move":
+        return _apply_move(blocks, edit)
+    if op == "reorder":
+        order = edit.get("order", [])
+        if first < 0 or last >= len(blocks) or sorted(order) != list(range(first, last + 1)):
+            raise ValueError("order is not a permutation of existing blocks")
+        for slot, b in zip(range(first, last + 1), order, strict=True):
+            if b != slot and (_fixed_text(blocks[b]) or _fixed_text(blocks[slot])):
+                raise ValueError("a table or comment would move")
+        return first, last, [blocks[b] for b in order]
+    raise ValueError(f"unknown op {op}")
+
+
 def decide(spot: Spot, text: str, layout: Layout) -> Decision:
     """The decision for one layout spot. A region is ``unsure`` here: ``decide_region`` decides its parts."""
     kinds = spot_kinds(spot)
