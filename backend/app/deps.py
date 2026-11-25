@@ -15,6 +15,8 @@ from app.services.docling_service import DoclingService
 from app.services.finding import chapter as finding_chapter
 from app.services import guide as guide_service
 from app.services.finding import summary_check
+from app.services.fixing import step as fix_step
+from app.services.fixing.page_layout import chapter_layout
 from app.services.finding.chapter import find_chapter
 from app.services.llm_service import UniversalAIGateway, add_usage
 from app.services.pdf_service import PDFService
@@ -208,9 +210,67 @@ def _guide_step(book_id: str, chapter_id: str) -> None:
     book_agent.write_if_owned(book_id, lambda: guide_service.write_guide(path, rules, pages, previous, built))
 
 
-# One agent for the whole process. Later tasks register the fix/script/voices steps;
-# until then a chapter's chain stops after find.
-book_agent = BookAgent(steps={"extract": _extract_step, "guide": _guide_step, "find": _find_step}, storage_dir=docling_service.cache_dir)
+def _fix_step(book_id: str, chapter_id: str) -> None:
+    """Agent step ``fix``: corrects the spots of the find sidecar (proof-or-guess, blind check, per-page
+    pictures), applied through the fix store (Undo works), logged in ``<book>_<chapter>.fixes-log.json``.
+    Skipped when that log is current. Stops with Claude's message on a usage-limit or sign-in error."""
+    entry = store.get_or_rehydrate(book_id)
+    if entry is None:
+        raise RuntimeError("This book is no longer in the library.")
+    chapter = _find_chapter(entry["chapters"], chapter_id)
+    if chapter is None:
+        raise RuntimeError("This chapter is no longer in the book.")
+    cache = docling_service.cache_dir
+    guide = guide_service.read_guide(guide_service.guide_path(cache, book_id, chapter.id))
+    if not guide:
+        raise RuntimeError("This chapter has no guide yet; the guide step must run before fixing.")
+    sidecar = finding_chapter.read_sidecar(finding_chapter.spots_path(cache, book_id, chapter.id))
+    if not sidecar or sidecar.get("version") != finding_chapter.FIND_VERSION:
+        raise RuntimeError("This chapter has no list of spots yet; the find step must run before fixing.")
+    rules = rules_version()
+    path = fix_step.log_path(cache, book_id, chapter.id)
+    if fix_step.log_is_current(fix_step.read_log(path), sidecar.get("text_hash"), rules):
+        return
+    text = docling_service.get_cached_markdown(book_id, chapter.id)
+    if not text:
+        raise RuntimeError("This chapter has no extracted text yet.")
+    prior = None
+    if sidecar.get("text_hash") != finding_chapter.text_hash(text):
+        # An unfinished earlier run already applied some fixes: its offsets belong to the unfixed text.
+        base = docling_service._extracted_text(book_id, chapter.id) or ""
+        earlier = fix_step.read_log(path)
+        if not (earlier and earlier.get("complete") is False and sidecar.get("text_hash") == finding_chapter.text_hash(base)
+                and earlier.get("text_hash_before") == sidecar.get("text_hash")):
+            raise RuntimeError("The text changed since the spots were found; find them again.")
+        text, prior = base, earlier.get("spots")
+    pdf_path = entry.get("file_path")
+    if not pdf_path or not os.path.exists(pdf_path):
+        raise RuntimeError("The PDF file of this book is missing.")
+    pages = list(range(chapter.start_page, chapter.end_page + 1))
+
+    def apply(start: int, end: int, wrong: str, right: str) -> Optional[bool]:
+        done: list = []
+        owned = book_agent.write_if_owned(
+            book_id, lambda: done.append(docling_service.apply_correction(book_id, chapter.id, text, start, end, wrong, right, "ai")))
+        return done[0] if owned else None
+
+    def apply_edit(edit: Dict[str, Any], fix_id: str) -> Optional[bool]:
+        done: list = []
+        owned = book_agent.write_if_owned(
+            book_id, lambda: done.append(docling_service.apply_edit(book_id, chapter.id, edit, fix_id)))
+        return done[0] if owned else None
+
+    def save(log: Dict[str, Any]) -> None:
+        book_agent.write_if_owned(book_id, lambda: fix_step.write_log(path, log))
+
+    fix_step.run_fix(text=text, spots=sidecar.get("spots") or [], pdf_path=pdf_path, pages=pages, guide=guide,
+                     llm=llm_service, apply=apply, apply_edit=apply_edit,
+                     layout=lambda: chapter_layout(text, pdf_path, pages), save_log=save, rules=rules or "", add_usage=add_usage, prior=prior)
+
+
+# One agent for the whole process. Later tasks register the script/voices steps;
+# until then a chapter's chain stops after fix.
+book_agent = BookAgent(steps={"extract": _extract_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step}, storage_dir=docling_service.cache_dir)
 
 
 def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:

@@ -1,3 +1,4 @@
+import difflib
 import json
 import logging
 import os
@@ -12,6 +13,8 @@ from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
 from app.services.heading_check import label_fixes
 from app.services.ocr_patch import PieceReader, patch_scrambled
+from app.services.finding.spots import blocks_with_spans
+from app.services.fixing.layout_fix import Edit, apply_edit as layout_apply_edit
 from app.services.quality_check import find_issues, is_too_short, split_blocks
 from app.services.text_layer import pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
@@ -188,6 +191,10 @@ def finish_chapter_text(text: str, title: str = "", start_marker: str = "", end_
     return text
 
 
+# A block that an earlier word fix changed still looks this much like its extracted text.
+BLOCK_SIMILARITY = 0.8
+
+
 class DoclingService:
     """
     On-demand AI layout and document structure extraction service.
@@ -334,6 +341,96 @@ class DoclingService:
             fixes["prepared"].pop(issue_id, None)
             self._save_fixes(book_id, chapter_id, fixes)
             return self.get_cached_markdown(book_id, chapter_id) or ""
+
+    @staticmethod
+    def _locate_block(blocks: List[str], base: str, rel: int, wrong: str) -> Optional[Tuple[List[str], int, int]]:
+        """Finds the current block holding the base block's ``wrong`` (at ``rel`` in ``base``), by content.
+
+        Layout edits applied earlier may have joined, moved or removed blocks, so a block number of the
+        base text is not trusted. Tried in turn, each accepted only when unique: the block equal to
+        ``base``; the block containing ``base`` whole (a join keeps it); the block that still starts
+        with ``base`` up to and including ``wrong`` (an earlier word fix changed its end); the block that
+        still ends with ``base`` from ``wrong`` on (an earlier word fix changed its start). Else None."""
+        def unique(hits: List[int]) -> Optional[int]:
+            return hits[0] if len(hits) == 1 else None
+
+        def similar(block: str) -> bool:  # an earlier word fix changes a few words, not the whole block
+            return difflib.SequenceMatcher(None, base, block, autojunk=False).ratio() >= BLOCK_SIMILARITY
+
+        n = unique([i for i, b in enumerate(blocks) if b == base])
+        if n is not None:
+            return blocks, n, rel
+        if base:
+            n = unique([i for i, b in enumerate(blocks) if b.count(base) == 1])
+            if n is not None:
+                return blocks, n, blocks[n].index(base) + rel
+        head = base[:rel + len(wrong)]
+        n = unique([i for i, b in enumerate(blocks) if b.startswith(head) and similar(b)])
+        if n is not None:
+            return blocks, n, rel
+        tail = base[rel:]
+        n = unique([i for i, b in enumerate(blocks) if b.endswith(tail) and similar(b)])
+        if n is not None:
+            return blocks, n, len(blocks[n]) - len(tail)
+        return None
+
+    def apply_correction(self, book_id: str, chapter_id: str, text: str, start: int, end: int,
+                         wrong: str, right: str, by: str = "ai") -> bool:
+        """Replaces ``wrong`` by ``right`` where it stands exactly once inside ``text[start:end]``.
+
+        ``text`` is the chapter text the offsets belong to. Returns False, changing nothing, when
+        ``wrong`` is not found exactly once there or its block cannot be told apart in the current
+        text. One applied fix per spot (id ``ai-<start>-<end>``), so Undo works on it. Fixes in one
+        block must be applied from the end of the text backwards, so earlier offsets stay valid."""
+        if not wrong or wrong == right or not 0 <= start <= end <= len(text):
+            return False
+        span = text[start:end]
+        if span.count(wrong) != 1:
+            return False
+        pos = start + span.index(wrong)
+        fix_id = f"ai-{start}-{end}"
+        with self._state_lock:
+            current = self.get_cached_markdown(book_id, chapter_id)
+            fixes = self._load_fixes(book_id, chapter_id)
+            if current is None or any(f["id"] == fix_id for f in fixes["applied"]):
+                return False
+            spans = list(blocks_with_spans(text))
+            index = next((n for n, (b0, b1, _) in enumerate(spans) if b0 <= pos and pos + len(wrong) <= b1), None)
+            if index is None:
+                return False
+            located = self._locate_block(split_blocks(current), spans[index][2], pos - spans[index][0], wrong)
+            if located is None:
+                return False
+            blocks, block_no, offset = located
+            block = blocks[block_no]
+            changed = block[:offset] + right + block[offset + len(wrong):]
+            fixes["applied"].append({"id": fix_id, "code": "ai_fix", "by": by, "before": [block], "after": [changed]})
+            self._save_fixes(book_id, chapter_id, fixes)
+            return True
+
+    def apply_edit(self, book_id: str, chapter_id: str, edit: Edit, fix_id: str) -> bool:
+        """Applies a layout edit (block numbers of the current text) as one fix, so Undo works on it.
+
+        Word fixes keep the block count, so the numbers of a spot still match the current text. Returns
+        False, changing nothing, when the edit does not fit (``ValueError``), ``fix_id`` exists, or the
+        replaced run of blocks is not unique in the current text."""
+        with self._state_lock:
+            current = self.get_cached_markdown(book_id, chapter_id)
+            fixes = self._load_fixes(book_id, chapter_id)
+            if current is None or any(f["id"] == fix_id for f in fixes["applied"]):
+                return False
+            blocks = split_blocks(current)
+            try:
+                lo, hi, new = layout_apply_edit(blocks, edit)
+            except ValueError:
+                return False
+            before = blocks[lo:hi + 1]
+            n = len(before)
+            if sum(blocks[i:i + n] == before for i in range(len(blocks) - n + 1)) != 1:
+                return False
+            fixes["applied"].append({"id": fix_id, "code": "layout_fix", "by": "free", "before": before, "after": new})
+            self._save_fixes(book_id, chapter_id, fixes)
+            return True
 
     def undo_fix(self, book_id: str, chapter_id: str, fix_id: str) -> str:
         """Removes one applied fix (later fixes stay); returns the new text. ``KeyError`` if unknown."""
