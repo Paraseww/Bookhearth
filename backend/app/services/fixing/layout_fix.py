@@ -40,6 +40,10 @@ HANDLED = ("split_paragraph", "heading_split", "false_heading", "numbered_headin
 MAP_SHARE = 0.6
 # Two columns: the paragraphs' left edges split into two groups with a gap of more than this share of the page's text width.
 COLUMN_GAP = 0.25
+COLUMN_MIN_PARAS = 2  # each column holds at least this many paragraphs...
+COLUMN_MIN_WORDS = 0.25  # ...and this share of the page's evidenced words,
+COLUMN_OVERLAP = 0.5  # and the two columns overlap vertically by this share of the shorter one.
+COLUMN_CROSS = 0.1  # a paragraph reaching this share of a column's width past the split line spans both columns
 # A number whose gap to its neighbour is this many times the line's usual word gap is set apart (a page number in a header).
 SET_APART = 2.0
 _HYPHENS = "-‐­"
@@ -362,29 +366,47 @@ def _notes_item(blocks_hit: List[int], text: str, layout: Layout) -> Decision:
                   {"op": "move", "first": n, "last": n, "to": best[1], "drop_notes": alone})
 
 
-def _column_split(layout: Layout, page: int) -> Optional[float]:
-    """Left edge between two columns of ``page`` (paragraph left edges in two groups), else ``None``."""
-    lefts: Dict[Tuple[int, int], float] = {}
+def _column_split(layout: Layout, page: int) -> Tuple[Optional[float], bool]:
+    """``(split, spans)``: the left edge between two real columns of ``page`` (else ``None``), and whether a
+    paragraph crosses it. Two columns need a gap in the paragraphs' left edges of more than ``COLUMN_GAP`` of the
+    text width, at least ``COLUMN_MIN_PARAS`` paragraphs and ``COLUMN_MIN_WORDS`` of the words in each group, and
+    groups whose vertical ranges overlap by ``COLUMN_OVERLAP`` of the shorter one (a centred title, a block quote
+    or a signature is not a column)."""
     on_page = [w for w in layout if w is not None and w.page == page]
+    paras: Dict[Tuple[int, int], List[float]] = {}  # left, top, right, bottom, words
     for w in on_page:
-        lefts[w.para] = min(lefts.get(w.para, w.box[0]), w.box[0])
-    if len(lefts) < 2:
-        return None
+        p = paras.setdefault(w.para, [w.box[0], w.box[1], w.box[2], w.box[3], 0])
+        p[0], p[1], p[2], p[3], p[4] = min(p[0], w.box[0]), min(p[1], w.box[1]), max(p[2], w.box[2]), max(p[3], w.box[3]), p[4] + 1
+    if len(paras) < 2 * COLUMN_MIN_PARAS:
+        return None, False
     width = max(w.box[2] for w in on_page) - min(w.box[0] for w in on_page)
-    ordered = sorted(lefts.values())
-    gap, at = max((b - a, (a + b) / 2) for a, b in zip(ordered, ordered[1:], strict=False))
-    return at if gap > COLUMN_GAP * width else None
+    ordered = sorted(p[0] for p in paras.values())
+    gap, split = max((b - a, (a + b) / 2) for a, b in zip(ordered, ordered[1:], strict=False))
+    if gap <= COLUMN_GAP * width:
+        return None, False
+    groups = ([p for p in paras.values() if p[0] < split], [p for p in paras.values() if p[0] >= split])
+    if any(len(g) < COLUMN_MIN_PARAS or sum(p[4] for p in g) < COLUMN_MIN_WORDS * len(on_page) for g in groups):
+        return None, False
+    (t1, b1), (t2, b2) = [(min(p[1] for p in g), max(p[3] for p in g)) for g in groups]
+    if min(b1, b2) - max(t1, t2) < COLUMN_OVERLAP * min(b1 - t1, b2 - t2):
+        return None, False
+    margin = COLUMN_CROSS * width / 2
+    return split, any(p[0] < split - margin and p[2] > split + margin for p in paras.values())
 
 
 def _page(spot: Spot, text: str, layout: Layout) -> Decision:
     blocks, by_block = _blocks(text)
-    page = spot["page"]  # type: ignore[typeddict-item]
+    page = spot.get("page")
+    if not page:
+        return _unsure("not a page spot")
     inside = [i for i, (bs, be, _) in enumerate(blocks) if bs >= spot["start"] and be <= spot["end"]]
     para_top: Dict[Tuple[int, int], float] = {}
     for w in layout:
         if w is not None and w.page == page:
             para_top[w.para] = min(para_top.get(w.para, w.box[1]), w.box[1])
-    split = _column_split(layout, page)
+    split, spans = _column_split(layout, page)
+    if spans:
+        return _unsure("a paragraph spans both columns")
     para_left: Dict[Tuple[int, int], float] = {}
     for w in layout:
         if w is not None and w.page == page:

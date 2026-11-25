@@ -347,3 +347,38 @@ def test_region_parts_decided_each():
     got = decide_region(region, text, layout)
     assert [d["status"] for d in got] == ["fixed", "unsure"]
     assert got[0]["edit"]["op"] == "join"
+
+
+def test_centred_heading_single_column_kept():
+    text = "title words\n\nb1 words here\n\nb2 words here\n\nb3 words here"
+    specs = {0: {"x": 200, "y": 50}, 1: {"x": 50, "y": 100}, 2: {"x": 50, "y": 200}, 3: {"x": 50, "y": 300}}
+    assert decide(_page_spot(text, 0, 3), text, _column_layout(text, specs))["status"] == "kept"
+
+
+def test_full_width_paragraph_on_two_columns_unsure():
+    text = ("wide " + "w " * 23 + "end\n\nl1 words here\n\nl2 words here\n\nr1 rr rr rr rr rr rr rr rr rr x\n\nr2 rr rr rr rr rr rr rr rr rr x")
+    specs = {0: {"x": 50, "y": 50}, 1: {"x": 50, "y": 100}, 2: {"x": 50, "y": 200},
+             3: {"x": 400, "y": 100}, 4: {"x": 400, "y": 200}}
+    d = decide(_page_spot(text, 0, 4), text, _column_layout(text, specs))
+    assert d == {"status": "unsure", "reason": "a paragraph spans both columns"}
+
+
+def test_page_spot_without_evidence_unsure():
+    text = "a1 words here\n\na2 words here"
+    d = decide(_page_spot(text, 0, 1), text, [None] * 6)
+    assert d == {"status": "unsure", "reason": "the page could not be read at this spot"}
+
+
+def test_block_on_two_pages_unsure():
+    from dataclasses import replace
+    text = "a1 words here\n\na2 words here"
+    layout = _column_layout(text, {0: {"x": 50, "y": 100}, 1: {"x": 50, "y": 200}})
+    layout[2] = replace(layout[2], page=2)
+    assert decide(_page_spot(text, 0, 1), text, layout)["status"] == "unsure"
+
+
+def test_region_part_page_reason_unsure():
+    text = "a1 words here\n\na2 words here"
+    region = {"start": 0, "end": len(text), "kind": "layout", "detector": "regions", "reason": "region: x",
+              "parts": [{"start": 0, "end": 5, "reason": "page: 40% of the words"}]}
+    assert decide_region(region, text, build(text, {}))[0]["status"] == "unsure"
