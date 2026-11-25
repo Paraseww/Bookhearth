@@ -40,9 +40,40 @@ def test_remove_number_only_block_drops_it():
     assert apply_edit(["a", "12"], {"op": "remove", "first": 1, "last": 1, "text": "12", "at": 0}) == (1, 1, [])
 
 
-def test_remove_text_not_once_raises():
+def test_remove_text_not_at_place_raises():
     with pytest.raises(ValueError):
-        apply_edit(["1 and 1"], {"op": "remove", "first": 0, "last": 0, "text": "1", "at": 0})
+        apply_edit(["1 and 1"], {"op": "remove", "first": 0, "last": 0, "text": "1", "at": 2})
+
+
+def test_remove_needs_word_boundary():
+    with pytest.raises(ValueError):
+        apply_edit(["a 123 b"], {"op": "remove", "first": 0, "last": 0, "text": "12", "at": 2})
+
+
+def test_remove_keeps_other_double_spaces():
+    got = apply_edit(["a  b 12 c"], {"op": "remove", "first": 0, "last": 0, "text": "12", "at": 5})
+    assert got == (0, 0, ["a  b c"])
+
+
+def test_drop_notes_with_other_item_raises():
+    blocks = ["p0", "**Notes**", "1 one", "2 two"]
+    with pytest.raises(ValueError):
+        apply_edit(blocks, {"op": "move", "first": 2, "last": 2, "to": 0, "drop_notes": True})
+
+
+def test_drop_notes_without_heading_raises():
+    with pytest.raises(ValueError):
+        apply_edit(["p0", "p1", "item"], {"op": "move", "first": 2, "last": 2, "to": 0, "drop_notes": True})
+
+
+def test_move_over_table_raises():
+    with pytest.raises(ValueError):
+        apply_edit(["p0", "| t |", "item"], {"op": "move", "first": 2, "last": 2, "to": 0})
+
+
+def test_plain_join_prev_at_block_zero_raises():
+    with pytest.raises(ValueError):
+        apply_edit(["## a"], {"op": "plain", "first": 0, "last": 0, "join_prev": True})
 
 
 def test_move_up_and_down():
@@ -144,3 +175,12 @@ def test_before_run_not_unique_false(tmp_path):
 def test_bad_edit_false(tmp_path):
     svc = _svc(tmp_path, "a\n\nb")
     assert not svc.apply_edit("b", CH, {"op": "join", "first": 0, "last": 5, "sep": " "}, "layout-0-5")
+
+
+def test_undo_move_with_drop_notes(tmp_path):
+    base = "p0\n\np1\n\n---\n\n**Notes**\n\n1 item"
+    svc = _svc(tmp_path, base)
+    assert svc.apply_edit("b", CH, {"op": "move", "first": 4, "last": 4, "to": 0, "drop_notes": True}, "layout-1-1")
+    assert svc.get_cached_markdown("b", CH) == "p0\n\n1 item\n\np1"
+    svc.undo_fix("b", CH, "layout-1-1")
+    assert svc.get_cached_markdown("b", CH) == base

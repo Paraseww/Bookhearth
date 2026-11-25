@@ -476,9 +476,12 @@ def _apply_move(blocks: List[str], edit: Edit) -> Tuple[int, int, List[str]]:
     _run(blocks, lo, hi)
     gone = {first}
     if edit.get("drop_notes"):
-        head = next((i for i in range(first - 1, lo - 1, -1) if _NOTES_HEAD.match(blocks[i])), None)
-        if head is None:
-            raise ValueError("no Notes heading")
+        head = next((i for i in range(first - 1, -1, -1) if _NOTES_HEAD.match(blocks[i])), None)
+        if head is None or head < lo:
+            raise ValueError("the item is not under a Notes heading inside the run")
+        end = next((i for i in range(head + 1, len(blocks)) if blocks[i].startswith("#")), len(blocks))
+        if any(i != first and blocks[i].strip() != "---" for i in range(head + 1, end)) or not head < first < end:
+            raise ValueError("the Notes section holds more than the item")
         gone |= {head} | {i for i in range(head, first) if blocks[i].strip() == "---"}
         if head - 1 >= lo and blocks[head - 1].strip() == "---":
             gone.add(head - 1)
@@ -524,10 +527,15 @@ def apply_edit(blocks: List[str], edit: Edit) -> Tuple[int, int, List[str]]:
         return lo, first, [" ".join([*run[:-1], _bare(blocks[first])])]
     if op == "remove":
         (block,) = _run(blocks, first, first)
-        text = edit.get("text", "")
-        if not text or block.count(text) != 1:
-            raise ValueError("text not found exactly once")
-        changed = re.sub(r" {2,}", " ", block.replace(text, "", 1)).strip()
+        text, at = edit.get("text", ""), edit.get("at", -1)
+        if not text or at < 0 or block[at:at + len(text)] != text:
+            raise ValueError("text not found at its place")
+        before, after = block[:at], block[at + len(text):]
+        if (before[-1:].isalnum() and text[:1].isalnum()) or (after[:1].isalnum() and text[-1:].isalnum()):
+            raise ValueError("text is part of a longer word")
+        if before.endswith(" ") and after.startswith(" "):
+            after = after.lstrip(" ")
+        changed = (before + after).strip()
         return first, first, [changed] if changed else []
     if op == "move":
         return _apply_move(blocks, edit)
