@@ -156,30 +156,39 @@ def _find_run(words: List[str], run: List[str], before: List[str], after: List[s
     return best
 
 
-def _paragraph(words: List[Tuple[str, Box]], first: int, last: int) -> List[Box]:
-    """Boxes of words ``[first, last]`` widened to whole lines and the paragraph's neighbouring lines."""
-    boxes = [b for _, b in words]
-    lines: List[List[int]] = []  # word indices per line
+def group_lines(boxes: List[Box]) -> List[List[int]]:
+    """Word indices per line, for word boxes in reading order: a word joins the line before it when
+    its middle is within half its height of that line's first word."""
+    lines: List[List[int]] = []
     for i, b in enumerate(boxes):
         mid = (b[1] + b[3]) / 2
         if lines and abs(mid - (boxes[lines[-1][0]][1] + boxes[lines[-1][0]][3]) / 2) < (b[3] - b[1]) * 0.5:
             lines[-1].append(i)
         else:
             lines.append([i])
+    return lines
+
+
+def same_paragraph(line_a: Tuple[float, float, float], line_b: Tuple[float, float, float]) -> bool:
+    """Whether two lines, each ``(left, top, bottom)``, belong to one paragraph: left edges close
+    (a first line may be indented) and tops within ``LINE_GAP`` line pitches."""
+    height = max(line_a[2] - line_a[1], 1.0)
+    return (abs(line_a[0] - line_b[0]) <= EDGE_TOL * height * 3
+            and 0 <= abs(line_b[1] - line_a[1]) <= LINE_GAP * 1.4 * height)
+
+
+def _paragraph(words: List[Tuple[str, Box]], first: int, last: int) -> List[Box]:
+    """Boxes of words ``[first, last]`` widened to whole lines and the paragraph's neighbouring lines."""
+    boxes = [b for _, b in words]
+    lines = group_lines(boxes)
     info = [(min(boxes[i][0] for i in ln), min(boxes[i][1] for i in ln), max(boxes[i][3] for i in ln)) for ln in lines]
     inside = [k for k, ln in enumerate(lines) if ln[-1] >= first and ln[0] <= last]
     if not inside:
         return []
     lo, hi = inside[0], inside[-1]
-
-    def near(a: int, b: int) -> bool:
-        height = max(info[a][2] - info[a][1], 1.0)
-        return (abs(info[a][0] - info[b][0]) <= EDGE_TOL * height * 3  # a first line may be indented
-                and 0 <= abs(info[b][1] - info[a][1]) <= LINE_GAP * 1.4 * height)
-
-    while lo > 0 and near(lo, lo - 1):
+    while lo > 0 and same_paragraph(info[lo], info[lo - 1]):
         lo -= 1
-    while hi < len(lines) - 1 and near(hi, hi + 1):
+    while hi < len(lines) - 1 and same_paragraph(info[hi], info[hi + 1]):
         hi += 1
     return [boxes[i] for k in range(lo, hi + 1) for i in lines[k]]
 

@@ -1,0 +1,190 @@
+"""Page evidence: where each chapter word sits on the real page.
+
+For every word of the chapter text (``align.text_words``) ``chapter_layout`` gives a ``PageWord``
+(page, paragraph, line, box, size, font, edge) or ``None``. The decisions in ``layout_fix`` rely on
+these and on nothing else, so a word without a confident match is simply "no evidence".
+
+- **scanned pages**: Tesseract's words (``pieces._alignment``); its block/par/line numbers give the
+  paragraphs and lines, pixels become points with the page's dpi.
+- **computer-made pages**: pdfium's words, lines grouped and told into paragraphs with the same
+  rules as the picture pieces (``pieces.group_lines`` / ``same_paragraph``), aligned to the chapter
+  with ``align.opcodes``; the font is the font of the word's first letter.
+
+A "confident match" is an ``equal`` opcode between the read word and the chapter word.
+"""
+import ctypes
+import statistics
+import threading
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.services.finding.align import _SPLIT, chapter_index, norm, opcodes, read_words, text_words
+from app.services.finding.page_pictures import _pdfium_lock, scanned_pages
+from app.services.fixing import pieces
+from app.services.fixing.pieces import Box, group_lines, same_paragraph
+
+# A word taller than this many times the median is a heading or a big initial, not body text.
+BODY_SIZE_SLACK = 1.12  # = heading_check.BIGGER
+
+_cache: Dict[Any, List[Optional["PageWord"]]] = {}  # layouts, newest last
+_CACHE_MAX = 8
+_cache_lock = threading.Lock()
+
+
+@dataclass
+class PageWord:
+    """Where one chapter word sits on the real page."""
+
+    page: int
+    para: Tuple[int, int]  # (page, paragraph number on that page)
+    line: Tuple[int, int]  # (page, line number on that page)
+    box: Tuple[float, float, float, float]  # left, top, right, bottom in points, origin top left
+    size: float  # box height in points
+    font: Optional[str]  # computer-made pages only
+    edge: bool  # on the page's top or bottom text line
+
+
+def _scanned(text: str, pdf_path: str, pages: List[int]) -> Dict[int, PageWord]:
+    """Chapter word index -> PageWord for the scanned pages (equal words only)."""
+    chapter, read, where = pieces._alignment(text, pdf_path, pages)
+    if not chapter or not read:
+        return {}
+    dpis = pieces._page_dpis(pdf_path, pages)
+    numbers: Dict[Tuple[Any, ...], int] = {}  # (kind, page, block, par[, line]) -> running number
+
+    def number(kind: str, *key: int) -> int:
+        page = key[0]
+        full = (kind,) + key
+        if full not in numbers:
+            numbers[full] = 1 + sum(1 for k in numbers if k[0] == kind and k[1] == page)
+        return numbers[full]
+
+    out: Dict[int, PageWord] = {}
+    for n, word in enumerate(read):
+        b1, b2 = where.get(n, (0, 0))
+        info = word.info
+        if b2 - b1 != 1 or chapter[b1].norm != word.norm or "box" not in info or info["page"] not in dpis:
+            continue  # not an equal word
+        page, f = info["page"], 72.0 / dpis[info["page"]]
+        left, top, w, h = info["box"]
+        out[b1] = PageWord(
+            page=page,
+            para=(page, number("par", page, info["block"], info["par"])),
+            line=(page, number("line", page, info["block"], info["par"], info["line"])),
+            box=(left * f, top * f, (left + w) * f, (top + h) * f),
+            size=h * f, font=None, edge=bool(info.get("edge")))
+    return out
+
+
+def _pdf_page_words(page) -> List[Tuple[str, Box, Optional[str]]]:
+    """``(word, box in points from the top left, font of its first letter)`` in reading order."""
+    import pypdfium2.raw as pdfium_c
+
+    height = page.get_height()
+    textpage = page.get_textpage()
+    try:
+        content = textpage.get_text_range()
+        buf = ctypes.create_string_buffer(128)
+        flags = ctypes.c_int()
+        words = []
+        for m in _SPLIT.finditer(content):
+            if not norm(m.group()):
+                continue
+            indices = [i for i in range(m.start(), m.end()) if textpage.get_charbox(i)[2] > textpage.get_charbox(i)[0]]
+            if not indices:
+                continue
+            boxes = [textpage.get_charbox(i) for i in indices]
+            pdfium_c.FPDFText_GetFontInfo(textpage, indices[0], buf, 128, ctypes.byref(flags))
+            font = buf.value.decode("utf-8", "ignore") or None
+            words.append((m.group(), (min(b[0] for b in boxes), height - max(b[3] for b in boxes),
+                                      max(b[2] for b in boxes), height - min(b[1] for b in boxes)), font))
+        return words
+    finally:
+        textpage.close()
+
+
+def _computer_made(text: str, pdf_path: str, pages: List[int]) -> Dict[int, PageWord]:
+    """Chapter word index -> PageWord for computer-made pages (equal words only)."""
+    import pypdfium2
+
+    lines: List[Tuple[List[Any], Dict[str, Any]]] = []
+    with _pdfium_lock:
+        pdf = pypdfium2.PdfDocument(pdf_path)
+        try:
+            for number in pages:
+                page = pdf[number - 1]
+                try:
+                    words = _pdf_page_words(page)
+                finally:
+                    page.close()
+                boxes = [b for _, b, _ in words]
+                groups = group_lines(boxes)
+                info = [(min(boxes[i][0] for i in g), min(boxes[i][1] for i in g), max(boxes[i][3] for i in g))
+                        for g in groups]
+                para = 0
+                for k, group in enumerate(groups):
+                    if k == 0 or not same_paragraph(info[k - 1], info[k]):
+                        para += 1
+                    lines.append(([(words[i][0], {"box": boxes[i], "font": words[i][2]}) for i in group],
+                                  {"page": number, "para": para, "line": k + 1,
+                                   "edge": k in (0, len(groups) - 1)}))
+        finally:
+            pdf.close()
+    chapter, read = text_words(text), read_words(lines)
+    if not chapter or not read:
+        return {}
+    out: Dict[int, PageWord] = {}
+    for n, (b1, b2) in chapter_index(opcodes(read, chapter)).items():
+        info = read[n].info
+        if b2 - b1 != 1 or chapter[b1].norm != read[n].norm or "box" not in info:
+            continue
+        box = info["box"]
+        out[b1] = PageWord(page=info["page"], para=(info["page"], info["para"]), line=(info["page"], info["line"]),
+                           box=box, size=box[3] - box[1], font=info.get("font"), edge=info["edge"])
+    return out
+
+
+def chapter_layout(text: str, pdf_path: str, pages: List[int]) -> List[Optional[PageWord]]:
+    """One entry per ``text_words(text)`` word: where it sits on the page, ``None`` without a confident match."""
+    key = pieces._key(pdf_path, pages)
+    full = (key, hash(text)) if key else None
+    if full is not None:
+        with _cache_lock:
+            if full in _cache:
+                return _cache[full]
+    found: Dict[int, PageWord] = {}
+    scanned = set(scanned_pages({"pdf_path": pdf_path, "pages": pages}))
+    other = [p for p in pages if p not in scanned]
+    if other:
+        found.update(_computer_made(text, pdf_path, other))
+    if scanned:
+        found.update(_scanned(text, pdf_path, sorted(scanned)))
+    result: List[Optional[PageWord]] = [found.get(i) for i in range(len(text_words(text)))]
+    if full is not None:
+        with _cache_lock:
+            while len(_cache) >= _CACHE_MAX:
+                _cache.pop(next(iter(_cache)), None)
+            _cache[full] = result
+    return result
+
+
+def page_columns(layout: List[Optional[PageWord]], page: int) -> Tuple[float, float]:
+    """Median left and right edge of the page's lines; ``(0.0, 0.0)`` when the page has no evidence."""
+    edges: Dict[Tuple[int, int], List[float]] = {}
+    for w in layout:
+        if w is not None and w.page == page:
+            e = edges.setdefault(w.line, [w.box[0], w.box[2]])
+            e[0], e[1] = min(e[0], w.box[0]), max(e[1], w.box[2])
+    if not edges:
+        return 0.0, 0.0
+    return (statistics.median(e[0] for e in edges.values()), statistics.median(e[1] for e in edges.values()))
+
+
+def body_size(layout: List[Optional[PageWord]]) -> float:
+    """Median word size of the body text: the median of all, then of the words not bigger than
+    ``BODY_SIZE_SLACK`` times it (headings are few and big). ``0.0`` without evidence."""
+    sizes = [w.size for w in layout if w is not None]
+    if not sizes:
+        return 0.0
+    first = statistics.median(sizes)
+    return statistics.median([s for s in sizes if s <= first * BODY_SIZE_SLACK] or sizes)
