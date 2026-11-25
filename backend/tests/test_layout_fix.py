@@ -134,7 +134,7 @@ def test_numbered_headings_become_list():
 
 
 def test_stray_page_number_removed_only_at_edge():
-    text = f"{TEN}\n\n{TEN}\n\n12\n\n{TEN} 7 more"
+    text = f"{TEN}\n\n{TEN}\n\n12\n\none two 7 more words"
     reason = "stray_number: a page number on its own"
     spot = spot_over(text, 2, 2, reason, kind="word")
     layout = build(text, {2: {"line": 3, "edge": True, "y": 700}})
@@ -153,7 +153,8 @@ def test_stray_number_outside_column():
     text = f"{TEN}\n\n{TEN}\n\n12"
     spot = spot_over(text, 2, 2, "stray_number: a page number on its own", kind="word")
     layout = build(text, {0: {"line": 1, "y": 100}, 1: {"line": 2, "y": 120}, 2: {"line": 3, "y": 400}})
-    assert decide(spot, text, layout)["status"] == "fixed"
+    d = decide(spot, text, layout)
+    assert d["status"] == "fixed" and d["edit"]["text"] == "12" and d["edit"]["at"] == 0
 
 
 def test_no_evidence_is_unsure():
@@ -183,3 +184,56 @@ def test_combined_kinds_agreeing_use_the_edit():
     spot = spot_over(text, 0, 1, f"{SPLIT}; {SPLIT}", start_at_last_word=True)
     layout = build(text, {0: {"para": 1}, 1: {"para": 1}})
     assert decide(spot, text, layout)["status"] == "fixed"
+
+
+def _heading_layout(text, **head):
+    """Two body lines, a body line the heading follows, then the heading (block 3) with ``head`` overrides."""
+    specs = {0: {"font": "Body", "line": 1}, 1: {"font": "Body", "line": 2}, 2: {"font": "Body", "line": 3},
+             3: {"font": "Body", "line": 4, **head}}
+    return build(text, specs)
+
+
+def test_centred_heading_kept():
+    text, _ = _false_text()
+    layout = _heading_layout(text)
+    # move the heading's words to the middle of the column (50..150), narrower than the column
+    for i, w in enumerate(layout):
+        if w is not None and w.line == (1, 4):
+            layout[i] = PageWord(**{**w.__dict__, "box": (80 + (w.box[0] - 50), w.box[1], 88 + (w.box[0] - 50), w.box[3])})
+    d = decide(spot_over(text, 2, 3, FALSE, start_at_last_word=True), text, layout)
+    assert d["status"] == "kept" and "centred" in d["reason"]
+
+
+def test_caps_heading_kept():
+    text = f"{TEN}\n\n{TEN}\n\nthe tree went from one\n\n## TREE TO NEXT\n\nDone."
+    layout = _heading_layout(text)
+    d = decide(spot_over(text, 2, 3, FALSE, start_at_last_word=True), text, layout)
+    assert d["status"] == "kept" and "capitals" in d["reason"]
+
+
+def test_numbered_bold_heading_kept():
+    text = f"{TEN}\n\n{TEN}\n\n# 1. Rest\n\n# 2. Food"
+    spot = spot_over(text, 2, 3, "numbered_heading: 2 numbered points read as headings")
+    layout = build(text, {0: {"font": "Body"}, 1: {"font": "Body", "line": 2}, 2: {"font": "Bold", "line": 3},
+                          3: {"font": "Bold", "line": 4}})
+    assert decide(spot, text, layout)["status"] == "kept"
+
+
+def test_non_adjacent_headings_unsure():
+    text = f"{TEN}\n\n{TEN}\n\n# 1. Rest\n\nSome text between.\n\n# 2. Food"
+    spot = spot_over(text, 2, 4, "numbered_heading: 2 numbered points read as headings")
+    layout = build(text, {2: {"line": 3}, 3: {"line": 4}, 4: {"line": 5}})
+    assert decide(spot, text, layout)["status"] == "unsure"
+    text = "# The Long\n\nbody words here\n\n# Road Home"
+    spot = spot_over(text, 0, 2, "heading_split: x")
+    assert decide(spot, text, build(text, {}))["status"] == "unsure"
+
+
+def test_edge_line_start_number_kept():
+    text = f"1990 was the year it began and went on\n\n{TEN}\n\n{TEN}"
+    spot = {"start": 0, "end": 4, "kind": "word", "detector": "x", "reason": "stray_number: x"}
+    layout = build(text, {0: {"line": 1, "edge": True}, 1: {"line": 2}, 2: {"line": 3}})
+    assert decide(spot, text, layout)["status"] == "kept"
+    gapped = list(layout)
+    gapped[0] = PageWord(**{**gapped[0].__dict__, "box": (0.0, 20.0, 8.0, 30.0)})  # set apart, left of the column
+    assert decide(spot, text, gapped)["status"] == "fixed"

@@ -14,6 +14,8 @@ Edit ops (``first``..``last`` are block numbers):
 - ``remove``: ``text`` is removed once from block ``first`` (``at`` is its offset in the block), then double spaces collapse.
 - ``move`` (block ``first`` to after block ``to``) and ``reorder`` (``order``) belong to Task G3L2b.
 """
+import re
+import statistics
 from collections import Counter
 from functools import lru_cache
 from typing import Dict, List, NotRequired, Optional, Tuple, TypedDict
@@ -24,13 +26,15 @@ from app.services.finding.layout_rules import _SENTENCE_END
 from app.services.finding.spots import Spot, blocks_with_spans
 from app.services.fixing.page_layout import PageWord, body_size, page_columns
 from app.services.fixing.pieces import LINE_GAP
-from app.services.heading_check import BIGGER
+from app.services.heading_check import BIGGER, CENTRED_INDENT, CENTRED_SLACK
 
 Layout = List[Optional[PageWord]]
 
 STATUS_FIXED, STATUS_KEPT, STATUS_UNSURE = "fixed", "kept", "unsure"
 UNREAD = "the page could not be read at this spot"
 HANDLED = ("split_paragraph", "heading_split", "false_heading", "numbered_heading", "stray_number")
+# A number whose gap to its neighbour is this many times the line's usual word gap is set apart (a page number in a header).
+SET_APART = 2.0
 _HYPHENS = "-‐­"
 
 
@@ -164,6 +168,8 @@ def _heading_split(blocks_hit: List[int], text: str, layout: Layout) -> Decision
     heads = _heading_blocks(blocks_hit, blocks)
     if len(heads) != 2:
         return _unsure("not two headings")
+    if not _contiguous(heads):
+        return _unsure("the headings are not next to each other")
     one, two = (_evidence(layout, by_block.get(h, [])) for h in heads)
     if one is None or two is None:
         return _unsure(UNREAD)
@@ -182,6 +188,44 @@ def _body_font(layout: Layout, body: float) -> Optional[str]:
     return fonts.most_common(1)[0][0] if fonts else None
 
 
+def _centred(words: List[PageWord], layout: Layout) -> bool:
+    """Every line of ``words`` is centred on its page's column or on the page (the rule of ``heading_check``)."""
+    for line in {w.line for w in words}:
+        mine = [w for w in words if w.line == line]
+        left, right = page_columns(layout, mine[0].page)
+        width = right - left
+        if width <= 0:
+            continue
+        lo, hi = min(w.box[0] for w in mine), max(w.box[2] for w in mine)
+        if lo - left < CENTRED_INDENT * width:
+            return False
+        middle = (lo + hi) / 2
+        on_page = [w for w in layout if w is not None and w.page == mine[0].page]
+        page_middle = (min(w.box[0] for w in on_page) + max(w.box[2] for w in on_page)) / 2
+        if min(abs(middle - (left + right) / 2), abs(middle - page_middle)) > CENTRED_SLACK * width:
+            return False
+    return True
+
+
+def _looks_like_heading(block: str, words: List[PageWord], layout: Layout, body: float) -> Optional[str]:
+    """Why the page shows a real heading (size, ALL CAPS, centred, another font than the body), else ``None``."""
+    if max(w.line_size for w in words) >= BIGGER * body:
+        return "the page shows a real heading"
+    letters = re.sub(r"[^A-Za-z]", "", block)
+    if len(letters) >= 2 and letters.isupper():
+        return "the heading is in capitals"
+    if _centred(words, layout):
+        return "the heading is centred"
+    font = _body_font(layout, body)
+    if font and any(w.font and w.font != font for w in words):
+        return "the heading is set in another font than the body"
+    return None
+
+
+def _contiguous(heads: List[int]) -> bool:
+    return bool(heads) and heads == list(range(heads[0], heads[-1] + 1))
+
+
 def _false_heading(blocks_hit: List[int], text: str, layout: Layout) -> Decision:
     blocks, by_block = _blocks(text)
     heads = _heading_blocks(blocks_hit, blocks)
@@ -191,11 +235,9 @@ def _false_heading(blocks_hit: List[int], text: str, layout: Layout) -> Decision
     body = body_size(layout)
     if words is None or body <= 0:
         return _unsure(UNREAD)
-    if max(w.line_size for w in words) >= BIGGER * body:
-        return _kept("the page shows a real heading")
-    font = _body_font(layout, body)
-    if font and any(w.font and w.font != font for w in words):
-        return _kept("the heading is set in another font than the body")
+    why = _looks_like_heading(blocks[heads[0]][2], words, layout, body)
+    if why:
+        return _kept(why)
     prev = heads[0] - 1
     join_prev = prev >= 0 and prev in blocks_hit and not _SENTENCE_END.search(blocks[prev][2])
     return _fixed("the page shows body text", {"op": "plain", "first": heads[0], "last": heads[0], "join_prev": join_prev})
@@ -210,8 +252,12 @@ def _numbered_heading(blocks_hit: List[int], text: str, layout: Layout) -> Decis
     words = [_evidence(layout, by_block.get(h, [])) for h in heads]
     if body <= 0 or any(w is None for w in words):
         return _unsure(UNREAD)
-    if any(max(x.line_size for x in w) >= BIGGER * body for w in words if w):
-        return _kept("the page shows real headings")
+    for h, w in zip(heads, words, strict=True):
+        why = _looks_like_heading(blocks[h][2], w, layout, body)  # type: ignore[arg-type]
+        if why:
+            return _kept(why)
+    if not _contiguous(heads):
+        return _unsure("the headings are not next to each other")
     return _fixed("the page shows body text", {"op": "to_list", "first": heads[0], "last": heads[-1]})
 
 
@@ -227,20 +273,24 @@ def _stray_number(spot: Spot, blocks_hit: List[int], text: str, layout: Layout) 
     block_start = blocks[word.block][0]
     edit: Edit = {"op": "remove", "first": word.block, "last": word.block,
                   "text": text[word.start:word.end], "at": word.start - block_start}
-    same_line = [x for x in layout if x is not None and x.line == w.line]
-    alone = len(same_line) <= 1
-    on_edge = alone or w.box[2] >= max(x.box[2] for x in same_line) or w.box[0] <= min(x.box[0] for x in same_line)
-    if w.edge and on_edge:
-        return _fixed("the number stands on the page's first or last line", edit)
-    if alone:
-        body = body_size(layout)
-        rows = [x for x in layout if x is not None and x.page == w.page and x.line != w.line
-                and (body <= 0 or x.line_size <= BIGGER * body)]
-        if rows:
-            left, right = min(x.box[0] for x in rows), max(x.box[2] for x in rows)
-            top, bottom = min(x.box[1] for x in rows), max(x.box[3] for x in rows)
-            if w.box[2] < left or w.box[0] > right or w.box[3] < top or w.box[1] > bottom:
-                return _fixed("the number stands outside the page's text", edit)
+    same_line = sorted((x for x in layout if x is not None and x.line == w.line), key=lambda x: x.box[0])
+    if w.edge and len(same_line) <= 1:
+        return _fixed("the number stands alone on the page's first or last line", edit)
+    body = body_size(layout)
+    rows = [x for x in layout if x is not None and x.page == w.page and x.line != w.line
+            and (body <= 0 or x.line_size <= BIGGER * body)]
+    if rows:
+        left, right = min(x.box[0] for x in rows), max(x.box[2] for x in rows)
+        top, bottom = min(x.box[1] for x in rows), max(x.box[3] for x in rows)
+        outside_rows = w.box[3] < top or w.box[1] > bottom if len(same_line) <= 1 else False
+        if w.box[2] < left or w.box[0] > right or outside_rows:
+            return _fixed("the number stands outside the page's text", edit)
+    if len(same_line) > 1:
+        gaps = [(b.box[0] - a.box[2], a, b) for a, b in zip(same_line, same_line[1:], strict=False)]
+        others = [g for g, a, b in gaps if a is not w and b is not w]
+        near = [g for g, a, b in gaps if a is w or b is w]
+        if others and max(near) >= SET_APART * statistics.median(others):
+            return _fixed("the number is set apart from the words of its line", edit)
     return _kept("the number is inside a line of the page")
 
 
