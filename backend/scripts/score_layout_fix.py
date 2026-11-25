@@ -95,8 +95,15 @@ def _edge(ot, to_truth, block: int, last: bool) -> Optional[int]:
     return to_truth[nums[-1] if last else nums[0]] if nums else None
 
 
-def damage(truth: str, ocr: str, fixed: str, accepted: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """New errors the answer key cannot see (see the module doc), as error dicts on the fixed text."""
+def damage(truth: str, ocr: str, fixed: str, accepted: List[Dict[str, Any]],
+           stats: Optional[Dict[str, int]] = None) -> List[Dict[str, Any]]:
+    """New errors the answer key cannot see (see the module doc), as error dicts on the fixed text.
+
+    ``stats`` (if given) gets ``checked`` and ``skipped`` (a boundary whose blocks have no truth match, so
+    no judgement was possible), so a run that skips most boundaries is not read as "no damage"."""
+    stats = stats if stats is not None else {}
+    stats.setdefault("checked", 0)
+    stats.setdefault("skipped", 0)
     tt, ot, to_truth = _to_truth(truth, ocr)
     ft, fo, f_to_truth = _to_truth(truth, fixed)
     f_blocks = list(blocks_with_spans(fixed))
@@ -111,7 +118,11 @@ def damage(truth: str, ocr: str, fixed: str, accepted: List[Dict[str, Any]]) -> 
             bounds = [(first - 1, first)]
         for a, b in bounds:
             x, y = _edge(ot, to_truth, a, True), _edge(ot, to_truth, b, False)
-            if x is not None and y is not None and tt[x].block != tt[y].block:
+            if x is None or y is None:
+                stats["skipped"] += 1
+                continue
+            stats["checked"] += 1
+            if tt[x].block != tt[y].block:
                 found.append(("merged", r))
                 break
         if op in ("reorder", "move"):
@@ -120,7 +131,9 @@ def damage(truth: str, ocr: str, fixed: str, accepted: List[Dict[str, Any]]) -> 
                     continue
                 x, y = _edge(fo, f_to_truth, k, True), _edge(fo, f_to_truth, k + 1, False)
                 if x is None or y is None:
+                    stats["skipped"] += 1
                     continue
+                stats["checked"] += 1
                 if not 0 <= tt[y].block - tt[x].block <= 1:
                     found.append(("misordered", r))
                     break
@@ -195,9 +208,10 @@ def run(truth: str, ocr: str, pdf: str, pages: Optional[List[int]] = None) -> Di
     rows = decisions_for(spots, ocr, layout)
     fixed, accepted = apply_rows(ocr, rows)
     before, after = answer_key(truth, ocr), answer_key(truth, fixed)
-    after = sorted(after + damage(truth, ocr, fixed, accepted), key=lambda e: (e["start"], e["end"]))
+    stats: Dict[str, int] = {}
+    after = sorted(after + damage(truth, ocr, fixed, accepted, stats), key=lambda e: (e["start"], e["end"]))
     return {"rows": rows, "accepted": accepted, "fixed": fixed, "before": before, "after": after,
-            "table": compare(before, ocr, after, fixed), "words": (len(text_words(ocr)), len(text_words(fixed)))}
+            "table": compare(before, ocr, after, fixed), "words": (len(text_words(ocr)), len(text_words(fixed))), "boundaries": stats}
 
 
 def report(res: Dict[str, Any], ocr: str) -> None:
@@ -212,6 +226,8 @@ def report(res: Dict[str, Any], ocr: str) -> None:
         print(f"  {kind + ' TOTAL':<16} " + " ".join(f"{x:>6}" for x in v))
     print(f"\nword errors before {totals['word'][0]} -> after {totals['word'][1]}; "
           f"text words before {res['words'][0]} -> after {res['words'][1]}")
+    b = res["boundaries"]
+    print(f"boundaries checked {b['checked']} / skipped (no truth match) {b['skipped']}")
     print("\ndecisions per kind (fixed / kept / unsure / skipped)")
     by: Dict[str, Counter] = {}
     reasons: Counter = Counter()

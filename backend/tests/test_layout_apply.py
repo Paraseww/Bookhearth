@@ -184,3 +184,48 @@ def test_undo_move_with_drop_notes(tmp_path):
     assert svc.get_cached_markdown("b", CH) == "p0\n\n1 item\n\np1"
     svc.undo_fix("b", CH, "layout-1-1")
     assert svc.get_cached_markdown("b", CH) == base
+
+
+# --- word fixes located by content (resume after layout edits changed the block count) -------------
+BASE_TEXT = "Alpha one.\n\nBeta two\n\nthree gamma.\n\nDelta four wrng here.\n\nEpsilon five."
+
+
+def _word_svc(tmp_path):
+    svc = DoclingService(storage_dir=str(tmp_path))
+    with open(svc._cache_path("b", CH), "w", encoding="utf-8") as f:
+        f.write(BASE_TEXT)
+    return svc
+
+
+def _span(text, needle):
+    start = text.index(needle)
+    return start, start + len(needle)
+
+
+def test_resume_word_fix_after_layout_join_lands_in_right_block(tmp_path):
+    svc = _word_svc(tmp_path)
+    assert svc.apply_edit("b", CH, {"op": "join", "first": 1, "last": 2, "sep": " "}, "layout-1")
+    start, end = _span(BASE_TEXT, "Delta four wrng here.")
+    assert svc.apply_correction("b", CH, BASE_TEXT, start, end, "wrng", "wrong")
+    assert svc.get_cached_markdown("b", CH) == (
+        "Alpha one.\n\nBeta two three gamma.\n\nDelta four wrong here.\n\nEpsilon five.")
+
+
+def test_word_fix_inside_joined_block_on_resume(tmp_path):
+    svc = _word_svc(tmp_path)
+    assert svc.apply_edit("b", CH, {"op": "join", "first": 1, "last": 2, "sep": " "}, "layout-1")
+    start, end = _span(BASE_TEXT, "three gamma.")
+    assert svc.apply_correction("b", CH, BASE_TEXT, start, end, "gamma", "gamme")
+    assert "Beta two three gamme." in (svc.get_cached_markdown("b", CH) or "")
+
+
+def test_word_fix_not_applied_to_other_block(tmp_path):
+    svc = _word_svc(tmp_path)
+    other = BASE_TEXT.replace("Epsilon five.", "Epsilon five.\n\nZeta six.")
+    # the base block (index 4) has "five", but the current text has no such block and no containing one
+    with open(svc._cache_path("b", CH), "w", encoding="utf-8") as f:
+        f.write(BASE_TEXT.replace("Epsilon five.", "Other words five."))
+    start, end = _span(other, "Epsilon five.")
+    before = svc.get_cached_markdown("b", CH)
+    assert svc.apply_correction("b", CH, other, start, end, "five", "six") is False
+    assert svc.get_cached_markdown("b", CH) == before

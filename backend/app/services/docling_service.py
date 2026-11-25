@@ -1,3 +1,4 @@
+import difflib
 import json
 import logging
 import os
@@ -190,6 +191,10 @@ def finish_chapter_text(text: str, title: str = "", start_marker: str = "", end_
     return text
 
 
+# A block that an earlier word fix changed still looks this much like its extracted text.
+BLOCK_SIMILARITY = 0.8
+
+
 class DoclingService:
     """
     On-demand AI layout and document structure extraction service.
@@ -337,6 +342,38 @@ class DoclingService:
             self._save_fixes(book_id, chapter_id, fixes)
             return self.get_cached_markdown(book_id, chapter_id) or ""
 
+    @staticmethod
+    def _locate_block(blocks: List[str], base: str, rel: int, wrong: str) -> Optional[Tuple[List[str], int, int]]:
+        """Finds the current block holding the base block's ``wrong`` (at ``rel`` in ``base``), by content.
+
+        Layout edits applied earlier may have joined, moved or removed blocks, so a block number of the
+        base text is not trusted. Tried in turn, each accepted only when unique: the block equal to
+        ``base``; the block containing ``base`` whole (a join keeps it); the block that still starts
+        with ``base`` up to and including ``wrong`` (an earlier word fix changed its end); the block that
+        still ends with ``base`` from ``wrong`` on (an earlier word fix changed its start). Else None."""
+        def unique(hits: List[int]) -> Optional[int]:
+            return hits[0] if len(hits) == 1 else None
+
+        def similar(block: str) -> bool:  # an earlier word fix changes a few words, not the whole block
+            return difflib.SequenceMatcher(None, base, block, autojunk=False).ratio() >= BLOCK_SIMILARITY
+
+        n = unique([i for i, b in enumerate(blocks) if b == base])
+        if n is not None:
+            return blocks, n, rel
+        if base:
+            n = unique([i for i, b in enumerate(blocks) if b.count(base) == 1])
+            if n is not None:
+                return blocks, n, blocks[n].index(base) + rel
+        head = base[:rel + len(wrong)]
+        n = unique([i for i, b in enumerate(blocks) if b.startswith(head) and similar(b)])
+        if n is not None:
+            return blocks, n, rel
+        tail = base[rel:]
+        n = unique([i for i, b in enumerate(blocks) if b.endswith(tail) and similar(b)])
+        if n is not None:
+            return blocks, n, len(blocks[n]) - len(tail)
+        return None
+
     def apply_correction(self, book_id: str, chapter_id: str, text: str, start: int, end: int,
                          wrong: str, right: str, by: str = "ai") -> bool:
         """Replaces ``wrong`` by ``right`` where it stands exactly once inside ``text[start:end]``.
@@ -359,19 +396,13 @@ class DoclingService:
                 return False
             spans = list(blocks_with_spans(text))
             index = next((n for n, (b0, b1, _) in enumerate(spans) if b0 <= pos and pos + len(wrong) <= b1), None)
-            blocks = split_blocks(current)
-            if index is None or index >= len(blocks):
+            if index is None:
                 return False
-            offset = pos - spans[index][0]
-            block = blocks[index]
-            if blocks.count(block) != 1:
+            located = self._locate_block(split_blocks(current), spans[index][2], pos - spans[index][0], wrong)
+            if located is None:
                 return False
-            if block[offset:offset + len(wrong)] != wrong:
-                # An earlier fix in this block (an earlier run that was stopped) moved the text:
-                # find the words again, accepted only when they stand once in the block.
-                if block.count(wrong) != 1:
-                    return False
-                offset = block.index(wrong)
+            blocks, block_no, offset = located
+            block = blocks[block_no]
             changed = block[:offset] + right + block[offset + len(wrong):]
             fixes["applied"].append({"id": fix_id, "code": "ai_fix", "by": by, "before": [block], "after": [changed]})
             self._save_fixes(book_id, chapter_id, fixes)

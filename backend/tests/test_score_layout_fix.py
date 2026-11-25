@@ -52,3 +52,39 @@ def test_wrong_join_is_a_new_error():
 
 def test_right_join_is_not_new():
     assert _damage("A b.", "A\n\nb.", JOIN) == []
+
+
+def _damage_edit(truth, ocr, edit, stats=None):
+    from scripts.score_layout_fix import apply_rows, damage
+    fixed, accepted = apply_rows(ocr, [{"status": "fixed", "edit": edit, "kind": "t", "reason": "r"}])
+    return damage(truth, ocr, fixed, accepted, stats)
+
+
+def test_misordered_move_is_a_new_error():
+    text = "A one.\n\nB two.\n\nC three.\n\nD four."
+    out = _damage_edit(text, text, {"op": "move", "first": 1, "last": 1, "to": 3})
+    assert ("layout", "misordered") in [(e["kind"], e["what"]) for e in out]
+
+
+def test_to_list_over_truth_blocks_is_a_new_error():
+    out = _damage_edit("A one.\n\nB two.", "## A one.\n\n## B two.", {"op": "to_list", "first": 0, "last": 1})
+    assert [(e["kind"], e["what"]) for e in out] == [("layout", "merged")]
+
+
+def test_plain_join_prev_over_truth_break_is_a_new_error():
+    out = _damage_edit("A one.\n\nB two.", "A one.\n\n## B two.", {"op": "plain", "first": 1, "last": 1, "join_prev": True})
+    assert [(e["kind"], e["what"]) for e in out] == [("layout", "merged")]
+
+
+def test_join_heading_over_truth_break_is_a_new_error():
+    out = _damage_edit("# A one\n\n# B two", "# A one\n\n# B two", {"op": "join_heading", "first": 0, "last": 1})
+    assert [(e["kind"], e["what"]) for e in out] == [("layout", "merged")]
+
+
+def test_damage_counts_checked_and_skipped_boundaries():
+    stats = {}
+    _damage_edit("A one.\n\nB two.", "A one.\n\nB two.", JOIN, stats)
+    assert stats == {"checked": 1, "skipped": 0}
+    stats = {}
+    assert _damage_edit("totally different", "A one.\n\nB two.", JOIN, stats) == []
+    assert stats == {"checked": 0, "skipped": 1}

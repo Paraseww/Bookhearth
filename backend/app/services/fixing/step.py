@@ -8,6 +8,7 @@ first (so offsets of earlier spots in the same block stay valid). A usage-limit 
 at once: what is decided so far is applied and logged, the rest is "skipped", then the error is raised.
 """
 import json
+import logging
 import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -16,6 +17,10 @@ from app.services.fixing import batching, decide, layout_fix
 from app.services.fixing.pieces import piece_for
 from app.services.quality_check import split_blocks
 
+logger = logging.getLogger(__name__)
+
+# A bump alone re-runs nothing: a chapter is fixed again only when its fix log is checked (rules change,
+# retry) and found not current; the old log then no longer counts as done.
 FIX_VERSION = 2
 BATCH = 12
 CONTEXT_CHARS = 300
@@ -76,15 +81,18 @@ def _decide_layout(text: str, spots: List[Dict[str, Any]], recs: List[Dict[str, 
     if not ids:
         return
     evidence: Optional[List[Any]] = None
+    failure = ""
     try:
         evidence = layout() if layout is not None else None
-    except Exception:
+    except Exception as exc:
+        logger.warning("Layout evidence could not be built", exc_info=True)
         evidence = None
+        failure = type(exc).__name__
     for i in ids:
         spot, rec = spots[i], recs[i]
         rec["layer"] = "layout"
         if evidence is None:
-            rec.update(status="unsure", reason="the page could not be read")
+            rec.update(status="unsure", reason=f"the page could not be read ({failure})" if failure else "the page could not be read")
             continue
         if "region" in layout_fix.spot_kinds(spot):
             decisions = layout_fix.decide_region(spot, text, evidence)
@@ -125,8 +133,8 @@ def _apply_layout(text: str, recs: List[Dict[str, Any]], spots: List[Dict[str, A
     for i, k, edit in edits:
         try:
             lo, hi, _ = layout_fix.apply_edit(blocks, edit)
-        except ValueError:
-            _mark(recs[i], k, "skipped", "the text changed here")
+        except ValueError as exc:
+            _mark(recs[i], k, "skipped", f"refused: {exc}")
             continue
         ranged.append((lo, hi, i, k, edit))
     accepted = []

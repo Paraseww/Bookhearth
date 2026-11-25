@@ -382,3 +382,33 @@ def test_region_part_page_reason_unsure():
     region = {"start": 0, "end": len(text), "kind": "layout", "detector": "regions", "reason": "region: x",
               "parts": [{"start": 0, "end": 5, "reason": "page: 40% of the words"}]}
     assert decide_region(region, text, build(text, {}))[0]["status"] == "unsure"
+
+
+def _spaced_number_layout(text, gap):
+    """One line "alpha beta 5 gamma delta" (the 5 pushed ``gap`` points right of beta) above a wide body
+    line, so the number stays inside the column and only the gap rule can decide."""
+    from dataclasses import replace
+    layout = build(text, {0: {"line": 1, "y": 20}, 1: {"line": 2, "y": 40}})
+    xs = [50, 60, 70 + gap, 80 + gap, 90 + gap]
+    for i, x in enumerate(xs):
+        layout[i] = replace(layout[i], box=(x, 20.0, x + 8, 30.0))
+    return layout
+
+
+NUMBER_TEXT = "alpha beta 5 gamma delta\n\nepsilon zeta eta theta iota kappa lambda mu nu xi omicron"
+
+
+def _number_spot():
+    start = NUMBER_TEXT.index("5")
+    return {"start": start, "end": start + 1, "kind": "word", "detector": "x", "reason": "stray_number: x"}
+
+
+def test_stray_number_set_apart_is_removed():
+    d = decide(_number_spot(), NUMBER_TEXT, _spaced_number_layout(NUMBER_TEXT, 30))
+    assert d["status"] == "fixed" and d["edit"]["text"] == "5"
+    assert "set apart" in d["reason"]
+
+
+def test_stray_number_with_normal_gap_is_kept():
+    d = decide(_number_spot(), NUMBER_TEXT, _spaced_number_layout(NUMBER_TEXT, 0))
+    assert d["status"] == "kept"

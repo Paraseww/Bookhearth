@@ -462,7 +462,7 @@ def test_no_layout_evidence_all_unsure(layout_case, claude):
     assert len(calls) == 1 and current() == JOIN_TEXT
     data = log()
     assert data["complete"] is True
-    assert {(e["status"], e["reason"]) for e in data["spots"]} == {("unsure", "the page could not be read")}
+    assert {(e["status"], e["reason"]) for e in data["spots"]} == {("unsure", "the page could not be read (RuntimeError)")}
 
 
 def test_lost_book_writes_nothing(layout_case, claude, monkeypatch):
