@@ -12,11 +12,20 @@ Per error type: before, after, fixed (gone), left, and new errors made (in "afte
 only: a word error by (what, truth words, OCR words) and a layout error by its kind plus the words
 around its span. Layout edits never change words, so a word error in "after" beyond the count in
 "before" is new; a layout error whose neighbouring words are not found in "before" is new.
+
+The answer key never reports a truth paragraph break that the fixed text lost, so this script checks the
+applied edits itself (``damage``): a ``join`` / ``join_heading`` / ``to_list`` / ``plain`` (join_prev) edit
+removes block boundaries; each one where the truth has a block boundary (the words on both sides map to
+different truth blocks) is a new ``layout merged`` error. After a ``reorder`` / ``move``, each boundary
+inside the changed run whose words map to truth blocks out of order (next block earlier than the
+previous, or more than one block further) is a new ``layout misordered`` error. Words with no match in
+the truth are skipped (no judgement possible).
 """
 import argparse
 import os
 import re
 import sys
+import difflib
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,7 +37,7 @@ from app.services.finding.spots import blocks_with_spans  # noqa: E402
 from app.services.fixing import layout_fix  # noqa: E402
 from app.services.fixing.page_layout import chapter_layout  # noqa: E402
 from app.services.quality_check import split_blocks  # noqa: E402
-from scripts.score_finding import answer_key, parse_pages, snippet  # noqa: E402
+from scripts.score_finding import answer_key, parse_pages, snippet, tokens  # noqa: E402
 
 CONTEXT = 3  # words on each side of a layout error that identify it
 
@@ -68,6 +77,61 @@ def compare(before: List[Dict[str, Any]], before_text: str, after: List[Dict[str
     return out
 
 
+def _to_truth(truth: str, text: str):
+    """Truth tokens, ``text`` tokens, and ``text`` token number -> truth token number (equal / same-length replace)."""
+    tt, _ = tokens(truth)
+    ot, _ = tokens(text)
+    ops = difflib.SequenceMatcher(None, [t.norm for t in tt], [t.norm for t in ot], autojunk=False).get_opcodes()
+    to_truth: Dict[int, int] = {}
+    for op, a, b, c, d in ops:
+        if op == "equal" or (op == "replace" and b - a == d - c):
+            to_truth.update({c + n: a + n for n in range(d - c)})
+    return tt, ot, to_truth
+
+
+def _edge(ot, to_truth, block: int, last: bool) -> Optional[int]:
+    """Truth token number of the last (first) matched word of ``text`` block ``block``."""
+    nums = [n for n, t in enumerate(ot) if t.block == block and n in to_truth]
+    return to_truth[nums[-1] if last else nums[0]] if nums else None
+
+
+def damage(truth: str, ocr: str, fixed: str, accepted: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """New errors the answer key cannot see (see the module doc), as error dicts on the fixed text."""
+    tt, ot, to_truth = _to_truth(truth, ocr)
+    ft, fo, f_to_truth = _to_truth(truth, fixed)
+    f_blocks = list(blocks_with_spans(fixed))
+    found = []
+    for r in accepted:
+        edit = r["edit"]
+        op, first, last = edit["op"], edit["first"], edit["last"]
+        bounds: List[Tuple[int, int]] = []
+        if op in ("join", "join_heading", "to_list"):
+            bounds = [(b, b + 1) for b in range(first, last)]
+        elif op == "plain" and edit.get("join_prev"):
+            bounds = [(first - 1, first)]
+        for a, b in bounds:
+            x, y = _edge(ot, to_truth, a, True), _edge(ot, to_truth, b, False)
+            if x is not None and y is not None and tt[x].block != tt[y].block:
+                found.append(("merged", r))
+                break
+        if op in ("reorder", "move"):
+            for k in range(r["new_lo"] - 1, r["new_lo"] + r["new_len"]):
+                if k < 0 or k + 1 >= len(f_blocks):
+                    continue
+                x, y = _edge(fo, f_to_truth, k, True), _edge(fo, f_to_truth, k + 1, False)
+                if x is None or y is None:
+                    continue
+                if not 0 <= tt[y].block - tt[x].block <= 1:
+                    found.append(("misordered", r))
+                    break
+    errors = []
+    for what, r in found:
+        start, end, _ = f_blocks[min(r["new_lo"], len(f_blocks) - 1)]
+        errors.append({"kind": "layout", "what": what, "start": start, "end": end,
+                       "window": (start, end), "truth": "", "ocr": ""})
+    return errors
+
+
 def decisions_for(spots: List[Dict[str, Any]], text: str, layout) -> List[Dict[str, Any]]:
     """One row per decided spot (a region's parts each): ``kind``, ``status``, ``reason``, ``edit``, ``spot``."""
     rows = []
@@ -77,9 +141,9 @@ def decisions_for(spots: List[Dict[str, Any]], text: str, layout) -> List[Dict[s
         kinds = [k for k in layout_fix.spot_kinds(spot) if k in layout_fix.HANDLED]
         if "region" in layout_fix.spot_kinds(spot):
             parts = layout_fix.decide_region(spot, text, layout)
-            labels = [p["reason"].split(":", 1)[0].strip() for p in spot["parts"]] if spot.get("parts") else []
+            labels = [p["reason"].split(":", 1)[0].strip() for p in spot.get("parts") or []]
             for k, d in enumerate(parts):
-                rows.append({"kind": labels[k] if k < len(labels) else "region", "spot": spot, **d})
+                rows.append({"kind": labels[k] if k < len(labels) else "unknown", "spot": spot, **d})
         else:
             d = layout_fix.decide(spot, text, layout)
             rows.append({"kind": "+".join(kinds) or "other", "spot": spot, **d})
@@ -131,6 +195,7 @@ def run(truth: str, ocr: str, pdf: str, pages: Optional[List[int]] = None) -> Di
     rows = decisions_for(spots, ocr, layout)
     fixed, accepted = apply_rows(ocr, rows)
     before, after = answer_key(truth, ocr), answer_key(truth, fixed)
+    after = sorted(after + damage(truth, ocr, fixed, accepted), key=lambda e: (e["start"], e["end"]))
     return {"rows": rows, "accepted": accepted, "fixed": fixed, "before": before, "after": after,
             "table": compare(before, ocr, after, fixed), "words": (len(text_words(ocr)), len(text_words(fixed)))}
 

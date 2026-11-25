@@ -33,3 +33,22 @@ def test_word_error_counted_once_in_both():
     t = _table(ocr, ocr.replace("and then", "and\n\nthen"))
     assert t[("word", "replace")]["left"] == 1 and t[("word", "replace")]["new"] == []
     assert len(t[("layout", "split")]["new"]) == 1
+
+
+def _damage(truth, ocr, edit):
+    from scripts.score_layout_fix import apply_rows, damage
+    rows = [{"status": "fixed", "edit": edit, "kind": "t", "reason": "r"}]
+    fixed, accepted = apply_rows(ocr, rows)
+    return damage(truth, ocr, fixed, accepted)
+
+
+JOIN = {"op": "join", "first": 0, "last": 1, "sep": " "}
+
+
+def test_wrong_join_is_a_new_error():
+    out = _damage("A.\n\nB.", "A.\n\nB.", JOIN)
+    assert [(e["kind"], e["what"]) for e in out] == [("layout", "merged")]
+
+
+def test_right_join_is_not_new():
+    assert _damage("A b.", "A\n\nb.", JOIN) == []
