@@ -1,7 +1,7 @@
 """Layout decisions from hand-made page evidence (no PDFs)."""
 from app.services.finding.align import text_words
 from app.services.finding.spots import blocks_with_spans
-from app.services.fixing.layout_fix import decide, is_layout_spot, spot_kinds
+from app.services.fixing.layout_fix import decide, decide_region, is_layout_spot, spot_kinds
 from app.services.fixing.page_layout import PageWord
 
 TEN = "one two three four five six seven eight nine ten"
@@ -171,10 +171,8 @@ def test_no_evidence_is_unsure():
 def test_unhandled_and_conflicting_kinds():
     text = "The cat sat on the\n\nmat today."
     layout = build(text, {})
-    notes = spot_over(text, 0, 0, "notes_item: x")
-    assert decide(notes, text, layout) == {"status": "unsure", "reason": "not handled yet"}
-    page = {**notes, "reason": "jumbled_page: x", "page": 2}
-    assert decide(page, text, layout)["reason"] == "not handled yet"
+    other = spot_over(text, 0, 0, "repeated_text: x")
+    assert decide(other, text, layout) == {"status": "unsure", "reason": "not handled yet"}
     both = spot_over(text, 0, 1, f"{SPLIT}; stray_number: y", start_at_last_word=True)
     assert decide(both, text, layout)["status"] == "unsure"
 
@@ -237,3 +235,115 @@ def test_edge_line_start_number_kept():
     gapped = list(layout)
     gapped[0] = PageWord(**{**gapped[0].__dict__, "box": (0.0, 20.0, 8.0, 30.0)})  # set apart, left of the column
     assert decide(spot, text, gapped)["status"] == "fixed"
+
+
+NOTE = "notes_item: text under Notes without a footnote mark"
+
+
+def _notes_text(items=("see the source here",)):
+    # blocks: 0 and 1 paragraphs, 2 rule, 3 Notes heading, 4.. items
+    return "Para one here.\n\nPara two here.\n\n---\n\n**Notes**\n\n" + "\n\n".join(items)
+
+
+def _notes_specs(item_y, n_items=1):
+    specs = {0: {"y": 100.0, "line": 1}, 1: {"y": 200.0, "line": 2}, 3: {"y": 900.0, "line": 4}}
+    for k in range(n_items):
+        specs[4 + k] = {"y": item_y + 50 * k, "line": 5 + k}
+    return specs
+
+
+def test_notes_item_moved_under_its_paragraph():
+    text = _notes_text(("see the source here", "another item here"))
+    layout = build(text, _notes_specs(150.0, 2))  # the first item sits between paragraph 0 and 1
+    d = decide(spot_over(text, 4, 4, NOTE), text, layout)
+    assert d["status"] == "fixed"
+    assert d["edit"] == {"op": "move", "first": 4, "last": 4, "to": 0, "drop_notes": False}
+
+
+def test_notes_heading_dropped_when_empty():
+    text = _notes_text()
+    d = decide(spot_over(text, 4, 4, NOTE), text, build(text, _notes_specs(250.0)))
+    assert d["edit"] == {"op": "move", "first": 4, "last": 4, "to": 1, "drop_notes": True}
+
+
+def test_notes_item_not_on_page_unsure():
+    text = _notes_text()
+    layout = build(text, _notes_specs(250.0))
+    for j in range(len(layout)):
+        if text_words(text)[j].block == 4:
+            layout[j] = None
+    d = decide(spot_over(text, 4, 4, NOTE), text, layout)
+    assert d["status"] == "unsure" and "not found" in d["reason"]
+
+
+def test_notes_item_sharing_its_block_unsure():
+    text = _notes_text(("first item here\nsecond item here",))
+    spot = spot_over(text, 4, 4, NOTE)
+    d = decide(spot, text, build(text, _notes_specs(250.0)))
+    assert d == {"status": "unsure", "reason": "the item shares its block"}
+
+
+PAGE = "jumbled_page: 30% of the words are not in the text"
+
+
+def _page_spot(text, first, last, page=1):
+    s = spot_over(text, first, last, "page: x")
+    return {**s, "page": page, "reason": PAGE.replace("jumbled_page", "page")}
+
+
+def test_reorder_two_columns():
+    # text order: right column top, left column top, left column bottom, right column bottom
+    text = "r1 words here\n\nl1 words here\n\nl2 words here\n\nr2 words here"
+    specs = {0: {"x": 400, "y": 100}, 1: {"x": 50, "y": 100}, 2: {"x": 50, "y": 300}, 3: {"x": 400, "y": 300}}
+    layout = _column_layout(text, specs)
+    d = decide(_page_spot(text, 0, 3), text, layout)
+    assert d["status"] == "fixed"
+    assert d["edit"] == {"op": "reorder", "first": 0, "last": 2, "order": [1, 2, 0]}
+
+
+def _column_layout(text, specs):
+    out = []
+    for w in text_words(text):
+        s = specs[w.block]
+        x = s["x"] + 10 * sum(1 for p in out if p.para == (1, w.block + 1))
+        out.append(PageWord(page=1, para=(1, w.block + 1), line=(1, w.block + 1), box=(x, s["y"], x + 8, s["y"] + 10),
+                            size=10.0, line_size=10.0, font=None, edge=False))
+    return out
+
+
+def test_reorder_kept_when_in_order():
+    text = "a1 words here\n\na2 words here\n\na3 words here"
+    specs = {0: {"x": 50, "y": 100}, 1: {"x": 50, "y": 200}, 2: {"x": 50, "y": 300}}
+    d = decide(_page_spot(text, 0, 2), text, _column_layout(text, specs))
+    assert d["status"] == "kept"
+
+
+def test_reorder_leaves_tables():
+    text = "c words here\n\n| a | b |\n\nb words here\n\na words here"
+    specs = {0: {"x": 50, "y": 300}, 2: {"x": 50, "y": 200}, 3: {"x": 50, "y": 100}}
+    d = decide(_page_spot(text, 0, 3), text, _column_layout(text, specs))
+    # blocks 0 | table 1 | 2, 3: only the run 2..3 is reordered, the table and block 0 stay
+    assert d["edit"] == {"op": "reorder", "first": 2, "last": 3, "order": [3, 2]}
+
+
+def test_reorder_unsure_when_block_spans_paragraphs():
+    text = "a1 a2 b1 b2\n\nc words here"
+    layout = _column_layout(text, {0: {"x": 50, "y": 100}, 1: {"x": 50, "y": 300}})
+    from dataclasses import replace
+    for j in (2, 3):
+        layout[j] = replace(layout[j], para=(1, 9), line=(1, 9), box=(50.0 + 10 * j, 500.0, 58.0 + 10 * j, 510.0))
+    d = decide(_page_spot(text, 0, 1), text, layout)
+    assert d["status"] == "unsure"
+
+
+def test_region_parts_decided_each():
+    text = "The cat sat on the\n\nmat today."
+    layout = build(text, {0: {"para": 1, "line": 1}, 1: {"para": 1, "line": 2}})
+    start, end = 0, len(text)
+    region = {"start": start, "end": end, "kind": "layout", "detector": "regions", "reason": "region: jumbled",
+              "parts": [{"start": 14, "end": end, "reason": SPLIT},
+                        {"start": 0, "end": 3, "reason": "repeated_text: x"}]}
+    assert decide(region, text, layout) == {"status": "unsure", "reason": "decide each part"}
+    got = decide_region(region, text, layout)
+    assert [d["status"] for d in got] == ["fixed", "unsure"]
+    assert got[0]["edit"]["op"] == "join"

@@ -12,7 +12,10 @@ Edit ops (``first``..``last`` are block numbers):
 - ``plain``: strip the heading marks of block ``first``; ``join_prev`` joins it onto block ``first - 1``.
 - ``to_list``: headings first..last become one numbered-list block ``1. ...``.
 - ``remove``: ``text`` is removed once from block ``first`` (``at`` is its offset in the block), then double spaces collapse.
-- ``move`` (block ``first`` to after block ``to``) and ``reorder`` (``order``) belong to Task G3L2b.
+- ``move``: Notes item block ``first`` (``last == first``) goes to after block ``to``; ``drop_notes`` is true when
+  that leaves the Notes section empty (its ``**Notes**`` heading and ``---`` go too).
+- ``reorder``: blocks ``first``..``last`` take the order ``order`` (a permutation of ``first``..``last``; tables,
+  comments and blocks that stay keep their place).
 """
 import re
 import statistics
@@ -22,7 +25,7 @@ from typing import Dict, List, NotRequired, Optional, Tuple, TypedDict
 
 from app.services.docling_export import FULL_LINE_SLACK
 from app.services.finding.align import text_words
-from app.services.finding.layout_rules import _SENTENCE_END
+from app.services.finding.layout_rules import _NOTES_HEAD, _SENTENCE_END
 from app.services.finding.spots import Spot, blocks_with_spans
 from app.services.fixing.page_layout import PageWord, body_size, page_columns
 from app.services.fixing.pieces import LINE_GAP
@@ -32,7 +35,11 @@ Layout = List[Optional[PageWord]]
 
 STATUS_FIXED, STATUS_KEPT, STATUS_UNSURE = "fixed", "kept", "unsure"
 UNREAD = "the page could not be read at this spot"
-HANDLED = ("split_paragraph", "heading_split", "false_heading", "numbered_heading", "stray_number")
+HANDLED = ("split_paragraph", "heading_split", "false_heading", "numbered_heading", "stray_number", "notes_item", "page")
+# A block belongs to the page paragraph that holds at least this share of its words (jumbled pages).
+MAP_SHARE = 0.6
+# Two columns: the paragraphs' left edges split into two groups with a gap of more than this share of the page's text width.
+COLUMN_GAP = 0.25
 # A number whose gap to its neighbour is this many times the line's usual word gap is set apart (a page number in a header).
 SET_APART = 2.0
 _HYPHENS = "-‐­"
@@ -307,12 +314,128 @@ def _decide_kind(kind: str, spot: Spot, text: str, layout: Layout) -> Optional[D
         return _numbered_heading(hit, text, layout)
     if kind == "stray_number":
         return _stray_number(spot, hit, text, layout)
+    if kind == "notes_item":
+        return _notes_item(hit, text, layout)
+    if kind == "page":
+        return _page(spot, text, layout)
     return None
 
 
+def _is_fixed_block(block: str, by_block: Dict[int, List[int]], number: int) -> bool:
+    """Tables, Echo comments and blocks without words (``---``) are never moved."""
+    return block.startswith(("|", "<!--")) or not by_block.get(number)
+
+
+def _notes_item(blocks_hit: List[int], text: str, layout: Layout) -> Decision:
+    blocks, by_block = _blocks(text)
+    if len(blocks_hit) != 1:
+        return _unsure("the item shares its block")
+    n = blocks_hit[0]
+    if "\n" in blocks[n][2].strip():
+        return _unsure("the item shares its block")
+    head = next((i for i in range(n - 1, -1, -1) if _NOTES_HEAD.match(blocks[i][2])), None)
+    if head is None:
+        return _unsure("no Notes heading before the item")
+    words = _evidence(layout, by_block.get(n, []))
+    if words is None:
+        return _unsure("the item is not found on the page")
+    page = words[0].page
+    if any(w.page != page for w in words):
+        return _unsure("the item is spread over pages")
+    top = min(w.box[1] for w in words)
+    best: Optional[Tuple[float, int]] = None
+    for i in range(head):
+        if _is_fixed_block(blocks[i][2], by_block, i):
+            continue
+        mine = [layout[j] for j in by_block[i] if j < len(layout) and layout[j] is not None]
+        mine = [w for w in mine if w.page == page]  # type: ignore[union-attr]
+        if not mine:
+            continue
+        bottom = max(w.box[3] for w in mine)  # type: ignore[union-attr]
+        if bottom <= top and (best is None or bottom >= best[0]):
+            best = (bottom, i)
+    if best is None:
+        return _unsure("no paragraph above the item on its page")
+    end = next((i for i in range(n + 1, len(blocks)) if blocks[i][2].startswith("#")), len(blocks))
+    alone = all(i == n or blocks[i][2].strip() == "---" for i in range(head + 1, end))
+    return _fixed("the item sits under a paragraph of the page",
+                  {"op": "move", "first": n, "last": n, "to": best[1], "drop_notes": alone})
+
+
+def _column_split(layout: Layout, page: int) -> Optional[float]:
+    """Left edge between two columns of ``page`` (paragraph left edges in two groups), else ``None``."""
+    lefts: Dict[Tuple[int, int], float] = {}
+    on_page = [w for w in layout if w is not None and w.page == page]
+    for w in on_page:
+        lefts[w.para] = min(lefts.get(w.para, w.box[0]), w.box[0])
+    if len(lefts) < 2:
+        return None
+    width = max(w.box[2] for w in on_page) - min(w.box[0] for w in on_page)
+    ordered = sorted(lefts.values())
+    gap, at = max((b - a, (a + b) / 2) for a, b in zip(ordered, ordered[1:], strict=False))
+    return at if gap > COLUMN_GAP * width else None
+
+
+def _page(spot: Spot, text: str, layout: Layout) -> Decision:
+    blocks, by_block = _blocks(text)
+    page = spot["page"]  # type: ignore[typeddict-item]
+    inside = [i for i, (bs, be, _) in enumerate(blocks) if bs >= spot["start"] and be <= spot["end"]]
+    para_top: Dict[Tuple[int, int], float] = {}
+    for w in layout:
+        if w is not None and w.page == page:
+            para_top[w.para] = min(para_top.get(w.para, w.box[1]), w.box[1])
+    split = _column_split(layout, page)
+    para_left: Dict[Tuple[int, int], float] = {}
+    for w in layout:
+        if w is not None and w.page == page:
+            para_left[w.para] = min(para_left.get(w.para, w.box[0]), w.box[0])
+    keys: Dict[int, Tuple[int, float, int]] = {}
+    for i in inside:
+        if _is_fixed_block(blocks[i][2], by_block, i):
+            continue
+        got = [layout[j] if j < len(layout) else None for j in by_block[i]]
+        seen = [w for w in got if w is not None]
+        if not seen:
+            return _unsure(UNREAD)
+        if all(w.page != page for w in seen):
+            continue  # another page's block: not ours to move
+        if any(w.page != page for w in seen):
+            return _unsure("a block's words are on more than one page")
+        counts = Counter(w.para for w in seen)
+        para, n = counts.most_common(1)[0]
+        if n < MAP_SHARE * len(seen):
+            return _unsure("a block matches no single paragraph of the page")
+        column = 1 if split is not None and para_left[para] > split else 0
+        keys[i] = (column, para_top[para], i)
+    if not keys:
+        return _unsure(UNREAD)
+    order = list(range(inside[0], inside[-1] + 1))
+    # runs of consecutive movable blocks (a block that is fixed or not ours splits the runs)
+    runs: List[List[int]] = []
+    for i in order:
+        if i in keys:
+            if runs and runs[-1][-1] == i - 1:
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+    new = list(order)
+    for run in runs:
+        for slot, b in zip(run, sorted(run, key=lambda b: keys[b]), strict=True):
+            new[slot - order[0]] = b
+    if new == order:
+        return _kept("the blocks already follow the page")
+    changed = [i for i, (a, b) in enumerate(zip(order, new, strict=True)) if a != b]
+    lo, hi = changed[0], changed[-1]
+    return _fixed("the page reads in another order",
+                  {"op": "reorder", "first": order[lo], "last": order[hi], "order": new[lo:hi + 1]})
+
+
 def decide(spot: Spot, text: str, layout: Layout) -> Decision:
-    """The decision for one layout spot. Kinds not handled yet (notes_item, page, region) are ``unsure``."""
-    kinds = [k for k in spot_kinds(spot) if k in HANDLED]
+    """The decision for one layout spot. A region is ``unsure`` here: ``decide_region`` decides its parts."""
+    kinds = spot_kinds(spot)
+    if "region" in kinds:
+        return _unsure("decide each part")
+    kinds = [k for k in kinds if k in HANDLED]
     if not kinds:
         return _unsure("not handled yet")
     decisions = [d for d in (_decide_kind(k, spot, text, layout) for k in kinds) if d is not None]
@@ -320,3 +443,12 @@ def decide(spot: Spot, text: str, layout: Layout) -> Decision:
     if any(d["status"] != first["status"] or d.get("edit") != first.get("edit") for d in decisions[1:]):
         return _unsure("the kinds of this spot disagree")
     return first
+
+
+def decide_region(spot: Spot, text: str, layout: Layout) -> List[Decision]:
+    """One decision per part of a region spot, each part decided as its own spot."""
+    parts = spot.get("parts") or []
+    if not parts:
+        return [_unsure("the region has no parts")]
+    return [decide({"start": p["start"], "end": p["end"], "kind": spot["kind"], "detector": spot["detector"],
+                    "reason": p["reason"]}, text, layout) for p in parts]
