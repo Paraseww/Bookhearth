@@ -14,6 +14,7 @@ from app.services.book_agent import BookAgent
 from app.services.claude_code import ClaudeCodeError
 from app.services.finding import chapter as fc
 from app.services.fixing import step as fix_step
+from tests.test_layout_fix import SPLIT, build, spot_over
 
 SENTENCE = "The {} stood near the old harbour wall"
 GOOD = {"shorc": "shore", "ocaen": "ocean", "wlaked": "walked", "harbuor": "harbour", "lampp": "lamp",
@@ -361,3 +362,112 @@ def test_apply_error_still_writes_an_incomplete_log(make, claude, monkeypatch):
     with pytest.raises(OSError):
         deps._fix_step("bk", "bk_ch_1")
     assert log()["complete"] is False and log()["spots"][0]["status"] == "skipped"
+
+
+# ---- layout spots: decided from the page, never sent to Claude
+
+
+@pytest.fixture
+def layout_case(make, monkeypatch):
+    """A chapter with the given text and spots; ``specs`` is the hand-made page layout (see test_layout_fix.build)."""
+    def go(text, spots, specs, layout=None):
+        make([["shorc"]])  # the book, PDF and guide
+        cache = deps.docling_service.cache_dir
+        with open(deps.docling_service._cache_path("bk", "bk_ch_1"), "w", encoding="utf-8") as f:
+            f.write(text)
+        fc.write_sidecar(fc.spots_path(cache, "bk", "bk_ch_1"), text, [1], {"spots": spots, "pages": []})
+        calls = []
+
+        def fake(t, pdf, pages):
+            calls.append(1)
+            if layout == "boom":
+                raise RuntimeError("no tesseract")
+            return build(t, specs)
+
+        monkeypatch.setattr(deps, "chapter_layout", fake)
+        return calls
+    return go
+
+
+def word_spot(text, word):
+    at = text.index(word)
+    return {"start": at, "end": at + len(word), "kind": "word", "detector": "d", "reason": "odd word"}
+
+
+JOIN_TEXT = "The shorc stood near the\n\nold harbour wall today.\n\nAnother block here."
+JOIN_SPECS = {0: {"para": 1, "line": 1}, 1: {"para": 1, "line": 2}, 2: {"para": 2, "line": 3}}
+
+
+def test_layout_spots_never_sent_to_claude(layout_case, claude):
+    spot = spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)
+    calls = layout_case(JOIN_TEXT, [spot], JOIN_SPECS)
+    deps._fix_step("bk", "bk_ch_1")
+    assert claude.calls == [] and len(calls) == 1
+    assert current().startswith("The shorc stood near the old harbour wall today.")
+
+
+def test_word_fix_then_join_same_block(layout_case, claude):
+    spots = [word_spot(JOIN_TEXT, "shorc"), spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)]
+    layout_case(JOIN_TEXT, spots, JOIN_SPECS)
+    claude.propose = {"shorc": sure("shorc", "shore")}
+    deps._fix_step("bk", "bk_ch_1")
+    assert current().startswith("The shore stood near the old harbour wall today.\n\nAnother")
+    assert {e["status"] for e in log()["spots"]} == {"fixed"}
+
+
+def test_overlapping_edits(layout_case, claude):
+    text = "One two three four\n\nfive six seven eight\n\nnine ten eleven twelve.\n\nEnd block."
+    specs = {0: {"para": 1, "line": 1}, 1: {"para": 1, "line": 2}, 2: {"para": 1, "line": 3}, 3: {"para": 2, "line": 4}}
+    a = spot_over(text, 0, 1, SPLIT, start_at_last_word=True)
+    b = spot_over(text, 1, 2, SPLIT, start_at_last_word=True)
+    layout_case(text, [a, b], specs)
+    deps._fix_step("bk", "bk_ch_1")
+    assert current() == "One two three four five six seven eight\n\nnine ten eleven twelve.\n\nEnd block."
+    first, second = log()["spots"]
+    assert first["status"] == "fixed"
+    assert (second["status"], second["reason"]) == ("unsure", "overlaps another fix")
+
+
+def test_layout_log_records(layout_case, claude):
+    text = "The cat sat on the\n\nmat today.\n\nTwo more words here.\n\nThe dog ran to the\n\nfield today."
+    specs = {0: {"para": 1, "line": 1}, 1: {"para": 1, "line": 2}, 2: {"para": 2, "line": 3},
+             3: {"para": 3, "line": 4}, 4: {"para": 4, "line": 5}}
+    fixed = spot_over(text, 0, 1, SPLIT, start_at_last_word=True)
+    kept = spot_over(text, 3, 4, SPLIT, start_at_last_word=True)
+    layout_case(text, [fixed, kept], specs)
+    deps._fix_step("bk", "bk_ch_1")
+    a, b = log()["spots"]
+    assert (a["layer"], a["status"]) == ("layout", "fixed") and a["reason"]
+    assert (b["layer"], b["status"]) == ("layout", "kept") and "two paragraphs" in b["reason"]
+    assert log()["calls"] == 0 and log()["version"] == 2
+    ids = [f["id"] for f in deps.docling_service._load_fixes("bk", "bk_ch_1")["applied"]]
+    assert ids == [f"layout-{fixed['start']}-{fixed['end']}"]
+
+
+def test_region_record_has_parts(layout_case, claude):
+    spot = spot_over(JOIN_TEXT, 0, 1, "region: a messy stretch", start_at_last_word=True)
+    part = spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)
+    spot["parts"] = [{"start": part["start"], "end": part["end"], "reason": SPLIT}]
+    layout_case(JOIN_TEXT, [spot], JOIN_SPECS)
+    deps._fix_step("bk", "bk_ch_1")
+    (rec,) = log()["spots"]
+    assert rec["status"] == "fixed" and rec["parts"] == [{"status": "fixed", "reason": rec["parts"][0]["reason"]}]
+    assert [f["id"] for f in deps.docling_service._load_fixes("bk", "bk_ch_1")["applied"]] == [f"layout-{part['start']}-{part['end']}"]
+
+
+def test_no_layout_evidence_all_unsure(layout_case, claude):
+    spot = spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)
+    calls = layout_case(JOIN_TEXT, [spot, spot_over(JOIN_TEXT, 1, 2, SPLIT)], JOIN_SPECS, layout="boom")
+    deps._fix_step("bk", "bk_ch_1")
+    assert len(calls) == 1 and current() == JOIN_TEXT
+    data = log()
+    assert data["complete"] is True
+    assert {(e["status"], e["reason"]) for e in data["spots"]} == {("unsure", "the page could not be read")}
+
+
+def test_lost_book_writes_nothing(layout_case, claude, monkeypatch):
+    spot = spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)
+    layout_case(JOIN_TEXT, [spot], JOIN_SPECS)
+    monkeypatch.setattr(deps.book_agent, "write_if_owned", lambda book_id, write: False)
+    deps._fix_step("bk", "bk_ch_1")
+    assert current() == JOIN_TEXT and log() is None

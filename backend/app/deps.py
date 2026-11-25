@@ -16,6 +16,7 @@ from app.services.finding import chapter as finding_chapter
 from app.services import guide as guide_service
 from app.services.finding import summary_check
 from app.services.fixing import step as fix_step
+from app.services.fixing.page_layout import chapter_layout
 from app.services.finding.chapter import find_chapter
 from app.services.llm_service import UniversalAIGateway, add_usage
 from app.services.pdf_service import PDFService
@@ -253,11 +254,18 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
             book_id, lambda: done.append(docling_service.apply_correction(book_id, chapter.id, text, start, end, wrong, right, "ai")))
         return done[0] if owned else None
 
+    def apply_edit(edit: Dict[str, Any], fix_id: str) -> Optional[bool]:
+        done: list = []
+        owned = book_agent.write_if_owned(
+            book_id, lambda: done.append(docling_service.apply_edit(book_id, chapter.id, edit, fix_id)))
+        return done[0] if owned else None
+
     def save(log: Dict[str, Any]) -> None:
         book_agent.write_if_owned(book_id, lambda: fix_step.write_log(path, log))
 
     fix_step.run_fix(text=text, spots=sidecar.get("spots") or [], pdf_path=pdf_path, pages=pages, guide=guide,
-                     llm=llm_service, apply=apply, save_log=save, rules=rules or "", add_usage=add_usage, prior=prior)
+                     llm=llm_service, apply=apply, apply_edit=apply_edit,
+                     layout=lambda: chapter_layout(text, pdf_path, pages), save_log=save, rules=rules or "", add_usage=add_usage, prior=prior)
 
 
 # One agent for the whole process. Later tasks register the script/voices steps;
