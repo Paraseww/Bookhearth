@@ -39,8 +39,8 @@ class PageWord:
     para: Tuple[int, int]  # (page, paragraph number on that page)
     line: Tuple[int, int]  # (page, line number on that page)
     box: Tuple[float, float, float, float]  # left, top, right, bottom in points, origin top left
-    size: float  # the word's own box height in points; follows its letters, so noisy
-    line_size: float  # tallest box on the word's line, points: compare this with ``body_size``
+    size: float  # computer-made pages: the font size; scanned pages: the word's box height (follows its letters, noisy)
+    line_size: float  # the line's biggest ``size``, points: compare this with ``body_size``
     font: Optional[str]  # computer-made pages only
     edge: bool  # on the page's first or last text line (on computer-made pages running headers count)
 
@@ -83,8 +83,8 @@ def _scanned(text: str, pdf_path: str, pages: List[int]) -> Dict[int, PageWord]:
     return out
 
 
-def _pdf_page_words(page) -> List[Tuple[str, Box, Optional[str]]]:
-    """``(word, box in points from the top left, font of its first letter)`` in reading order."""
+def _pdf_page_words(page) -> List[Tuple[str, Box, Optional[str], float]]:
+    """``(word, box in points from the top left, font of its first letter, font size in points)`` in reading order."""
     import pypdfium2.raw as pdfium_c
 
     height = page.get_height()
@@ -104,8 +104,9 @@ def _pdf_page_words(page) -> List[Tuple[str, Box, Optional[str]]]:
             indices, boxes = [i for i, _ in found], [b for _, b in found]
             pdfium_c.FPDFText_GetFontInfo(textpage, indices[0], buf, 128, ctypes.byref(flags))
             font = buf.value.decode("utf-8", "ignore") or None
+            fsize = statistics.median(pdfium_c.FPDFText_GetFontSize(textpage, i) for i in indices)
             words.append((m.group(), (min(b[0] for b in boxes), height - max(b[3] for b in boxes),
-                                      max(b[2] for b in boxes), height - min(b[1] for b in boxes)), font))
+                                      max(b[2] for b in boxes), height - min(b[1] for b in boxes)), font, fsize))
         return words
     finally:
         textpage.close()
@@ -125,7 +126,7 @@ def _computer_made(text: str, pdf_path: str, pages: List[int]) -> Dict[int, Page
                     words = _pdf_page_words(page)
                 finally:
                     page.close()
-                boxes = [b for _, b, _ in words]
+                boxes = [b for _, b, _, _ in words]
                 groups = group_lines(boxes)
                 info = [(min(boxes[i][0] for i in g), min(boxes[i][1] for i in g), max(boxes[i][3] for i in g))
                         for g in groups]
@@ -133,9 +134,9 @@ def _computer_made(text: str, pdf_path: str, pages: List[int]) -> Dict[int, Page
                 for k, group in enumerate(groups):
                     if k == 0 or not same_paragraph(info[k - 1], info[k]):
                         para += 1
-                    lines.append(([(words[i][0], {"box": boxes[i], "font": words[i][2]}) for i in group],
+                    lines.append(([(words[i][0], {"box": boxes[i], "font": words[i][2], "fsize": words[i][3]}) for i in group],
                                   {"page": number, "para": para, "line": k + 1,
-                                   "line_size": max(boxes[i][3] - boxes[i][1] for i in group),
+                                   "line_size": max(words[i][3] for i in group),
                                    "edge": k in (0, len(groups) - 1)}))
         finally:
             pdf.close()
@@ -149,7 +150,7 @@ def _computer_made(text: str, pdf_path: str, pages: List[int]) -> Dict[int, Page
             continue
         box = info["box"]
         out[b1] = PageWord(page=info["page"], para=(info["page"], info["para"]), line=(info["page"], info["line"]),
-                           box=box, size=box[3] - box[1], line_size=info["line_size"], font=info.get("font"), edge=info["edge"])
+                           box=box, size=info["fsize"], line_size=info["line_size"], font=info.get("font"), edge=info["edge"])
     return out
 
 
@@ -193,7 +194,9 @@ def body_size(layout: List[Optional[PageWord]]) -> float:
     """Typical line size of the body text, to compare with a word's ``line_size`` (a heading is
     ``BODY_SIZE_SLACK`` or more times bigger). One value per line, not per word: the median of all
     lines, then of the lines not bigger than ``BODY_SIZE_SLACK`` times it (headings are few and
-    big; the layout has no heading flag). ``0.0`` without evidence."""
+    big; the layout has no heading flag). On computer-made pages ``line_size`` is the real font
+    size; on scanned pages it is the tallest word box (descenders and ascenders make it vary a little).
+    ``0.0`` without evidence."""
     lines = {w.line: w.line_size for w in layout if w is not None}
     if not lines:
         return 0.0

@@ -86,7 +86,7 @@ def test_pdf_words_grouped_into_paragraphs(tmp_path):
     assert layout[0].para != layout[n1].para
     assert len({w.line for w in layout[:n1]}) == 3
     assert layout[0].font and "elv" in layout[0].font
-    assert layout[0].size == pytest.approx(12, abs=4) and layout[0].edge is True
+    assert layout[0].size == pytest.approx(12, abs=0.5) and layout[0].edge is True
     assert layout[n1].edge is False and layout[-1].edge is True
     assert layout[0].box[0] < layout[0].box[2] and layout[0].box[1] < layout[-1].box[1]
 
@@ -107,7 +107,15 @@ def test_line_size_same_for_words_with_and_without_ascenders(tmp_path):
     text = "an ox is the lazy dog a nun can jump to the hill"
     layout = chapter_layout(text, path, [1])
     by_norm = {tw.norm: w for tw, w in zip(text_words(text), layout, strict=True)}
-    assert by_norm["an"].size < by_norm["the"].size  # per-word boxes follow the letters
     first = [w for w in layout[:6]]
     assert len({w.line_size for w in first}) == 1 and first[0].line_size >= by_norm["the"].size
     assert body_size(layout) == pytest.approx(first[0].line_size, rel=0.12)
+
+
+def test_line_size_same_without_descenders(tmp_path):
+    path = _text_pdf(tmp_path, [["the yoga gym", "the man on"]])
+    text = "the yoga gym the man on"
+    layout = chapter_layout(text, path, [1])
+    assert all(w is not None for w in layout)
+    assert {w.line_size for w in layout} == {layout[0].line_size}
+    assert layout[0].line_size == pytest.approx(12, abs=0.5)
