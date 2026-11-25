@@ -71,7 +71,7 @@ def _layout_fix_id(start: int, end: int) -> str:
 
 def _decide_layout(text: str, spots: List[Dict[str, Any]], recs: List[Dict[str, Any]], ids: List[int],
                    layout: Optional[Callable[[], List[Any]]], edits: List[Tuple[int, Optional[int], Dict[str, Any]]],
-                   reordered: List[Tuple[int, int]]) -> None:
+                   reordered: List[Tuple[int, int, int]]) -> None:
     """Decides every layout spot from the page (no Claude). Fills ``recs``; fixed decisions go to ``edits``."""
     if not ids:
         return
@@ -88,21 +88,32 @@ def _decide_layout(text: str, spots: List[Dict[str, Any]], recs: List[Dict[str, 
             continue
         if "region" in layout_fix.spot_kinds(spot):
             decisions = layout_fix.decide_region(spot, text, evidence)
-            rec["parts"] = [{"status": d["status"], "reason": d["reason"]} for d in decisions]
+            # a part that is to be fixed stays "pending" until its edit is applied
+            rec["parts"] = [{"status": "pending" if d["status"] == "fixed" and d.get("edit") else d["status"],
+                             "reason": d["reason"]} for d in decisions]
             for k, d in enumerate(decisions):
                 if d["status"] == "fixed" and d.get("edit"):
                     edits.append((i, k, d["edit"]))
-            statuses = {d["status"] for d in decisions}
-            rec["status"] = "unsure" if "unsure" in statuses and "fixed" not in statuses else (
-                "fixed" if "fixed" in statuses else "kept")
             rec["reason"] = "; ".join(sorted({d["reason"] for d in decisions}))
+            _region_status(rec)
             continue
         d = layout_fix.decide(spot, text, evidence)
-        rec.update(status=d["status"], reason=d["reason"])
-        if d["status"] == "fixed" and d.get("edit"):
+        rec.update(status=None if d["status"] == "fixed" and d.get("edit") else d["status"], reason=d["reason"])
+        if d["status"] == "fixed" and d.get("edit"):  # "fixed" only once applied
             edits.append((i, None, d["edit"]))
             if d["edit"]["op"] == "reorder" and spot.get("page"):
-                reordered.append((spot["start"], spot["end"]))
+                reordered.append((spot["start"], spot["end"], i))
+
+
+def _region_status(rec: Dict[str, Any]) -> None:
+    """A region's status from its parts: fixed if any is, ``None`` while one is still pending."""
+    statuses = {p["status"] for p in rec["parts"]}
+    if "fixed" in statuses:
+        rec["status"] = "fixed"
+    elif "pending" in statuses:
+        rec["status"] = None
+    else:
+        rec["status"] = "unsure" if "unsure" in statuses else ("kept" if "kept" in statuses else "skipped")
 
 
 def _apply_layout(text: str, recs: List[Dict[str, Any]], spots: List[Dict[str, Any]],
@@ -131,7 +142,9 @@ def _apply_layout(text: str, recs: List[Dict[str, Any]], spots: List[Dict[str, A
         done = apply_edit(edit, _layout_fix_id(part["start"], part["end"]))
         if done is None:
             return None
-        if not done:
+        if done:
+            _mark(recs[i], k, "fixed", recs[i]["reason"] if k is None else recs[i]["parts"][k]["reason"])
+        else:
             _mark(recs[i], k, "skipped", "the text changed here")
     return True
 
@@ -142,12 +155,9 @@ def _mark(rec: Dict[str, Any], part: Optional[int], status: str, reason: str) ->
         rec.update(status=status, reason=reason)
         return
     rec["parts"][part] = {"status": status, "reason": reason}
-    statuses = {p["status"] for p in rec["parts"]}
-    if "fixed" in statuses:
-        rec["status"] = "fixed"
-    else:
-        rec["status"] = status
-        rec["reason"] = reason
+    _region_status(rec)
+    if rec["status"] != "fixed":
+        rec["reason"] = "; ".join(sorted({p["reason"] for p in rec["parts"]}))
 
 
 def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: List[int], guide: Dict[str, Any],
@@ -179,7 +189,7 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
     error: Optional[BaseException] = None
     layout_ids = [i for i, s in enumerate(spots) if i not in settled and layout_fix.is_layout_spot(s)]
     edits: List[Tuple[int, Optional[int], Dict[str, Any]]] = []  # (spot index, part index, edit)
-    reordered: List[Tuple[int, int]] = []  # text ranges of pages that get reordered
+    reordered: List[Tuple[int, int, int]] = []  # (start, end, spot index) of pages that get reordered
     try:
         _decide_layout(text, spots, recs, layout_ids, layout, edits, reordered)
     except Exception as e:  # never expected: the layout spots stay unsure
@@ -187,6 +197,7 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
             if recs[i]["status"] is None:
                 recs[i].update(status="unsure", layer="layout", reason=f"layout decision failed: {e}")
     layout_set = set(layout_ids)
+    held: List[int] = []
 
     def settle(i: int, status: str, layer: Optional[str], reason: str = "", **fields: Any) -> None:
         recs[i].update(status=status, layer=layer, **fields)
@@ -210,10 +221,10 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
             picture.append(i)
 
     try:
-        for i, s in enumerate(spots):
-            if i not in settled and i not in layout_set and any(a <= s["start"] and s["end"] <= b for a, b in reordered):
-                settle(i, "skipped", None, "inside a reordered page")
-        done_early = {i for i, r in enumerate(recs) if r["status"] is not None}
+        for i, s in enumerate(spots):  # held back this round; settled below once the reorder landed (or not)
+            if i not in settled and i not in layout_set and any(a <= s["start"] and s["end"] <= b for a, b, _ in reordered):
+                held.append(i)
+        done_early = set(held) | {i for i, r in enumerate(recs) if r["status"] is not None}
         ordinary = [i for i, s in enumerate(spots) if s.get("page") is None and i not in settled and i not in layout_set and i not in done_early]
         picture = [i for i, s in enumerate(spots) if s.get("page") is not None and i not in settled and i not in layout_set and i not in done_early]
         # ---- layer 1
@@ -293,8 +304,15 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
         else:
             settle(i, "skipped", recs[i]["layer"], "the wrong words are not in the spot exactly once")
     if not stored_failed:
-        if _apply_layout(text, recs, spots, edits, apply_edit) is None:
-            return  # the agent lost the book: write nothing
+        try:
+            if _apply_layout(text, recs, spots, edits, apply_edit) is None:
+                return  # the agent lost the book: write nothing
+        except Exception as e:  # the fix store failed: log what was done, then raise
+            error = error or e
+    for i in held:
+        landed = any(a <= spots[i]["start"] and spots[i]["end"] <= b and recs[n]["status"] == "fixed" for a, b, n in reordered)
+        settle(i, "skipped", None, "inside a reordered page" if landed else "the page was not reordered")
+        recs[i]["retry"] = not landed
     for rec in recs:
         if rec["status"] is None:
             rec["status"] = "skipped"

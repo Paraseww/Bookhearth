@@ -471,3 +471,100 @@ def test_lost_book_writes_nothing(layout_case, claude, monkeypatch):
     monkeypatch.setattr(deps.book_agent, "write_if_owned", lambda book_id, write: False)
     deps._fix_step("bk", "bk_ch_1")
     assert current() == JOIN_TEXT and log() is None
+
+
+def test_resume_applies_layout_after_store_failure(layout_case, claude, monkeypatch):
+    spots = [word_spot(JOIN_TEXT, "shorc"), spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)]
+    layout_case(JOIN_TEXT, spots, JOIN_SPECS)
+    claude.propose = {"shorc": sure("shorc", "shore")}
+    real = deps.docling_service.apply_correction
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(deps.docling_service, "apply_correction", boom)
+    with pytest.raises(OSError):
+        deps._fix_step("bk", "bk_ch_1")
+    assert current() == JOIN_TEXT and log()["complete"] is False
+    assert log()["spots"][1]["status"] == "skipped" and log()["spots"][1]["retry"] is True
+    monkeypatch.setattr(deps.docling_service, "apply_correction", real)
+    deps._fix_step("bk", "bk_ch_1")
+    assert current().startswith("The shore stood near the old harbour wall today.\n\nAnother")
+    assert log()["complete"] is True and {e["status"] for e in log()["spots"]} == {"fixed"}
+
+
+def test_layout_apply_error_still_logs(layout_case, claude, monkeypatch):
+    spots = [word_spot(JOIN_TEXT, "shorc"), spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)]
+    layout_case(JOIN_TEXT, spots, JOIN_SPECS)
+    claude.propose = {"shorc": sure("shorc", "shore")}
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(deps.docling_service, "apply_edit", boom)
+    with pytest.raises(OSError):
+        deps._fix_step("bk", "bk_ch_1")
+    data = log()
+    assert data["complete"] is False
+    assert [e["status"] for e in data["spots"]] == ["fixed", "skipped"] and data["spots"][1]["retry"] is True
+    assert "The shore stood" in current()
+
+
+def test_apply_edit_false_is_skipped(layout_case, claude, monkeypatch):
+    layout_case(JOIN_TEXT, [spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)], JOIN_SPECS)
+    monkeypatch.setattr(deps.docling_service, "apply_edit", lambda *a, **k: False)
+    deps._fix_step("bk", "bk_ch_1")
+    (rec,) = log()["spots"]
+    assert (rec["status"], rec["reason"]) == ("skipped", "the text changed here") and not rec.get("retry")
+
+
+def test_region_with_a_fixed_and_an_unsure_part(layout_case, claude):
+    region = spot_over(JOIN_TEXT, 0, 2, "region: a messy stretch")
+    good = spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)
+    bad = spot_over(JOIN_TEXT, 1, 2, "unknown_kind: x")
+    region["parts"] = [{"start": s["start"], "end": s["end"], "reason": s["reason"]} for s in (good, bad)]
+    layout_case(JOIN_TEXT, [region], JOIN_SPECS)
+    deps._fix_step("bk", "bk_ch_1")
+    (rec,) = log()["spots"]
+    assert rec["status"] == "fixed" and [p["status"] for p in rec["parts"]] == ["fixed", "unsure"]
+    assert current().startswith("The shorc stood near the old harbour wall today.\n\nAnother")
+
+
+REORDER_TEXT = "cc words here\n\nbb shorc here\n\naa words here"
+REORDER_SPECS = {0: {"y": 300.0}, 1: {"y": 200.0}, 2: {"y": 100.0}}
+
+
+def _reorder_spots():
+    page = {**spot_over(REORDER_TEXT, 0, 2, "page: x"), "page": 1}
+    return [page, word_spot(REORDER_TEXT, "shorc")]
+
+
+def test_parts_skipped_inside_reordered_page(layout_case, claude):
+    layout_case(REORDER_TEXT, _reorder_spots(), REORDER_SPECS)
+    deps._fix_step("bk", "bk_ch_1")
+    assert current() == "aa words here\n\nbb shorc here\n\ncc words here"
+    page, word = log()["spots"]
+    assert page["status"] == "fixed"
+    assert (word["status"], word["reason"]) == ("skipped", "inside a reordered page") and not word.get("retry")
+    assert claude.calls == []
+
+
+def test_parts_not_skipped_when_reorder_fails(layout_case, claude, monkeypatch):
+    layout_case(REORDER_TEXT, _reorder_spots(), REORDER_SPECS)
+    monkeypatch.setattr(deps.docling_service, "apply_edit", lambda *a, **k: False)
+    deps._fix_step("bk", "bk_ch_1")
+    page, word = log()["spots"]
+    assert page["status"] == "skipped"
+    assert word["status"] == "skipped" and word["retry"] is True and "not reordered" in word["reason"]
+
+
+@pytest.mark.xfail(reason="undo replays fixes by their stored 'before'; the join's before holds the word-fixed text, so it no longer matches and is dropped", strict=True)
+def test_undo_word_fix_keeps_layout_fix(layout_case, claude):
+    spots = [word_spot(JOIN_TEXT, "shorc"), spot_over(JOIN_TEXT, 0, 1, SPLIT, start_at_last_word=True)]
+    layout_case(JOIN_TEXT, spots, JOIN_SPECS)
+    claude.propose = {"shorc": sure("shorc", "shore")}
+    deps._fix_step("bk", "bk_ch_1")
+    applied = deps.docling_service._load_fixes("bk", "bk_ch_1")["applied"]
+    word_id = next(f["id"] for f in applied if f["code"] != "layout_fix")
+    text = deps.docling_service.undo_fix("bk", "bk_ch_1", word_id)
+    assert text.startswith("The shorc stood near the old harbour wall today.\n\nAnother")
