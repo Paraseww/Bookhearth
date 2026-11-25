@@ -97,6 +97,17 @@ def test_page_columns_and_body_size(tmp_path):
     layout = chapter_layout(text, path, [1])
     left, right = page_columns(layout, 1)
     assert left == pytest.approx(72, abs=2) and 150 < right < 400
-    assert 6 < body_size(layout) < 14  # word boxes follow their letters (ascenders, descenders)
+    assert body_size(layout) == pytest.approx(layout[0].line_size, rel=0.12)
     assert page_columns(layout, 9) == (0.0, 0.0)
     assert body_size([None]) == 0.0
+
+
+def test_line_size_same_for_words_with_and_without_ascenders(tmp_path):
+    path = _text_pdf(tmp_path, [["an ox is the lazy dog", "a nun can jump to the hill"]])
+    text = "an ox is the lazy dog a nun can jump to the hill"
+    layout = chapter_layout(text, path, [1])
+    by_norm = {tw.norm: w for tw, w in zip(text_words(text), layout, strict=True)}
+    assert by_norm["an"].size < by_norm["the"].size  # per-word boxes follow the letters
+    first = [w for w in layout[:6]]
+    assert len({w.line_size for w in first}) == 1 and first[0].line_size >= by_norm["the"].size
+    assert body_size(layout) == pytest.approx(first[0].line_size, rel=0.12)

@@ -31,17 +31,18 @@ _CACHE_MAX = 8
 _cache_lock = threading.Lock()
 
 
-@dataclass
+@dataclass(frozen=True)
 class PageWord:
-    """Where one chapter word sits on the real page."""
+    """Where one chapter word sits on the real page (frozen: cached layouts are shared)."""
 
     page: int
     para: Tuple[int, int]  # (page, paragraph number on that page)
     line: Tuple[int, int]  # (page, line number on that page)
     box: Tuple[float, float, float, float]  # left, top, right, bottom in points, origin top left
-    size: float  # box height in points
+    size: float  # the word's own box height in points; follows its letters, so noisy
+    line_size: float  # tallest box on the word's line, points: compare this with ``body_size``
     font: Optional[str]  # computer-made pages only
-    edge: bool  # on the page's top or bottom text line
+    edge: bool  # on the page's first or last text line (on computer-made pages running headers count)
 
 
 def _scanned(text: str, pdf_path: str, pages: List[int]) -> Dict[int, PageWord]:
@@ -59,6 +60,12 @@ def _scanned(text: str, pdf_path: str, pages: List[int]) -> Dict[int, PageWord]:
             numbers[full] = 1 + sum(1 for k in numbers if k[0] == kind and k[1] == page)
         return numbers[full]
 
+    tallest: Dict[Tuple[int, int, int, int], float] = {}
+    for word in read:
+        i = word.info
+        if "box" in i and i.get("page") in dpis:
+            k = (i["page"], i["block"], i["par"], i["line"])
+            tallest[k] = max(tallest.get(k, 0.0), i["box"][3] * 72.0 / dpis[i["page"]])
     out: Dict[int, PageWord] = {}
     for n, word in enumerate(read):
         b1, b2 = where.get(n, (0, 0))
@@ -72,7 +79,7 @@ def _scanned(text: str, pdf_path: str, pages: List[int]) -> Dict[int, PageWord]:
             para=(page, number("par", page, info["block"], info["par"])),
             line=(page, number("line", page, info["block"], info["par"], info["line"])),
             box=(left * f, top * f, (left + w) * f, (top + h) * f),
-            size=h * f, font=None, edge=bool(info.get("edge")))
+            size=h * f, line_size=tallest[(page, info["block"], info["par"], info["line"])], font=None, edge=bool(info.get("edge")))
     return out
 
 
@@ -90,10 +97,11 @@ def _pdf_page_words(page) -> List[Tuple[str, Box, Optional[str]]]:
         for m in _SPLIT.finditer(content):
             if not norm(m.group()):
                 continue
-            indices = [i for i in range(m.start(), m.end()) if textpage.get_charbox(i)[2] > textpage.get_charbox(i)[0]]
-            if not indices:
+            found = [(i, textpage.get_charbox(i)) for i in range(m.start(), m.end())]
+            found = [(i, b) for i, b in found if b[2] > b[0]]
+            if not found:
                 continue
-            boxes = [textpage.get_charbox(i) for i in indices]
+            indices, boxes = [i for i, _ in found], [b for _, b in found]
             pdfium_c.FPDFText_GetFontInfo(textpage, indices[0], buf, 128, ctypes.byref(flags))
             font = buf.value.decode("utf-8", "ignore") or None
             words.append((m.group(), (min(b[0] for b in boxes), height - max(b[3] for b in boxes),
@@ -127,6 +135,7 @@ def _computer_made(text: str, pdf_path: str, pages: List[int]) -> Dict[int, Page
                         para += 1
                     lines.append(([(words[i][0], {"box": boxes[i], "font": words[i][2]}) for i in group],
                                   {"page": number, "para": para, "line": k + 1,
+                                   "line_size": max(boxes[i][3] - boxes[i][1] for i in group),
                                    "edge": k in (0, len(groups) - 1)}))
         finally:
             pdf.close()
@@ -140,7 +149,7 @@ def _computer_made(text: str, pdf_path: str, pages: List[int]) -> Dict[int, Page
             continue
         box = info["box"]
         out[b1] = PageWord(page=info["page"], para=(info["page"], info["para"]), line=(info["page"], info["line"]),
-                           box=box, size=box[3] - box[1], font=info.get("font"), edge=info["edge"])
+                           box=box, size=box[3] - box[1], line_size=info["line_size"], font=info.get("font"), edge=info["edge"])
     return out
 
 
@@ -181,10 +190,13 @@ def page_columns(layout: List[Optional[PageWord]], page: int) -> Tuple[float, fl
 
 
 def body_size(layout: List[Optional[PageWord]]) -> float:
-    """Median word size of the body text: the median of all, then of the words not bigger than
-    ``BODY_SIZE_SLACK`` times it (headings are few and big). ``0.0`` without evidence."""
-    sizes = [w.size for w in layout if w is not None]
-    if not sizes:
+    """Typical line size of the body text, to compare with a word's ``line_size`` (a heading is
+    ``BODY_SIZE_SLACK`` or more times bigger). One value per line, not per word: the median of all
+    lines, then of the lines not bigger than ``BODY_SIZE_SLACK`` times it (headings are few and
+    big; the layout has no heading flag). ``0.0`` without evidence."""
+    lines = {w.line: w.line_size for w in layout if w is not None}
+    if not lines:
         return 0.0
+    sizes = list(lines.values())
     first = statistics.median(sizes)
     return statistics.median([s for s in sizes if s <= first * BODY_SIZE_SLACK] or sizes)
