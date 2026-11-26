@@ -1,18 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentBusy, textChanged, type AgentState } from '../src/lib/agent.ts';
+import { pollDelay, textChanged, type AgentState } from '../src/lib/agent.ts';
 
 const state = (steps: Record<string, string>): AgentState => ({
   steps: Object.fromEntries(Object.entries(steps).map(([k, v]) => [k, { status: v, error: null }])),
   rules_version: 'x',
 });
 
-test('the agent is busy while a step runs or the next one is about to start', () => {
-  assert.equal(agentBusy(state({ extract: 'done', layout: 'running', guide: 'waiting' })), true);
-  assert.equal(agentBusy(state({ extract: 'done', layout: 'done', guide: 'waiting', fix: 'waiting' }), true), true);
-  assert.equal(agentBusy(state({ extract: 'done', layout: 'done', guide: 'waiting' })), false);
-  assert.equal(agentBusy(state({ extract: 'done', layout: 'done', guide: 'failed' }), true), false);
-  assert.equal(agentBusy(null), false);
+test('poll fast while a step runs, slowly while steps wait, never after a failure or when all is done', () => {
+  assert.equal(pollDelay(state({ extract: 'done', layout: 'running', guide: 'waiting' })), 3000);
+  // the agent may be busy with another chapter, or between two steps: keep looking, slowly
+  assert.equal(pollDelay(state({ extract: 'done', layout: 'done', guide: 'waiting' })), 10000);
+  assert.equal(pollDelay(state({ extract: 'done', layout: 'done', guide: 'failed', fix: 'waiting' })), null);
+  assert.equal(pollDelay(state({ extract: 'done', layout: 'done' })), null);
+  assert.equal(pollDelay(null), null);
 });
 
 test('the text changed when the layout or fix step has just finished', () => {

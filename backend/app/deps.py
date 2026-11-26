@@ -140,7 +140,8 @@ def _layout_step(book_id: str, chapter_id: str) -> None:
     """Agent step ``layout`` (free, before any Claude step): finds the chapter's layout spots and fixes
     the ones the real page confirms, through the fix store (Undo works). Logged in
     ``<book>_<chapter>.layout-log.json``; runs once per extraction (an Undo is never redone). Never
-    fails the chain: when the page can't be read the log keeps the error and the next steps run."""
+    stops the chain over the page: when it can't be read the log keeps the error, the next steps run
+    (the fix step decides layout spots again), and a later run tries again."""
     entry = store.get_or_rehydrate(book_id)
     if entry is None:
         raise RuntimeError("This book is no longer in the library.")
@@ -154,7 +155,8 @@ def _layout_step(book_id: str, chapter_id: str) -> None:
     path = fix_step.layout_log_path(docling_service.cache_dir, book_id, chapter.id)
     earlier = fix_step.read_log(path)
     base_hash = finding_chapter.text_hash(base)
-    if earlier and earlier.get("version") == fix_step.LAYOUT_VERSION and earlier.get("base_hash") == base_hash:
+    if earlier and earlier.get("version") == fix_step.LAYOUT_VERSION and earlier.get("base_hash") == base_hash \
+            and not earlier.get("error"):
         return
     pdf_path = entry.get("file_path")
     pages = list(range(chapter.start_page, chapter.end_page + 1))
@@ -284,10 +286,19 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
         # An unfinished earlier run already applied some fixes: its offsets belong to the unfixed text.
         base = docling_service._extracted_text(book_id, chapter.id) or ""
         earlier = fix_step.read_log(path)
-        if not (earlier and earlier.get("complete") is False and sidecar.get("text_hash") == finding_chapter.text_hash(base)
-                and earlier.get("text_hash_before") == sidecar.get("text_hash")):
-            raise RuntimeError("The text changed since the spots were found; find them again.")
-        text, prior = base, earlier.get("spots")
+        if earlier and earlier.get("complete") is False and sidecar.get("text_hash") == finding_chapter.text_hash(base) \
+                and earlier.get("text_hash_before") == sidecar.get("text_hash"):
+            text, prior = base, earlier.get("spots")
+        else:
+            # The text changed since the spots were found (the free layout step, or a resumed run after
+            # layout fixes): make a fresh list on the current text. Fixes already applied are in the
+            # text, so they are simply not found again.
+            _find_step(book_id, chapter.id)
+            sidecar = finding_chapter.read_sidecar(finding_chapter.spots_path(cache, book_id, chapter.id)) or {}
+            if sidecar.get("text_hash") != finding_chapter.text_hash(text):
+                raise RuntimeError("The text changed since the spots were found; find them again.")
+            if fix_step.log_is_current(fix_step.read_log(path), sidecar.get("text_hash"), rules):
+                return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")

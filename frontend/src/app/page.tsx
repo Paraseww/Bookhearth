@@ -1,6 +1,6 @@
 'use client';
 
-import { agentBusy, textChanged, type AgentState } from '@/lib/agent';
+import { pollDelay, textChanged, type AgentState } from '@/lib/agent';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
@@ -314,28 +314,32 @@ export default function Home() {
 
   // Start the book agent for the chapter on screen (it prepares this chapter and the next one), then
   // follow its progress; when its layout or fix step has changed the text, load the text again.
-  const agentFocused = useRef<Set<string>>(new Set());
+  // Focusing again each time a chapter is opened moves it back to the front of the agent's queue.
+  const isPlayingRef = useRef(isPlaying);
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
   const chapterReady = Boolean(activeChapter?.enhanced_layout_text);
   useEffect(() => {
     if (!bookId || !activeChapterId || !chapterReady) return;
-    const key = `${bookId}:${activeChapterId}`;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let last: AgentState | null = null;
-    const startedAt = Date.now();
-    const FOCUS_GRACE_MS = 15000; // after focusing, waiting steps are about to start
-    const POLL_MS = 3000;
 
     const reloadText = () =>
       enhanceChapterLayout(bookId, activeChapterId)
         .then((res) => {
           if (stopped || bookIdRef.current !== bookId) return;
-          const patch = (c: Chapter): Chapter =>
-            c.id === activeChapterId
-              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, issues: res.issues ?? [], fixes: res.fixes ?? [] }
-              : c;
+          let changed = false;
+          const patch = (c: Chapter): Chapter => {
+            if (c.id !== activeChapterId || c.enhanced_layout_text === res.enhanced_layout_text) return c;
+            changed = true;
+            return { ...c, enhanced_layout_text: res.enhanced_layout_text, issues: res.issues ?? [], fixes: res.fixes ?? [] };
+          };
           setChapters((prev) => prev.map(patch));
           setActiveChapter((curr) => (curr ? patch(curr) : curr));
+          // Audio and scripts made from the old text no longer match it (left alone while it plays).
+          if (changed && activeChapterIdRef.current === activeChapterId && !isPlayingRef.current) resetChapterState();
         })
         .catch((err) => console.warn('Reloading the fixed chapter text failed:', err));
 
@@ -343,20 +347,15 @@ export default function Home() {
       if (stopped) return;
       if (textChanged(last, state)) void reloadText();
       last = state;
-      if (agentBusy(state, Date.now() - startedAt < FOCUS_GRACE_MS)) {
+      const delay = pollDelay(state);
+      if (delay !== null) {
         timer = setTimeout(() => {
           getAgentState(bookId, activeChapterId).then(follow).catch(() => undefined);
-        }, POLL_MS);
+        }, delay);
       }
     };
 
-    const first = agentFocused.current.has(key)
-      ? getAgentState(bookId, activeChapterId)
-      : focusAgent(bookId, activeChapterId).then((state) => {
-          agentFocused.current.add(key);
-          return state;
-        });
-    first
+    focusAgent(bookId, activeChapterId)
       .then((state) => {
         // Steps that finished before we looked may have changed the text since it was loaded.
         if (state.steps.layout?.status === 'done' || state.steps.fix?.status === 'done') void reloadText();

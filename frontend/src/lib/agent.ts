@@ -13,16 +13,20 @@ export interface AgentState {
 /** Steps whose work changes the chapter text the reader shows. */
 const TEXT_STEPS = ['layout', 'fix'];
 
+export const POLL_RUNNING_MS = 3000;
+export const POLL_WAITING_MS = 10000;
+
 /**
- * Worth asking again soon: a step is running, or (``justFocused``: the reader just started the agent)
- * steps are still waiting to start. A failed step stops the chain, so nothing more will happen.
+ * When to ask again, in ms (``null``: stop). Fast while a step runs; slowly while steps still wait
+ * (the agent may be busy with another chapter, or between two steps); never after a failure, which
+ * stops the chain, or once every step is done.
  */
-export function agentBusy(state: AgentState | null, justFocused = false): boolean {
-  if (!state) return false;
+export function pollDelay(state: AgentState | null): number | null {
+  if (!state) return null;
   const statuses = Object.values(state.steps).map((s) => s.status);
-  if (statuses.includes('running')) return true;
-  if (statuses.includes('failed')) return false;
-  return justFocused && statuses.includes('waiting');
+  if (statuses.includes('running')) return POLL_RUNNING_MS;
+  if (statuses.includes('failed')) return null;
+  return statuses.includes('waiting') ? POLL_WAITING_MS : null;
 }
 
 /** The layout or fix step finished between two polls: the reader should load the text again. */
