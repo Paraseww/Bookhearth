@@ -723,7 +723,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                     {headerRow.map((col, cIdx) => (
                       <div
                         key={cIdx}
-                        className={`font-serif italic font-bold text-base sm:text-lg underline underline-offset-4 ${
+                        className={`${fontClass} italic text-base sm:text-lg underline underline-offset-4 ${
                           isDark
                             ? 'text-white decoration-slate-400/60'
                             : isSepia
@@ -746,7 +746,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                       {row.map((cell, cIdx) => (
                         <div
                           key={cIdx}
-                          className={`font-serif ${
+                          className={`${fontClass} ${
                             isDark ? 'text-slate-100' : isSepia ? 'text-[#362917]' : 'text-[#201812]'
                           }`}
                         >
