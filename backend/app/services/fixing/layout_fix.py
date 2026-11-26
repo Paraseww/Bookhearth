@@ -218,8 +218,13 @@ def _centred(words: List[PageWord], layout: Layout) -> bool:
     return True
 
 
-def _looks_like_heading(block: str, words: List[PageWord], layout: Layout, body: float) -> Optional[str]:
-    """Why the page shows a real heading (size, ALL CAPS, centred, another font than the body), else ``None``."""
+def _looks_like_heading(block: str, words: List[PageWord], layout: Layout, body: float,
+                        use_font: bool = True) -> Optional[str]:
+    """Why the page shows a real heading (size, ALL CAPS, centred, another font than the body), else ``None``.
+
+    ``use_font=False`` for numbered points: books often print list items in bold ("1. Be direct."),
+    so another font alone does not make a numbered point a heading.
+    """
     if max(w.line_size for w in words) >= BIGGER * body:
         return "the page shows a real heading"
     letters = re.sub(r"[^A-Za-z]", "", block)
@@ -227,7 +232,7 @@ def _looks_like_heading(block: str, words: List[PageWord], layout: Layout, body:
         return "the heading is in capitals"
     if _centred(words, layout):
         return "the heading is centred"
-    font = _body_font(layout, body)
+    font = _body_font(layout, body) if use_font else None
     if font and any(w.font and w.font != font for w in words):
         return "the heading is set in another font than the body"
     return None
@@ -264,7 +269,7 @@ def _numbered_heading(blocks_hit: List[int], text: str, layout: Layout) -> Decis
     if body <= 0 or any(w is None for w in words):
         return _unsure(UNREAD)
     for h, w in zip(heads, words, strict=True):
-        why = _looks_like_heading(blocks[h][2], w, layout, body)  # type: ignore[arg-type]
+        why = _looks_like_heading(blocks[h][2], w, layout, body, use_font=False)  # type: ignore[arg-type]
         if why:
             return _kept(why)
     if not _contiguous(heads):

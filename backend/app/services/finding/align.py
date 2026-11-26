@@ -13,7 +13,10 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from app.services.finding.spots import blocks_with_spans
 
 _SPLIT = re.compile(r"[^\s—–]+")  # words: split at spaces and at long dashes
-_QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
+_QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "ʹ": "'", "ʺ": '"'})
+# Some PDFs store every quote twice through a broken font: the quote, then a modifier prime
+# (U+02B9 / U+02BA, which count as letters): ``"ʺwould``, ``It'ʹs``.
+_DOUBLED = re.compile(r"(?<=['\"‘’“”])[ʹʺ]")
 
 
 def norm(word: str) -> str:
@@ -21,7 +24,8 @@ def norm(word: str) -> str:
 
     The apostrophe stays so that a lost one ("dont", "Im") is a difference.
     """
-    word = re.sub(r"(?<=\w)'(?=\w)", "\x01", word.translate(_QUOTES).lower())
+    word = _DOUBLED.sub("", word).translate(_QUOTES).lower()
+    word = re.sub(r"(?<=\w)'(?=\w)", "\x01", word)
     return re.sub(r"[^\w\x01]|_", "", word).replace("\x01", "'")
 
 

@@ -46,3 +46,11 @@ def test_chapter_index_maps_read_words_to_chapter_words():
     assert where[0] == (0, 1)
     assert where[1] == (1, 2)  # "cat" stands for "cot"
     assert where[4] == (5, 6)
+
+
+def test_doubled_quote_marks_from_a_broken_font_are_ignored():
+    # Some PDFs store each quote twice: the quote and a modifier prime (U+02BA / U+02B9).
+    assert norm("\"ʺwould") == norm('"would') == "would"
+    assert norm("you\"ʺ") == "you"
+    assert norm("It'ʹs") == norm("It's") == "it's"
+    assert norm("ʺwordʺ") == "word"
