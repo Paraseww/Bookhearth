@@ -320,6 +320,10 @@ export default function Home() {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
   const chapterReady = Boolean(activeChapter?.enhanced_layout_text);
+  const activeTextRef = useRef<string | undefined>(activeChapter?.enhanced_layout_text);
+  useEffect(() => {
+    activeTextRef.current = activeChapter?.enhanced_layout_text;
+  }, [activeChapter?.enhanced_layout_text]);
   useEffect(() => {
     if (!bookId || !activeChapterId || !chapterReady) return;
     let stopped = false;
@@ -330,16 +334,17 @@ export default function Home() {
       enhanceChapterLayout(bookId, activeChapterId)
         .then((res) => {
           if (stopped || bookIdRef.current !== bookId) return;
-          let changed = false;
-          const patch = (c: Chapter): Chapter => {
-            if (c.id !== activeChapterId || c.enhanced_layout_text === res.enhanced_layout_text) return c;
-            changed = true;
-            return { ...c, enhanced_layout_text: res.enhanced_layout_text, issues: res.issues ?? [], fixes: res.fixes ?? [] };
-          };
+          const onScreen = activeChapterIdRef.current === activeChapterId;
+          const changed = !onScreen || activeTextRef.current !== res.enhanced_layout_text;
+          if (!changed) return;
+          const patch = (c: Chapter): Chapter =>
+            c.id === activeChapterId
+              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, issues: res.issues ?? [], fixes: res.fixes ?? [] }
+              : c;
           setChapters((prev) => prev.map(patch));
           setActiveChapter((curr) => (curr ? patch(curr) : curr));
           // Audio and scripts made from the old text no longer match it (left alone while it plays).
-          if (changed && activeChapterIdRef.current === activeChapterId && !isPlayingRef.current) resetChapterState();
+          if (onScreen && !isPlayingRef.current) resetChapterState();
         })
         .catch((err) => console.warn('Reloading the fixed chapter text failed:', err));
 
