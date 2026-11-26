@@ -656,3 +656,19 @@ def test_fix_finds_again_when_the_text_changed_since_find(make, claude, monkeypa
     deps._fix_step("bk", "bk_ch_1")
     assert "The shore stood" in current()
     assert fc.read_sidecar(fc.spots_path(deps.docling_service.cache_dir, "bk", "bk_ch_1"))["text_hash"] == fc.text_hash(changed)
+
+
+def test_layout_step_applies_the_free_fixes_by_itself(layout_case, claude, monkeypatch):
+    # A missing space after a full stop and a sentence split in two (next part starts lowercase):
+    # fixed with no click and no Claude, and Undo still works.
+    text = "They came together.Though tired, they\n\ncarried on walking home.\n\nThe end."
+    layout_case(text, [], {})
+    _find(monkeypatch, [], [])
+    deps._layout_step("bk", "bk_ch_1")
+    fixed = deps.docling_service.get_cached_markdown("bk", "bk_ch_1")
+    assert fixed == "They came together. Though tired, they carried on walking home.\n\nThe end."
+    assert claude.calls == [] and _log()["free_fixes"] == 2
+    applied = deps.docling_service._load_fixes("bk", "bk_ch_1")["applied"]
+    assert {f["by"] for f in applied} == {"free"}
+    deps._layout_step("bk", "bk_ch_1")  # once per extraction
+    assert deps.docling_service.get_cached_markdown("bk", "bk_ch_1") == fixed
