@@ -63,7 +63,9 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 10: a chart running on to the next page continues the table above.
 # 11: charts in any number of columns of any width, columns found from the gaps on the page; cells
 #     Docling glued together cut apart with the PDF text; a chart continued by a Docling table joins it.
-EXPORT_VERSION = 11
+# 12: an item with one box per part becomes a piece per box; a chart continued as a list on the next
+#     page joins it; charts never take part of an item (pages 81-82 "Women Need To Receive").
+EXPORT_VERSION = 12
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
