@@ -142,6 +142,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         list_lines, list_count = [], 0
 
     chart_last = False  # the last block written is a chart table
+    chart_page: Optional[int] = None  # the page of the last chart written
 
     def add(block: str) -> None:
         nonlocal paragraph, chart_last
@@ -172,6 +173,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
                 else:
                     add(charts[ref])
                 chart_last = True
+                chart_page = (_pages(item) or [None])[-1]
             continue
         # Running headers, page numbers and footnotes sit between a page's last
         # paragraph and the next page's first one; they must not stop the join.
@@ -241,7 +243,9 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         elif label in _TABLES:
             table = item.export_to_markdown(doc=doc).strip()
             # A chart running on to the next page, where Docling recognised the rest as a table.
-            joined = continue_table(blocks[-1], table) if chart_last and blocks and label == DocItemLabel.TABLE else None
+            pages = _pages(item)
+            next_page = chart_page is not None and bool(pages) and pages[0] == chart_page + 1
+            joined = continue_table(blocks[-1], table) if chart_last and blocks and next_page and label == DocItemLabel.TABLE else None
             if joined:
                 blocks[-1] = joined
             else:

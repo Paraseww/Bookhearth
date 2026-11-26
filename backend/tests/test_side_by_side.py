@@ -328,3 +328,40 @@ def test_a_paragraph_after_the_chart_is_never_cut_into_columns():
 
     md = _paragraphs(structured_markdown(doc, text_in=text_in))
     assert md[-3:] == [THREE_COLUMN_TABLE, para, "## THE ART OF EMPOWERING A MAN"]
+
+
+def test_title_read_after_the_first_row_does_not_end_the_chart():
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _add(doc, "What She Should Say (brief and direct)", (80, 191), 231, 205, DocItemLabel.TEXT)
+    _add(doc, "What She Should Not Say (indirect)", (213, 346), 231, 205, DocItemLabel.SECTION_HEADER)
+    _add(doc, "What He Hears When She is Indirect", (378, 523), 231, 205, DocItemLabel.TEXT)
+    _add(doc, "WHAT HE MAY HEAR WHEN SHE IS NONDIRECT", (163, 436), 261, 250, DocItemLabel.SECTION_HEADER)
+    _add(doc, '"Would you pick up the kids?"', COL1, 201, 178, DocItemLabel.TEXT)
+    _add(doc, '"The kids need to be picked up and I can\'t do it."', COL2, 201, 178, DocItemLabel.TEXT)
+    _add(doc, '"If you can pick them up you should (demand)."', COL3, 201, 164, DocItemLabel.TEXT)
+    md = _paragraphs(structured_markdown(doc))
+    assert any(b.startswith("| What She Should Say") for b in md)
+    assert "## WHAT HE MAY HEAR WHEN SHE IS NONDIRECT" in md
+
+
+def test_an_unrelated_table_on_the_same_page_is_not_joined_to_the_chart():
+    from docling_core.types.doc import TableCell, TableData
+
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    cells = [TableCell(text=t, start_row_offset_idx=0, end_row_offset_idx=1, start_col_offset_idx=c,
+                       end_col_offset_idx=c + 1) for c, t in enumerate(["A", "B", "C"])]
+    box = BoundingBox(l=71, t=90, r=539, b=60, coord_origin=CoordOrigin.BOTTOMLEFT)
+    doc.add_table(data=TableData(num_rows=1, num_cols=3, table_cells=cells), prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, 0)))
+    md = _paragraphs(structured_markdown(doc))
+    assert md[-2] == THREE_COLUMN_TABLE and md[-1].startswith("| A")
+
+
+def test_a_line_below_the_chart_with_a_wide_space_is_not_cut():
+    """A short sentence whose word space happens to sit over a column gap has no cell beside it."""
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    _add(doc, "Remember to ask again tomorrow.", (72, 300), 60, 50, DocItemLabel.TEXT)
+    md = _paragraphs(structured_markdown(doc, text_in=lambda page, box: "" if box[2] - box[0] < 20 else "x"))
+    assert md[-2:] == [THREE_COLUMN_TABLE, "Remember to ask again tomorrow."]

@@ -201,6 +201,8 @@ def _pdf_text_in(pdf_path: str, page_offset: int):
     """``text_in(page, box)`` for the chart finder: the PDF's own text in a box (points, bottom-left
     origin) of a Docling page; empty when the page has no usable text (a scan)."""
 
+    opened: Dict[str, Any] = {}  # the PDF, opened once for this chapter on first use
+
     def text_in(page_no: int, box) -> str:
         import pypdfium2
 
@@ -208,15 +210,17 @@ def _pdf_text_in(pdf_path: str, page_offset: int):
 
         left, top, right, bottom = box
         with _pdfium_lock:
-            pdf = pypdfium2.PdfDocument(pdf_path)
+            if "pdf" not in opened:
+                opened["pdf"] = pypdfium2.PdfDocument(pdf_path)
+            page = opened["pdf"][page_no + page_offset - 1]
             try:
-                textpage = pdf[page_no + page_offset - 1].get_textpage()
+                textpage = page.get_textpage()
                 try:
                     return textpage.get_text_bounded(left=left, bottom=bottom, right=right, top=top) or ""
                 finally:
                     textpage.close()
             finally:
-                pdf.close()
+                page.close()
 
     return text_in
 

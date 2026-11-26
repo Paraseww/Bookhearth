@@ -199,6 +199,16 @@ def _split(piece: _Piece, columns: List[Tuple[float, float]], text_in: Optional[
     return parts
 
 
+def _on_a_row(piece: _Piece, run: List[Tuple[_Piece, int]], columns: List[Tuple[float, float]]) -> bool:
+    """A glued piece belongs to a row: a cell of a column it does not cover starts at its height, or it
+    covers every column right below the rows read so far (a whole row glued together)."""
+    covered = {k for k, (left, right) in enumerate(columns) if piece.left < right and piece.right > left}
+    if any(k not in covered and abs(p.top - piece.top) <= ROW_TOLERANCE for p, k in run):
+        return True
+    lowest = min(p.bottom for p, _ in run)
+    return len(covered) == len(columns) and lowest - piece.top <= MAX_GAP
+
+
 def _chart(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float] = None) -> Optional[Tuple[List[_Piece], object]]:
     """The pieces of ``run`` (piece, column) that form a chart, and its table (str) or list lines
     (list), or None. ``cut``: the top of a row that could not be read (cells glued together); the
@@ -293,12 +303,15 @@ def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
             if k is not None:
                 run.append((piece, k))
                 continue
-            # Two cells Docling glued together: only inside a chart already under way.
+            # Two cells Docling glued together: only inside a chart already under way, on a row of it.
             started = len({c for _, c in run}) >= 2
-            parts = _split(piece, columns, text_in) if piece is not None and started else None
+            parts = _split(piece, columns, text_in) if piece is not None and started and _on_a_row(piece, run, columns) else None
             if parts:
                 run.extend((p, _column_of(p, columns)) for p in parts)  # type: ignore[misc]
                 continue
+            if piece is not None and started and piece.top > max(p.top for p, _ in run) + ROW_TOLERANCE:
+                continue  # above every row read so far (a title read late): not part of the chart, no end
+            # The chart ends above a piece that sits among or below its rows.
             _close(run, len(columns), piece.top if piece is not None and started else None, tables, members)
             run = []
     return tables, members
