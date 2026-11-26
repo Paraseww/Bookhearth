@@ -136,6 +136,51 @@ def _extract_step(book_id: str, chapter_id: str) -> None:
         chapter.extraction_status = "ready"
 
 
+def _layout_step(book_id: str, chapter_id: str) -> None:
+    """Agent step ``layout`` (free, before any Claude step): finds the chapter's layout spots and fixes
+    the ones the real page confirms, through the fix store (Undo works). Logged in
+    ``<book>_<chapter>.layout-log.json``; runs once per extraction (an Undo is never redone). Never
+    fails the chain: when the page can't be read the log keeps the error and the next steps run."""
+    entry = store.get_or_rehydrate(book_id)
+    if entry is None:
+        raise RuntimeError("This book is no longer in the library.")
+    chapter = _find_chapter(entry["chapters"], chapter_id)
+    if chapter is None:
+        raise RuntimeError("This chapter is no longer in the book.")
+    base = docling_service._extracted_text(book_id, chapter.id)
+    text = docling_service.get_cached_markdown(book_id, chapter.id)
+    if not base or not text:
+        raise RuntimeError("This chapter has no extracted text yet.")
+    path = fix_step.layout_log_path(docling_service.cache_dir, book_id, chapter.id)
+    earlier = fix_step.read_log(path)
+    base_hash = finding_chapter.text_hash(base)
+    if earlier and earlier.get("version") == fix_step.LAYOUT_VERSION and earlier.get("base_hash") == base_hash:
+        return
+    pdf_path = entry.get("file_path")
+    pages = list(range(chapter.start_page, chapter.end_page + 1))
+    log: Dict[str, Any] = {"version": fix_step.LAYOUT_VERSION, "base_hash": base_hash, "spots": [], "error": None}
+    try:
+        if not pdf_path or not os.path.exists(pdf_path):
+            raise RuntimeError("The PDF file of this book is missing.")
+        spots = find_chapter(text, pdf_path, pages)["spots"]
+
+        def apply_edit(edit: Dict[str, Any], fix_id: str) -> Optional[bool]:
+            done: list = []
+            owned = book_agent.write_if_owned(
+                book_id, lambda: done.append(docling_service.apply_edit(book_id, chapter.id, edit, fix_id)))
+            return done[0] if owned else None
+
+        recs = fix_step.run_layout(text=text, spots=spots, layout=lambda: chapter_layout(text, pdf_path, pages),
+                                   apply_edit=apply_edit)
+        if recs is None:
+            return  # the agent lost the book: write nothing
+        log["spots"] = recs
+    except Exception as e:  # the free fixes are a bonus: never stop the Claude steps after it
+        logger.warning(f"Layout step failed for {book_id}/{chapter_id}", exc_info=True)
+        log["error"] = f"{type(e).__name__}: {e}"
+    book_agent.write_if_owned(book_id, lambda: fix_step.write_log(path, log))
+
+
 def _find_step(book_id: str, chapter_id: str) -> None:
     """Agent step ``find``: spots and jumbled pages of the chapter, kept in ``<book>_<chapter>.spots.json``.
 
@@ -270,7 +315,7 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
 
 # One agent for the whole process. Later tasks register the script/voices steps;
 # until then a chapter's chain stops after fix.
-book_agent = BookAgent(steps={"extract": _extract_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step}, storage_dir=docling_service.cache_dir)
+book_agent = BookAgent(steps={"extract": _extract_step, "layout": _layout_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step}, storage_dir=docling_service.cache_dir)
 
 
 def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:

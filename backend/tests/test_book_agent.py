@@ -61,7 +61,8 @@ def test_unregistered_step_stops_chain(tmp_path, rules_file):
 
     assert calls == [("c1", "extract")]
     assert _statuses(agent, "b1", "c1") == {
-        "extract": "done", "guide": "waiting", "find": "waiting", "fix": "waiting", "script": "waiting", "voices": "waiting",
+        "extract": "done", "layout": "waiting", "guide": "waiting", "find": "waiting", "fix": "waiting",
+        "script": "waiting", "voices": "waiting",
     }
 
 
@@ -74,7 +75,7 @@ def test_failed_step_stops_chain_and_keeps_text(tmp_path, rules_file):
 
     _run(agent, "b1", ["c1"])
 
-    assert calls == [("c1", "extract"), ("c1", "guide"), ("c1", "find"), ("c1", "fix")]
+    assert calls == [("c1", "extract"), ("c1", "layout"), ("c1", "guide"), ("c1", "find"), ("c1", "fix")]
     state = agent.state("b1", "c1")
     assert state["steps"]["fix"] == {"status": "failed", "error": "Claude usage limit reached."}
     assert state["steps"]["script"]["status"] == "waiting"
@@ -83,13 +84,13 @@ def test_failed_step_stops_chain_and_keeps_text(tmp_path, rules_file):
 
     # No automatic retry: focusing again does not re-run the failed step.
     _run(agent, "b1", ["c1"])
-    assert len(calls) == 4
+    assert len(calls) == 5
 
     # retry re-runs from the failed step.
     fail.clear()
     agent.retry("b1", "c1")
     assert agent.wait_idle("b1", timeout=5)
-    assert calls[4:] == [("c1", "fix"), ("c1", "script"), ("c1", "voices")]
+    assert calls[5:] == [("c1", "fix"), ("c1", "script"), ("c1", "voices")]
     assert set(_statuses(agent, "b1", "c1").values()) == {"done"}
 
 
@@ -129,7 +130,7 @@ def test_focus_between_steps_leaves_old_chapter(tmp_path, rules_file):
     def find(book_id, chapter_id):
         calls.append((chapter_id, "find"))
 
-    agent = BookAgent({"extract": extract, "guide": lambda b, c: None, "find": find}, str(tmp_path))
+    agent = BookAgent({"extract": extract, "layout": lambda b, c: None, "guide": lambda b, c: None, "find": find}, str(tmp_path))
     agent.focus("b1", ["c1"])
     assert started.wait(5)
     agent.focus("b1", ["c3"])
@@ -196,7 +197,7 @@ def test_delete_stops_agent(client, books_db, monkeypatch, rules_file):
     def find(book_id, chapter_id):
         calls.append((chapter_id, "find"))
 
-    agent = BookAgent({"extract": extract, "guide": lambda b, c: None, "find": find}, cache)
+    agent = BookAgent({"extract": extract, "layout": lambda b, c: None, "guide": lambda b, c: None, "find": find}, cache)
     monkeypatch.setattr(books_router, "book_agent", agent)
 
     ch = Chapter(

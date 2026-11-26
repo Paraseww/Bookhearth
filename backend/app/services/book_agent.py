@@ -24,7 +24,7 @@ from app.agent.rules import rules_version
 
 logger = logging.getLogger("echo.agent")
 
-ORDER = ("extract", "guide", "find", "fix", "script", "voices")
+ORDER = ("extract", "layout", "guide", "find", "fix", "script", "voices")  # layout: free, before any Claude step
 AI_STEPS = ("guide", "find", "fix", "script", "voices")
 
 Step = Callable[[str, str], None]

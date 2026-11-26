@@ -1,3 +1,4 @@
+import type { AgentState } from './agent';
 import type {
   BookDetailResponse,
   BookMetadata,
@@ -256,6 +257,15 @@ export function forgetClaudeAccount(): Promise<ClaudeEngineStatus> {
 
 export function enhanceChapterLayout(bookId: string, chapterId: string): Promise<EnhancedLayoutResponse> {
   return postJson<EnhancedLayoutResponse>(`${bookPath(bookId, chapterId)}/enhance-layout`);
+}
+
+/** The reader opened this chapter: the agent prepares it and the next one. */
+export function focusAgent(bookId: string, chapterId: string): Promise<AgentState> {
+  return postJson<AgentState>(`${bookPath(bookId, chapterId)}/agent/focus`, {});
+}
+
+export function getAgentState(bookId: string, chapterId: string): Promise<AgentState> {
+  return request<AgentState>(`${bookPath(bookId, chapterId)}/agent`);
 }
 
 export function getBookStatus(bookId: string): Promise<BookStatusResponse> {
