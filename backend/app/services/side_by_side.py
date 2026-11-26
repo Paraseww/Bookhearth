@@ -1,45 +1,62 @@
-"""Finds charts printed as two side-by-side columns and writes them as markdown tables.
+"""Finds charts printed as side-by-side columns and writes them as markdown tables.
 
-A two-column chart ("How Men Hide Their Pain" | "How Women Hide Their Pain")
-is often not recognised as a table: Docling reads it piece by piece, in a mixed
-order (left 1, right 1, left 2, left 3, right 2, ...). Positions show what
-belongs together:
+A chart printed in columns ("How Men Hide Their Pain" | "How Women Hide Their Pain", or three
+columns "What She Should Say" | "What She Should Not Say" | "What He Hears") is often not
+recognised as a table: Docling reads it piece by piece, in a mixed order (left 1, right 1, left 2,
+left 3, right 2, ...). Positions show what belongs together:
 
-- every piece in a run sits wholly in the left or wholly in the right half of
-  the text column, with a gap between the halves;
-- pieces on both sides that start at the same height begin a row; a piece with
-  no partner opposite it carries on the cell above it (a wrapped heading) while
-  it still sits beside the other column's cell of that row;
-- it is a chart only when at least ``MIN_ROWS`` rows line up like that, which a
-  page set in two columns of running text does not do.
+- the columns are found from the page itself: the narrow pieces that have a neighbour beside them
+  at the same height leave clear vertical gaps between them (at most one piece, a title across the chart, crosses a gap), whatever the columns' widths
+  and number, so they need not meet at the page's middle;
+- every piece in a run sits wholly in one column;
+- pieces in different columns that start at the same height begin a row; a piece with no partner
+  carries on the cell above it (a wrapped line) while it still sits beside another column's cell
+  of that row;
+- it is a chart only when at least ``MIN_ROWS`` rows line up like that, which a page set in
+  columns of running text does not do.
 
-A piece below both columns ends the chart, so text after it stays text.
+A piece Docling read across two or more columns inside a chart (two cells glued together) is cut
+back into its cells with the PDF's own text (``text_in``) when that is available; otherwise it ends
+the chart. A piece below the columns ends the chart, so text after it stays text.
 """
 import re
+from itertools import pairwise
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
 
 # Rows that must line up before the pieces count as a chart.
 MIN_ROWS = 2
-# A piece may reach this far (share of the column width) past the column's middle.
-MIDDLE_SLACK = 0.03
 # Pieces whose tops differ by at most this (PDF points) start the same row:
 # printed charts line their rows up exactly.
 ROW_TOLERANCE = 4.0
-# With the other column's cell still empty: a piece further below the cell above
+# With the other columns' cells still empty: a piece further below the cell above
 # it than this (points, about 2.5 lines) ends the chart.
 MAX_GAP = 30.0
+# A gap between columns is at least this wide (points) ...
+MIN_GAP = 4.0
+# ... and crossed by at most this many pieces (a title over the chart).
+GAP_CROSSINGS = 1
+# Pieces wider than this share of the text column are running text, not cells.
+CELL_MAX_WIDTH = 0.6
+# A piece may reach this far (points) past its column's edge.
+EDGE_SLACK = 2.0
 
 _CELLS = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.LIST_ITEM, DocItemLabel.SECTION_HEADER}
 _DIGITS = re.compile(r"\d+")
 
+Box = Tuple[float, float, float, float]  # left, top, right, bottom; PDF points, bottom-left origin
+TextIn = Callable[[int, Box], str]  # (page number, box) -> the PDF's own text inside the box
+
 
 class _Piece:
-    def __init__(self, item, label, left: float, top: float, right: float, bottom: float):
+    def __init__(self, item, label, left: float, top: float, right: float, bottom: float,
+                 page: int = 0, text: Optional[str] = None):
         self.item = item
         self.label = label
         self.left, self.top, self.right, self.bottom = left, top, right, bottom
+        self.page = page
+        self.text = " ".join((text if text is not None else (getattr(item, "text", "") or "")).split())
 
 
 def _box(doc: DoclingDocument, prov) -> Tuple[float, float, float, float]:
@@ -49,7 +66,7 @@ def _box(doc: DoclingDocument, prov) -> Tuple[float, float, float, float]:
 
 
 def _cell_text(piece: _Piece) -> str:
-    text = " ".join((getattr(piece.item, "text", "") or "").split())
+    text = piece.text
     if piece.label == DocItemLabel.LIST_ITEM and getattr(piece.item, "enumerated", False):
         digits = _DIGITS.search(getattr(piece.item, "marker", "") or "")
         if digits:
@@ -57,126 +74,251 @@ def _cell_text(piece: _Piece) -> str:
     return text.replace("|", "/")
 
 
-def _table(rows: List[Tuple[List[_Piece], List[_Piece]]]) -> str:
+Row = List[List[_Piece]]  # one list of pieces per column
+
+
+def _separator(columns: int) -> str:
+    return "| " + " | ".join(["---"] * columns) + " |"
+
+
+def _table(rows: List[Row]) -> str:
     """Markdown table; the first row is the header (the reader shows it as one
     unless it starts with a number)."""
 
-    def line(cells: Tuple[List[_Piece], List[_Piece]]) -> str:
+    def line(cells: Row) -> str:
         return "| " + " | ".join(" ".join(_cell_text(p) for p in cell) for cell in cells) + " |"
 
-    return "\n".join([line(rows[0]), "| --- | --- |"] + [line(row) for row in rows[1:]])
+    return "\n".join([line(rows[0]), _separator(len(rows[0]))] + [line(row) for row in rows[1:]])
 
 
-def _list_lines(rows: List[Tuple[List[_Piece], List[_Piece]]]) -> List[str]:
-    """A list printed in two columns: the left column top to bottom, then the right."""
+def _list_lines(rows: List[Row]) -> List[str]:
+    """A list printed in columns: the first column top to bottom, then the next."""
     lines = []
-    for side in (0, 1):
+    for side in range(len(rows[0])):
         for row in rows:
             for piece in row[side]:
-                text = " ".join((getattr(piece.item, "text", "") or "").split())
                 numbered = getattr(piece.item, "enumerated", False) and _DIGITS.search(getattr(piece.item, "marker", "") or "")
-                lines.append(_cell_text(piece) if numbered else f"- {text}")
+                lines.append(_cell_text(piece) if numbered else f"- {piece.text}")
     return lines
 
 
-def _chart(run: List[_Piece], middle: float, slack: float) -> Optional[Tuple[List[_Piece], object]]:
-    """The pieces of ``run`` that form a chart, and its table (str) or list lines (list), or None."""
-    lefts = [p for p in run if p.right <= middle + slack]
-    rights = [p for p in run if p not in lefts]
-    if len(lefts) < MIN_ROWS or len(rights) < MIN_ROWS:
+def _columns(pieces: List[_Piece]) -> List[Tuple[float, float]]:
+    """The page's columns ``(left, right)``, left to right, from the gaps the narrow pieces leave;
+    ``[]`` when there are not two columns.
+
+    A point across the page is open when no piece covers it, or when the only pieces covering it
+    (at most ``GAP_CROSSINGS``) cross it: other pieces crowd their span on both sides of it (a title
+    over the chart, two cells Docling glued together). A cell that merely reaches further than its
+    neighbours is not crossing anything. A gap is a run of open points ``MIN_GAP`` wide or more.
+    """
+    if not pieces:
+        return []
+    width = max(p.right for p in pieces) - min(p.left for p in pieces)
+    narrow = [p for p in pieces if p.right - p.left <= CELL_MAX_WIDTH * width]
+    # Only pieces with a neighbour beside them, starting at the same height, show where the columns
+    # are: a short line elsewhere on the page ("Let's look at each more closely:") may reach across
+    # a gap between columns.
+    narrow = [p for p in narrow if any(
+        o is not p and abs(o.top - p.top) <= ROW_TOLERANCE and (o.left >= p.right or o.right <= p.left)
+        for o in pieces)]
+    if len(narrow) < 2 * MIN_ROWS:
+        return []
+    lo, hi = int(min(p.left for p in narrow)), int(max(p.right for p in narrow)) + 1
+    size = hi - lo + 1
+    covering: List[List[_Piece]] = [[] for _ in range(size)]
+    for p in narrow:
+        for x in range(int(p.left) - lo, int(p.right) - lo + 1):
+            covering[x].append(p)
+    crowded = [len(c) > GAP_CROSSINGS for c in covering]
+
+    def crosses(p: _Piece, x: int) -> bool:
+        a, b = int(p.left) - lo, int(p.right) - lo
+        return any(crowded[a:x]) and any(crowded[x + 1:b + 1])
+
+    open_ = [not c or (len(c) <= GAP_CROSSINGS and all(crosses(p, x) for p in c)) for x, c in enumerate(covering)]
+    columns: List[Tuple[float, float]] = []
+    x = 0
+    while x < size:
+        if open_[x]:
+            x += 1
+            continue
+        start = x
+        while x < size:
+            if open_[x]:
+                end = x
+                while end + 1 < size and open_[end + 1]:
+                    end += 1
+                if end - x + 1 >= MIN_GAP:
+                    break
+                x = end + 1
+                continue
+            x += 1
+        stop = x - 1
+        while stop > start and not covering[stop]:
+            stop -= 1
+        columns.append((start + lo, stop + lo))
+    columns = [(left, right) for left, right in columns if right - left >= MIN_GAP]
+    return columns if len(columns) >= 2 else []
+
+
+def _column_of(piece: _Piece, columns: List[Tuple[float, float]]) -> Optional[int]:
+    for k, (left, right) in enumerate(columns):
+        if piece.left >= left - EDGE_SLACK and piece.right <= right + EDGE_SLACK:
+            return k
+    return None
+
+
+def _split(piece: _Piece, columns: List[Tuple[float, float]], text_in: Optional[TextIn]) -> Optional[List[_Piece]]:
+    """A piece Docling read across several columns, cut back into its cells with the PDF's own text."""
+    if text_in is None:
         return None
-    rows: List[Tuple[List[_Piece], List[_Piece]]] = []
+    from app.services.ocr_patch import is_scrambled_piece
+
+    spanned = [(k, c) for k, c in enumerate(columns) if piece.left < c[1] and piece.right > c[0]]
+    if len(spanned) < 2:
+        return None
+    # Cells glued together leave the gaps between the columns empty on the page; a paragraph or a
+    # heading running across them has letters there, and is never cut.
+    for (_a, (_l1, right)), (_b, (left, _r2)) in pairwise(spanned):
+        try:
+            ink = text_in(piece.page, (right + 0.5, piece.top, left - 0.5, piece.bottom))
+        except Exception:
+            return None
+        if (ink or "").replace("\xa0", " ").strip():
+            return None
+    parts = []
+    for _k, (left, right) in spanned:
+        box = (max(left, piece.left), piece.top, min(right, piece.right), piece.bottom)
+        try:
+            text = " ".join((text_in(piece.page, box) or "").split())
+        except Exception:
+            return None
+        if not text or is_scrambled_piece(text):
+            return None
+        parts.append(_Piece(piece.item, piece.label, box[0], box[1], box[2], box[3], piece.page, text))
+    return parts
+
+
+def _chart(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float] = None) -> Optional[Tuple[List[_Piece], object]]:
+    """The pieces of ``run`` (piece, column) that form a chart, and its table (str) or list lines
+    (list), or None. ``cut``: the top of a row that could not be read (cells glued together); the
+    chart ends above it."""
+    if cut is not None:
+        run = [(p, k) for p, k in run if p.top > cut + ROW_TOLERANCE]
+    by_col: List[List[_Piece]] = [[] for _ in range(columns)]
+    for piece, k in run:
+        by_col[k].append(piece)
+    if sum(1 for c in by_col if len(c) >= MIN_ROWS) < 2:
+        return None
+    rows: List[Row] = []
     starts: List[float] = []
     aligned = 0
-    for piece in sorted(run, key=lambda p: -p.top):
-        side = 0 if piece in lefts else 1
-        partner = any(
-            abs(o.top - piece.top) <= ROW_TOLERANCE
-            for o in (rights if side == 0 else lefts)
-        )
+    for piece, side in sorted(run, key=lambda pk: -pk[0].top):
+        partner = any(abs(o.top - piece.top) <= ROW_TOLERANCE for k, col in enumerate(by_col) if k != side for o in col)
         if rows and abs(starts[-1] - piece.top) <= ROW_TOLERANCE and not rows[-1][side]:
-            rows[-1][side].append(piece)  # the other half of a row already started
+            rows[-1][side].append(piece)  # another cell of a row already started
             continue
         if partner:
-            rows.append(([], []))
+            rows.append([[] for _ in range(columns)])
             starts.append(piece.top)
             rows[-1][side].append(piece)
             aligned += 1
             continue
         cell = rows[-1][side] if rows else None
-        other = rows[-1][1 - side] if rows else None
-        # A wrapped line still sits beside the other column's cell of its row;
-        # a piece below both columns comes after the chart.
-        beside = min(p.bottom for p in other) - ROW_TOLERANCE if other else cell[-1].bottom - MAX_GAP if cell else None
+        others = [p for k, c in enumerate(rows[-1]) if k != side for p in c] if rows else []
+        # A wrapped line still sits beside the other columns' cells of its row;
+        # a piece below all columns comes after the chart.
+        beside = min(p.bottom for p in others) - ROW_TOLERANCE if others else cell[-1].bottom - MAX_GAP if cell else None
         if cell and piece.top >= beside:
             cell.append(piece)  # carries on the cell above (a wrapped line)
             continue
         if rows:
             break  # below the chart: it has ended
-    rows = [r for r in rows if r[0] and r[1]]
-    if aligned < MIN_ROWS or len(rows) < MIN_ROWS:
+    used = [k for k in range(columns) if any(r[k] for r in rows)]
+    rows = [[r[k] for k in used] for r in rows]
+    rows = [r for r in rows if all(r)]  # the reader drops empty cells: every row needs all its cells
+    if len(used) < 2 or aligned < MIN_ROWS or len(rows) < MIN_ROWS:
         return None
     pieces = [p for row in rows for cell in row for p in cell]
     if all(p.label == DocItemLabel.LIST_ITEM for p in pieces):
-        return pieces, _list_lines(rows)  # one list printed in two columns, not a chart
+        return pieces, _list_lines(rows)  # one list printed in columns, not a chart
     return pieces, _table(rows)
 
 
-def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object]) -> Tuple[Dict[str, object], Set[str]]:
-    """Finds side-by-side charts and lists.
+def _close(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float],
+           tables: Dict[str, object], members: Set[str]) -> None:
+    """Records the chart a finished run forms, if any."""
+    if len(run) < 2 * MIN_ROWS:
+        return
+    found = _chart(run, columns, cut)
+    if found:
+        chart, table = found
+        order = [p for p, _ in run]
+        first = min(chart, key=lambda p: order.index(p))
+        tables[first.item.self_ref] = table
+        members.update(p.item.self_ref for p in chart)
+
+
+def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
+                 text_in: Optional[TextIn] = None) -> Tuple[Dict[str, object], Set[str]]:
+    """Finds charts and lists printed in columns.
 
     Returns ``(tables, members)``: the reference of each block's first piece in
     reading order -> its markdown table (str), or its list lines (list) for a
-    list printed in two columns; and the references of every piece that belongs
-    to such a block (written as part of it, not on their own).
+    list printed in columns; and the references of every piece that belongs
+    to such a block (written as part of it, not on their own). ``text_in(page, box)``
+    gives the PDF's own text in a box, to cut apart cells Docling glued together.
     """
-    by_page: Dict[int, List[_Piece]] = {}
+    by_page: Dict[int, List[Optional[_Piece]]] = {}
     for item, _ in doc.iterate_items():
         label = label_of(item)
         provs = getattr(item, "prov", None) or []
         if label not in _CELLS or len(provs) != 1 or not (getattr(item, "text", "") or "").strip():
             by_page.setdefault(provs[0].page_no if provs else -1, []).append(None)  # breaks a run
             continue
-        by_page.setdefault(provs[0].page_no, []).append(_Piece(item, label, *_box(doc, provs[0])))
+        by_page.setdefault(provs[0].page_no, []).append(
+            _Piece(item, label, *_box(doc, provs[0]), page=provs[0].page_no))
 
     tables: Dict[str, object] = {}
     members: Set[str] = set()
     for pieces in by_page.values():
         real = [p for p in pieces if p is not None]
-        if not real:
+        columns = _columns(real)
+        if not columns:
             continue
-        col_left = min(p.left for p in real)
-        col_right = max(p.right for p in real)
-        middle = (col_left + col_right) / 2
-        slack = MIDDLE_SLACK * (col_right - col_left)
-        run: List[_Piece] = []
+        run: List[Tuple[_Piece, int]] = []
+
         for piece in pieces + [None]:
-            one_side = piece is not None and (piece.right <= middle + slack or piece.left >= middle - slack)
-            if one_side:
-                run.append(piece)
+            k = _column_of(piece, columns) if piece is not None else None
+            if k is not None:
+                run.append((piece, k))
                 continue
-            if len(run) >= 2 * MIN_ROWS:
-                found = _chart(run, middle, slack)
-                if found:
-                    chart, table = found
-                    first = min(chart, key=lambda p: run.index(p))
-                    tables[first.item.self_ref] = table
-                    members.update(p.item.self_ref for p in chart)
+            # Two cells Docling glued together: only inside a chart already under way.
+            started = len({c for _, c in run}) >= 2
+            parts = _split(piece, columns, text_in) if piece is not None and started else None
+            if parts:
+                run.extend((p, _column_of(p, columns)) for p in parts)  # type: ignore[misc]
+                continue
+            _close(run, len(columns), piece.top if piece is not None and started else None, tables, members)
             run = []
     return tables, members
-
 
 
 _OPEN_END = re.compile(r"[A-Za-z,;-]$")
 _LOWER_START = re.compile(r"^[a-z]")
 
 
+_SEPARATOR = re.compile(r"^\|[\s:|-]+\|$")
+
+
 def _rows(table: str) -> List[List[str]]:
+    """The table's rows as cells; also for Docling's own tables (padded cells, ``|---|---|``)."""
     rows = []
     for line in table.split("\n"):
-        cells = [c.strip() for c in line.strip()[1:-1].split(" | ")]
-        if not all(set(c) <= set("-: ") for c in cells):  # skip the separator line
-            rows.append(cells)
+        line = line.strip()
+        if not line or _SEPARATOR.match(line):
+            continue
+        rows.append([c.strip() for c in line[1:-1].split("|")])
     return rows
 
 
@@ -195,4 +337,4 @@ def continue_table(previous: str, table: str) -> Optional[str]:
         before[-1] = [f"{a} {b}".strip() for a, b in zip(last, first, strict=True)]
         after = after[1:]
     lines = ["| " + " | ".join(r) + " |" for r in before + after]
-    return "\n".join(lines[:1] + ["| --- | --- |"] + lines[1:])
+    return "\n".join(lines[:1] + [_separator(len(before[0]))] + lines[1:])
