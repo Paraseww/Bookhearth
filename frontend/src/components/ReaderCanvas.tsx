@@ -1,17 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Chapter, ChapterFix, ChapterIssue } from '@/lib/types';
+import React from 'react';
+import { Chapter, ChapterFix } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
-import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2, Wand2, AlertTriangle, RefreshCw, ArrowDown } from 'lucide-react';
+import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
-
-/** Brief glow on the problem "Go to problem" jumped to. */
-const GLOW_CLASSES = ['ring-2', 'ring-red-500/70', 'bg-red-500/20'];
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -20,16 +17,9 @@ interface ReaderCanvasProps {
   onToggleScriptMode: () => void;
   isEnhancingLayout?: boolean;
   isAiConfigured?: boolean;
-  /** Keys `${chapterId}:${issueId}`, `${chapterId}:undo:${fixId}` and `${chapterId}:all` being worked on. */
+  /** Keys `${chapterId}:undo:${fixId}` and `${chapterId}:extract` being worked on. */
   fixingKeys?: Set<string>;
-  onFixIssue?: (issue: ChapterIssue) => void;
-  onFixAll?: () => void;
   onUndoFix?: (fix: ChapterFix) => void;
-  onConnectAi?: () => void;
-  autoFixAi?: boolean;
-  onToggleAutoFix?: () => void;
-  /** Missing text: try the other extraction methods. */
-  onExtractAgain?: () => void;
 }
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
@@ -38,20 +28,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   useCleanScript,
   onToggleScriptMode,
   isEnhancingLayout = false,
-  isAiConfigured = false,
   fixingKeys,
-  onFixIssue,
-  onFixAll,
   onUndoFix,
-  onConnectAi,
-  autoFixAi = false,
-  onToggleAutoFix,
-  onExtractAgain,
 }) => {
-  // Which problem "Go to problem" last showed (1-based), for the "2 of 3" label.
-  const [shownProblem, setShownProblem] = useState<number | null>(null);
-  const chapterId = chapter?.id;
-  useEffect(() => setShownProblem(null), [chapterId]);
 
   if (!chapter) {
     return (
@@ -360,62 +339,35 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     fusedParagraphs.push(para);
   }
 
-  // Extraction problems (red) and applied fixes (green), placed by the text they cover.
-  // Only on the extracted text: the AI speech script is a different text.
+  // Fixes Echo applied by itself (green, with Undo), placed by the text they cover. Problems are
+  // fixed automatically, so they are never shown. Only on the extracted text: the AI speech script
+  // is a different text.
   const showsExtractedText = !(useCleanScript && chapter.clean_script) && Boolean(chapter.enhanced_layout_text);
-  const issues = showsExtractedText ? chapter.issues ?? [] : [];
   const fixes = showsExtractedText ? chapter.fixes ?? [] : [];
-  const issueByKey = new Map(issues.map((i) => [`i:${i.id}`, i]));
   const fixByKey = new Map(fixes.map((f) => [`f:${f.id}`, f]));
-  const issueMarksPerPara = assignMarks(fusedParagraphs, issues.map((i): Mark => ({ key: `i:${i.id}`, anchor: i.anchor })));
   const fixMarksPerPara = assignMarks(fusedParagraphs, fixes.map((f): Mark => ({ key: `f:${f.id}`, anchor: f.anchor })));
   const isFixing = (key: string) => Boolean(fixingKeys?.has(`${chapter.id}:${key}`));
-  const fixingAll = isFixing('all');
   const extracting = isFixing('extract');
 
   /** A paragraph's text with its marks; `text` is the paragraph or the part of it that is shown. */
   const renderMarked = (text: string, idx: number): React.ReactNode => {
-    const marks = [...(issueMarksPerPara[idx] ?? []), ...(fixMarksPerPara[idx] ?? [])];
+    const marks = fixMarksPerPara[idx] ?? [];
     if (marks.length === 0) return text;
     return splitByAnchors(text, marks).map((part, i) => {
       if (typeof part === 'string') return <React.Fragment key={i}>{part}</React.Fragment>;
-      const issue = issueByKey.get(part.key);
       const fix = fixByKey.get(part.key);
+      if (!fix) return <React.Fragment key={i}>{part.text}</React.Fragment>;
       return (
         <IssueMark
           key={part.key}
           text={part.text}
-          issue={issue}
           fix={fix}
-          isAiConfigured={isAiConfigured}
-          isBusy={fixingAll || (issue ? isFixing(issue.id) : fix ? isFixing(`undo:${fix.id}`) : false)}
+          isBusy={isFixing(`undo:${fix.id}`)}
           isDark={settings.theme === 'dark'}
-          onFix={onFixIssue}
           onUndo={onUndoFix}
-          onConnectAi={onConnectAi}
         />
       );
     });
-  };
-
-  /**
-   * Scroll to the next red mark below the middle of the screen (wrapping to the
-   * first), make it glow briefly and open its Fix popover.
-   */
-  const goToNextProblem = () => {
-    const marks = Array.from(document.querySelectorAll<HTMLElement>('[data-issue-mark]'));
-    if (marks.length === 0) return;
-    const middle = window.innerHeight / 2;
-    let index = marks.findIndex((m) => m.getBoundingClientRect().top > middle + 4);
-    if (index === -1) index = 0;
-    const mark = marks[index];
-    const target = mark.querySelector<HTMLElement>('[role="button"]') ?? mark;
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    mark.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
-    target.focus({ preventScroll: true });
-    target.classList.add(...GLOW_CLASSES);
-    window.setTimeout(() => target.classList.remove(...GLOW_CLASSES), 1600);
-    setShownProblem(index + 1);
   };
 
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
@@ -543,84 +495,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         </div>
       </header>
 
-      {/* Extraction problems in this chapter: count, Fix all, missing text */}
-      {showsExtractedText && (issues.length > 0 || chapter.too_short) && (
-        // Pinned under the top bar while problems remain; it goes away once they are all fixed.
-        <div
-          className={`sticky top-[64px] z-20 mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 font-reader-sans text-sm shadow-md backdrop-blur-md ${
-            isDark
-              ? 'border-red-500/30 bg-[#1D1517]/95 text-slate-200 shadow-black/30'
-              : isSepia
-              ? 'border-red-800/25 bg-[#F6E6D2]/95 text-[#4A3820] shadow-black/5'
-              : 'border-red-700/25 bg-[#FCEFE8]/95 text-[#2C241B] shadow-black/5'
-          }`}
-        >
-          <AlertTriangle className="h-4 w-4 flex-shrink-0 text-red-500" />
-          <span className="flex-1">
-            {chapter.too_short && (
-              <span className="block">
-                Some text in this chapter could not be read.
-                {extracting && (
-                  <span className="block text-xs opacity-75">
-                    {chapter.needs_ocr
-                      ? 'Reading the pages again. Scanned pages can take a few minutes.'
-                      : 'Reading the pages again. If the PDF text is broken, Echo reads the page images, which takes a few minutes.'}
-                  </span>
-                )}
-              </span>
-            )}
-            {issues.length > 0 && (
-              <span className="block">
-                {issues.length === 1 ? '1 reading problem' : `${issues.length} reading problems`} marked in red.
-                Point at one to fix it.
-              </span>
-            )}
-          </span>
-          {issues.length > 0 && (
-            <button
-              type="button"
-              onClick={goToNextProblem}
-              className={`inline-flex items-center gap-1.5 rounded-md border border-red-500/40 px-3 py-1.5 text-xs font-semibold hover:bg-red-500/10 ${isDark ? 'text-red-400' : 'text-red-700'}`}
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-              <span>
-                {issues.length === 1
-                  ? 'Show me'
-                  : shownProblem === null
-                  ? 'Go to problem'
-                  : `Next problem (${Math.min(shownProblem, issues.length)} of ${issues.length})`}
-              </span>
-            </button>
-          )}
-          {chapter.too_short && (
-            <button
-              type="button"
-              onClick={onExtractAgain}
-              disabled={extracting}
-              className="inline-flex items-center gap-1.5 rounded-md border border-current/30 px-3 py-1.5 text-xs font-semibold hover:bg-white/5 disabled:opacity-60"
-            >
-              {extracting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              <span>{extracting ? 'Extracting again…' : 'Extract again'}</span>
-            </button>
-          )}
-          {issues.length > 0 && (
-            <button
-              type="button"
-              onClick={onFixAll}
-              disabled={fixingAll}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black hover:bg-amber-400 disabled:opacity-60"
-            >
-              {fixingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
-              <span>{fixingAll ? 'Fixing…' : 'Fix all in this chapter'}</span>
-            </button>
-          )}
-          {isAiConfigured && issues.some((i) => i.kind === 'ai') && (
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs opacity-80">
-              <input type="checkbox" checked={autoFixAi} onChange={onToggleAutoFix} className="accent-amber-500" />
-              <span>Auto-fix with AI</span>
-            </label>
-          )}
-        </div>
+      {/* Part of the chapter could not be read: Echo reads the pages again by itself. */}
+      {showsExtractedText && chapter.too_short && extracting && (
+        <p className="mb-8 flex items-center gap-2 font-reader-sans text-xs opacity-70">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          {chapter.needs_ocr
+            ? 'Reading the pages again. Scanned pages can take a few minutes.'
+            : 'Reading the pages again to find the missing text.'}
+        </p>
       )}
 
       {/* Book Reading Paragraphs */}
@@ -723,7 +605,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                     {headerRow.map((col, cIdx) => (
                       <div
                         key={cIdx}
-                        className={`font-serif italic font-bold text-base sm:text-lg underline underline-offset-4 ${
+                        className={`${fontClass} italic text-base sm:text-lg underline underline-offset-4 ${
                           isDark
                             ? 'text-white decoration-slate-400/60'
                             : isSepia
@@ -746,7 +628,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                       {row.map((cell, cIdx) => (
                         <div
                           key={cIdx}
-                          className={`font-serif ${
+                          className={`${fontClass} ${
                             isDark ? 'text-slate-100' : isSepia ? 'text-[#362917]' : 'text-[#201812]'
                           }`}
                         >

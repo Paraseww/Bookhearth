@@ -20,6 +20,7 @@ from app.services.fixing.page_layout import chapter_layout
 from app.services.finding.chapter import find_chapter
 from app.services.llm_service import UniversalAIGateway, add_usage
 from app.services.pdf_service import PDFService
+from app.services.quality_check import FREE, find_issues, free_fix, split_blocks
 from app.services.tts_service import TTSService
 from app.store import BookStore
 
@@ -136,6 +137,29 @@ def _extract_step(book_id: str, chapter_id: str) -> None:
         chapter.extraction_status = "ready"
 
 
+FREE_FIXES_MAX = 500  # a guard: each fix removes its problem, so a chapter never needs this many
+
+
+def _apply_free_fixes(book_id: str, chapter_id: str) -> Optional[int]:
+    """Applies every rule-based fix the reader used to offer as a button (a missing space after a full
+    stop, a sentence cut in two whose second part starts in lower case), one at a time on the current
+    text, through the fix store (Undo works). Returns how many, or ``None`` when the agent lost the book."""
+    done, seen = 0, set()
+    for _ in range(FREE_FIXES_MAX):
+        current = docling_service.get_cached_markdown(book_id, chapter_id) or ""
+        issue = next((i for i in find_issues(current) if i["kind"] == FREE and i["id"] not in seen), None)
+        if issue is None:
+            break
+        seen.add(issue["id"])
+        _, after = free_fix(issue, split_blocks(current))
+        owned = book_agent.write_if_owned(
+            book_id, lambda issue_id=issue["id"], blocks=after: docling_service.apply_fix(book_id, chapter_id, issue_id, blocks, by=FREE))
+        if not owned:
+            return None
+        done += 1
+    return done
+
+
 def _layout_step(book_id: str, chapter_id: str) -> None:
     """Agent step ``layout`` (free, before any Claude step): finds the chapter's layout spots and fixes
     the ones the real page confirms, through the fix store (Undo works). Logged in
@@ -160,7 +184,8 @@ def _layout_step(book_id: str, chapter_id: str) -> None:
         return
     pdf_path = entry.get("file_path")
     pages = list(range(chapter.start_page, chapter.end_page + 1))
-    log: Dict[str, Any] = {"version": fix_step.LAYOUT_VERSION, "base_hash": base_hash, "spots": [], "error": None}
+    log: Dict[str, Any] = {"version": fix_step.LAYOUT_VERSION, "base_hash": base_hash, "spots": [], "error": None,
+                           "free_fixes": 0}
     try:
         if not pdf_path or not os.path.exists(pdf_path):
             raise RuntimeError("The PDF file of this book is missing.")
@@ -177,6 +202,10 @@ def _layout_step(book_id: str, chapter_id: str) -> None:
         if recs is None:
             return  # the agent lost the book: write nothing
         log["spots"] = recs
+        fixed = _apply_free_fixes(book_id, chapter.id)
+        if fixed is None:
+            return
+        log["free_fixes"] = fixed
     except Exception as e:  # the free fixes are a bonus: never stop the Claude steps after it
         logger.warning(f"Layout step failed for {book_id}/{chapter_id}", exc_info=True)
         log["error"] = f"{type(e).__name__}: {e}"

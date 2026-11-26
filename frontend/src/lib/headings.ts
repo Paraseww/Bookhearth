@@ -12,7 +12,7 @@ export const headingText = (para: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
-// Detect subheadings in text (e.g. "THE TWELVE KINDS OF LOVE", "Understanding Your Primary Needs", "1. She Needs Caring and He Needs Trust")
+// Subheadings: lines marked as headings (`## ...`) and lines in capitals ("THE TWELVE KINDS OF LOVE")
 export const isSubheading = (para: string): boolean => {
   const trimmed = para.trim();
   // Explicit markdown headings (# Heading, ## Subheading) come first: the text was marked as a
@@ -32,41 +32,12 @@ export const isSubheading = (para: string): boolean => {
   if (/^(?:Love|With love|Sincerely|Yours truly),\s+[A-Z]/i.test(trimmed)) {
     return false;
   }
-  // Explicit step headings (e.g. "Step 1: Motivation", "Step 2: Practice")
-  if (/^Step\s+\d+:\s+[A-Za-z]/i.test(trimmed)) {
-    return true;
-  }
-  // All Uppercase Heading (e.g. "THE TWELVE KINDS OF LOVE")
+  // All Uppercase Heading (e.g. "THE TWELVE KINDS OF LOVE"). Lines are not guessed to be headings
+  // from capitalised words or numbers ("1. Caring", "Dear Date"): the extraction marks real headings
+  // (`## ...`) from the PDF's fonts and sizes.
   const letters = trimmed.replace(/[^a-zA-Z]/g, '');
   if (letters.length >= 4 && letters === letters.toUpperCase()) {
     return true;
-  }
-  // Numbered section subheading (e.g. "1. She Needs Caring and He Needs Trust")
-  if (/^\d+\.\s+[A-Z]/.test(trimmed)) {
-    const words = trimmed.split(/\s+/).slice(1);
-    if (words.length >= 2 && words.length <= 12) {
-      const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-      if (capitalized.length >= words.length * 0.45) {
-        return true;
-      }
-    }
-  }
-  // Title Case Heading (e.g. "The Primary Love Needs of Women and Men", "Understanding Your Primary Needs")
-  const words = trimmed.split(/\s+/);
-  if (words.length >= 2 && words.length <= 12) {
-    const connectives = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'for', 'nor', 'on', 'at', 'to', 'from', 'by', 'in', 'of', 'into', 'with', 'without']);
-    const contentWords = words.filter((w) => !connectives.has(w.toLowerCase()));
-    if (contentWords.length > 0) {
-      const capitalized = contentWords.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-      if (capitalized.length >= contentWords.length * 0.7) {
-        return true;
-      }
-    } else {
-      const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-      if (capitalized.length >= words.length * 0.55) {
-        return true;
-      }
-    }
   }
   return false;
 };
