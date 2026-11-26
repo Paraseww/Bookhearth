@@ -255,18 +255,154 @@ def _chart(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float] = N
     return pieces, _table(rows)
 
 
+def _whole_chart(run: List[Tuple[_Piece, int]], columns: int, parts_of: Dict[str, int],
+                 cut: Optional[float] = None) -> Optional[Tuple[List[_Piece], object]]:
+    """``_chart``, but never taking only some parts of an item Docling gave in several boxes: its
+    words would be lost (the item is written once, as a chart member or as text). Such items leave
+    the run and stay text."""
+    for _ in range(4):
+        found = _chart(run, columns, cut)
+        if not found:
+            return None
+        taken: Dict[str, int] = {}
+        for p in found[0]:
+            taken[p.item.self_ref] = taken.get(p.item.self_ref, 0) + 1
+        partial = {ref for ref, n in taken.items() if n < parts_of.get(ref, 1)}
+        if not partial:
+            return found
+        run = [(p, k) for p, k in run if p.item.self_ref not in partial]
+    return None
+
+
 def _close(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float],
-           tables: Dict[str, object], members: Set[str]) -> None:
+           tables: Dict[str, object], members: Set[str], found_charts: List[Dict], parts_of: Dict[str, int]) -> None:
     """Records the chart a finished run forms, if any."""
     if len(run) < 2 * MIN_ROWS:
         return
-    found = _chart(run, columns, cut)
+    found = _whole_chart(run, columns, parts_of, cut)
     if found:
         chart, table = found
         order = [p for p, _ in run]
         first = min(chart, key=lambda p: order.index(p))
         tables[first.item.self_ref] = table
         members.update(p.item.self_ref for p in chart)
+        found_charts.append({"ref": first.item.self_ref, "first": first, "run": run})
+
+
+# A row at the foot of the page before lines up with a column when its left edge is this close (points).
+LEFT_SLACK = 6.0
+# Pieces of the page before are lifted this far (points) so they sort above the next page's rows.
+PAGE_LIFT = 2000.0
+
+
+def _shifted(piece: _Piece, lift: float, text: Optional[str] = None,
+             left: Optional[float] = None, right: Optional[float] = None) -> _Piece:
+    return _Piece(piece.item, piece.label, piece.left if left is None else left, piece.top + lift,
+                  piece.right if right is None else right, piece.bottom + lift, piece.page,
+                  piece.text if text is None else text)
+
+
+def _header_parts(piece: _Piece, lefts: List[float], text_in: Optional[TextIn]) -> Optional[List[_Piece]]:
+    """A header line Docling glued together (its box may cover only the first header), cut at the
+    columns' left edges with the PDF's own text; ``None`` unless every column gets text and nothing
+    runs into the start of the next column."""
+    if text_in is None:
+        return None
+    from app.services.ocr_patch import is_scrambled_piece
+
+    parts = []
+    try:
+        for k, left in enumerate(lefts):
+            if k and (text_in(piece.page, (left - 3.0, piece.top, left - 0.5, piece.bottom)) or "").replace("\xa0", " ").strip():
+                return None  # letters run into this column: one line, not two headers
+            band_left = 0.0 if k == 0 else left - 0.5
+            band_right = lefts[k + 1] - 0.5 if k + 1 < len(lefts) else 100000.0
+            text = " ".join((text_in(piece.page, (band_left, piece.top, band_right, piece.bottom)) or "").split())
+            if not text or is_scrambled_piece(text):
+                return None
+            parts.append(_shifted(piece, PAGE_LIFT, text, left=left, right=left + 1.0))
+    except Exception:
+        return None
+    return parts
+
+
+def _merge_onto(earlier: Dict, chart: Dict, lefts: List[float], used: List[int],
+                tables: Dict[str, object], members: Set[str], parts_of: Dict[str, int]) -> None:
+    """``chart`` (top of a page) carries on ``earlier`` (foot of the page before) when their columns
+    start at the same places: one table from both."""
+    e_used = sorted({k for _, k in earlier["run"]})
+    e_lefts = [min(p.left for p, k in earlier["run"] if k == u) for u in e_used]
+    if len(e_lefts) != len(lefts) or any(abs(a - b) > LEFT_SLACK for a, b in zip(e_lefts, lefts, strict=True)):
+        return
+    run = [(_shifted(p, PAGE_LIFT), e_used.index(k)) for p, k in earlier["run"]]
+    run += [(p, used.index(k)) for p, k in chart["run"]]
+    found = _whole_chart(run, len(used), parts_of)
+    if not found or not isinstance(found[1], str):
+        return
+    del tables[chart["ref"]]
+    tables[earlier["ref"]] = found[1]
+    members.update(p.item.self_ref for p in found[0])
+
+
+def _fits(piece: _Piece, lefts: List[float]) -> Optional[int]:
+    """The column whose left edge the piece starts at, staying clear of the next column."""
+    for k, left in enumerate(lefts):
+        if abs(piece.left - left) <= LEFT_SLACK and (k + 1 == len(lefts) or piece.right < lefts[k + 1] - 0.5):
+            return k
+    return None
+
+
+def _join_page_starts(by_page: Dict[int, List[Optional[_Piece]]], found_charts: List[Dict],
+                      tables: Dict[str, object], members: Set[str], text_in: Optional[TextIn],
+                      parts_of: Dict[str, int]) -> None:
+    """A chart starting at the top of a page whose first rows (and header) sit at the foot of the page
+    before, too few there to count as a chart on their own: those rows join it, and a header line
+    Docling glued together right above them is cut into its column headers."""
+    for chart in found_charts:
+        first: _Piece = chart["first"]
+        page = [p for p in by_page.get(first.page, []) if p is not None]
+        before = by_page.get(first.page - 1)
+        if not page or page[0] is not first or not before:
+            continue
+        used = sorted({k for _, k in chart["run"]})
+        lefts = [min(p.left for p, k in chart["run"] if k == u) for u in used]
+
+        last = next((p for p in reversed(before) if p is not None), None)
+        earlier = next((c for c in found_charts if c is not chart and last is not None
+                        and any(p is last for p, _ in c["run"])), None)
+        if earlier is not None:
+            # The page before ends with a chart of its own. Two tables join later (continue_table);
+            # rows that came out as a list here (all list items) join that chart now.
+            if isinstance(tables.get(chart["ref"]), list) and chart["ref"] in tables and earlier["ref"] in tables:
+                _merge_onto(earlier, chart, lefts, used, tables, members, parts_of)
+            continue
+        tail: List[Tuple[_Piece, int]] = []
+        header: Optional[_Piece] = None
+        for piece in reversed(before):
+            if piece is not None and piece.item.self_ref in members:
+                break
+            k = _fits(piece, lefts) if piece is not None else None
+            if k is None:
+                header = piece
+                break
+            tail.append((piece, k))
+        if len({k for _, k in tail}) < 2:
+            continue
+        tail.reverse()
+        top = max(p.top for p, _ in tail)
+        parts = _header_parts(header, lefts, text_in) if header is not None and 0 <= header.bottom - top <= MAX_GAP else None
+        run = [(p, k) for k, p in enumerate(parts or [])]
+        run += [(_shifted(p, PAGE_LIFT), k) for p, k in tail]
+        run += [(p, used.index(k)) for p, k in chart["run"]]
+        found = _whole_chart(run, len(used), parts_of)
+        if not found or not isinstance(found[1], str):
+            continue
+        del tables[chart["ref"]]
+        start = parts[0] if parts else min((p for p, _ in tail), key=before.index)
+        tables[start.item.self_ref] = found[1]
+        members.update(p.item.self_ref for p in found[0])
+        if parts:
+            members.add(header.item.self_ref)  # type: ignore[union-attr]
 
 
 def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
@@ -280,17 +416,30 @@ def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
     gives the PDF's own text in a box, to cut apart cells Docling glued together.
     """
     by_page: Dict[int, List[Optional[_Piece]]] = {}
+    parts_of: Dict[str, int] = {}  # items given in several boxes: how many pieces each became
     for item, _ in doc.iterate_items():
         label = label_of(item)
         provs = getattr(item, "prov", None) or []
-        if label not in _CELLS or len(provs) != 1 or not (getattr(item, "text", "") or "").strip():
+        text = getattr(item, "text", "") or ""
+        if label not in _CELLS or not provs or not text.strip():
             by_page.setdefault(provs[0].page_no if provs else -1, []).append(None)  # breaks a run
             continue
-        by_page.setdefault(provs[0].page_no, []).append(
-            _Piece(item, label, *_box(doc, provs[0]), page=provs[0].page_no))
+        if len(provs) == 1:
+            by_page.setdefault(provs[0].page_no, []).append(_Piece(item, label, *_box(doc, provs[0]), page=provs[0].page_no))
+            continue
+        # One text with a box per part on the same page (two headers Docling read as one): a piece
+        # per box, its text cut by the box's characters. Across pages it is running text.
+        parts = [text[pr.charspan[0]:pr.charspan[1]].strip() if pr.charspan else "" for pr in provs]
+        if len({pr.page_no for pr in provs}) != 1 or not all(parts):
+            by_page.setdefault(provs[0].page_no, []).append(None)
+            continue
+        for pr, part in zip(provs, parts, strict=True):
+            by_page.setdefault(pr.page_no, []).append(_Piece(item, label, *_box(doc, pr), page=pr.page_no, text=part))
+        parts_of[item.self_ref] = len(provs)
 
     tables: Dict[str, object] = {}
     members: Set[str] = set()
+    found_charts: List[Dict] = []
     for pieces in by_page.values():
         real = [p for p in pieces if p is not None]
         columns = _columns(real)
@@ -312,8 +461,10 @@ def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
             if piece is not None and started and piece.top > max(p.top for p, _ in run) + ROW_TOLERANCE:
                 continue  # above every row read so far (a title read late): not part of the chart, no end
             # The chart ends above a piece that sits among or below its rows.
-            _close(run, len(columns), piece.top if piece is not None and started else None, tables, members)
+            _close(run, len(columns), piece.top if piece is not None and started else None, tables, members,
+                   found_charts, parts_of)
             run = []
+    _join_page_starts(by_page, found_charts, tables, members, text_in, parts_of)
     return tables, members
 
 

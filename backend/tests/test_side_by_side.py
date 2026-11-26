@@ -365,3 +365,115 @@ def test_a_line_below_the_chart_with_a_wide_space_is_not_cut():
     _add(doc, "Remember to ask again tomorrow.", (72, 300), 60, 50, DocItemLabel.TEXT)
     md = _paragraphs(structured_markdown(doc, text_in=lambda page, box: "" if box[2] - box[0] < 20 else "x"))
     assert md[-2:] == [THREE_COLUMN_TABLE, "Remember to ask again tomorrow."]
+
+
+def _needs_chart(doc, two_boxes=False):
+    """Pages 81-82 of "Men Are from Mars": the chart starts at the foot of page 81 with its two
+    headers glued into one piece (Docling's box covers only the first) and one row; rows 2-6 are on
+    page 82."""
+    _page(doc)
+    _body(doc, "Most of our complex emotional needs can be summarized as love.", 290)
+    _add(doc, "The Primary Love Needs of Women and Men", (184, 414), 127, 116, DocItemLabel.SECTION_HEADER)
+    _add(doc, "Here are the different kinds of love listed side by side:", (58, 334), 98, 87, DocItemLabel.TEXT)
+    if two_boxes:  # as Docling gives it: one piece of text, one box per header
+        _add(doc, "Women Need To Receive Men Need To Receive", (112, 234), 68, 57, DocItemLabel.TEXT)
+        item = doc.texts[-1]
+        item.prov[0].charspan = (0, 21)
+        box = BoundingBox(l=318, t=68, r=425, b=57, coord_origin=CoordOrigin.BOTTOMLEFT)
+        item.prov.append(ProvenanceItem(page_no=1, bbox=box, charspan=(22, 41)))
+    else:  # glued, with a box over the first header only
+        _add(doc, "Women Need To Receive Men Need To Receive", (111, 234), 68, 57, DocItemLabel.TEXT)
+    _add(doc, "1. Caring", (75, 122), 53, 42, DocItemLabel.TEXT)
+    _add(doc, "1. Trust", (279, 319), 53, 42, DocItemLabel.TEXT)
+    _page(doc, 2)
+    left = ["Understanding", "Respect", "Devotion", "Validation", "Reassurance"]
+    right = ["Acceptance", "Appreciation", "Admiration", "Approval", "Encouragement"]
+    for k, (a, b) in enumerate(zip(left, right, strict=True)):
+        top = 795 - 15 * k
+        _add(doc, a, (75, 163), top, top - 11, page=2, marker=f"{k + 2}.")
+        _add(doc, b, (279, 370), top, top - 11, page=2, marker=f"{k + 2}.")
+    _add(doc, "Understanding Your Primary Needs", (207, 391), 706, 695, DocItemLabel.SECTION_HEADER, page=2)
+
+
+NEEDS_ROWS = (
+    "| --- | --- |\n"
+    "| 1. Caring | 1. Trust |\n"
+    "| 2. Understanding | 2. Acceptance |\n"
+    "| 3. Respect | 3. Appreciation |\n"
+    "| 4. Devotion | 4. Admiration |\n"
+    "| 5. Validation | 5. Approval |\n"
+    "| 6. Reassurance | 6. Encouragement |"
+)
+
+
+def test_chart_starting_at_the_foot_of_a_page_with_a_header_in_two_boxes():
+    """Docling gives the two headers as one text with a box for each: the boxes split it."""
+    doc = DoclingDocument(name="t")
+    _needs_chart(doc, two_boxes=True)
+    md = _paragraphs(structured_markdown(doc))
+    assert md[-3:] == [
+        "Here are the different kinds of love listed side by side:",
+        "| Women Need To Receive | Men Need To Receive |\n" + NEEDS_ROWS,
+        "## Understanding Your Primary Needs",
+    ]
+
+
+def test_a_paragraph_running_over_a_page_break_is_not_split_by_its_boxes():
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _page(doc, 2)
+    _body(doc, "Men and women get their feelings hurt most easily when", 100)
+    item = doc.texts[-1]
+    item.prov[0].charspan = (0, 20)
+    box = BoundingBox(l=58, t=790, r=536, b=760, coord_origin=CoordOrigin.BOTTOMLEFT)
+    item.prov.append(ProvenanceItem(page_no=2, bbox=box, charspan=(21, 54)))
+    assert _paragraphs(structured_markdown(doc)) == ["Men and women get their feelings hurt most easily when"]
+
+
+def test_a_glued_header_with_one_box_is_cut_with_the_page_text():
+    doc = DoclingDocument(name="t")
+    _needs_chart(doc)
+
+    def text_in(page, box):
+        left, _top, right, _bottom = box
+        if page != 1 or right - left < 6:
+            return ""  # the narrow strip just before the second column is empty on the page
+        return "Women Need To Receive" if right <= 280 else "Men Need To Receive"
+
+    md = _paragraphs(structured_markdown(doc, text_in=text_in))
+    assert md[-3:] == [
+        "Here are the different kinds of love listed side by side:",
+        "| Women Need To Receive | Men Need To Receive |\n" + NEEDS_ROWS,
+        "## Understanding Your Primary Needs",
+    ]
+
+
+def test_without_the_page_text_the_glued_header_stays_text_and_the_rows_join():
+    doc = DoclingDocument(name="t")
+    _needs_chart(doc)
+    md = _paragraphs(structured_markdown(doc))
+    assert md[-3:] == [
+        "Women Need To Receive Men Need To Receive",
+        "| 1. Caring | 1. Trust |\n" + NEEDS_ROWS.split("\n", 2)[2].join(["| --- | --- |\n", ""]),
+        "## Understanding Your Primary Needs",
+    ]
+
+
+def test_an_item_in_two_boxes_is_never_half_taken_by_a_chart():
+    """Lecture slide: "Early layers" + "Edges and simple textures" is one Docling item with two
+    boxes; a chart that takes only one part would drop the other's words."""
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _add(doc, "Traditional ML", (75, 200), 500, 490, DocItemLabel.TEXT)
+    _add(doc, "Deep learning", (300, 420), 500, 490, DocItemLabel.TEXT)
+    _add(doc, "Edge patterns", (75, 200), 480, 470, DocItemLabel.TEXT)
+    _add(doc, "Early layers Edges and simple textures", (300, 360), 480, 470, DocItemLabel.TEXT)
+    item = doc.texts[-1]
+    item.prov[0].charspan = (0, 12)
+    box = BoundingBox(l=300, t=300, r=420, b=290, coord_origin=CoordOrigin.BOTTOMLEFT)  # far below the chart
+    item.prov.append(ProvenanceItem(page_no=1, bbox=box, charspan=(13, 38)))
+    _add(doc, "Texture", (75, 200), 460, 450, DocItemLabel.TEXT)
+    _add(doc, "Middle layers", (300, 420), 460, 450, DocItemLabel.TEXT)
+    md = structured_markdown(doc)
+    assert "Edges and simple textures" in md and "Early layers" in md
+    assert md.count("Early layers") == 1
