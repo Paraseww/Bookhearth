@@ -119,3 +119,26 @@ def test_line_size_same_without_descenders(tmp_path):
     assert all(w is not None for w in layout)
     assert {w.line_size for w in layout} == {layout[0].line_size}
     assert layout[0].line_size == pytest.approx(12, abs=0.5)
+
+
+def _scaled_pdf(tmp_path, lines):
+    """Text written at font size 1 and scaled up by the page's matrix, as some books are made."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    y = 100
+    for text, size in lines:
+        page.insert_text((72, y), text, fontsize=1, fontname="helv", morph=(pymupdf.Point(72, y), pymupdf.Matrix(size, size)))
+        y += size * 1.6
+    path = tmp_path / "scaled.pdf"
+    doc.save(str(path))
+    return str(path)
+
+
+def test_size_follows_the_text_matrix(tmp_path):
+    path = _scaled_pdf(tmp_path, [("A Big Title", 18), ("the body text runs on here", 12), ("and more body text here", 12)])
+    text = "## A Big Title\n\nthe body text runs on here and more body text here"
+    layout = chapter_layout(text, path, [1])
+    assert all(w is not None for w in layout)
+    assert layout[0].size == pytest.approx(18, abs=0.5)
+    assert layout[3].size == pytest.approx(12, abs=0.5)
+    assert body_size(layout) == pytest.approx(12, abs=0.5)

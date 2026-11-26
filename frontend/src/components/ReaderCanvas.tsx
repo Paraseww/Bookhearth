@@ -8,6 +8,7 @@ import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
+import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 
 /** Brief glow on the problem "Go to problem" jumped to. */
 const GLOW_CLASSES = ['ring-2', 'ring-red-500/70', 'bg-red-500/20'];
@@ -298,64 +299,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     return cleanLines.every((l) => l.startsWith('|') && l.endsWith('|'));
   };
 
-  // Detect subheadings in text (e.g. "THE TWELVE KINDS OF LOVE", "Understanding Your Primary Needs", "1. She Needs Caring and He Needs Trust")
-  const isSubheading = (para: string): boolean => {
-    const trimmed = para.trim();
-    if (trimmed.length < 3 || trimmed.length > 130) return false;
-    if (trimmed.startsWith('|') || trimmed.startsWith('[') || trimmed.startsWith('"') || trimmed.startsWith("'")) {
-      return false;
-    }
-    // Terminal punctuation check
-    if (trimmed.endsWith('.') || trimmed.endsWith(',') || trimmed.endsWith(';') || trimmed.endsWith(':')) {
-      return false;
-    }
-    // Letter closings/sign-offs (e.g. "Love, Samantha", "With love, Lesley")
-    if (/^(?:Love|With love|Sincerely|Yours truly),\s+[A-Z]/i.test(trimmed)) {
-      return false;
-    }
-    // Explicit markdown headings (# Heading, ## Subheading)
-    if (/^#{1,6}\s+/.test(trimmed)) {
-      return true;
-    }
-    // Explicit step headings (e.g. "Step 1: Motivation", "Step 2: Practice")
-    if (/^Step\s+\d+:\s+[A-Za-z]/i.test(trimmed)) {
-      return true;
-    }
-    // All Uppercase Heading (e.g. "THE TWELVE KINDS OF LOVE")
-    const letters = trimmed.replace(/[^a-zA-Z]/g, '');
-    if (letters.length >= 4 && letters === letters.toUpperCase()) {
-      return true;
-    }
-    // Numbered section subheading (e.g. "1. She Needs Caring and He Needs Trust")
-    if (/^\d+\.\s+[A-Z]/.test(trimmed)) {
-      const words = trimmed.split(/\s+/).slice(1);
-      if (words.length >= 2 && words.length <= 12) {
-        const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-        if (capitalized.length >= words.length * 0.45) {
-          return true;
-        }
-      }
-    }
-    // Title Case Heading (e.g. "The Primary Love Needs of Women and Men", "Understanding Your Primary Needs")
-    const words = trimmed.split(/\s+/);
-    if (words.length >= 2 && words.length <= 12) {
-      const connectives = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'for', 'nor', 'on', 'at', 'to', 'from', 'by', 'in', 'of', 'into', 'with', 'without']);
-      const contentWords = words.filter((w) => !connectives.has(w.toLowerCase()));
-      if (contentWords.length > 0) {
-        const capitalized = contentWords.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-        if (capitalized.length >= contentWords.length * 0.7) {
-          return true;
-        }
-      } else {
-        const capitalized = words.filter((w) => w.length > 0 && w[0] === w[0].toUpperCase());
-        if (capitalized.length >= words.length * 0.55) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-
   // Fuse paragraphs artificially severed across PDF page breaks
   const fusedParagraphs: string[] = [];
   for (const para of cleanParagraphs) {
@@ -397,36 +340,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const startsWithLower = /^[a-z]/.test(para);
     const hyphenMatch = /(\b[a-zA-Z]+)-$/.exec(prev);
 
-    // Multi-line all-uppercase subheadings fusion (e.g. "TEN COMMON COMPLAINTS THAT ARE EASILY" + "MISINTERPRETED")
-    const isPrevAllUpper =
-      isPrevSub &&
-      prev.replace(/[^a-zA-Z]/g, '').length >= 4 &&
-      prev.replace(/[^a-zA-Z]/g, '') === prev.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
-      !/^\d+\./.test(prev.trim());
-    const isCurrAllUpper =
-      !/[.?!:;]$/.test(para.trim()) &&
-      para.replace(/[^a-zA-Z]/g, '').length >= 3 &&
-      para.replace(/[^a-zA-Z]/g, '') === para.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
-      !/^\d+\./.test(para.trim());
-
-    // Also fuse wrapped title-case subheadings across adjacent lines
-    const isPrevTitle =
-      isPrevSub &&
-      prev.replace(/[^a-zA-Z]/g, '') !== prev.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
-      !/^\d+\./.test(prev.trim()) &&
-      !endsWithTerminal;
-    const isCurrTitle =
-      isCurrSub &&
-      para.replace(/[^a-zA-Z]/g, '') !== para.replace(/[^a-zA-Z]/g, '').toUpperCase() &&
-      !/^\d+\./.test(para.trim()) &&
-      !/[.?!:;]$/.test(para.trim());
-
-    if ((isPrevAllUpper && isCurrAllUpper && !endsWithTerminal) || (isPrevTitle && isCurrTitle && prev.length + para.length < 110)) {
-      if (hyphenMatch) {
-        fusedParagraphs[fusedParagraphs.length - 1] = `${prev.slice(0, -1)}${para}`;
-      } else {
-        fusedParagraphs[fusedParagraphs.length - 1] = `${prev} ${para}`;
-      }
+    const glued = fuseHeadingPair(prev, para);
+    if (glued !== null) {
+      fusedParagraphs[fusedParagraphs.length - 1] = glued;
       continue;
     }
 
@@ -845,7 +761,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           }
 
           if (isSubheading(para)) {
-            const cleanHeading = para.replace(/^#{1,6}\s+/, '').trim();
+            const cleanHeading = headingText(para);
             const isAllUpper =
               cleanHeading.replace(/[^a-zA-Z]/g, '').length >= 4 &&
               cleanHeading.replace(/[^a-zA-Z]/g, '') === cleanHeading.replace(/[^a-zA-Z]/g, '').toUpperCase();

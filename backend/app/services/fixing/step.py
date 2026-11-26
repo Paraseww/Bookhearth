@@ -168,6 +168,30 @@ def _mark(rec: Dict[str, Any], part: Optional[int], status: str, reason: str) ->
         rec["reason"] = "; ".join(sorted({p["reason"] for p in rec["parts"]}))
 
 
+LAYOUT_VERSION = 1
+
+
+def layout_log_path(cache_dir: str, book_id: str, chapter_id: str) -> str:
+    return os.path.join(cache_dir, f"{book_id}_{chapter_id}.layout-log.json")
+
+
+def run_layout(*, text: str, spots: List[Dict[str, Any]], layout: Callable[[], List[Any]],
+               apply_edit: Callable[[Dict[str, Any], str], Optional[bool]]) -> Optional[List[Dict[str, Any]]]:
+    """The free ``layout`` step's work: decides the layout spots from the page and applies the fixed
+    ones (no Claude). Returns one record per layout spot, or ``None`` when the agent lost the book."""
+    lspots = [s for s in spots if layout_fix.is_layout_spot(s)]
+    recs = [{"start": s["start"], "end": s["end"], "detector": s.get("detector", ""), "status": None,
+             "layer": "layout", "reason": s.get("reason", "")} for s in lspots]
+    edits: List[Tuple[int, Optional[int], Dict[str, Any]]] = []
+    _decide_layout(text, lspots, recs, list(range(len(lspots))), layout, edits, [])
+    if _apply_layout(text, recs, lspots, edits, apply_edit) is None:
+        return None
+    for rec in recs:
+        if rec["status"] is None:
+            rec.update(status="skipped", reason="not applied")
+    return recs
+
+
 def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: List[int], guide: Dict[str, Any],
             llm: Any, apply: Callable[[int, int, str, str], Optional[bool]], save_log: Callable[[Dict[str, Any]], Any],
             rules: str, add_usage: Callable[[Dict[str, Any], Optional[Dict[str, Any]]], Dict[str, Any]],

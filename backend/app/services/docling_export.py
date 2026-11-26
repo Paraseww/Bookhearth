@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Tuple
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
 
-from app.services.side_by_side import chart_tables, continue_table
+from app.services.side_by_side import TextIn, chart_tables, continue_table
 
 _DROPPED = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER, DocItemLabel.PICTURE}
 _PARAGRAPH = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.REFERENCE}
@@ -114,15 +114,18 @@ class _Paragraph:
         return _continues(self.text, self.last_page, self.full, text, first_page)
 
 
-def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None) -> str:
+def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None,
+                        text_in: Optional[TextIn] = None) -> str:
     """Returns the document as markdown, one blank line between blocks.
 
     ``labels`` maps an item's reference to a corrected label (see
-    ``heading_check.label_fixes``); other items keep Docling's label.
+    ``heading_check.label_fixes``); other items keep Docling's label. ``text_in(page, box)``
+    gives the PDF's own text in a box (see ``side_by_side.chart_tables``).
     """
     labels = labels or {}
     cols = _columns(doc)
-    charts, chart_members = chart_tables(doc, lambda it: labels.get(getattr(it, "self_ref", ""), getattr(it, "label", None)))
+    charts, chart_members = chart_tables(doc, lambda it: labels.get(getattr(it, "self_ref", ""), getattr(it, "label", None)),
+                                         text_in)
     # The last list item, while a page break may still cut it: (page, fills the column).
     list_tail: Optional[Tuple[Optional[int], bool]] = None
     blocks: List[str] = []
@@ -139,6 +142,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         list_lines, list_count = [], 0
 
     chart_last = False  # the last block written is a chart table
+    chart_page: Optional[int] = None  # the page of the last chart written
 
     def add(block: str) -> None:
         nonlocal paragraph, chart_last
@@ -169,6 +173,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
                 else:
                     add(charts[ref])
                 chart_last = True
+                chart_page = (_pages(item) or [None])[-1]
             continue
         # Running headers, page numbers and footnotes sit between a page's last
         # paragraph and the next page's first one; they must not stop the join.
@@ -236,7 +241,15 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
             level = getattr(item, "level", None) or 1
             add("#" * min(6, level + 1) + " " + text if text else "")
         elif label in _TABLES:
-            add(item.export_to_markdown(doc=doc).strip())
+            table = item.export_to_markdown(doc=doc).strip()
+            # A chart running on to the next page, where Docling recognised the rest as a table.
+            pages = _pages(item)
+            next_page = chart_page is not None and bool(pages) and pages[0] == chart_page + 1
+            joined = continue_table(blocks[-1], table) if chart_last and blocks and next_page and label == DocItemLabel.TABLE else None
+            if joined:
+                blocks[-1] = joined
+            else:
+                add(table)
         elif label == DocItemLabel.CAPTION:
             add(f"*{text}*" if text else "")
         elif label == DocItemLabel.FORMULA:

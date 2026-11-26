@@ -61,7 +61,9 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 8: side-by-side two-column charts written as tables (side_by_side).
 # 9: a bullet list printed in two columns is written as one list.
 # 10: a chart running on to the next page continues the table above.
-EXPORT_VERSION = 10
+# 11: charts in any number of columns of any width, columns found from the gaps on the page; cells
+#     Docling glued together cut apart with the PDF text; a chart continued by a Docling table joins it.
+EXPORT_VERSION = 11
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -193,6 +195,34 @@ def finish_chapter_text(text: str, title: str = "", start_marker: str = "", end_
 
 # A block that an earlier word fix changed still looks this much like its extracted text.
 BLOCK_SIMILARITY = 0.8
+
+
+def _pdf_text_in(pdf_path: str, page_offset: int):
+    """``text_in(page, box)`` for the chart finder: the PDF's own text in a box (points, bottom-left
+    origin) of a Docling page; empty when the page has no usable text (a scan)."""
+
+    opened: Dict[str, Any] = {}  # the PDF, opened once for this chapter on first use
+
+    def text_in(page_no: int, box) -> str:
+        import pypdfium2
+
+        from app.services.finding.page_pictures import _pdfium_lock
+
+        left, top, right, bottom = box
+        with _pdfium_lock:
+            if "pdf" not in opened:
+                opened["pdf"] = pypdfium2.PdfDocument(pdf_path)
+            page = opened["pdf"][page_no + page_offset - 1]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    return textpage.get_text_bounded(left=left, bottom=bottom, right=right, top=top) or ""
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+
+    return text_in
 
 
 class DoclingService:
@@ -543,7 +573,7 @@ class DoclingService:
             contents_blocks = {}
         # Docling numbers pages as in the PDF; map them back if it ever starts at 1.
         offset = p_from - min(doc.pages) if doc.pages else 0
-        md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset))
+        md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset))
         for marker, block in contents_blocks.items():
             md = md.replace(marker, block)
         return md, post_process_docling_markdown(md)

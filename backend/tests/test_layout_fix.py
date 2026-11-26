@@ -209,11 +209,21 @@ def test_caps_heading_kept():
     assert d["status"] == "kept" and "capitals" in d["reason"]
 
 
-def test_numbered_bold_heading_kept():
+def test_numbered_bold_points_become_a_list():
+    # Bold numbered points at body size are list items (the book prints "1. Be direct." in bold):
+    # another font alone does not make them headings.
     text = f"{TEN}\n\n{TEN}\n\n# 1. Rest\n\n# 2. Food"
     spot = spot_over(text, 2, 3, "numbered_heading: 2 numbered points read as headings")
     layout = build(text, {0: {"font": "Body"}, 1: {"font": "Body", "line": 2}, 2: {"font": "Bold", "line": 3},
                           3: {"font": "Bold", "line": 4}})
+    assert decide(spot, text, layout)["status"] == "fixed"
+
+
+def test_numbered_bigger_bold_heading_kept():
+    text = f"{TEN}\n\n{TEN}\n\n# 1. Rest\n\n# 2. Food"
+    spot = spot_over(text, 2, 3, "numbered_heading: 2 numbered points read as headings")
+    layout = build(text, {0: {"font": "Body"}, 1: {"font": "Body", "line": 2},
+                          2: {"font": "Bold", "line": 3, "size": 18}, 3: {"font": "Bold", "line": 4, "size": 18}})
     assert decide(spot, text, layout)["status"] == "kept"
 
 

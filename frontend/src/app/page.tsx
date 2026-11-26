@@ -1,5 +1,6 @@
 'use client';
 
+import { pollDelay, textChanged, type AgentState } from '@/lib/agent';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
@@ -34,6 +35,8 @@ import {
   getSummary,
   cleanScript,
   enhanceChapterLayout,
+  focusAgent,
+  getAgentState,
   getBookStatus,
   applyFixes,
   undoFix,
@@ -308,6 +311,68 @@ export default function Home() {
         }
       });
   }, [bookId, activeChapterId, needsEnhancement]);
+
+  // Start the book agent for the chapter on screen (it prepares this chapter and the next one), then
+  // follow its progress; when its layout or fix step has changed the text, load the text again.
+  // Focusing again each time a chapter is opened moves it back to the front of the agent's queue.
+  const isPlayingRef = useRef(isPlaying);
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+  const chapterReady = Boolean(activeChapter?.enhanced_layout_text);
+  const activeTextRef = useRef<string | undefined>(activeChapter?.enhanced_layout_text);
+  useEffect(() => {
+    activeTextRef.current = activeChapter?.enhanced_layout_text;
+  }, [activeChapter?.enhanced_layout_text]);
+  useEffect(() => {
+    if (!bookId || !activeChapterId || !chapterReady) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let last: AgentState | null = null;
+
+    const reloadText = () =>
+      enhanceChapterLayout(bookId, activeChapterId)
+        .then((res) => {
+          if (stopped || bookIdRef.current !== bookId) return;
+          const onScreen = activeChapterIdRef.current === activeChapterId;
+          const changed = !onScreen || activeTextRef.current !== res.enhanced_layout_text;
+          if (!changed) return;
+          const patch = (c: Chapter): Chapter =>
+            c.id === activeChapterId
+              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, issues: res.issues ?? [], fixes: res.fixes ?? [] }
+              : c;
+          setChapters((prev) => prev.map(patch));
+          setActiveChapter((curr) => (curr ? patch(curr) : curr));
+          // Audio and scripts made from the old text no longer match it (left alone while it plays).
+          if (onScreen && !isPlayingRef.current) resetChapterState();
+        })
+        .catch((err) => console.warn('Reloading the fixed chapter text failed:', err));
+
+    const follow = (state: AgentState) => {
+      if (stopped) return;
+      if (textChanged(last, state)) void reloadText();
+      last = state;
+      const delay = pollDelay(state);
+      if (delay !== null) {
+        timer = setTimeout(() => {
+          getAgentState(bookId, activeChapterId).then(follow).catch(() => undefined);
+        }, delay);
+      }
+    };
+
+    focusAgent(bookId, activeChapterId)
+      .then((state) => {
+        // Steps that finished before we looked may have changed the text since it was loaded.
+        if (state.steps.layout?.status === 'done' || state.steps.fix?.status === 'done') void reloadText();
+        last = state;
+        follow(state);
+      })
+      .catch((err) => console.warn('Starting the book agent failed:', err));
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [bookId, activeChapterId, chapterReady]);
 
   const addToLibrary = (book: BookMetadata) => {
     setLibraryBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);

@@ -7,6 +7,7 @@ both sides that start at the same height form one row.
 from docling_core.types.doc import BoundingBox, CoordOrigin, DocItemLabel, DoclingDocument, ProvenanceItem, Size
 
 from app.services.docling_export import structured_markdown
+from app.services.side_by_side import continue_table
 
 LEFT = (75, 295)
 RIGHT = (303, 523)
@@ -170,3 +171,197 @@ def test_charts_with_a_list_between_them_stay_apart():
             _add(doc, "A list item between the charts", (58, 540), 200, 189, page=1)
     tables = [b for b in _paragraphs(structured_markdown(doc)) if b.startswith("|")]
     assert len(tables) == 2
+
+
+def test_chart_with_uneven_columns_becomes_a_table():
+    """Page 152 of "Men Are from Mars": a narrow left column (76-244) and a wide right one (252-527),
+    so the gap between them is far left of the page's middle (299)."""
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _body(doc, "It's best not to be too indirect, too lengthy, or to use could.", 676)
+    _add(doc, "Say", (150, 171), 617, 606, DocItemLabel.SECTION_HEADER)
+    _add(doc, "Don't Say", (364, 416), 617, 606, DocItemLabel.SECTION_HEADER)
+    _add(doc, '"Would you empty the trash?"', (77, 213), 602, 592, DocItemLabel.TEXT)
+    _add(doc, '"Would you help me move this table?"', (77, 244), 562, 538, DocItemLabel.TEXT)
+    _add(doc, '"This kitchen is a mess. Could you do it?" (This is too long.)', (252, 527), 602, 566, DocItemLabel.TEXT)
+    _add(doc, '"I can\'t move this table. Could you please help?"', (252, 527), 562, 525, DocItemLabel.TEXT)
+    _body(doc, "As you have probably noticed by now, what you say matters.", 132)
+
+    assert _paragraphs(structured_markdown(doc)) == [
+        "It's best not to be too indirect, too lengthy, or to use could.",
+        "| Say | Don't Say |\n"
+        "| --- | --- |\n"
+        '| "Would you empty the trash?" | "This kitchen is a mess. Could you do it?" (This is too long.) |\n'
+        '| "Would you help me move this table?" | "I can\'t move this table. Could you please help?" |',
+        "As you have probably noticed by now, what you say matters.",
+    ]
+
+
+COL1, COL2, COL3 = (72, 199), (207, 352), (360, 540)
+
+
+def _three_column_chart(doc):
+    """Page 148: a title across the page, a header row and rows of three cells, read in a mixed order."""
+    _page(doc)
+    _body(doc, "An indirect request implies the request but does not directly make it.", 350)
+    _add(doc, "WHAT HE MAY HEAR WHEN SHE IS NONDIRECT", (163, 436), 261, 250, DocItemLabel.SECTION_HEADER)
+    _add(doc, "What She Should Say (brief and direct)", (80, 191), 231, 205, DocItemLabel.TEXT)
+    _add(doc, "What She Should Not Say (indirect)", (213, 346), 231, 205, DocItemLabel.SECTION_HEADER)
+    _add(doc, "What He Hears When She is Indirect", (378, 523), 231, 205, DocItemLabel.TEXT)
+    _add(doc, '"Would you pick up the kids?"', COL1, 201, 178, DocItemLabel.TEXT)
+    _add(doc, '"The kids need to be picked up and I can\'t do it."', COL2, 201, 178, DocItemLabel.TEXT)
+    _add(doc, '"Would you bring in the groceries?"', COL1, 161, 138, DocItemLabel.TEXT)
+    _add(doc, '"Would you empty the trash?"', COL1, 134, 111, DocItemLabel.TEXT)
+    _add(doc, '"The groceries are in the car."', (207, 339), 161, 151, DocItemLabel.TEXT)
+    _add(doc, '"I can\'t fit anything else in the trash can."', COL2, 134, 111, DocItemLabel.TEXT)
+    _add(doc, '"If you can pick them up you should (demand)."', COL3, 201, 164, DocItemLabel.TEXT)
+    _add(doc, '"It\'s your job to bring them in (expectation)."', COL3, 161, 138, DocItemLabel.TEXT)
+    _add(doc, '"You haven\'t emptied the trash (criticism)."', COL3, 134, 111, DocItemLabel.TEXT)
+
+
+THREE_COLUMN_TABLE = (
+    "| What She Should Say (brief and direct) | What She Should Not Say (indirect) | What He Hears When She is Indirect |\n"
+    "| --- | --- | --- |\n"
+    '| "Would you pick up the kids?" | "The kids need to be picked up and I can\'t do it." '
+    '| "If you can pick them up you should (demand)." |\n'
+    '| "Would you bring in the groceries?" | "The groceries are in the car." '
+    '| "It\'s your job to bring them in (expectation)." |\n'
+    '| "Would you empty the trash?" | "I can\'t fit anything else in the trash can." '
+    '| "You haven\'t emptied the trash (criticism)." |'
+)
+
+
+def test_chart_with_three_columns_becomes_a_table():
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "An indirect request implies the request but does not directly make it.",
+        "## WHAT HE MAY HEAR WHEN SHE IS NONDIRECT",  # the title across the columns stays a heading
+        THREE_COLUMN_TABLE,
+    ]
+
+
+def test_cells_docling_glued_together_are_split_with_the_page_text():
+    """Docling read the last row's middle and right cells as one piece; the PDF's own text, cut by
+    column, splits it again."""
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    _add(doc, '"Would you clean up the backyard?"', COL1, 107, 84, DocItemLabel.TEXT)
+    _add(doc, '"The backyard is really a mess." "You didn\'t clean up the yard (rejection)."', (207, 540), 107, 57,
+         DocItemLabel.TEXT)
+    words = {COL2: '"The backyard is really a mess."', COL3: '"You didn\'t clean up the yard (rejection)."'}
+
+    def text_in(page, box):
+        left, _top, right, _bottom = box
+        return next((t for (lo, hi), t in words.items() if lo - 2 <= left and right <= hi + 2), "")
+
+    md = _paragraphs(structured_markdown(doc, text_in=text_in))
+    assert md[-1] == THREE_COLUMN_TABLE + (
+        '\n| "Would you clean up the backyard?" | "The backyard is really a mess." '
+        '| "You didn\'t clean up the yard (rejection)." |'
+    )
+    # Without the page text the glued piece is not guessed at: the chart ends before it.
+    plain = _paragraphs(structured_markdown(doc))
+    assert plain[2] == THREE_COLUMN_TABLE
+
+
+def test_three_column_chart_continued_by_a_docling_table_on_the_next_page():
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    assert continue_table(THREE_COLUMN_TABLE, "| more | rows | here |\n|---|---|---|\n| a | b | c |").split("\n")[1] \
+        == "| --- | --- | --- |"
+
+
+def test_a_short_line_above_the_chart_does_not_join_its_columns():
+    """Page 148 starts with "Let's look at each more closely:" (58-215), which reaches across the gap
+    between the chart's first two columns."""
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _add(doc, "Let's look at each more closely:", (58, 215), 795, 784, DocItemLabel.TEXT)
+    doc_chart = DoclingDocument(name="t2")
+    _three_column_chart(doc_chart)
+    for item, _ in doc_chart.iterate_items():
+        prov = item.prov[0]
+        box = (prov.bbox.l, prov.bbox.r)
+        label = item.label if item.label != DocItemLabel.TITLE else DocItemLabel.TEXT
+        _add(doc, item.text, box, prov.bbox.t, prov.bbox.b, label)
+    assert _paragraphs(structured_markdown(doc))[-1] == THREE_COLUMN_TABLE
+
+
+def test_chart_continued_by_a_table_docling_found_on_the_next_page():
+    """Page 148's chart runs on to page 149, where Docling recognised the rest as a table; the row the
+    page break cut ("Would you bring in the" / "mail") is joined again."""
+    from docling_core.types.doc import TableCell, TableData
+
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    _add(doc, '"Would you bring in the', COL1, 54, 43, DocItemLabel.TEXT)
+    _add(doc, '"The mail hasn\'t been brought', COL2, 54, 43, DocItemLabel.TEXT)
+    _add(doc, '"You forgot to bring in the mail. You', COL3, 54, 43, DocItemLabel.TEXT)
+    _page(doc, 2)
+    rows = [['mail"', 'in."', 'should remember (disapproval)."'],
+            ['"Would you take me out this week?"', '"We haven\'t gone out in weeks."', '"You are neglecting me."']]
+    cells = [TableCell(text=t, start_row_offset_idx=r, end_row_offset_idx=r + 1, start_col_offset_idx=c,
+                       end_col_offset_idx=c + 1) for r, row in enumerate(rows) for c, t in enumerate(row)]
+    box = BoundingBox(l=71, t=798, r=539, b=677, coord_origin=CoordOrigin.BOTTOMLEFT)
+    doc.add_table(data=TableData(num_rows=2, num_cols=3, table_cells=cells),
+                  prov=ProvenanceItem(page_no=2, bbox=box, charspan=(0, 0)))
+    md = _paragraphs(structured_markdown(doc))
+    assert md[-1] == THREE_COLUMN_TABLE + (
+        '\n| "Would you bring in the mail" | "The mail hasn\'t been brought in." '
+        '| "You forgot to bring in the mail. You should remember (disapproval)." |'
+        '\n| "Would you take me out this week?" | "We haven\'t gone out in weeks." | "You are neglecting me." |'
+    )
+
+
+def test_a_paragraph_after_the_chart_is_never_cut_into_columns():
+    """A running paragraph below a chart crosses the column gaps with its letters; only cells Docling
+    glued together leave the gaps empty, so only those are cut apart."""
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    para = "When a man can listen to a woman's feelings without getting angry and frustrated, he gives her a gift."
+    _add(doc, para, (58, 540), 100, 60, DocItemLabel.TEXT)
+    _add(doc, "THE ART OF EMPOWERING A MAN", (180, 420), 50, 40, DocItemLabel.SECTION_HEADER)
+
+    def text_in(page, box):  # a paragraph's letters fill the page, gaps included
+        return "some words"
+
+    md = _paragraphs(structured_markdown(doc, text_in=text_in))
+    assert md[-3:] == [THREE_COLUMN_TABLE, para, "## THE ART OF EMPOWERING A MAN"]
+
+
+def test_title_read_after_the_first_row_does_not_end_the_chart():
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _add(doc, "What She Should Say (brief and direct)", (80, 191), 231, 205, DocItemLabel.TEXT)
+    _add(doc, "What She Should Not Say (indirect)", (213, 346), 231, 205, DocItemLabel.SECTION_HEADER)
+    _add(doc, "What He Hears When She is Indirect", (378, 523), 231, 205, DocItemLabel.TEXT)
+    _add(doc, "WHAT HE MAY HEAR WHEN SHE IS NONDIRECT", (163, 436), 261, 250, DocItemLabel.SECTION_HEADER)
+    _add(doc, '"Would you pick up the kids?"', COL1, 201, 178, DocItemLabel.TEXT)
+    _add(doc, '"The kids need to be picked up and I can\'t do it."', COL2, 201, 178, DocItemLabel.TEXT)
+    _add(doc, '"If you can pick them up you should (demand)."', COL3, 201, 164, DocItemLabel.TEXT)
+    md = _paragraphs(structured_markdown(doc))
+    assert any(b.startswith("| What She Should Say") for b in md)
+    assert "## WHAT HE MAY HEAR WHEN SHE IS NONDIRECT" in md
+
+
+def test_an_unrelated_table_on_the_same_page_is_not_joined_to_the_chart():
+    from docling_core.types.doc import TableCell, TableData
+
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    cells = [TableCell(text=t, start_row_offset_idx=0, end_row_offset_idx=1, start_col_offset_idx=c,
+                       end_col_offset_idx=c + 1) for c, t in enumerate(["A", "B", "C"])]
+    box = BoundingBox(l=71, t=90, r=539, b=60, coord_origin=CoordOrigin.BOTTOMLEFT)
+    doc.add_table(data=TableData(num_rows=1, num_cols=3, table_cells=cells), prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, 0)))
+    md = _paragraphs(structured_markdown(doc))
+    assert md[-2] == THREE_COLUMN_TABLE and md[-1].startswith("| A")
+
+
+def test_a_line_below_the_chart_with_a_wide_space_is_not_cut():
+    """A short sentence whose word space happens to sit over a column gap has no cell beside it."""
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    _add(doc, "Remember to ask again tomorrow.", (72, 300), 60, 50, DocItemLabel.TEXT)
+    md = _paragraphs(structured_markdown(doc, text_in=lambda page, box: "" if box[2] - box[0] < 20 else "x"))
+    assert md[-2:] == [THREE_COLUMN_TABLE, "Remember to ask again tomorrow."]

@@ -10,7 +10,7 @@ import pytest
 from app import deps
 from app.models import BookMetadata, Chapter
 from app.services import guide as guide_service
-from app.services.book_agent import BookAgent
+from app.services.book_agent import ORDER, BookAgent
 from app.services.claude_code import ClaudeCodeError
 from app.services.finding import chapter as fc
 from app.services.fixing import step as fix_step
@@ -237,8 +237,10 @@ def test_reruns_when_rules_change(make, claude, monkeypatch, tmp_path):
     claude.propose = {"shorc": sure("shorc", "shore")}
     deps._fix_step("bk", "bk_ch_1")
     monkeypatch.setattr(deps, "rules_version", lambda: "other")
-    with pytest.raises(RuntimeError, match="changed"):  # the log is for other rules, and the text was fixed since
-        deps._fix_step("bk", "bk_ch_1")
+    monkeypatch.setattr(deps, "find_chapter", lambda t, pdf, pages: {"spots": [], "pages": []})
+    # The log is for other rules and the text was fixed since: a fresh list on the fixed text, nothing redone.
+    deps._fix_step("bk", "bk_ch_1")
+    assert "The shore stood" in current() and len(claude.calls) == 1
 
 
 def test_undo_restores_the_original(make, claude):
@@ -285,7 +287,7 @@ def test_no_write_after_stop(make, claude, monkeypatch, tmp_path):
     rules = tmp_path / "rules.md"
     rules.write_text("## General\nx\n## Fix\ny\n", encoding="utf-8")
     monkeypatch.setenv("ECHO_RULES_PATH", str(rules))
-    agent = BookAgent({"extract": lambda b, c: None, "guide": lambda b, c: None, "find": lambda b, c: None,
+    agent = BookAgent({"extract": lambda b, c: None, "layout": lambda b, c: None, "guide": lambda b, c: None, "find": lambda b, c: None,
                        "fix": deps._fix_step}, deps.docling_service.cache_dir)
     monkeypatch.setattr(deps, "book_agent", agent)
     agent.focus("bk", ["bk_ch_1"])
@@ -568,3 +570,89 @@ def test_undo_word_fix_keeps_layout_fix(layout_case, claude):
     word_id = next(f["id"] for f in applied if f["code"] != "layout_fix")
     text = deps.docling_service.undo_fix("bk", "bk_ch_1", word_id)
     assert text.startswith("The shorc stood near the old harbour wall today.\n\nAnother")
+
+
+# ---------------------------------------------------------------- the free layout step
+
+
+def _find(monkeypatch, spots, calls):
+    def fake(text, pdf, pages):
+        calls.append(text)
+        return {"spots": spots, "pages": []}
+    monkeypatch.setattr(deps, "find_chapter", fake)
+
+
+def _log():
+    path = fix_step.layout_log_path(deps.docling_service.cache_dir, "bk", "bk_ch_1")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def test_layout_runs_before_any_claude_step():
+    assert ORDER.index("layout") == ORDER.index("extract") + 1
+    assert ORDER.index("layout") < ORDER.index("guide") < ORDER.index("find") < ORDER.index("fix")
+
+
+def test_layout_step_joins_without_claude(layout_case, claude, monkeypatch):
+    layout_case(JOIN_TEXT, [], JOIN_SPECS)
+    finds = []
+    _find(monkeypatch, [spot_over(JOIN_TEXT, 0, 1, SPLIT)], finds)
+    deps._layout_step("bk", "bk_ch_1")
+    text = deps.docling_service.get_cached_markdown("bk", "bk_ch_1")
+    assert text.startswith("The shorc stood near the old harbour wall today.\n\nAnother block here.")
+    assert claude.calls == []
+    log = _log()
+    assert [r["status"] for r in log["spots"]] == ["fixed"] and log["error"] is None
+
+
+def test_layout_step_runs_once_per_extraction(layout_case, claude, monkeypatch):
+    layout_case(JOIN_TEXT, [], JOIN_SPECS)
+    finds = []
+    _find(monkeypatch, [spot_over(JOIN_TEXT, 0, 1, SPLIT)], finds)
+    deps._layout_step("bk", "bk_ch_1")
+    deps._layout_step("bk", "bk_ch_1")  # same extraction: nothing to do, even after an Undo
+    assert len(finds) == 1
+
+
+def test_layout_step_failure_never_stops_the_chain(layout_case, claude, monkeypatch):
+    layout_case(JOIN_TEXT, [], JOIN_SPECS)
+
+    def boom(text, pdf, pages):
+        raise RuntimeError("no tesseract")
+    monkeypatch.setattr(deps, "find_chapter", boom)
+    deps._layout_step("bk", "bk_ch_1")  # does not raise
+    assert "no tesseract" in _log()["error"]
+    assert deps.docling_service.get_cached_markdown("bk", "bk_ch_1") == JOIN_TEXT
+    finds = []
+    _find(monkeypatch, [spot_over(JOIN_TEXT, 0, 1, SPLIT)], finds)
+    deps._layout_step("bk", "bk_ch_1")  # a failed run is tried again
+    assert len(finds) == 1 and _log()["error"] is None
+
+
+def test_layout_step_ignores_word_spots(layout_case, claude, monkeypatch):
+    layout_case(JOIN_TEXT, [], JOIN_SPECS)
+    at = JOIN_TEXT.index("shorc")
+    word = {"start": at, "end": at + 5, "kind": "word", "detector": "d", "reason": "odd word"}
+    _find(monkeypatch, [word], [])
+    deps._layout_step("bk", "bk_ch_1")
+    assert _log()["spots"] == [] and claude.calls == []
+
+
+def test_fix_finds_again_when_the_text_changed_since_find(make, claude, monkeypatch):
+    # A chapter found before the layout step existed: the layout step then changed the text, so the
+    # find sidecar is stale. The fix step makes a fresh list on the current text instead of failing.
+    text, _ = make([["shorc"]])
+    changed = text + "\n\nA paragraph the layout step joined."
+    with open(deps.docling_service._cache_path("bk", "bk_ch_1"), "w", encoding="utf-8") as f:
+        f.write(changed)
+    at = changed.index("shorc")
+
+    def fresh(t, pdf, pages):
+        assert t == changed
+        return {"spots": [{"start": at, "end": at + 5, "kind": "word", "detector": "d", "reason": "odd word"}],
+                "pages": []}
+    monkeypatch.setattr(deps, "find_chapter", fresh)
+    claude.propose = {"shorc": sure("shorc", "shore")}
+    deps._fix_step("bk", "bk_ch_1")
+    assert "The shore stood" in current()
+    assert fc.read_sidecar(fc.spots_path(deps.docling_service.cache_dir, "bk", "bk_ch_1"))["text_hash"] == fc.text_hash(changed)

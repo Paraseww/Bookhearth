@@ -83,6 +83,21 @@ def _scanned(text: str, pdf_path: str, pages: List[int]) -> Dict[int, PageWord]:
     return out
 
 
+def _char_size(pdfium_c, textpage, index: int) -> float:
+    """A letter's real size in points: the font size times the scale of its text matrix.
+
+    Some PDFs write all text at font size 1 and scale it with the matrix ("Men Are from Mars": size 1,
+    matrix 11.04), so the font size alone says nothing about which lines are bigger.
+    """
+    size = pdfium_c.FPDFText_GetFontSize(textpage, index)
+    matrix = pdfium_c.FS_MATRIX()
+    if pdfium_c.FPDFText_GetMatrix(textpage, index, ctypes.byref(matrix)):
+        scale = abs(matrix.a * matrix.d - matrix.b * matrix.c) ** 0.5
+        if scale > 0:
+            size *= scale
+    return size
+
+
 def _pdf_page_words(page) -> List[Tuple[str, Box, Optional[str], float]]:
     """``(word, box in points from the top left, font of its first letter, font size in points)`` in reading order."""
     import pypdfium2.raw as pdfium_c
@@ -104,7 +119,7 @@ def _pdf_page_words(page) -> List[Tuple[str, Box, Optional[str], float]]:
             indices, boxes = [i for i, _ in found], [b for _, b in found]
             pdfium_c.FPDFText_GetFontInfo(textpage, indices[0], buf, 128, ctypes.byref(flags))
             font = buf.value.decode("utf-8", "ignore") or None
-            fsize = statistics.median(pdfium_c.FPDFText_GetFontSize(textpage, i) for i in indices)
+            fsize = statistics.median(_char_size(pdfium_c, textpage, i) for i in indices)
             words.append((m.group(), (min(b[0] for b in boxes), height - max(b[3] for b in boxes),
                                       max(b[2] for b in boxes), height - min(b[1] for b in boxes)), font, fsize))
         return words
