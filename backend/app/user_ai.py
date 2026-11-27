@@ -38,7 +38,7 @@ class UserAI:
         with self._lock:
             gateway = self._gateways.get(user_id)
             if gateway is None:
-                engine = ClaudeCodeEngine(command=self._command, app_config_dir=self._folder(user_id))
+                engine = ClaudeCodeEngine(command=self._command, app_config_dir=self._folder(user_id), per_user=True)
                 gateway = UniversalAIGateway(
                     claude_code=engine,
                     saved=self.accounts.get_ai_settings(user_id),

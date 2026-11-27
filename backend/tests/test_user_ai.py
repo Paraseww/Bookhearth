@@ -108,13 +108,20 @@ class _StubGateway:
     def join_guides(self, *a, **k):
         return {}
 
+    def check_against_guide(self, *a, **k):
+        return []
+
     def cast_dialogue_segments(self, text):
-        return {"segments": []}
+        return {"characters": [], "segments": []}
 
 
-def test_agent_steps_use_owner_gateway(monkeypatch, sample_pdf, books_db):
+def test_agent_steps_use_owner_gateway(monkeypatch, sample_pdf, books_db, user_client):
+    """Every agent step that calls Claude (guide, find with the summary check, fix, casting) runs on
+    the book owner's gateway, never the requester's."""
+    from app import config
     from app.services import guide as guide_service
     from app.services import text_layer
+    from app.services.finding import chapter as finding_chapter
 
     a, b = _users(deps.accounts, "owner-a@example.com", "asker-b@example.com")
     seen = []
@@ -124,21 +131,50 @@ def test_agent_steps_use_owner_gateway(monkeypatch, sample_pdf, books_db):
         return _StubGateway()
 
     monkeypatch.setattr(deps.user_ai, "gateway_for", record)
+    text = "Hello there. A short chapter."
     monkeypatch.setattr(guide_service, "build_guide", lambda pdf, pages, title, scanned, make, join, usage: {"ok": True})
     monkeypatch.setattr(guide_service, "write_guide", lambda *a, **k: None)
     monkeypatch.setattr(guide_service, "is_current", lambda *a, **k: False)
+    monkeypatch.setattr(guide_service, "read_guide", lambda *a, **k: {"summary": "A chapter.", "names": [], "terms": []})
     monkeypatch.setattr(text_layer, "pages_needing_ocr", lambda *a, **k: [])
+    monkeypatch.setattr(deps.docling_service, "get_cached_markdown", lambda *a, **k: text)
+    monkeypatch.setattr(config, "SUMMARY_FINDER", True)
+    monkeypatch.setattr(deps, "find_chapter", lambda *a, **k: {"spots": [], "pages": []})
+
+    def run_check(text_, guide, check, spots):
+        check("piece", guide)  # the gateway method handed in is the one that gets called
+        return {"spots": [], "pieces": 1, "skipped": 0, "usage": {}}
+
+    monkeypatch.setattr(deps.summary_check, "run_check", run_check)
+    monkeypatch.setattr(deps.book_agent, "write_if_owned", lambda bid, fn: True)
+
     chapter = Chapter(id="c1", index=0, title="One", start_page=1, end_page=1, word_count=3,
                       estimated_listening_minutes=1.0, preview_text="x", clean_script="Hello there.")
     book_id = "a0a0a0a0a0a0a0a0"
     meta = BookMetadata(book_id=book_id, filename="b.pdf", title="B", total_pages=1, total_chapters=1)
     entry = {"metadata": meta, "chapters": {"c1": chapter}, "file_path": sample_pdf, "cast_cache": {}}
     deps.store.put(book_id, entry, a.id)
-    monkeypatch.setattr(deps.book_agent, "write_if_owned", lambda bid, fn: True)
+
+    # B asks for A's book: refused before any AI is chosen.
+    cb = user_client("asker-b@example.com")
+    assert cb.post(f"/api/books/{book_id}/chapters/c1/cast-dialogue").status_code == 404
+    assert seen == []
+
     deps._guide_step(book_id, "c1")
+    after_guide = len(seen)
+    monkeypatch.setattr(finding_chapter, "read_sidecar", lambda *a, **k: None)
+    deps._find_step(book_id, "c1")
+    after_find = len(seen)
+    fixed = []
+    monkeypatch.setattr(finding_chapter, "read_sidecar", lambda *a, **k: {
+        "version": finding_chapter.FIND_VERSION, "text_hash": finding_chapter.text_hash(text), "spots": []})
+    monkeypatch.setattr(deps.fix_step, "read_log", lambda *a, **k: None)
+    monkeypatch.setattr(deps.fix_step, "run_fix", lambda **k: fixed.append(k["llm"]))
+    deps._fix_step(book_id, "c1")
     deps.get_or_create_cast(book_id, entry, chapter)
-    assert seen and set(seen) == {a.id}
-    assert b.id not in seen
+    assert after_guide >= 1 and after_find > after_guide and fixed and isinstance(fixed[0], _StubGateway)
+    assert len(seen) >= after_find + 2
+    assert set(seen) == {a.id}
 
 
 def test_book_without_owner_has_no_ai():
@@ -210,3 +246,51 @@ def test_per_user_gateway_refuses_key_providers(tmp_path):
         with pytest.raises(ValueError, match="Sign in to your own Claude account."):
             call()
     assert g.active_provider_id == CLAUDE_CODE and accounts.get_ai_settings(a.id) == {}
+
+
+def _engine(tmp_path, user_id):
+    from app.services.claude_code import ClaudeCodeEngine
+
+    eng = ClaudeCodeEngine(command=FAKE_CMD, app_config_dir=str(tmp_path / user_id), per_user=True)
+    eng.command()  # resolve once, so a test can pretend how it was found
+    return eng
+
+
+def test_per_user_engines_never_share_a_folder_or_a_server_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-server-wide-0123456789")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "server-token-0123456789")
+    _, env_a = _engine(tmp_path, "ua")._invocation("app")
+    _, env_b = _engine(tmp_path, "ub")._invocation("app")
+    assert env_a["CLAUDE_CONFIG_DIR"] != env_b["CLAUDE_CONFIG_DIR"]
+    for env in (env_a, env_b):
+        assert "ANTHROPIC_API_KEY" not in env and "ANTHROPIC_AUTH_TOKEN" not in env
+
+
+def test_per_user_engine_refuses_the_computer_account(tmp_path):
+    from app.services.claude_code import ClaudeCodeError
+
+    with pytest.raises(ClaudeCodeError, match="Sign in to your own Claude account."):
+        _engine(tmp_path, "ua")._invocation("system")
+
+
+def test_per_user_engine_refused_through_wsl(tmp_path):
+    """Through wsl.exe the app folder is one fixed path, so users would share one sign-in: refused."""
+    from app.services.claude_code import ClaudeCodeError
+
+    for uid in ("ua", "ub"):
+        eng = _engine(tmp_path, uid)
+        eng._via = "wsl"
+        with pytest.raises(ClaudeCodeError, match="not supported when Claude Code runs through WSL"):
+            eng._invocation("app")
+        with pytest.raises(ClaudeCodeError, match="through WSL"):
+            eng.start_login()
+        assert eng.account_status("app", force=True)["signed_in"] is False
+
+
+def test_wsl_login_is_409(user_client, monkeypatch):
+    from app.services import claude_code
+
+    monkeypatch.setattr(claude_code.ClaudeCodeEngine, "_resolve", lambda self: (setattr(self, "_via", "wsl"), ["wsl.exe"])[1])
+    res = user_client("wsl-user@example.com").post("/api/settings/claude/login", json={"confirm": True})
+    assert res.status_code == 409
+    assert "through WSL" in res.json()["detail"]
