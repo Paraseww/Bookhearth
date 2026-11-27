@@ -35,6 +35,11 @@ PRE_SPLIT_ROUTES = {
 
 # Routes later work packages are planned to add (see plan.md). Keep this list explicit.
 PLANNED_ADDITIONS = {
+    # Google sign-in
+    ("GET", "/api/auth/google/login"),
+    ("GET", "/api/auth/google/callback"),
+    ("GET", "/api/auth/me"),
+    ("POST", "/api/auth/logout"),
     # Book agent: progress, focus on the open chapter, retry a failed step
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/agent"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/focus"),

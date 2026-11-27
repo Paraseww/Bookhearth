@@ -45,6 +45,11 @@ _SCRUBBED_VARS = (
 for _var in _SCRUBBED_VARS:
     os.environ.pop(_var, None)
 
+from app.accounts import User  # noqa: E402  (pure module; safe after the env setup above)
+
+TEST_USER = User(id="test-user", google_sub="sub-test", email="owner@example.com", name="Test Owner",
+                 picture="", email_verified=True)
+
 # Guard the real .env files: hash bytes only, never print contents.
 _REAL_ENV_FILES = (
     os.path.join(_REPO_ROOT, ".env"),
@@ -163,10 +168,39 @@ def signed_in():
 def client(signed_in):
     from fastapi.testclient import TestClient
 
+    from app.auth import current_user
     from app.main import app
 
-    with TestClient(app) as c:
-        yield c
+    app.dependency_overrides[current_user] = lambda: TEST_USER
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        app.dependency_overrides.pop(current_user, None)
+
+
+@pytest.fixture
+def user_client(signed_in):
+    """Factory: a client really signed in as the Google account (email, sub); no current_user override."""
+    from fastapi.testclient import TestClient
+
+    from app import deps
+    from app.auth import SESSION_COOKIE
+    from app.main import app
+
+    made = []
+
+    def make(email="reader@example.com", sub=None):
+        user = deps.accounts.upsert_google_user(sub or f"sub-{email}", email, email.split("@")[0], "", True)
+        c = TestClient(app)
+        c.__enter__()
+        made.append(c)
+        c.cookies.set(SESSION_COOKIE, deps.accounts.create_session(user.id))
+        return c
+
+    yield make
+    for c in made:
+        c.__exit__(None, None, None)
 
 
 @pytest.fixture
@@ -189,3 +223,4 @@ def sample_pdf(tmp_path):
     path = tmp_path / "sample_book.pdf"
     make_sample_pdf(str(path))
     return str(path)
+

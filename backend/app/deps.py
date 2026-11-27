@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.agent.rules import rules_version
 from app import config
 from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensure_dirs
+from app.accounts import AccountStore
 from app.models import Chapter
 from app.services.book_agent import BookAgent
 from app.services.cinematic_service import CinematicService
@@ -35,6 +36,7 @@ tts_service = TTSService(audio_dir=AUDIO_DIR, concurrency=TTS_CONCURRENCY)
 cinematic_service = CinematicService(tts_service=tts_service)
 docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
+accounts = AccountStore(os.path.join(STORAGE_DIR, "accounts.db"))
 
 
 def require_ai() -> None:
