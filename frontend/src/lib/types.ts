@@ -141,8 +141,15 @@ export interface ClaudeAccountInfo {
   email?: string | null;
 }
 
-/** 'system' = the sign-in already on this computer; 'app' = signed in from inside Echo. */
-export type ClaudeAccountChoice = 'system' | 'app';
+/** The person signed in to Echo with Google. */
+export interface AccountUser {
+  id: string;
+  name: string;
+  email: string;
+  picture: string;
+}
+
+export type ClaudeAccountChoice = 'app';
 
 export interface ClaudeEngineStatus {
   installed: boolean;
@@ -157,7 +164,7 @@ export interface ClaudeEngineStatus {
   install_url: string;
   /** Claude is the AI engine in use. */
   active: boolean;
-  system: ClaudeAccountInfo;
+  system?: ClaudeAccountInfo;
   app: ClaudeAccountInfo;
 }
 

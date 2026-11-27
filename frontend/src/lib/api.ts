@@ -1,5 +1,7 @@
 import type { AgentState } from './agent';
+import { isSignedOutError } from './account.ts';
 import type {
+  AccountUser,
   BookDetailResponse,
   BookMetadata,
   BookStatusResponse,
@@ -7,7 +9,6 @@ import type {
   Chapter,
   ChapterFixResponse,
   CinematicSynthesizeResponse,
-  ClaudeAccountChoice,
   ClaudeEngineStatus,
   ClaudeLoginState,
   CleanScriptResponse,
@@ -72,8 +73,15 @@ export function setAiRequiredHandler(handler: (() => void) | null): void {
   aiRequiredHandler = handler;
 }
 
+let signedOutHandler: (() => void) | null = null;
+
+/** Registers the function called when any request finds that nobody is signed in. */
+export function setSignedOutHandler(handler: (() => void) | null): void {
+  signedOutHandler = handler;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), init);
+  const res = await fetch(apiUrl(path), { ...init, credentials: 'include' });
   if (!res.ok) {
     let detail: string | null = null;
     try {
@@ -81,10 +89,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Non-JSON error body
     }
+    if (isSignedOutError(res.status)) signedOutHandler?.();
     if (isAiRequiredError(res.status, detail)) aiRequiredHandler?.();
     throw new Error(detail || res.statusText || `Request failed (${res.status})`);
   }
   return (await res.json()) as T;
+}
+
+/** The signed-in person, or null when nobody is signed in (does not call the signed-out handler). */
+export async function getMe(): Promise<AccountUser | null> {
+  const res = await fetch(apiUrl('/api/auth/me'), { credentials: 'include' });
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(res.statusText || `Request failed (${res.status})`);
+  return (await res.json()) as AccountUser;
+}
+
+export async function signOut(): Promise<void> {
+  await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
+}
+
+/** A browser navigation target (not a fetch): sends the person to Google. */
+export function googleSignInUrl(): string {
+  return apiUrl('/api/auth/google/login');
 }
 
 function postJson<T>(path: string, body?: unknown): Promise<T> {
@@ -132,7 +158,7 @@ export async function listBooks(): Promise<BookMetadata[]> {
 
 /** Removes a book and its files from the library (the backend answers 204 No Content). */
 export async function deleteBook(bookId: string): Promise<void> {
-  const res = await fetch(apiUrl(bookPath(bookId)), { method: 'DELETE' });
+  const res = await fetch(apiUrl(bookPath(bookId)), { method: 'DELETE', credentials: 'include' });
   if (!res.ok && res.status !== 404) {
     let detail: string | null = null;
     try {
@@ -240,14 +266,14 @@ export function cancelClaudeLogin(): Promise<ClaudeLoginState> {
   return postJson<ClaudeLoginState>(`${CLAUDE}/login/cancel`, { confirm: true });
 }
 
-/** Signs out the account signed in from inside Echo. The computer's own sign-in is not touched. */
+/** Signs out your own Claude account. */
 export function claudeLogout(): Promise<ClaudeEngineStatus> {
   return postJson<ClaudeEngineStatus>(`${CLAUDE}/logout`, { confirm: true });
 }
 
-/** Uses the chosen account for AI tasks. Nothing runs on an account until this is called. */
-export function activateClaude(account: ClaudeAccountChoice): Promise<ClaudeEngineStatus> {
-  return postJson<ClaudeEngineStatus>(`${CLAUDE}/use`, { account });
+/** Uses the account signed in from inside Echo for AI tasks. */
+export function activateClaude(): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/use`, { account: 'app' });
 }
 
 /** Stops using the chosen account without signing anything out. */
