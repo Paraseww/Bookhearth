@@ -7,6 +7,7 @@ from app import deps
 from app.routers import books as books_router
 from app.services.text_layer import pages_needing_ocr
 from app.store import BookStore
+from conftest import TEST_USER
 
 
 def _scanned_copy(src: str, out: str) -> str:
@@ -115,7 +116,7 @@ def _upload(client, path):
     data = open(path, "rb").read()
     res = client.post("/api/upload", files={"file": ("b.pdf", data, "application/pdf")})
     assert res.status_code == 200
-    return hashlib.sha256(data).hexdigest()[:16]
+    return hashlib.sha256(f"{TEST_USER.id}:{hashlib.sha256(data).hexdigest()}".encode()).hexdigest()[:16]
 
 
 def test_upload_marks_scanned_chapters(client, upload_env, scanned_pdf):

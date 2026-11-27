@@ -13,7 +13,7 @@ from app.models import Chapter, BookMetadata
 books_db = store.books
 
 
-@pytest.mark.usefixtures("signed_in")
+@pytest.mark.usefixtures("signed_in", "client")
 class TestChunk3VoiceSynthesis(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)

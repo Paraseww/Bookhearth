@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from starlette.concurrency import run_in_threadpool
 
 from app import config
+from app.accounts import User
+from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import book_agent, docling_service, llm_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
@@ -39,7 +41,7 @@ def _remove_quietly(path: str) -> None:
         pass
 
 
-def _ingest(saved_path: str, display_name: str, book_id: str):
+def _ingest(saved_path: str, display_name: str, book_id: str, owner_id: str):
     """Blocking part of upload: parse, register and start background prefetch."""
     book_meta, chapters = pdf_service.extract_book(saved_path, display_name, book_id=book_id)
 
@@ -56,7 +58,7 @@ def _ingest(saved_path: str, display_name: str, book_id: str):
         "chapters": {ch.id: ch for ch in chapters},
         "file_path": saved_path,
         "cast_cache": {},
-    })
+    }, owner_id)
 
     # Trigger background Docling layout prefetching for chapters
     docling_service.prefetch_remaining_chapters(
@@ -68,13 +70,13 @@ def _ingest(saved_path: str, display_name: str, book_id: str):
 
 
 @router.get("/api/books", response_model=List[BookMetadata])
-def list_books():
-    """Library: every uploaded book that is still on disk, newest first."""
-    return store.list_books()
+def list_books(user: User = Depends(current_user)):  # noqa: B008
+    """Library: the signed-in user's books that are still on disk, newest first."""
+    return store.list_books(user.id)
 
 
 @router.post("/api/upload", response_model=UploadResponse, dependencies=[Depends(require_ai)])
-async def upload_pdf(file: Annotated[UploadFile, File()]):
+async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(current_user)):  # noqa: B008
     """Ingests and parses PDF, extracting chapter segments and front matter.
 
     The file is stored content-addressed as ``<sha256[:16]>.pdf``; uploading the
@@ -108,9 +110,12 @@ async def upload_pdf(file: Annotated[UploadFile, File()]):
         _remove_quietly(part_path)
         raise
 
-    book_id = sha.hexdigest()[:16]
+    pdf_hex = sha.hexdigest()
+    # Books made before accounts used the PDF's own hash; reuse one this user owns.
+    legacy_id = pdf_hex[:16]
+    book_id = legacy_id if store.owner_of(legacy_id) == user.id else hashlib.sha256(f"{user.id}:{pdf_hex}".encode()).hexdigest()[:16]
 
-    existing = store.get_or_rehydrate(book_id)
+    existing = store.get_or_rehydrate(book_id) if store.owner_of(book_id) == user.id else None
     if existing is not None and os.path.isfile(existing.get("file_path") or ""):
         _remove_quietly(part_path)
         return UploadResponse(success=True, book=existing["metadata"], chapters=list(existing["chapters"].values()))
@@ -123,7 +128,7 @@ async def upload_pdf(file: Annotated[UploadFile, File()]):
     os.replace(part_path, final_path)
 
     try:
-        book_meta, chapters = await run_in_threadpool(_ingest, final_path, display_name, book_id)
+        book_meta, chapters = await run_in_threadpool(_ingest, final_path, display_name, book_id, user.id)
     except Exception as e:
         logger.exception(f"Failed to extract uploaded PDF {display_name!r}")
         _remove_quietly(final_path)
@@ -390,13 +395,13 @@ def delete_book(book_id: str):
     book_agent.stop(book_id)  # before the purge, so no agent sidecar is written afterwards
     if not store.delete(book_id):
         raise HTTPException(status_code=404, detail="Book not found")
-    prefix = f"audio_{book_id}_"
+    prefixes = (f"audio_{book_id}_", f"audio_cinematic_{book_id}_")
     try:
         names = os.listdir(AUDIO_DIR)
     except OSError:
         names = []
     for name in names:
-        if name.startswith(prefix) and name.endswith(".mp3"):
+        if name.startswith(prefixes) and name.endswith(".mp3"):
             _remove_quietly(os.path.join(AUDIO_DIR, name))
     return Response(status_code=204)
 

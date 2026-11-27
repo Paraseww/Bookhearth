@@ -193,7 +193,7 @@ The suite also passes without Docling installed. The one docling-parse test skip
 
 ## Security
 
-- **No authentication.** Anyone who can reach the server can read your library, use your API keys through the AI endpoints, and change settings. The scripts bind to `127.0.0.1`. Do not run it with `--host 0.0.0.0` or put it behind a public proxy.
+- **Sign-in with Google is required.** Every book belongs to the account that uploaded it; other accounts get "Book not found" for its chapters, fixes and audio. Books made before accounts existed go to the first person who signs in. The scripts bind to `127.0.0.1`; keep it that way unless you set up `ECHO_PUBLIC_URL` and HTTPS.
 - **CORS** allows only the localhost origins listed above, unless you set `ECHO_CORS_ORIGINS`.
 - **API keys are stored in plain text** in `.env` (or `ECHO_ENV_FILE`) when you save them in the app. `.env` is git-ignored. Protect the file with filesystem permissions, and never commit it.
 - Saved keys are never returned to the browser. They are sent only to the provider's default API URL or to the `AI_BASE_URL` you configured.

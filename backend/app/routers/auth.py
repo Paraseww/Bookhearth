@@ -31,6 +31,8 @@ oauth.register(
 
 def on_sign_in(user: User) -> None:
     """Hook run after a successful sign-in (before the redirect)."""
+    if deps.accounts.first_user_id() == user.id:
+        deps.store.claim_unowned(user.id)
 
 
 def _failed() -> RedirectResponse:

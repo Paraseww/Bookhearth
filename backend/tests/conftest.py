@@ -168,15 +168,19 @@ def signed_in():
 def client(signed_in):
     from fastapi.testclient import TestClient
 
-    from app.auth import current_user
+    from app.auth import current_user, owns_audio_file, owns_path_book
     from app.main import app
 
     app.dependency_overrides[current_user] = lambda: TEST_USER
+    app.dependency_overrides[owns_path_book] = lambda: None
+    app.dependency_overrides[owns_audio_file] = lambda: None
     try:
         with TestClient(app) as c:
             yield c
     finally:
         app.dependency_overrides.pop(current_user, None)
+        app.dependency_overrides.pop(owns_path_book, None)
+        app.dependency_overrides.pop(owns_audio_file, None)
 
 
 @pytest.fixture

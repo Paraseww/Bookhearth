@@ -17,7 +17,6 @@ PROJECT_ROOT = os.path.dirname(BASE_DIR)
 STORAGE_DIR = os.environ.get("ECHO_STORAGE_DIR") or os.path.join(BASE_DIR, "storage")
 UPLOAD_DIR = os.path.join(STORAGE_DIR, "uploads")
 AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
-IMAGES_DIR = os.path.join(STORAGE_DIR, "images")
 FRONTEND_OUT_DIR = os.path.join(PROJECT_ROOT, "frontend", "out")
 
 # Port the backend listens on. The dev scripts read the same setting.
@@ -64,5 +63,5 @@ SUMMARY_FINDER: bool = (os.environ.get("ECHO_SUMMARY_FINDER") or "").strip().low
 
 def ensure_dirs() -> None:
     """Create the storage directories the app writes into."""
-    for path in (UPLOAD_DIR, AUDIO_DIR, IMAGES_DIR):
+    for path in (UPLOAD_DIR, AUDIO_DIR):
         os.makedirs(path, exist_ok=True)
