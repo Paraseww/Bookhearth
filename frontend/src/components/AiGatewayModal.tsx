@@ -576,7 +576,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
               ) : (
                 <button type="button" onClick={() => setConfirmSignOut(true)} className={quietButton}>
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign out</span>
+                  <span>Sign out of Claude</span>
                 </button>
               )}
             </div>

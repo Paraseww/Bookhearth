@@ -25,9 +25,9 @@ import type {
 /**
  * Base URL of the FastAPI backend.
  *
- * - `next dev` (port 3000): set NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+ * - `next dev` (port 3000): set NEXT_PUBLIC_API_BASE_URL=http://localhost:<backend port>
  *   (see frontend/.env.example), because the dev server does not proxy /api.
- * - Exported build served by FastAPI on :8080: leave it empty so requests go
+ * - Exported build served by FastAPI (e.g. :8090 here, :8080 by default): leave it empty so requests go
  *   to the same origin.
  */
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');

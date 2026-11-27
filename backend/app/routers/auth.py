@@ -29,6 +29,18 @@ oauth.register(
 )
 
 
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_DAYS * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=SECURE_COOKIES,
+        path="/",
+    )
+
+
 def on_sign_in(user: User) -> None:
     """Hook run after a successful sign-in (before the redirect)."""
     if deps.accounts.first_user_id() == user.id:
@@ -43,7 +55,11 @@ def _failed() -> RedirectResponse:
 async def google_login(request: Request):
     if not GOOGLE_CLIENT_ID:
         return RedirectResponse(f"{FRONTEND_URL}/?signin=not_set_up", status_code=302)
-    return await oauth.google.authorize_redirect(request, f"{PUBLIC_URL}/api/auth/google/callback")
+    try:
+        return await oauth.google.authorize_redirect(request, f"{PUBLIC_URL}/api/auth/google/callback")
+    except Exception:
+        logger.exception("Could not start Google sign-in")
+        return _failed()
 
 
 @router.get("/google/callback")
@@ -66,20 +82,16 @@ async def google_callback(request: Request):
         logger.exception("Google sign-in failed")
         return _failed()
     response = RedirectResponse(f"{FRONTEND_URL}/", status_code=302)
-    response.set_cookie(
-        SESSION_COOKIE,
-        session_token,
-        max_age=SESSION_DAYS * 86400,
-        httponly=True,
-        samesite="lax",
-        secure=SECURE_COOKIES,
-        path="/",
-    )
+    _set_session_cookie(response, session_token)
     return response
 
 
 @router.get("/me")
-def me(user: User = Depends(current_user)):  # noqa: B008
+def me(request: Request, response: Response, user: User = Depends(current_user)):  # noqa: B008
+    # Called on every page load: re-issue the cookie so the 30 days slide with use.
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        _set_session_cookie(response, token)
     return {"id": user.id, "name": user.name, "email": user.email, "picture": user.picture}
 
 

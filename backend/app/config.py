@@ -29,7 +29,7 @@ GOOGLE_CLIENT_SECRET: str = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 # Where the browser reaches the backend (the OAuth redirect goes here) and the frontend.
 PUBLIC_URL: str = (os.environ.get("ECHO_PUBLIC_URL") or f"http://localhost:{PORT}").rstrip("/")
 FRONTEND_URL: str = (os.environ.get("ECHO_FRONTEND_URL") or PUBLIC_URL).rstrip("/")
-SECURE_COOKIES: bool = PUBLIC_URL.startswith("https")
+SECURE_COOKIES: bool = PUBLIC_URL.startswith("https://")
 
 _session_secret = os.environ.get("ECHO_SESSION_SECRET", "").strip()
 if not _session_secret:

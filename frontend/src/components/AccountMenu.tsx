@@ -89,7 +89,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onSignOut, onOpe
             }}
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Sign out</span>
+            <span>Sign out of Echo</span>
           </button>
         </div>
       )}

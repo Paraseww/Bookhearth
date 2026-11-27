@@ -79,8 +79,9 @@ def list_books(user: User = Depends(current_user)):  # noqa: B008
 async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(current_user)):  # noqa: B008
     """Ingests and parses PDF, extracting chapter segments and front matter.
 
-    The file is stored content-addressed as ``<sha256[:16]>.pdf``; uploading the
-    same bytes again returns the existing book.
+    The file is stored content-addressed as ``<sha256[:16]>.pdf``, and book ids are
+    per owner: the same person uploading the same PDF again gets the existing book,
+    while another person gets their own.
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Uploaded file must be a PDF")

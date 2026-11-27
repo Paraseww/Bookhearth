@@ -124,3 +124,14 @@ def test_ai_settings_round_trip_per_user(tmp_path):
     store.set_ai_settings("unknown", {"a": 1})
     assert store.get_ai_settings(a.id) == {"claude_account": "app", "model": "x"}
     assert store.get_ai_settings(b.id) == {}
+
+
+def test_accounts_db_is_private(tmp_path):
+    import os
+    import stat
+
+    from app.accounts import AccountStore
+
+    path = tmp_path / "accounts.db"
+    AccountStore(str(path))
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600

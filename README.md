@@ -78,7 +78,8 @@ Manual setup, if you prefer: create a venv in `backend/.venv`, then run `pip ins
 | Lint and typecheck (ruff, eslint, tsc) | `scripts/dev.sh lint` | `scripts\dev.ps1 lint` |
 
 - **Unified mode:** run `build` once, then `backend`, and open http://localhost:8080.
-- **Dev mode:** run `backend` and `frontend` in two terminals, and open http://localhost:3000.
+- **Dev mode:** run `backend` and `frontend` in two terminals, and open http://localhost:3000. For Google sign-in to come back to :3000, start the backend with `ECHO_FRONTEND_URL=http://localhost:3000` set (the `backend` command is shared with unified mode, so it is not set for you).
+- **Open Echo at the `ECHO_PUBLIC_URL` host** (`localhost` by default, not `127.0.0.1`), or Google sign-in fails.
 
 The backend binds to `127.0.0.1`. On WSL, when Node is installed only on Windows, `dev.sh` runs npm through `cmd.exe`.
 

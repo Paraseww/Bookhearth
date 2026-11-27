@@ -5,6 +5,7 @@ Only the SHA-256 of a session token is stored; the raw token lives in the cookie
 
 import hashlib
 import json
+import os
 import secrets
 import sqlite3
 import time
@@ -52,6 +53,10 @@ class AccountStore:
                 "token_hash TEXT PRIMARY KEY, user_id TEXT, created_at REAL, expires_at REAL, renewed_at REAL)"
             )
             con.execute("DELETE FROM sessions WHERE expires_at <= ?", (time.time(),))
+        try:
+            os.chmod(db_path, 0o600)  # best effort: not every platform has chmod
+        except OSError:
+            pass
 
     def _connect(self):
         # A fresh connection per call; `with` commits, closing() releases the file.

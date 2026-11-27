@@ -115,3 +115,31 @@ def test_same_google_account_twice_same_id(web):
 def test_user_client_is_really_signed_in(user_client):
     c = user_client("zed@example.com")
     assert c.get("/api/auth/me").json()["email"] == "zed@example.com"
+
+
+def test_me_reissues_session_cookie(web):
+    web.get("/api/auth/google/callback")
+    token = web.cookies.get(SESSION_COOKIE)
+    r = web.get("/api/auth/me")
+    cookie = next(h for h in r.headers.get_list("set-cookie") if h.startswith(SESSION_COOKIE + "="))
+    assert f"{SESSION_COOKIE}={token}" in cookie
+    assert "Max-Age=2592000" in cookie
+    assert "httponly" in cookie.lower() and "samesite=lax" in cookie.lower() and "Path=/" in cookie
+    assert "secure" not in cookie.lower()
+
+
+def test_me_cookie_secure_when_configured(web, monkeypatch):
+    web.get("/api/auth/google/callback")
+    monkeypatch.setattr(auth_router, "SECURE_COOKIES", True)
+    r = web.get("/api/auth/me")
+    cookie = next(h for h in r.headers.get_list("set-cookie") if h.startswith(SESSION_COOKIE + "="))
+    assert "secure" in cookie.lower()
+
+
+def test_login_google_unreachable_redirects_failed(web, monkeypatch):
+    async def boom(request, redirect_uri, **kw):
+        raise RuntimeError("cannot reach google")
+
+    monkeypatch.setattr(auth_router.oauth.google, "authorize_redirect", boom)
+    r = web.get("/api/auth/google/login")
+    assert r.status_code == 302 and r.headers["location"] == f"{config.FRONTEND_URL}/?signin=failed"
