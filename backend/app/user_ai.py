@@ -1,0 +1,48 @@
+"""Each user's own Claude: one gateway and one Claude Code folder per account."""
+import os
+import threading
+from typing import Dict, List, Optional
+
+from app.accounts import AccountStore
+from app.services.claude_code import ClaudeCodeEngine
+from app.services.llm_service import UniversalAIGateway
+
+
+class UserAI:
+    """Hands out each user's own ``UniversalAIGateway`` (cached, thread-safe).
+
+    Every gateway runs Claude Code with ``CLAUDE_CONFIG_DIR=<root_dir>/<user_id>`` and saves the
+    user's choice in their account record, never in ``.env``.
+    """
+
+    def __init__(self, root_dir: str, accounts: AccountStore, *, command: Optional[List[str]] = None):
+        self.root_dir = root_dir
+        self.accounts = accounts
+        self._command = command  # tests only: a fake Claude Code program
+        self._gateways: Dict[str, UniversalAIGateway] = {}
+        self._lock = threading.Lock()
+        # Tests only: when set, every user gets this one gateway.
+        self.shared: Optional[UniversalAIGateway] = None
+
+    def _folder(self, user_id: str) -> str:
+        if not user_id or os.sep in user_id or "/" in user_id or user_id in (".", ".."):
+            raise ValueError("Invalid user id")
+        path = os.path.join(self.root_dir, user_id)
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        os.chmod(path, 0o700)  # makedirs' mode is reduced by the umask
+        return path
+
+    def gateway_for(self, user_id: str) -> UniversalAIGateway:
+        if self.shared is not None:
+            return self.shared
+        with self._lock:
+            gateway = self._gateways.get(user_id)
+            if gateway is None:
+                engine = ClaudeCodeEngine(command=self._command, app_config_dir=self._folder(user_id))
+                gateway = UniversalAIGateway(
+                    claude_code=engine,
+                    saved=self.accounts.get_ai_settings(user_id),
+                    save=lambda settings, uid=user_id: self.accounts.set_ai_settings(uid, settings),
+                )
+                self._gateways[user_id] = gateway
+            return gateway

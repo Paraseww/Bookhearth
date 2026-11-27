@@ -13,10 +13,8 @@ PRE_SPLIT_ROUTES = {
     ("GET", "/api/llm/status"),
     ("POST", "/api/settings/model"),
     ("POST", "/api/settings/verify"),
-    ("POST", "/api/settings/provider"),
-    ("POST", "/api/settings/api-key"),
-    ("POST", "/api/settings/account/connect"),
-    ("POST", "/api/settings/account/disconnect"),
+    # Removed with per-user Claude (accounts Task 4): /api/settings/provider, /api/settings/api-key,
+    # /api/settings/account/connect, /api/settings/account/disconnect (they wrote keys into the shared .env).
     ("POST", "/api/upload"),
     ("POST", "/api/books/{book_id}/refine-metadata"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/clean-script"),

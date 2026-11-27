@@ -146,6 +146,19 @@ def no_network(monkeypatch):
     monkeypatch.setattr(DoclingService, "_get_converter", _no_converter)
 
 
+@pytest.fixture(autouse=True, scope="session")
+def shared_test_gateway():
+    """One test gateway for every user, also reachable as ``deps.llm_service`` (tests only), so
+    tests can patch it. Production has no shared gateway; ``test_user_ai.py`` turns this off."""
+    from app import deps
+    from app.services.llm_service import UniversalAIGateway
+
+    gateway = UniversalAIGateway()
+    deps.user_ai.shared = gateway
+    deps.llm_service = gateway
+    yield gateway
+
+
 # ---------------------------------------------------------------------------
 # Shared fixtures
 # ---------------------------------------------------------------------------

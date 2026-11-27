@@ -207,7 +207,8 @@ class BookStore:
         """
         old_meta: BookMetadata = old["metadata"]
         try:
-            meta, chapters = self.pdf_service.extract_book(old["file_path"], old_meta.filename, book_id=book_id)
+            # No AI here: re-detecting is rare and has no user at hand (rules only).
+            meta, chapters = self.pdf_service.extract_book(old["file_path"], old_meta.filename, book_id=book_id, llm=None)
         except Exception as e:
             logger.warning(f"Could not re-detect chapters of {book_id}; keeping the stored list: {e}")
             return old

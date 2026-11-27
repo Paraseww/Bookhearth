@@ -3,12 +3,12 @@ import logging
 import os
 from typing import Any, Dict, Optional, Tuple
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 
 from app.agent.rules import rules_version
 from app import config
 from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensure_dirs
-from app.accounts import AccountStore
+from app.accounts import AccountStore, User
 from app.models import Chapter
 from app.services.book_agent import BookAgent
 from app.services.cinematic_service import CinematicService
@@ -24,24 +24,40 @@ from app.services.pdf_service import PDFService
 from app.services.quality_check import FREE, find_issues, free_fix, split_blocks
 from app.services.tts_service import TTSService
 from app.store import BookStore
+from app.user_ai import UserAI
 
 logger = logging.getLogger("echo.api")
 
 ensure_dirs()
 
-# One gateway for the whole process; PDFService reuses it instead of building its own.
-llm_service = UniversalAIGateway()
-pdf_service = PDFService(storage_dir=STORAGE_DIR, llm_service=llm_service)
+pdf_service = PDFService(storage_dir=STORAGE_DIR)
 tts_service = TTSService(audio_dir=AUDIO_DIR, concurrency=TTS_CONCURRENCY)
 cinematic_service = CinematicService(tts_service=tts_service)
 docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
 accounts = AccountStore(os.path.join(STORAGE_DIR, "accounts.db"))
+# Each user's own Claude (gateway + Claude Code folder); there is no shared one.
+user_ai = UserAI(os.path.join(STORAGE_DIR, "claude_accounts"), accounts)
+
+from app.auth import current_user  # noqa: E402  (auth reads deps only at call time)
 
 
-def require_ai() -> None:
-    """Dependency for every route that needs AI: Echo does nothing until Claude is connected."""
-    if not llm_service.is_configured():
+def ai_for_user(user_id: str) -> UniversalAIGateway:
+    """The signed-in user's own AI gateway."""
+    return user_ai.gateway_for(user_id)
+
+
+def ai_for_book(book_id: str) -> UniversalAIGateway:
+    """The book owner's AI gateway: AI work on a book only ever runs on its owner's Claude."""
+    owner = store.owner_of(book_id)
+    if not owner:
+        raise RuntimeError("This book has no owner.")
+    return user_ai.gateway_for(owner)
+
+
+def require_ai(user: User = Depends(current_user)) -> None:  # noqa: B008
+    """Dependency for every route that needs AI: Echo does nothing until the user's own Claude is connected."""
+    if not ai_for_user(user.id).is_configured():
         raise HTTPException(status_code=409, detail="Connect Claude to use Echo.")
 
 
@@ -244,7 +260,7 @@ def _find_step(book_id: str, chapter_id: str) -> None:
     result = find_chapter(text, pdf_path, pages)
     check = {"key": check_key} if use_check else None
     if use_check:  # the summary check (ECHO_SUMMARY_FINDER): Claude reads the text against the guide
-        found = summary_check.run_check(text, guide, llm_service.check_against_guide, result["spots"])
+        found = summary_check.run_check(text, guide, ai_for_book(book_id).check_against_guide, result["spots"])
         result = {**result, "spots": summary_check.merge(result["spots"], found["spots"])}
         check.update(pieces=found["pieces"], skipped=found["skipped"], usage=found["usage"])
     result = {**result, "check": check}
@@ -282,8 +298,9 @@ def _guide_step(book_id: str, chapter_id: str) -> None:
     if guide_service.is_current(guide_service.read_guide(path), rules, pages):
         return
     scanned = pages_needing_ocr(pdf_path, chapter.start_page, chapter.end_page)
+    llm = ai_for_book(book_id)
     built = guide_service.build_guide(pdf_path, pages, chapter.title, scanned,
-                                      llm_service.make_guide, llm_service.join_guides, add_usage)
+                                      llm.make_guide, llm.join_guides, add_usage)
     previous = _previous_line(book_id, entry, chapter)
     book_agent.write_if_owned(book_id, lambda: guide_service.write_guide(path, rules, pages, previous, built))
 
@@ -351,7 +368,7 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
         book_agent.write_if_owned(book_id, lambda: fix_step.write_log(path, log))
 
     fix_step.run_fix(text=text, spots=sidecar.get("spots") or [], pdf_path=pdf_path, pages=pages, guide=guide,
-                     llm=llm_service, apply=apply, apply_edit=apply_edit,
+                     llm=ai_for_book(book_id), apply=apply, apply_edit=apply_edit,
                      layout=lambda: chapter_layout(text, pdf_path, pages), save_log=save, rules=rules or "", add_usage=add_usage, prior=prior)
 
 
@@ -370,6 +387,6 @@ def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) ->
     text = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
     if not text.strip():
         raise HTTPException(status_code=400, detail="Chapter has no readable text")
-    result = llm_service.cast_dialogue_segments(text)
+    result = ai_for_book(book_id).cast_dialogue_segments(text)
     cast_cache[chapter.id] = result
     return result

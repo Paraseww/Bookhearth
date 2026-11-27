@@ -31,6 +31,7 @@ def book(books_db):
         "chapters": {chapter.id: chapter},
         "file_path": None,
         "cast_cache": {},
+        "owner_id": "test-user",
     }
     books_db[BOOK_ID] = entry
     return entry

@@ -20,6 +20,7 @@ def current_user(request: Request) -> User:
 
 def owns_path_book(request: Request, user: User = Depends(current_user)) -> None:  # noqa: B008
     """Dependency: a ``book_id`` in the path must belong to the signed-in user, else 404."""
+    # Book routes must name their path parameter ``book_id``, or this check does not see them.
     book_id = request.path_params.get("book_id")
     if book_id is not None and deps.store.owner_of(book_id) != user.id:
         raise HTTPException(status_code=404, detail="Book not found")

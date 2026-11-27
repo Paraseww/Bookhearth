@@ -6,13 +6,14 @@ import logging
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import httpx
 from dotenv import load_dotenv
 
 from app.services.claude_code import MODEL_CHOICES as CLAUDE_CODE_MODELS
+from app.services.claude_code import ACCOUNT_APP
 from app.services.claude_code import ACCOUNTS as CLAUDE_ACCOUNTS
 from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError, ContentFilterBlocked  # noqa: F401
 
@@ -346,6 +347,7 @@ def is_cli_provider(provider_id: str) -> bool:
 
 CUSTOM_BASE_URL_NEEDS_KEY = "Provide the API key together with a custom base URL"
 ACCOUNT_SIGN_IN_UNSUPPORTED = "Account sign-in is not supported; paste an API key"
+OWN_CLAUDE_ONLY = "Sign in to your own Claude account."
 
 # Chunk sizes (characters) for long chapters.
 SCRIPT_CHUNK_CHARS = 8000
@@ -404,9 +406,32 @@ class UniversalAIGateway:
     providers (Groq), and OpenAI-compatible endpoints.
     """
 
-    def __init__(self, env_file: Optional[str] = None, claude_code: Optional[ClaudeCodeEngine] = None):
+    def __init__(
+        self,
+        env_file: Optional[str] = None,
+        claude_code: Optional[ClaudeCodeEngine] = None,
+        *,
+        saved: Optional[Dict[str, Any]] = None,
+        save: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ):
         self._env_file = env_file
         self.claude_code = claude_code or ClaudeCodeEngine()
+        # Per-user mode (``save`` given): one person's own Claude only. Nothing is read from
+        # or written to the shared .env; the choice lives in that person's account record.
+        self._save = save
+        self.api_keys: Dict[str, str] = {}
+        self.connected_accounts: Dict[str, str] = {}
+        self.auth_methods: Dict[str, str] = {}
+        if save is not None:
+            saved = saved or {}
+            info = POPULAR_PROVIDERS[CLAUDE_CODE]
+            self.active_provider_id = CLAUDE_CODE
+            model = (saved.get("model") or "").strip()
+            self.active_model = model if model in info["popular_models"] else info["default_model"]
+            self.active_base_url = ""
+            if saved.get("claude_account") == ACCOUNT_APP:
+                self.claude_code.select_account(ACCOUNT_APP)
+            return
         # Which Claude account the person chose ("system" or "app"); never guessed.
         saved_account = os.getenv("ECHO_CLAUDE_ACCOUNT", "").strip().lower()
         if self.claude_code.account is None and saved_account in CLAUDE_ACCOUNTS:
@@ -422,10 +447,12 @@ class UniversalAIGateway:
         self.active_base_url = os.getenv("AI_BASE_URL", default_info["default_base_url"]).strip()
 
         # API keys per provider; account names are display labels only.
-        self.api_keys: Dict[str, str] = {}
-        self.connected_accounts: Dict[str, str] = {}
-        self.auth_methods: Dict[str, str] = {}
         self._load_keys_from_env()
+
+    @property
+    def per_user(self) -> bool:
+        """True for one person's own gateway (choices saved to their account, not .env)."""
+        return self._save is not None
 
     @staticmethod
     def _is_valid_key(key: Optional[str]) -> bool:
@@ -522,6 +549,8 @@ class UniversalAIGateway:
         """
         if account not in CLAUDE_ACCOUNTS:
             raise ValueError("Choose which Claude account to use")
+        if self._save is not None and account != ACCOUNT_APP:
+            raise ValueError(OWN_CLAUDE_ONLY)
         if not self.claude_code.account_status(account, force=True)["signed_in"]:
             raise ClaudeCodeError("That Claude account is not signed in.")
         self.claude_code.select_account(account)
@@ -677,7 +706,16 @@ class UniversalAIGateway:
         return key or None
 
     def _persist_to_env(self, provider_id: str, **kwargs):
-        """Update KEY=value lines in the single writable .env file, preserving everything else."""
+        """Update KEY=value lines in the single writable .env file, preserving everything else.
+
+        In per-user mode the choice goes to ``save`` instead (never to .env)."""
+        if self._save is not None:
+            if provider_id != CLAUDE_CODE or kwargs.get("api_key") or kwargs.get("account"):
+                raise ValueError(OWN_CLAUDE_ONLY)
+            account = kwargs["claude_account"] if "claude_account" in kwargs else self.claude_code.account
+            model = kwargs.get("model", self.active_model)
+            self._save({"claude_account": account or None, "model": model or None})
+            return
         updates: Dict[str, str] = {}
         if "provider" in kwargs:
             updates["AI_PROVIDER"] = kwargs["provider"]
@@ -827,6 +865,8 @@ class UniversalAIGateway:
     def verify_connection(self, provider: str, model: Optional[str] = None, api_key: Optional[str] = None, base_url: Optional[str] = None) -> Dict[str, Any]:
         """Health-checks a provider. Raises ValueError for an unknown provider or malformed base URL."""
         pid = self._require_provider(provider)
+        if self.per_user and pid != CLAUDE_CODE:
+            raise ValueError(OWN_CLAUDE_ONLY)
         pname = POPULAR_PROVIDERS[pid]["name"]
         target_model = (model or "").strip() or (
             self.active_model if pid == self.active_provider_id else POPULAR_PROVIDERS[pid]["default_model"]

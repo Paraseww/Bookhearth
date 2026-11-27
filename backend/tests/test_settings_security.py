@@ -121,43 +121,29 @@ def test_unknown_provider_is_400(client, gw):
     assert gw.active_provider_id == "openai"
 
 
-def test_connect_without_token_is_400(client, gw):
-    res = client.post("/api/settings/account/connect", json={"provider": "gemini", "account_name": "me@example.com"})
-    assert res.status_code == 400
-    assert res.json()["detail"] == ACCOUNT_SIGN_IN_UNSUPPORTED
+def test_connect_without_token_is_400(gw):
+    # The key routes are gone (Task 4); the gateway keeps refusing a missing token.
+    with pytest.raises(ValueError, match=ACCOUNT_SIGN_IN_UNSUPPORTED):
+        gw.connect_account("gemini", account_name="me@example.com")
     assert "gemini" not in gw.connected_accounts
-
-
-def test_connect_with_token_stores_key(client, gw):
-    res = client.post(
-        "/api/settings/account/connect",
-        json={"provider": "gemini", "account_name": "me@example.com", "auth_token": "AIzaSyExampleKey1234567890abcd"},
-    )
-    assert res.status_code == 200, res.text
-    gemini = next(p for p in res.json()["status"]["providers"] if p["id"] == "gemini")
-    assert gemini["configured"] is True
-    assert gemini["connected_account"] == "me@example.com"
 
 
 @pytest.mark.parametrize("key", ["sk-abc\ndef0123456789", "sk-abc\rAI_PROVIDER=evil"])
 def test_newline_in_key_is_400(client, gw, isolated_env, key):
-    res = client.post("/api/settings/api-key", json={"provider": "openai", "api_key": key})
-    assert res.status_code == 400
+    with pytest.raises(ValueError):
+        gw.set_api_key(key, "openai")
     res = client.post("/api/settings/model", json={"provider": "openai", "api_key": key})
     assert res.status_code == 400
     assert gw.api_keys["openai"] == STORED_KEY
     assert not isolated_env.exists()
 
 
-def test_placeholder_key_is_400(client, gw):
-    res = client.post("/api/settings/api-key", json={"provider": "openai", "api_key": "your_key_here"})
-    assert res.status_code == 400
+def test_placeholder_key_is_400(gw):
+    with pytest.raises(ValueError):
+        gw.set_api_key("your_key_here", "openai")
 
 
-def test_api_key_endpoint_shape(client, gw):
-    res = client.post("/api/settings/api-key", json={"provider": "groq", "api_key": "gsk_live_0123456789abcdef"})
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert set(body) == {"success", "configured", "status"}
-    groq = next(p for p in body["status"]["providers"] if p["id"] == "groq")
-    assert groq["status"] == "connected"
+@pytest.mark.parametrize("path", ["/api/settings/provider", "/api/settings/api-key",
+                                  "/api/settings/account/connect", "/api/settings/account/disconnect"])
+def test_key_routes_are_gone(client, path):
+    assert client.post(path, json={"provider": "openai", "api_key": STORED_KEY}).status_code in (404, 405)
