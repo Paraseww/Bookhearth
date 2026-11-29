@@ -103,13 +103,16 @@ export function booksPerLedge(ledgeInnerWidth: number, w: number): number {
   return Math.max(1, Math.floor((ledgeInnerWidth - w) / bookStep(w)) + 1);
 }
 
-/** A site name like "pdfdrive.com" or "www.z-lib.org": the part after the last dot is 2-24 letters, so "3.12" and "v2.0" are not. */
-const SITE_TAG = /^\s*(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}\s*$/i;
+/** A site name like "pdfdrive.com" or "www.z-lib.org": a known site ending after the last dot (so "3.12", "v2.0", "Node.js", "ASP.NET" are not), or a leading "www.". */
+const SITE_TAG = /^\s*(?:www\.[a-z0-9-]+(?:\.[a-z0-9-]+)*|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|info|me|co|ru|in|us|uk|biz|cc|to|club|xyz|site|online))\s*$/i;
+
+/** An all-capitals ending is a product name (".NET"), not a site. */
+const isSiteTag = (t: string) => SITE_TAG.test(t) && !/\.[A-Z]{2,}\s*$/.test(t);
 
 /** The title as readers see it: bracketed site tags like "( Pdfdrive.Com )" dropped, spaces tidied. Never empty. */
 export function displayTitle(raw: string): string {
   const out = raw
-    .replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (m, a?: string, b?: string) => (SITE_TAG.test(a ?? b ?? '') ? ' ' : m))
+    .replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (m, a?: string, b?: string) => (isSiteTag(a ?? b ?? '') ? ' ' : m))
     .replace(/\s+/g, ' ')
     .replace(/ ([.,;:])/g, '$1')
     .trim();
@@ -128,7 +131,7 @@ export const COVER_TITLE_BOXES: Record<CoverDesign, {
   frame: { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108, padX: 0, padY: 0 },
   // Same place as the frame; the corner pieces sit where the frame's corners would be.
   corners: { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108, padX: 0, padY: 0 },
-  // The label may grow to this whole area; 1px border + 3px padding each side.
+  // The label may grow to this whole area; 1px border + 4px padding each side (padY 5, padX 3.6% of the width).
   label: { left: 0.2, right: 0.08, top: 0.09, bottom: 0.08, padX: 0.036, padY: 5 },
   // The band's lines run from the spine strip to the cover's edge; the title is inset from both ends.
   band: { left: 0.13, right: 0, top: 0.09, bottom: 0.08, padX: 0.07, padY: 5 },
@@ -273,7 +276,7 @@ export function coverText(title: string, author: string): { title: string; autho
   return { title: title.slice(0, 200), author: clamp(author, 40) };
 }
 
-/** Cover title size in px: longer titles step down so they fit inside the gold frame. */
+/** Cover title size in px: longer titles step down so they fit the design's title area (the cover scales it up with the book). */
 export function titleFontSize(title: string): number {
   const n = title.length;
   if (n <= 40) return 12;
@@ -282,22 +285,72 @@ export function titleFontSize(title: string): number {
   return 8.5;
 }
 
-/** Rough line count for a greedy word wrap at 0.54 x font size per character. Guards the layout budget; the browser measures the real fit. */
+/** Width of a character in em for the estimate: capitals (Lora ~0.68em) are wider than lowercase and digits (~0.54em). */
+function charEm(c: string): number {
+  return c !== c.toLowerCase() && c === c.toUpperCase() ? 0.7 : 0.54;
+}
+const wordEm = (w: string) => Array.from(w).reduce((sum, c) => sum + charEm(c), 0);
+
+/** Rough line count for a greedy word wrap at 0.54em per character (0.70em per capital). Guards the layout budget; the browser measures the real fit. */
 export function estimateTitleLines(title: string, fontPx: number, boxWidthPx: number): number {
-  const perLine = Math.max(1, Math.floor(boxWidthPx / (0.54 * fontPx)));
+  const limit = Math.max(0.7, boxWidthPx / fontPx);
+  const space = 0.54;
   let lines = 0;
   let cur = 0;
-  for (let word of title.split(/\s+/).filter(Boolean)) {
-    while (word.length > perLine) {
+  for (const word of title.split(/\s+/).filter(Boolean)) {
+    let w = wordEm(word);
+    if (w > limit) {
+      // A word wider than a line breaks at the line's end.
       if (cur) { lines += 1; cur = 0; }
-      lines += 1;
-      word = word.slice(perLine);
+      let chunk = 0;
+      for (const c of Array.from(word)) {
+        const e = charEm(c);
+        if (chunk > 0 && chunk + e > limit) { lines += 1; chunk = 0; }
+        chunk += e;
+      }
+      w = chunk;
     }
-    if (cur === 0) cur = word.length;
-    else if (cur + 1 + word.length <= perLine) cur += 1 + word.length;
-    else { lines += 1; cur = word.length; }
+    if (cur === 0) cur = w;
+    else if (cur + space + w <= limit) cur += space + w;
+    else { lines += 1; cur = w; }
   }
   return cur ? lines + 1 : lines;
+}
+
+/** Smallest title size in px of the last resort, when the title still overflows at TITLE_MIN_PX. */
+export const TITLE_RESCUE_MIN_PX = 5.5;
+export type RescueStep = 'ornament' | 'frame' | 'tiny';
+
+/** Designs whose title box is smaller than the frame's, so a title that overflows there is shown on the frame design. */
+const FRAME_FALLBACK: readonly CoverDesign[] = ['halfLeather', 'label', 'band'];
+
+/**
+ * What a cover tries, in order, when its title still overflows at the 7px floor: drop the ornament (if shown), show the
+ * frame design's box (half-leather, label, band), then allow sizes down to TITLE_RESCUE_MIN_PX.
+ */
+export function rescueSteps(design: CoverDesign, title: string): RescueStep[] {
+  const steps: RescueStep[] = [];
+  let d = design;
+  if (hasOrnament(d, title)) steps.push('ornament');
+  if (FRAME_FALLBACK.includes(d)) {
+    steps.push('frame');
+    d = 'frame';
+    // The frame draws an ornament for short titles; it goes first if it does not fit.
+    if (hasOrnament(d, title)) steps.push('ornament');
+  }
+  steps.push('tiny');
+  return steps;
+}
+
+/** The design, ornament and smallest size a cover uses after its first `n` rescue steps. */
+export function applyRescue(design: CoverDesign, title: string, n: number): { design: CoverDesign; ornament: boolean; minPx: number } {
+  const applied = rescueSteps(design, title).slice(0, n);
+  const d = applied.includes('frame') ? 'frame' : design;
+  return {
+    design: d,
+    ornament: hasOrnament(d, title) && !applied.includes('ornament'),
+    minPx: applied.includes('tiny') ? TITLE_RESCUE_MIN_PX : TITLE_MIN_PX,
+  };
 }
 
 export function latestEntry(all: LastChapters, bookIds: string[]): string | null {

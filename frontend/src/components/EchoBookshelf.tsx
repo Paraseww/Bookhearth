@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
@@ -68,6 +68,15 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const shelfRef = useRef<HTMLDivElement>(null);
+  // Where focus goes once the remove question closes: a book's "⋯" button, a book's open button, or the "+" spot.
+  const focusAfter = useRef<{ kind: 'more' | 'open'; id: string } | 'add' | null>(null);
+  useEffect(() => {
+    const target = focusAfter.current;
+    if (!target) return;
+    focusAfter.current = null;
+    const sel = target === 'add' ? '[data-echo-add]' : `[data-echo-${target.kind}="${CSS.escape(target.id)}"]`;
+    shelfRef.current?.querySelector<HTMLElement>(sel)?.focus();
+  });
   const { w, h, inner } = useShelfLayout(shelfRef);
   const step = bookStep(w);
   // Room for the hover shift is kept free, so a moved last book or "+" is never cut off by the ledge's edge.
@@ -77,8 +86,12 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const confirmDelete = async (book: BookMetadata) => {
     setError(null);
     setDeletingId(book.id);
+    // After a removal focus goes to the next book (or the "+" spot); if it fails, back to this book's "⋯".
+    const next = books[books.findIndex((b) => b.id === book.id) + 1];
+    focusAfter.current = { kind: 'more', id: book.id };
     try {
       await onDeleteBook(book);
+      focusAfter.current = next ? { kind: 'open', id: next.id } : 'add';
     } catch (err: unknown) {
       setError(err instanceof Error && err.message ? err.message : 'Could not remove this book');
     } finally {
@@ -126,6 +139,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
     <div style={{ width: w }}>
       <button
         type="button"
+        data-echo-add=""
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
@@ -173,7 +187,10 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             w={w}
             h={h}
             deleting={book.id === deletingId}
-            onCancel={() => setConfirmId(null)}
+            onCancel={() => {
+              focusAfter.current = { kind: 'more', id: book.id };
+              setConfirmId(null);
+            }}
             onConfirm={() => confirmDelete(book)}
           />
         ),

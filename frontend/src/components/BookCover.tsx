@@ -3,9 +3,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
-  coverText, coverOrnament, titleFontSize, hasOrnament, displayTitle, bookSize, COVER_TITLE_BOXES, LABEL_PAPER, LABEL_INK,
+  coverText, coverOrnament, titleFontSize, displayTitle, bookSize, COVER_TITLE_BOXES, LABEL_PAPER, LABEL_INK,
   HALF_LEATHER_AUTHOR_LINES,
-  TITLE_LINE_HEIGHT, TITLE_MIN_PX,
+  TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps,
 } from '@/lib/shelf';
 import type { CoverDesign } from '@/lib/shelf';
 
@@ -56,8 +56,9 @@ export const CoverFilters: React.FC = () => (
 );
 
 /**
- * Shrinks an element's font step by step (0.5px) until `overflows` is false or `minPx` is reached; re-fits on resize and
- * once fonts are ready.
+ * Sets the largest font size (0.5px grid, from `startPx` down to `minPx`) at which `overflows` is false, by a short
+ * binary search; re-fits on resize and once fonts are ready. If the text still overflows at `minPx`, `onStuck` is called
+ * (the caller changes something, which re-runs the fit once).
  */
 function useShrinkToFit(
   ref: React.RefObject<HTMLElement | null>,
@@ -65,28 +66,48 @@ function useShrinkToFit(
   startPx: number,
   overflows: (el: HTMLElement) => boolean,
   minPx = TITLE_MIN_PX,
+  onStuck?: () => void,
 ) {
   const check = useRef(overflows);
   check.current = overflows;
+  const stuck = useRef(onStuck);
+  stuck.current = onStuck;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const fit = () => {
-      let size = startPx;
-      el.style.fontSize = `${size}px`;
-      while (check.current(el) && size > minPx) {
-        size -= 0.5;
-        el.style.fontSize = `${size}px`;
+      const set = (i: number) => {
+        el.style.fontSize = `${minPx + i * 0.5}px`;
+        return check.current(el);
+      };
+      const top = Math.max(0, Math.round((startPx - minPx) * 2));
+      let lo = 0;
+      let hi = top;
+      if (set(hi) && hi > 0) {
+        // The largest size that fits is in [lo, hi); the floor itself is the answer if even it overflows.
+        if (set(lo)) {
+          stuck.current?.();
+          return;
+        }
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (set(mid)) hi = mid;
+          else lo = mid;
+        }
+        set(lo);
+      } else if (hi === 0 && check.current(el)) {
+        stuck.current?.();
       }
     };
-    fit();
     // A web font that arrives late can be wider; measure again once fonts are ready.
     let cancelled = false;
     document.fonts?.ready.then(() => {
       if (!cancelled) fit();
     });
+    // Observing a sized element reports it once at once, which is the first fit; without ResizeObserver fit directly.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
-    ro?.observe(el);
+    if (ro) ro.observe(el);
+    else fit();
     return () => {
       cancelled = true;
       ro?.disconnect();
@@ -95,7 +116,7 @@ function useShrinkToFit(
 }
 
 /** The "⋯" button and its one-item "Remove" menu; closes on outside click or Escape. */
-const RemoveMenu: React.FC<{ title: string; onRemove: () => void; className: string }> = ({ title, onRemove, className }) => {
+const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void; className: string }> = ({ bookId, title, onRemove, className }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -120,6 +141,7 @@ const RemoveMenu: React.FC<{ title: string; onRemove: () => void; className: str
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        data-echo-more={bookId}
         aria-expanded={open}
         aria-label={`More for ${title}`}
         className={`w-6 h-6 rounded-full border border-hairline bg-paper text-ink text-sm leading-none flex items-center justify-center group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}
@@ -176,6 +198,12 @@ export const RemoveConfirm: React.FC<{
 }> = ({ book, w, h, deleting, onCancel, onConfirm }) => (
   <div
     role="alertdialog"
+    onKeyDown={(e) => {
+      if (e.key === 'Escape' && !deleting) {
+        e.stopPropagation();
+        onCancel();
+      }
+    }}
     aria-label={`Remove ${displayTitle(book.title)}?`}
     className="rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
     style={{ width: w, height: h }}
@@ -210,11 +238,17 @@ const pct = (f: number) => `${f * 100}%`;
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, design, w: W, h: H, hitW, onOpen, onRemove }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, design: styleDesign, w: W, h: H, hitW, onOpen, onRemove }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, book.author || 'Author unknown');
   const ornament = coverOrnament(book.book_id);
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
+  // Rescue steps taken for this title and design when it still overflowed at the floor (reset when either changes).
+  const rescueKey = `${styleDesign}:${text.title}`;
+  const [rescued, setRescued] = useState({ key: rescueKey, n: 0 });
+  const rescueN = rescued.key === rescueKey ? rescued.n : 0;
+  const { design, ornament: showOrn, minPx } = applyRescue(styleDesign, text.title, rescueN);
+  const stepCount = rescueSteps(styleDesign, text.title).length;
   const box = COVER_TITLE_BOXES[design];
   const padX = W * box.padX;
   const titleBox = useRef<HTMLSpanElement>(null);
@@ -223,8 +257,13 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
   const band = (px: number) => Math.round(px * scale);
   const startPx = Math.round(titleFontSize(text.title) * scale * 2) / 2;
 
-  // Shrink the title until all of it fits the box (never below 7px).
-  useShrinkToFit(titleBox, text.title, startPx, titleOverflows);
+  // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the ornament
+  // goes, a half-leather/label/band book takes the frame's box, and last the floor drops to 5.5px (one step per re-fit).
+  useShrinkToFit(titleBox, `${text.title}|${rescueN}`, startPx, titleOverflows, minPx, () =>
+    setRescued((r) => {
+      const n = r.key === rescueKey ? r.n : 0;
+      return n === rescueN && n < stepCount ? { key: rescueKey, n: n + 1 } : r;
+    }));
   // Half-leather authors wrap to at most 2 lines and shrink (never below 7px) instead of ending in "…".
   const authorBox = useRef<HTMLSpanElement>(null);
   const authorPx = Math.round(9 * scale * 2) / 2;
@@ -235,6 +274,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
       <button
         type="button"
         onClick={onOpen}
+        data-echo-open={book.id}
         aria-label={`Open ${title}`}
         className="echo-book-hit absolute inset-0 block outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       />
@@ -245,7 +285,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
       >
         {/* Flat contact shadow on the plank: one ellipse, no blur. Not turned with the book. */}
         <svg className="absolute left-0 -bottom-1 pointer-events-none" width={W} height="8" viewBox="0 0 112 8" preserveAspectRatio="none" focusable="false">
-          <ellipse cx="58" cy="4" rx="46" ry="3.2" style={{ fill: 'color-mix(in srgb, var(--ink) 18%, transparent)' }} />
+          <ellipse cx="58" cy="4" rx="46" ry="3.2" style={{ fill: 'color-mix(in srgb, black 22%, transparent)' }} />
         </svg>
         <span
           className="echo-book block relative"
@@ -321,7 +361,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
                   <span className="block w-full my-auto">{text.title}</span>
                 )}
               </span>
-              {hasOrnament(design, text.title) && (
+              {showOrn && (
                 <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={ink} strokeWidth="0.9" className="my-1 shrink-0" focusable="false">
                   {ornament === 'rule' && <path d="M4 3.5h16M8 6.5h8" />}
                   {ornament === 'circle' && <circle cx="12" cy="5" r="4" />}
@@ -359,7 +399,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
         </span>
       </span>
       {/* Top-left of the visible part, so the next book never covers it. */}
-      <RemoveMenu title={title} onRemove={onRemove} className="-top-2 left-1" />
+      <RemoveMenu bookId={book.id} title={title} onRemove={onRemove} className="-top-2 left-1" />
     </div>
   );
 };

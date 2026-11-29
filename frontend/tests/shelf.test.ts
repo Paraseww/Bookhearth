@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COVER_PALETTE, COVER_DESIGNS, LABEL_PAPER, LABEL_INK, HALF_LEATHER_MAX_TITLE, HALF_LEATHER_MAX_AUTHOR, authorFits, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, resumeChapterId, coverText, latestEntry, coverOrnament, titleFontSize, estimateTitleLines,
-  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, chunkShelf, showOrnament,
+  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, chunkShelf, showOrnament, rescueSteps, applyRescue,
 } from '../src/lib/shelf.ts';
 import type { CoverDesign } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
@@ -287,4 +287,59 @@ test('chunkShelf fills ledges of `perLedge` books in order', () => {
   assert.deepEqual(chunkShelf(ids, 4), [['a', 'b', 'c', 'd'], ['e', 'f', 'g']]);
   assert.deepEqual(chunkShelf(['a', 'b'], 2), [['a', 'b']]);
   assert.deepEqual(chunkShelf([], 4), []);
+});
+
+test('estimateTitleLines counts capitals wider than lowercase', () => {
+  const lower = 'aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa';
+  const upper = lower.toUpperCase();
+  // 100px at 7px is 14.3em: two 10-letter lowercase words (5.4em each) share a line, two capital words (7em each) do not.
+  assert.equal(estimateTitleLines(lower, 7, 100), 2);
+  assert.equal(estimateTitleLines(upper, 7, 100), 3);
+});
+
+test('an all-caps title never gets half-leather unless it really fits there', () => {
+  const ids = randomIds(300, 11);
+  const caps = 'THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG AND THEN KEEPS RUNNING THROUGH THE FIELD UNTIL NIGHT FALLS ON IT'.slice(0, 100);
+  assert.equal(caps.length, 100);
+  assert.ok(!titleFits(caps, SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
+  assert.ok(shelfStyles(ids, ids.map(() => caps)).every((s) => s.design !== 'halfLeather'));
+});
+
+test('an all-caps 200-char title does not fit by the estimate at 7px, which is what the runtime fallback is for', () => {
+  const caps = TITLE_200.toUpperCase();
+  assert.ok(!titleFits(caps, SMALL.w, SMALL.h, 'frame', TITLE_MIN_PX));
+});
+
+test('rescue steps: ornament first, then the frame box for halfLeather/label/band, then below-the-floor', () => {
+  const short = 'A short title';
+  const long = 'x '.repeat(60).trim();
+  assert.deepEqual(rescueSteps('frame', short), ['ornament', 'tiny']);
+  assert.deepEqual(rescueSteps('corners', long), ['tiny']);
+  assert.deepEqual(rescueSteps('label', short), ['frame', 'ornament', 'tiny']);
+  assert.deepEqual(rescueSteps('band', long), ['frame', 'tiny']);
+  assert.deepEqual(rescueSteps('halfLeather', long), ['frame', 'tiny']);
+});
+
+test('applyRescue gives the design, ornament and floor after n steps', () => {
+  const short = 'A short title';
+  assert.deepEqual(applyRescue('frame', short, 0), { design: 'frame', ornament: true, minPx: 7 });
+  assert.deepEqual(applyRescue('frame', short, 1), { design: 'frame', ornament: false, minPx: 7 });
+  assert.deepEqual(applyRescue('frame', short, 2), { design: 'frame', ornament: false, minPx: 5.5 });
+  assert.deepEqual(applyRescue('label', short, 0), { design: 'label', ornament: false, minPx: 7 });
+  assert.deepEqual(applyRescue('label', short, 1), { design: 'frame', ornament: true, minPx: 7 });
+  assert.deepEqual(applyRescue('label', short, 2), { design: 'frame', ornament: false, minPx: 7 });
+  assert.deepEqual(applyRescue('band', short, 3), { design: 'frame', ornament: false, minPx: 5.5 });
+  // Past the last step nothing changes further.
+  assert.deepEqual(applyRescue('band', short, 9), { design: 'frame', ornament: false, minPx: 5.5 });
+});
+
+test('displayTitle keeps real names with dots and strips only site endings', () => {
+  assert.equal(displayTitle('Learning (Node.js)'), 'Learning (Node.js)');
+  assert.equal(displayTitle('Web (ASP.NET)'), 'Web (ASP.NET)');
+  assert.equal(displayTitle('Web (Asp.Net)'), 'Web');
+  assert.equal(displayTitle('Guide (St.Louis)'), 'Guide (St.Louis)');
+  assert.equal(displayTitle('Book (www.anything.xyz)'), 'Book');
+  assert.equal(displayTitle('Book (www.whatever)'), 'Book');
+  assert.equal(displayTitle('Book [library.me]'), 'Book');
+  assert.equal(displayTitle('Book (Pdfdrive.Com)'), 'Book');
 });
