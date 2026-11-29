@@ -1,30 +1,48 @@
-@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --echo-dark-bg: #121316;
-  --echo-dark-surface: #1B1D22;
-  --echo-dark-surface-hover: #24272E;
-  --echo-dark-text: #DDD7CE;
-  --echo-dark-muted: #8E8981;
-  --echo-dark-border: #272B33;
+/* App-wide palettes, switched by <html data-theme>. Values mirror PALETTES in src/lib/theme.ts. */
+:root,
+:root[data-theme='cream'] {
+  --page: #F4ECDA;
+  --paper: #FBF6EA;
+  --ink: #3A2E24;
+  --muted: #6B5A47;
+  --line: #8A7458;
+  --hairline: #D9C9AA;
+  --accent: #B07A2E;
+  --fixed: #4F7A4A;
+}
 
-  --echo-light-bg: #FBF8F1;
-  --echo-light-surface: #F3ECE0;
-  --echo-light-surface-hover: #EBE3D4;
-  --echo-light-text: #2C2621;
-  --echo-light-muted: #786E65;
-  --echo-light-border: #E5DCCE;
+:root[data-theme='sepia'] {
+  --page: #E9DCC0;
+  --paper: #F1E6CC;
+  --ink: #3B2F1E;
+  --muted: #66543B;
+  --line: #7F6844;
+  --hairline: #CDBB93;
+  --accent: #8F5F1C;
+  --fixed: #4A7345;
+}
 
-  --echo-sepia-bg: #F4ECD8;
-  --echo-sepia-surface: #E8DFC7;
-  --echo-sepia-surface-hover: #DED3B8;
-  --echo-sepia-text: #3D3222;
-  --echo-sepia-muted: #7E6D56;
-  --echo-sepia-border: #DBCFAD;
+:root[data-theme='dark'] {
+  --page: #121316;
+  --paper: #1B1D22;
+  --ink: #DDD7CE;
+  --muted: #A39D93;
+  --line: #7F786D;
+  --hairline: #2E3239;
+  --accent: #D9A04A;
+  --fixed: #7FB07A;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: 'Lora', Georgia, 'Times New Roman', serif;
 }
 
 /* Custom scrollbars that blend invisibly like an e-reader */
@@ -51,40 +69,113 @@
   font-family: 'Lora', Georgia, 'Times New Roman', serif;
 }
 
+/* Sans option in Aa uses the system's own sans-serif face. */
 .font-reader-sans {
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
 }
 
-/* Editorial Book Drop-Cap: Classic publishing initial letter */
-.book-drop-cap::first-letter {
-  font-family: 'Lora', Georgia, 'Times New Roman', serif;
-  font-size: 3.25rem;
-  line-height: 0.82;
-  float: left;
-  font-weight: 700;
-  margin-right: 0.75rem;
-  margin-top: 0.18rem;
-  padding-top: 0.05rem;
-  text-transform: uppercase;
+/* Thin indeterminate progress line used while a PDF is being read. */
+@keyframes echo-progress-slide {
+  from { left: -33%; }
+  to { left: 100%; }
+}
+.echo-progress-bar {
+  animation: echo-progress-slide 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-progress-bar { animation: none; left: 0; width: 100%; }
 }
 
-@media (min-width: 640px) {
-  .book-drop-cap::first-letter {
-    font-size: 3.75rem;
-    margin-right: 0.85rem;
-    margin-top: 0.22rem;
+/* Audio bar: the range input is an invisible slider over a drawn line. */
+.echo-seek {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.echo-seek::-webkit-slider-runnable-track {
+  height: 2px;
+  background: transparent;
+}
+.echo-seek::-moz-range-track {
+  height: 2px;
+  background: transparent;
+}
+.echo-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 0;
+}
+.echo-seek::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 0;
+}
+.echo-seek:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.echo-seek:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Shelf slots slide in from the right and settle, one after another (delay set per slot). */
+@keyframes echo-settle {
+  from { opacity: 0; transform: translateX(60px) rotateY(-50deg); }
+  70% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+.echo-slot {
+  animation: echo-settle 0.7s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+/* Packed shelf: every book turned the same way, each one overlapping the next (later books paint on top). */
+.echo-book {
+  transform: rotateY(-38deg);
+  transition: transform 0.35s ease;
+}
+.echo-shelf-item {
+  z-index: var(--echo-z);
+  transition: transform 0.35s ease;
+}
+/* The hovered or focused book comes to the top; a question or an open menu sits above everything. */
+.echo-shelf-book:focus-within { z-index: 100; }
+.echo-shelf-asking,
+.echo-shelf-item:has([aria-expanded="true"]) { z-index: 200; }
+@media (hover: hover) {
+  .echo-shelf-book:hover { z-index: 100; }
+}
+
+/* Hover or keyboard focus turns a book toward you; the books after it move aside (a transform, not layout).
+   A standing book's open button is a straight box just before the drawn book (.echo-book-hit + .echo-book-stage). */
+@media (prefers-reduced-motion: no-preference) {
+  .echo-book-hit:focus-visible + .echo-book-stage .echo-book { transform: rotateY(-10deg) translateY(-10px); }
+  .echo-shelf-book:has(.echo-book-hit:focus-visible) ~ .echo-shelf-item { transform: translateX(var(--echo-shift)); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .echo-shelf-book:hover .echo-book { transform: rotateY(-10deg) translateY(-10px); }
+  .echo-shelf-book:hover ~ .echo-shelf-item { transform: translateX(var(--echo-shift)); }
+  /* The hovered book's button reaches over the gap it opened, so the pointer never falls between books. */
+  .echo-shelf-book:hover .echo-book-hit::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: var(--echo-shift);
   }
 }
 
-.drop-cap-dark::first-letter {
-  color: #FFFFFF; /* Pure white */
+/* Reduced motion: no entrance and no hover motion; a hovered book only comes to the top. */
+@media (prefers-reduced-motion: reduce) {
+  .echo-slot { animation: none; }
+  .echo-book, .echo-shelf-item { transition: none; }
 }
-
-.drop-cap-sepia::first-letter {
-  color: #3D3222; /* Classic dark sepia book text */
-}
-
-.drop-cap-light::first-letter {
-  color: #1E1711; /* Deep charcoal book text */
-}
-

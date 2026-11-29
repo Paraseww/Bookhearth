@@ -1,0 +1,63 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
+const SRC = join(import.meta.dirname, '..', 'src')
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name)
+    return statSync(p).isDirectory() ? files(p) : /\.(tsx?|css)$/.test(name) ? [p] : []
+  })
+}
+
+const STYLE_BANS: RegExp[] = [
+  /bg-gradient|from-\w+-\d|via-\w+-\d|to-\w+-\d|backdrop-blur|blur-|shadow-2xl|animate-(pulse|ping|bounce)/,
+  /\b(indigo|violet|cyan|pink|fuchsia)-\d{2,3}\b/,
+  /\b(bg|text|border|ring|from|via|to|fill|stroke|decoration|outline|divide|placeholder|accent|caret)-(white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b/,
+  /-\[#[0-9a-fA-F]{3,8}\]/,
+  /shadow-(lg|xl)\b|animate-spin|drop-shadow/,
+  /\becho-(primary|cyan|violet|pink)\b|\bsurface-\d+\b/,
+]
+
+const WORDS = /Gateway|Studio|Sanctuary|Cinematic|Neural|Intelligent/
+
+// Allowed exceptions: "file-suffix::exact matched text" -> reason.
+const ALLOWED_WORDS: Record<string, string> = {
+  // Microsoft Edge TTS voice id sent to the backend; never shown to readers.
+  'en-US-ChristopherNeural': 'TTS voice id, not UI text',
+}
+
+// Text a reader can see: string literals and JSX text (between > and <).
+function visibleText(src: string): string[] {
+  const out: string[] = []
+  src = src.replace(/^\s*(import|export)\b[^\n]*\bfrom\s+['"][^'"]*['"]/gm, '') // import paths are not UI text
+  for (const m of src.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)) out.push(m[2])
+  for (const m of src.matchAll(/>([^<>{};=]+)</g)) out.push(m[1])
+  return out
+}
+
+test('no AI-demo styling in src', () => {
+  const bad: string[] = []
+  for (const f of files(SRC)) {
+    const s = readFileSync(f, 'utf8')
+    for (const re of STYLE_BANS) {
+      const m = s.match(re)
+      if (m) bad.push(`${f.slice(SRC.length)}: ${m[0]}`)
+    }
+  }
+  assert.deepEqual(bad, [])
+})
+
+test('no jargon words in visible text', () => {
+  const bad: string[] = []
+  for (const f of files(SRC)) {
+    if (f.endsWith('.css')) continue
+    for (const t of visibleText(readFileSync(f, 'utf8'))) {
+      const m = t.match(WORDS)
+      if (m && !ALLOWED_WORDS[t]) bad.push(`${f.slice(SRC.length)}: ${t.slice(0, 60)}`)
+    }
+  }
+  assert.deepEqual(bad, [])
+})

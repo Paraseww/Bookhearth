@@ -1,7 +1,17 @@
 'use client';
 
 import { pollDelay, textChanged, type AgentState } from '@/lib/agent';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import {
+  LAST_CHAPTER_KEY,
+  latestEntry,
+  parseLastChapters,
+  recordChapter,
+  resumeChapterId,
+  shelfNote,
+  displayTitle,
+  type LastChapters,
+} from '@/lib/shelf';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
@@ -9,9 +19,16 @@ import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
 import { ReaderTocDrawer } from '@/components/ReaderTocDrawer';
 import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
-import { ReaderDisplayModal, ReaderDisplaySettings } from '@/components/ReaderDisplayModal';
-import { VoiceStudio } from '@/components/VoiceStudio';
-import { AiGatewayModal } from '@/components/AiGatewayModal';
+import { ReaderDisplayModal } from '@/components/ReaderDisplayModal';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+  applyTheme,
+  parseSavedSettings,
+  type ReaderDisplaySettings,
+} from '@/lib/settings';
+import { VoicesPanel } from '@/components/VoicesPanel';
+import { ClaudeAccountModal } from '@/components/ClaudeAccountModal';
 import { AiGate } from '@/components/AiGate';
 import { SignIn } from '@/components/SignIn';
 import { signinNotice } from '@/lib/account';
@@ -48,40 +65,7 @@ import {
   signOut,
 } from '@/lib/api';
 
-const DEFAULT_SETTINGS: ReaderDisplaySettings = {
-  theme: 'dark',
-  font: 'serif',
-  fontSize: 18,
-  lineHeight: 1.8,
-  maxWidth: 720,
-};
-
-const SETTINGS_KEY = 'echo_reader_settings';
 const VOICE_KEY = 'echo_voice';
-
-function finiteInRange(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-}
-
-/** Merges untrusted saved settings over the defaults, keeping only valid values. */
-function parseSavedSettings(raw: string | null): ReaderDisplaySettings {
-  if (!raw) return DEFAULT_SETTINGS;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-  if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
-  const s = parsed as Record<string, unknown>;
-  return {
-    theme: s.theme === 'dark' || s.theme === 'sepia' || s.theme === 'light' ? s.theme : DEFAULT_SETTINGS.theme,
-    font: s.font === 'serif' || s.font === 'sans' ? s.font : DEFAULT_SETTINGS.font,
-    fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
-    lineHeight: finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
-    maxWidth: finiteInRange(s.maxWidth, 480, 1200) ? s.maxWidth : DEFAULT_SETTINGS.maxWidth,
-  };
-}
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -96,6 +80,8 @@ export default function Home() {
   const [activeBook, setActiveBook] = useState<BookMetadata | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [activeChapter, setActiveChapter] = useState<Chapter | null>(null);
+  // Last opened chapter per book, kept in this browser only.
+  const [lastChapters, setLastChapters] = useState<LastChapters>({});
 
   // Display Settings (Vision mode, font, size)
   const [displaySettings, setDisplaySettings] = useState<ReaderDisplaySettings>(DEFAULT_SETTINGS);
@@ -120,8 +106,8 @@ export default function Home() {
   const [isTocOpen, setIsTocOpen] = useState(false);
   const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
-  const [isVoiceStudioOpen, setIsVoiceStudioOpen] = useState(false);
-  const [isGatewayOpen, setIsGatewayOpen] = useState(false);
+  const [isVoicesOpen, setIsVoicesOpen] = useState(false);
+  const [isClaudeAccountOpen, setIsClaudeAccountOpen] = useState(false);
 
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
@@ -146,6 +132,50 @@ export default function Home() {
     activeChapterIdRef.current = activeChapterId;
   }, [bookId, activeChapterId]);
 
+  const chaptersRef = useRef<Chapter[]>([]);
+  useEffect(() => {
+    chaptersRef.current = chapters;
+  }, [chapters]);
+
+  // Load the saved reading positions once.
+  useEffect(() => {
+    try {
+      setLastChapters(parseLastChapters(localStorage.getItem(LAST_CHAPTER_KEY)));
+    } catch {
+      // storage unavailable: shelf notes show "New"
+    }
+  }, []);
+
+  // Every chapter open records the reading position.
+  useEffect(() => {
+    if (!bookId || !activeChapterId) return;
+    const list = chaptersRef.current;
+    if (!list.some((c) => c.id === activeChapterId)) return;
+    setLastChapters((prev) => {
+      const next = recordChapter(prev, bookId, list, activeChapterId);
+      try {
+        localStorage.setItem(LAST_CHAPTER_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  }, [bookId, activeChapterId]);
+
+  const shelfNotes = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const b of libraryBooks) out[b.id] = shelfNote(lastChapters[b.id]);
+    return out;
+  }, [libraryBooks, lastChapters]);
+
+  const continueBook = useMemo(() => {
+    const id = latestEntry(lastChapters, libraryBooks.map((b) => b.book_id));
+    const book = id ? libraryBooks.find((b) => b.book_id === id) : undefined;
+    if (!book || !id) return null;
+    const n = lastChapters[id]?.n;
+    return { book, label: n ? `Chapter ${n}` : '' };
+  }, [libraryBooks, lastChapters]);
+
   // Per-operation request sequence numbers. A response is applied only if its
   // sequence number is still the latest one for that operation.
   const openBookSeq = useRef(0);
@@ -157,7 +187,9 @@ export default function Home() {
   // Initialize display settings & voice from localStorage, and fetch models/voices/library
   useEffect(() => {
     try {
-      setDisplaySettings(parseSavedSettings(localStorage.getItem(SETTINGS_KEY)));
+      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY));
+      setDisplaySettings(saved);
+      applyTheme(saved.theme);
       const savedVoice = localStorage.getItem(VOICE_KEY);
       if (savedVoice) setSelectedVoice(savedVoice);
     } catch (e) {
@@ -192,7 +224,7 @@ export default function Home() {
     setConfigChecked(false);
     setAudioUrl(null);
     setIsPlaying(false);
-    setIsGatewayOpen(false);
+    setIsClaudeAccountOpen(false);
     setErrorMessage(null);
   }, []);
 
@@ -254,12 +286,13 @@ export default function Home() {
   const isAiReady = Boolean(modelConfig?.configured);
   useEffect(() => {
     if (isAiReady) return;
-    setIsGatewayOpen(false);
+    setIsClaudeAccountOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
 
   const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
+    applyTheme(updated.theme);
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
     } catch (e) {
@@ -425,11 +458,13 @@ export default function Home() {
     setLibraryBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
   };
 
-  const showBook = (book: BookMetadata, bookChapters: Chapter[]) => {
+  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false) => {
     setActiveBook(book);
     setChapters(bookChapters);
-    // Open the first real chapter, not the cover or contents page.
-    setActiveChapter(bookChapters.find((c) => (c.kind ?? 'chapter') === 'chapter') ?? bookChapters[0] ?? null);
+    // Reopen the saved chapter when there is one; else the first real chapter, not the cover or contents page.
+    const saved = resume ? lastChapters[book.book_id] : undefined;
+    const startId = resumeChapterId(saved, bookChapters);
+    setActiveChapter(bookChapters.find((c) => c.id === startId) ?? null);
   };
 
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {
@@ -456,7 +491,7 @@ export default function Home() {
     try {
       const res = await getBook(book.id);
       if (token !== openBookSeq.current) return;
-      showBook(res.book, res.chapters);
+      showBook(res.book, res.chapters, true);
       addToLibrary(res.book);
     } catch (err) {
       if (token !== openBookSeq.current) return;
@@ -481,6 +516,7 @@ export default function Home() {
   const handleSelectChapter = (chapter: Chapter) => {
     if (chapter.id === activeChapterId) return;
     resetChapterState();
+    setUseCleanScript(false);
     setActiveChapter(chapter);
   };
 
@@ -534,7 +570,7 @@ export default function Home() {
       return res;
     } catch (err) {
       const message = errorText(err, 'Could not fix this');
-      if (message === 'Connect AI to fix this.') setIsGatewayOpen(true);
+      if (message === 'Connect AI to fix this.') setIsClaudeAccountOpen(true);
       else setErrorMessage(message);
       return null;
     } finally {
@@ -573,8 +609,8 @@ export default function Home() {
     runFix(chapterId, `undo:${fix.id}`, () => undoFix(b, chapterId, fix.id));
   };
 
-  const handleToggleScriptMode = () => {
-    setUseCleanScript((v) => !v);
+  const handleCleanScriptChange = (on: boolean) => {
+    setUseCleanScript(on);
     // The current track was rendered from the other script.
     synthSeq.current++;
     setIsSynthesizing(false);
@@ -613,16 +649,17 @@ export default function Home() {
   const handlePlayCinematic = (voiceOverrides: Record<string, string> = {}) =>
     runSynthesis(
       (bId, chId) => cinematicSynthesize(bId, chId, voiceOverrides, 1.0, selectedVoice),
-      'Cinematic synthesis failed'
+      'Character voices failed to play'
     );
 
   const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
+    if (newMode === playbackMode) return;
     setPlaybackMode(newMode);
-    if (newMode === 'cinematic') {
-      handlePlayCinematic();
-    } else {
-      handlePlayNarrator();
-    }
+    // The current track was made in the other mode; Play makes a new one.
+    synthSeq.current++;
+    setIsSynthesizing(false);
+    setAudioUrl(null);
+    setIsPlaying(false);
   };
 
   const handlePlayPause = () => {
@@ -688,40 +725,28 @@ export default function Home() {
     }
   };
 
-  // Dynamic Theme Styling
-  const themeClass =
-    displaySettings.theme === 'dark'
-      ? 'bg-[#121316] text-[#DDD7CE]'
-      : displaySettings.theme === 'sepia'
-        ? 'bg-[#F4ECD8] text-[#3D3222]'
-        : 'bg-[#FBF8F1] text-[#2C2621]';
-
-  const activeProviderName = modelConfig?.providers?.find(
-    (p) => p.id === modelConfig?.active_provider
-  )?.name;
-
   // The gate comes first: nothing else shows until a Claude account is connected.
-  if (!authChecked) return <div className="min-h-screen bg-[#121316]" />;
+  if (!authChecked) return <div className="min-h-screen bg-page" />;
   if (!user) return <SignIn notice={notice} />;
-  if (!configChecked) return <div className="min-h-screen bg-[#121316]" />;
+  if (!configChecked) return <div className="min-h-screen bg-page" />;
   if (!isAiReady) {
     return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
   }
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors duration-200 ${themeClass}`}>
+    <div className={`min-h-screen flex flex-col transition-colors duration-200 bg-page text-ink`}>
       {errorMessage && (
         <div
           role="alert"
-          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded-2xl border border-rose-500/40 bg-rose-950/95 text-rose-100 text-xs shadow-2xl"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded border border-ink bg-paper text-ink text-xs font-serif"
         >
-          <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+          <AlertCircle className="w-4 h-4 text-ink shrink-0 mt-0.5" aria-hidden="true" />
           <p className="flex-1 leading-relaxed break-words">{errorMessage}</p>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
             aria-label="Dismiss error"
-            className="p-0.5 rounded-lg text-rose-300 hover:text-white hover:bg-white/10 transition shrink-0"
+            className="p-0.5 rounded text-ink hover:bg-page transition shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -732,15 +757,13 @@ export default function Home() {
         /* The Bookshelf View */
         <EchoBookshelf
           books={libraryBooks}
-          activeBook={activeBook}
-          activeChapter={activeChapter}
           onOpenBook={handleOpenBook}
           onDeleteBook={handleDeleteBook}
-          onResumeReading={() => setCurrentView('reader')}
           onUploadSuccess={handleUploadSuccess}
-          theme={displaySettings.theme}
-          onOpenGateway={() => setIsGatewayOpen(true)}
-          activeProviderName={activeProviderName}
+          onOpenGateway={() => setIsClaudeAccountOpen(true)}
+          notes={shelfNotes}
+          continueBook={continueBook}
+          onContinue={() => continueBook && handleOpenBook(continueBook.book)}
           user={user}
           onSignOut={handleSignOut}
         />
@@ -749,18 +772,15 @@ export default function Home() {
         <>
           {/* Whisper-quiet Top Header */}
           <ReaderNavbar
-            theme={displaySettings.theme}
-            bookTitle={activeBook?.title}
+            bookTitle={activeBook ? displayTitle(activeBook.title) : undefined}
             chapterTitle={activeChapter?.title}
             onBackToLibrary={() => setCurrentView('library')}
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
-            onOpenVoiceStudio={() => setIsVoiceStudioOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
-            onOpenGateway={() => setIsGatewayOpen(true)}
+            onOpenGateway={() => setIsClaudeAccountOpen(true)}
             user={user}
             onSignOut={handleSignOut}
-              activeProviderName={activeProviderName}
           />
 
           {/* Central Editorial Reading Column */}
@@ -768,7 +788,7 @@ export default function Home() {
             chapter={activeChapter}
             settings={displaySettings}
             useCleanScript={useCleanScript}
-            onToggleScriptMode={handleToggleScriptMode}
+            onShowPageText={() => handleCleanScriptChange(false)}
             isEnhancingLayout={isEnhancingLayout}
             isAiConfigured
             fixingKeys={fixingKeys}
@@ -778,20 +798,16 @@ export default function Home() {
           {/* Floating Immersion Audio Ribbon */}
           <ReaderAudioRibbon
             currentChapter={activeChapter}
-            bookTitle={activeBook?.title || 'Echo Book'}
+            bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
             bookAuthor={activeBook?.author || 'Echo'}
             audioUrl={audioUrl}
             isPlaying={isPlaying}
             onPlayPause={handlePlayPause}
             onPlayingChange={setIsPlaying}
             onAudioError={setErrorMessage}
-            voices={voices}
-            selectedVoice={selectedVoice}
-            onVoiceChange={handleVoiceChange}
             mode={playbackMode}
-            onToggleMode={handleToggleAudioMode}
+            onOpenVoices={() => setIsVoicesOpen(true)}
             isSynthesizing={isSynthesizing}
-            theme={displaySettings.theme}
           />
         </>
       )}
@@ -803,7 +819,6 @@ export default function Home() {
         chapters={chapters}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
-        theme={displaySettings.theme}
       />
 
       {/* Aa Display Settings Modal */}
@@ -824,29 +839,33 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         isLoadingScriptDoctor={isLoadingScriptDoctor}
         onRunScriptDoctor={handleRunScriptDoctor}
-        theme={displaySettings.theme}
       />
 
-      {/* Voice Casting Studio Modal */}
-      <VoiceStudio
-        isOpen={isVoiceStudioOpen}
-        onClose={() => setIsVoiceStudioOpen(false)}
-        chapter={activeChapter}
-        bookId={bookId}
+      {/* Voices panel */}
+      <VoicesPanel
+        isOpen={isVoicesOpen}
+        onClose={() => setIsVoicesOpen(false)}
         voices={voices}
         narratorVoice={selectedVoice}
+        onNarratorChange={handleVoiceChange}
+        mode={playbackMode}
+        onModeChange={handleToggleAudioMode}
+        useCleanScript={useCleanScript}
+        onCleanScriptChange={handleCleanScriptChange}
+        chapter={activeChapter}
+        bookId={bookId}
         onPlayCinematicWithOverrides={(_chapter, overrides) => {
           setPlaybackMode('cinematic');
           handlePlayCinematic(overrides);
-          setIsVoiceStudioOpen(false);
+          setIsVoicesOpen(false);
         }}
         isSynthesizing={isSynthesizing}
       />
 
-      {/* Universal AI Gateway Settings Modal */}
-      <AiGatewayModal
-        isOpen={isGatewayOpen}
-        onClose={() => setIsGatewayOpen(false)}
+      {/* Claude account dialog */}
+      <ClaudeAccountModal
+        isOpen={isClaudeAccountOpen}
+        onClose={() => setIsClaudeAccountOpen(false)}
         config={modelConfig}
         onConfigUpdated={setModelConfig}
       />

@@ -2,10 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Sparkles,
-  Zap,
   X,
-  Loader2,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
@@ -39,7 +36,7 @@ import {
 } from '@/lib/api';
 import { useEscapeKey } from '@/lib/hooks';
 
-interface AiGatewayModalProps {
+interface ClaudeAccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: ModelConfigResponse | null;
@@ -305,13 +302,13 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
   const signInLink = claudeSignInLink(login?.authorization_url);
 
   const primaryButton =
-    'px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold rounded-xl transition shadow-md shadow-amber-500/20 disabled:opacity-50 flex items-center justify-center gap-2';
+    'px-4 py-2.5 bg-ink text-paper hover:opacity-90 text-sm font-semibold rounded border border-ink transition disabled:opacity-50 flex items-center justify-center gap-2';
   const smallPrimary = `${primaryButton} !py-2 !px-3 !text-xs shrink-0`;
   const quietButton =
-    'px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-medium flex items-center gap-1.5 border border-slate-700 transition disabled:opacity-50';
-  const card = 'p-4 rounded-2xl bg-[#121622]/60 border border-[#222837]';
+    'px-3 py-1.5 rounded bg-transparent hover:bg-page text-ink text-xs font-medium flex items-center gap-1.5 border border-line transition disabled:opacity-50';
+  const card = 'p-4 rounded bg-page border border-hairline';
   const inUseBadge = (
-    <span className="text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/30 shrink-0">
+    <span className="text-[11px] px-2 py-1 rounded-lg text-fixed font-semibold border border-fixed shrink-0">
       In use
     </span>
   );
@@ -321,46 +318,45 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
   if (!claude) {
     body = loadFailed ? (
       <div className={card}>
-        <p className="text-sm font-semibold text-slate-100">Could not load AI settings</p>
-        <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+        <p className="text-sm font-semibold text-ink">Could not load your Claude account</p>
+        <p className="text-xs text-muted mt-1 leading-relaxed">
           Make sure the Echo backend is running. If you just updated Echo, stop the backend and start it again so it
           picks up the update.
         </p>
-        <p className="text-[11px] text-slate-500 mt-2 break-words">Details: {loadFailed}</p>
-        <button type="button" onClick={handleReload} disabled={busy === 'load'} className={`${quietButton} mt-3`}>
-          {busy === 'load' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+        <p className="text-[11px] text-muted mt-2 break-words">Details: {loadFailed}</p>
+        <button type="button" onClick={handleReload} disabled={busy === 'load'} aria-busy={busy === 'load'} className={`${quietButton} mt-3`}>
+          {busy !== 'load' && <RefreshCw className="w-3.5 h-3.5" />}
           <span>{busy === 'load' ? 'Retrying...' : 'Retry'}</span>
         </button>
       </div>
     ) : (
-      <div className={`${card} flex items-center gap-2 text-xs text-slate-400`}>
-        <Loader2 className="w-4 h-4 animate-spin text-amber-400" aria-hidden="true" />
+      <div className={`${card} flex items-center gap-2 text-xs text-muted`}>
         <span>Checking Claude on this computer...</span>
       </div>
     );
   } else if (!claude.installed) {
     body = (
       <div className={card}>
-        <p className="text-sm font-semibold text-slate-100">Claude Code is not installed on this computer</p>
-        <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+        <p className="text-sm font-semibold text-ink">Claude Code is not installed on this computer</p>
+        <p className="text-xs text-muted mt-1.5 leading-relaxed">
           Echo uses your Claude plan through Claude Code, Anthropic&apos;s own program. Install it once, then come back
           here to sign in.
         </p>
-        <ol className="text-xs text-slate-300 mt-3 space-y-1.5 list-decimal list-inside">
+        <ol className="text-xs text-ink mt-3 space-y-1.5 list-decimal list-inside">
           <li>
             <a
               href={claude.install_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-amber-400 hover:text-amber-300 font-medium hover:underline inline-flex items-center gap-1"
+              className="text-ink underline font-medium inline-flex items-center gap-1"
             >
               Install Claude Code <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </a>
           </li>
           <li>Click &quot;Check again&quot; below.</li>
         </ol>
-        <button type="button" onClick={handleReload} disabled={busy === 'load'} className={`${quietButton} mt-4`}>
-          {busy === 'load' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+        <button type="button" onClick={handleReload} disabled={busy === 'load'} aria-busy={busy === 'load'} className={`${quietButton} mt-4`}>
+          {busy !== 'load' && <RefreshCw className="w-3.5 h-3.5" />}
           <span>{busy === 'load' ? 'Checking...' : 'Check again'}</span>
         </button>
       </div>
@@ -369,15 +365,14 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
     body = (
       <div className={`${card} space-y-4`}>
         <div className="flex items-center gap-2">
-          <Loader2 className="w-4 h-4 text-amber-400 animate-spin shrink-0" aria-hidden="true" />
-          <span className="text-sm font-bold text-slate-100">Waiting for you to sign in...</span>
+          <span className="text-sm font-bold text-ink">Waiting for you to sign in...</span>
         </div>
-        <ol className="text-xs text-slate-300 space-y-3 list-decimal list-inside">
+        <ol className="text-xs text-ink space-y-3 list-decimal list-inside">
           <li>
             On the Claude page, choose the account you want and approve. If the page opens already signed in to the
             wrong account, switch accounts there first.
             {signInLink && (
-              <a href={signInLink} target="_blank" rel="noopener noreferrer" className={`${quietButton} mt-2 w-fit !text-amber-300`}>
+              <a href={signInLink} target="_blank" rel="noopener noreferrer" className={`${quietButton} mt-2 w-fit `}>
                 <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Open the Claude sign-in page</span>
               </a>
@@ -397,10 +392,9 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
                 aria-label="Sign-in code from the Claude page"
                 autoComplete="off"
                 spellCheck={false}
-                className="flex-1 min-w-0 bg-[#10141E] border border-[#262C3A] rounded-xl px-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500 font-mono"
+                className="flex-1 min-w-0 bg-paper border border-line rounded px-3 py-2 text-xs text-ink placeholder:text-muted focus:outline-none focus:border-ink font-mono"
               />
-              <button type="button" onClick={handleSubmitCode} disabled={!code.trim() || busy === 'code'} className={smallPrimary}>
-                {busy === 'code' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <button type="button" onClick={handleSubmitCode} disabled={!code.trim() || busy === 'code'} aria-busy={busy === 'code'} className={smallPrimary}>
                 <span>{busy === 'code' ? 'Checking...' : 'Finish'}</span>
               </button>
             </div>
@@ -417,13 +411,13 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
         <div className={`${card} flex items-start justify-between gap-3`}>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span className="text-sm font-bold text-slate-100">Connected to Claude</span>
+              <CheckCircle2 className="w-4 h-4 text-fixed shrink-0" aria-hidden="true" />
+              <span className="text-sm font-bold text-ink">Connected to Claude</span>
             </div>
-            <p className="text-xs text-slate-300 mt-1 truncate">
+            <p className="text-xs text-ink mt-1 truncate">
               {[claude.account, planLabel(claude.plan)].filter(Boolean).join(' · ')}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Your own Claude account</p>
+            <p className="text-[11px] text-muted mt-0.5">Your own Claude account</p>
           </div>
           {claude.active ? (
             inUseBadge
@@ -440,14 +434,13 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
         </div>
 
         {otherEngine && (
-          <p className="text-[11px] text-slate-400 px-1">
+          <p className="text-[11px] text-muted px-1">
             Echo is currently using {otherEngine.name} (set in the .env file). Click &quot;Use Claude&quot; to switch.
           </p>
         )}
 
-        <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/20 space-y-2">
-          <label htmlFor="ai-model-select" className="text-xs font-bold text-slate-100 flex items-center gap-2">
-            <Zap className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+        <div className="p-4 rounded bg-page border border-hairline space-y-2">
+          <label htmlFor="ai-model-select" className="text-xs font-bold text-ink flex items-center gap-2">
             Model
           </label>
           <select
@@ -455,7 +448,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
             value={activeModel ?? provider?.default_model ?? 'sonnet'}
             disabled={busy === 'model' || !claude.active}
             onChange={(e) => void handleModel(e.target.value)}
-            className="w-full bg-[#10141E] border border-[#262C3A] rounded-xl px-2.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer disabled:opacity-50"
+            className="w-full bg-paper border border-line rounded px-2.5 py-2 text-xs text-ink focus:outline-none focus:border-ink cursor-pointer disabled:opacity-50"
           >
             {models.map((m) => (
               <option key={m} value={m}>
@@ -463,14 +456,14 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
               </option>
             ))}
           </select>
-          <p className="text-[11px] text-slate-400">
-            Every AI task counts toward this account&apos;s Claude plan limits. Long books use more.
+          <p className="text-[11px] text-muted">
+            Everything Echo asks Claude to do for a chapter counts toward this account&apos;s Claude plan limits. Long books use more.
           </p>
         </div>
 
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <button type="button" onClick={handleTest} disabled={busy === 'test'} className={quietButton}>
-            {busy === 'test' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" /> : <Zap className="w-3.5 h-3.5 text-amber-400" />}
+          <button type="button" onClick={handleTest} disabled={busy === 'test'} aria-busy={busy === 'test'} className={quietButton}>
+            {busy !== 'test' && <CheckCircle2 className="w-3.5 h-3.5 text-accent" aria-hidden="true" />}
             <span>{busy === 'test' ? 'Testing...' : 'Test connection'}</span>
           </button>
           <button
@@ -486,8 +479,8 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
             <span>Switch account</span>
           </button>
         </div>
-        <div className="pt-3 border-t border-[#222837] flex items-center justify-between gap-2 flex-wrap">
-          <p className="text-[11px] text-slate-500 max-w-[240px]">
+        <div className="pt-3 border-t border-hairline flex items-center justify-between gap-2 flex-wrap">
+          <p className="text-[11px] text-muted max-w-[240px]">
             {confirmDisconnect
               ? 'Echo stops using this account. It stays signed in for you, so you can choose it again later.'
               : 'Stop using Claude in Echo. Reading and narration keep working.'}
@@ -498,10 +491,11 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
                 type="button"
                 onClick={handleDisconnect}
                 disabled={busy === 'forget'}
-                className={`${quietButton} !border-rose-800/60 !text-rose-300`}
+                aria-busy={busy === 'forget'}
+                className={`${quietButton} !border-ink`}
               >
-                {busy === 'forget' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unplug className="w-3.5 h-3.5" />}
-                <span>Yes, disconnect</span>
+                {busy !== 'forget' && <Unplug className="w-3.5 h-3.5" />}
+                <span>{busy === 'forget' ? 'Working…' : 'Yes, disconnect'}</span>
               </button>
               <button type="button" onClick={() => setConfirmDisconnect(false)} className={quietButton}>
                 Keep it
@@ -517,10 +511,10 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
         {testResult && (
           <div
             role="status"
-            className={`text-xs px-3 py-2 rounded-xl border flex items-center gap-2 ${
+            className={`text-xs px-3 py-2 rounded border flex items-center gap-2 ${
               testResult.success
-                ? 'bg-emerald-950/40 border-emerald-800/50 text-emerald-300'
-                : 'bg-rose-950/40 border-rose-800/50 text-rose-300'
+                ? 'border-fixed text-fixed'
+                : 'border-ink text-ink'
             }`}
           >
             {testResult.success ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
@@ -536,8 +530,8 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
     body = (
       <div className="space-y-3">
         <div className="px-1">
-          <p className="text-sm font-bold text-slate-100">Choose the Claude account to use</p>
-          <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+          <p className="text-sm font-bold text-ink">Choose the Claude account to use</p>
+          <p className="text-xs text-muted mt-1 leading-relaxed">
             Echo uses it for chapter checks, narration scripts and character voices. Nothing is used until you choose.
           </p>
         </div>
@@ -546,28 +540,27 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
           <div className={card}>
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 flex items-start gap-3">
-                <UserPlus className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <UserPlus className="w-4 h-4 text-muted shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-100">Your Claude account</p>
-                  <p className="text-xs text-slate-300 mt-0.5 truncate">{accountLine(app)}</p>
+                  <p className="text-xs font-bold text-ink">Your Claude account</p>
+                  <p className="text-xs text-ink mt-0.5 truncate">{accountLine(app)}</p>
                 </div>
               </div>
               {appInUse ? (
                 inUseBadge
               ) : (
-                <button type="button" onClick={() => handleUse()} disabled={busy !== null} className={smallPrimary}>
-                  {busy === 'use-app' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Use this account</span>
+                <button type="button" onClick={() => handleUse()} disabled={busy !== null} aria-busy={busy === 'use-app'} className={smallPrimary}>
+                  <span>{busy === 'use-app' ? 'Working…' : 'Use this account'}</span>
                 </button>
               )}
             </div>
-            <div className="mt-3 pt-3 border-t border-[#222837] flex items-center justify-between gap-2 flex-wrap">
-              <p className="text-[11px] text-slate-500">To sign in as someone else, sign this account out first.</p>
+            <div className="mt-3 pt-3 border-t border-hairline flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-[11px] text-muted">To sign in as someone else, sign this account out first.</p>
               {confirmSignOut ? (
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={handleSignOutApp} disabled={busy === 'logout'} className={`${quietButton} !border-rose-800/60 !text-rose-300`}>
-                    {busy === 'logout' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
-                    <span>Yes, sign out</span>
+                  <button type="button" onClick={handleSignOutApp} disabled={busy === 'logout'} aria-busy={busy === 'logout'} className={`${quietButton} !border-ink`}>
+                    {busy !== 'logout' && <LogOut className="w-3.5 h-3.5" />}
+                    <span>{busy === 'logout' ? 'Working…' : 'Yes, sign out'}</span>
                   </button>
                   <button type="button" onClick={() => setConfirmSignOut(false)} className={quietButton}>
                     Keep it
@@ -584,30 +577,30 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
         ) : (
           <div className={`${card} flex items-center justify-between gap-3`}>
             <div className="min-w-0 flex items-start gap-3">
-              <UserPlus className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <UserPlus className="w-4 h-4 text-muted shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-100">
+                <p className="text-xs font-bold text-ink">
                   Sign in to Claude
                 </p>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                <p className="text-[11px] text-muted mt-0.5 leading-relaxed">
                   Opens the Claude sign-in page, where you pick the account. It is kept for your Echo account only.
                 </p>
               </div>
             </div>
-            <button type="button" onClick={handleStart} disabled={busy !== null} className={smallPrimary}>
-              {busy === 'start' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
+            <button type="button" onClick={handleStart} disabled={busy !== null} aria-busy={busy === 'start'} className={smallPrimary}>
+              {busy !== 'start' && <LogIn className="w-3.5 h-3.5" />}
               <span>{busy === 'start' ? 'Opening...' : 'Sign in'}</span>
             </button>
           </div>
         )}
 
         {login && ['failed', 'expired'].includes(login.phase) && login.message && (
-          <p role="status" className="text-xs text-rose-300 px-1">
+          <p role="status" className="text-xs text-ink px-1">
             {login.message}
           </p>
         )}
         {confirmSignOut && (
-          <p className="text-[11px] text-slate-400 px-1">
+          <p className="text-[11px] text-muted px-1">
             This signs out only your Claude account in Echo.
           </p>
         )}
@@ -627,11 +620,11 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
       {error && (
         <div
           role="alert"
-          className="mb-4 text-xs px-3 py-2 rounded-xl border bg-rose-950/40 border-rose-800/50 text-rose-300 flex items-start gap-2"
+          className="mb-4 text-xs px-3 py-2 rounded border border-ink text-ink flex items-start gap-2"
         >
-          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <AlertCircle className="w-3.5 h-3.5 text-ink shrink-0 mt-0.5" aria-hidden="true" />
           <span className="flex-1 break-words">{error}</span>
-          <button type="button" onClick={() => setError(null)} aria-label="Dismiss error" className="text-rose-300 hover:text-white">
+          <button type="button" onClick={() => setError(null)} aria-label="Dismiss error" className="text-ink">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -639,8 +632,8 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
 
       {body}
 
-      <p className="mt-5 pt-4 border-t border-[#222837] text-[11px] text-slate-500 flex items-start gap-2 leading-relaxed">
-        <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" aria-hidden="true" />
+      <p className="mt-5 pt-4 border-t border-hairline text-[11px] text-muted flex items-start gap-2 leading-relaxed">
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-muted" aria-hidden="true" />
         <span>
           Sign-in happens on Anthropic&apos;s page and stays inside Claude Code on this computer. Echo never sees or
           stores your password or sign-in token.
@@ -650,7 +643,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
   );
 };
 
-export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
+export const ClaudeAccountModal: React.FC<ClaudeAccountModalProps> = ({
   isOpen,
   onClose,
   config,
@@ -663,32 +656,32 @@ export const AiGatewayModal: React.FC<AiGatewayModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[color-mix(in_srgb,var(--ink)_35%,transparent)]"
     >
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="ai-gateway-title"
+        aria-labelledby="claude-account-title"
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-gradient-to-b from-[#141923] to-[#0B0F17] border border-[#252C3B] rounded-3xl p-6 sm:p-7 shadow-2xl flex flex-col text-slate-200"
+        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-paper border border-hairline rounded p-6 sm:p-7 flex flex-col text-ink font-serif"
       >
-        <div className="flex items-center justify-between border-b border-[#222837] pb-4 mb-5">
+        <div className="flex items-center justify-between border-b border-hairline pb-4 mb-5">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-              <Sparkles className="w-4 h-4" />
+            <div className="w-9 h-9 rounded border border-hairline flex items-center justify-center text-muted">
+              <UserPlus className="w-4 h-4" />
             </div>
             <div>
-              <h3 id="ai-gateway-title" className="text-base font-bold text-slate-100">
-                AI Intelligence
+              <h3 id="claude-account-title" className="text-base font-bold text-ink">
+                Claude account
               </h3>
-              <p className="text-xs text-slate-400">Use your Claude account. No API key needed.</p>
+              <p className="text-xs text-muted">Use your Claude account. No API key needed.</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close AI settings"
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition"
+            aria-label="Close"
+            className="p-1.5 rounded text-muted hover:bg-page transition"
           >
             <X className="w-5 h-5" />
           </button>

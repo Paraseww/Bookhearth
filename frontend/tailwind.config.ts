@@ -9,20 +9,18 @@ const config: Config = {
   darkMode: 'class',
   theme: {
     extend: {
+      fontFamily: {
+        serif: ['Lora', 'Georgia', 'Times New Roman', 'serif'],
+      },
       colors: {
-        background: '#0B0F17',
-        surface: {
-          50: '#1e2433',
-          100: '#161B26',
-          200: '#111520',
-          300: '#0e121b',
-        },
-        echo: {
-          primary: '#6366f1',
-          cyan: '#06b6d4',
-          violet: '#8b5cf6',
-          pink: '#ec4899',
-        }
+        page: 'var(--page)',
+        paper: 'var(--paper)',
+        ink: 'var(--ink)',
+        muted: 'var(--muted)',
+        line: 'var(--line)',
+        hairline: 'var(--hairline)',
+        accent: 'var(--accent)',
+        fixed: 'var(--fixed)',
       },
     },
   },
