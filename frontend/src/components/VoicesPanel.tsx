@@ -80,6 +80,7 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   useEscapeKey(isOpen, onClose);
 
   const characterVoices = mode === 'cinematic';
+  const hasCleanScript = Boolean(chapter?.clean_script);
   const chapterId = chapter?.id;
   useEffect(() => {
     if (!isOpen || !characterVoices || !chapterId || !bookId) return;
@@ -175,9 +176,15 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
 
             <Switch
               label="Read the cleaned narration"
-              hint={characterVoices ? 'Narrator voice only' : 'Page numbers and notes are left out when reading aloud.'}
-              disabled={characterVoices}
-              checked={useCleanScript}
+              hint={
+                characterVoices
+                  ? 'Narrator voice only'
+                  : !hasCleanScript
+                  ? 'Use "Tidy narration" in Notes first'
+                  : 'Page numbers and notes are left out when reading aloud.'
+              }
+              disabled={characterVoices || !hasCleanScript}
+              checked={useCleanScript && hasCleanScript}
               onChange={onCleanScriptChange}
             />
           </div>

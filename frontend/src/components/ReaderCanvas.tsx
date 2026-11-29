@@ -13,6 +13,7 @@ interface ReaderCanvasProps {
   chapter: Chapter | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
+  onShowPageText?: () => void;
   isEnhancingLayout?: boolean;
   isAiConfigured?: boolean;
   /** Keys `${chapterId}:undo:${fixId}` and `${chapterId}:extract` being worked on. */
@@ -24,6 +25,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
   settings,
   useCleanScript,
+  onShowPageText,
   isEnhancingLayout = false,
   fixingKeys,
   onUndoFix,
@@ -394,7 +396,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         style={{ maxWidth: `${settings.maxWidth || 720}px` }}
       >
       <header className="mb-10 text-center">
-        <p className="mb-3 font-serif text-sm tracking-[0.2em] text-line [font-variant-caps:all-small-caps]">
+        <p className="mb-3 font-serif text-sm tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
           {eyebrow.toLowerCase()}
         </p>
         <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
@@ -402,6 +404,18 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           Page {chapter.start_page}
           {chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · {chapter.word_count?.toLocaleString()} words · about {estMinutes} min to listen
         </p>
+        {useCleanScript && chapter.clean_script && (
+          <p className="mt-3 font-serif text-xs text-muted">
+            Showing the cleaned narration ·{' '}
+            <button
+              type="button"
+              onClick={onShowPageText}
+              className="underline outline-offset-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+            >
+              Show the page text
+            </button>
+          </p>
+        )}
         {isEnhancingLayout && (
           <p className="mt-3 font-serif text-xs text-muted" role="status">
             {preparingText}

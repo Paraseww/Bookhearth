@@ -115,7 +115,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         disabled={isUploading}
         aria-busy={isUploading}
         aria-label={isUploading ? 'Reading your PDF' : 'Add a PDF'}
-        className="w-full aspect-[5/7] rounded-[2px] border-2 border-dashed border-line text-line font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        className="w-full aspect-[5/7] rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>

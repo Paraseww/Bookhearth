@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COVER_COLORS, coverColor, leans, chapterPosition, parseLastChapters, recordChapter,
-  shelfNote, resumeChapterId, coverText, latestEntry,
+  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT,
 } from '../src/lib/shelf.ts';
+import { contrastRatio } from '../src/lib/theme.ts';
 
 const chapters = [
   { id: 'f', kind: 'front' },
@@ -93,4 +94,10 @@ test('shelfNote shows New for impossible positions', () => {
     assert.equal(shelfNote({ chapter_id: 'x', n, m, at }), 'New');
   }
   assert.equal(shelfNote({ chapter_id: 'x', n: 2, m: 5, at }), 'Chapter 2 of 5');
+});
+
+test('cover text is readable on every cover colour (4.5:1)', () => {
+  for (const c of COVER_COLORS) {
+    assert.ok(contrastRatio(COVER_TEXT, c) >= 4.5, `${c} -> ${contrastRatio(COVER_TEXT, c).toFixed(2)}`);
+  }
 });

@@ -515,6 +515,7 @@ export default function Home() {
   const handleSelectChapter = (chapter: Chapter) => {
     if (chapter.id === activeChapterId) return;
     resetChapterState();
+    setUseCleanScript(false);
     setActiveChapter(chapter);
   };
 
@@ -786,6 +787,7 @@ export default function Home() {
             chapter={activeChapter}
             settings={displaySettings}
             useCleanScript={useCleanScript}
+            onShowPageText={() => handleCleanScriptChange(false)}
             isEnhancingLayout={isEnhancingLayout}
             isAiConfigured
             fixingKeys={fixingKeys}

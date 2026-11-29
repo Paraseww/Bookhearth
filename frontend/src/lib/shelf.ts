@@ -1,8 +1,10 @@
 // Pure helpers for the bookshelf: cover colours, reading position, continue line.
 // No React, DOM or localStorage here: callers pass raw strings.
 
+export const COVER_TEXT = '#F6EEDC';
+
 export const COVER_COLORS: readonly string[] = [
-  '#7A3E2E', '#2F4B5C', '#5E6B3A', '#B07A2E', '#4A3A5C', '#6E4B3A', '#3F5A4C',
+  '#7A3E2E', '#2F4B5C', '#5E6B3A', '#8A5A1E', '#4A3A5C', '#6E4B3A', '#3F5A4C',
 ];
 
 function hash(s: string): number {

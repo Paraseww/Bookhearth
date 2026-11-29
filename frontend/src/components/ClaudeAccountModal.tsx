@@ -2,9 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Zap,
   X,
-  Loader2,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
@@ -320,20 +318,19 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
   if (!claude) {
     body = loadFailed ? (
       <div className={card}>
-        <p className="text-sm font-semibold text-ink">Could not load AI settings</p>
+        <p className="text-sm font-semibold text-ink">Could not load your Claude account</p>
         <p className="text-xs text-muted mt-1 leading-relaxed">
           Make sure the Echo backend is running. If you just updated Echo, stop the backend and start it again so it
           picks up the update.
         </p>
         <p className="text-[11px] text-muted mt-2 break-words">Details: {loadFailed}</p>
-        <button type="button" onClick={handleReload} disabled={busy === 'load'} className={`${quietButton} mt-3`}>
-          {busy === 'load' ? <Loader2 className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />}
+        <button type="button" onClick={handleReload} disabled={busy === 'load'} aria-busy={busy === 'load'} className={`${quietButton} mt-3`}>
+          {busy !== 'load' && <RefreshCw className="w-3.5 h-3.5" />}
           <span>{busy === 'load' ? 'Retrying...' : 'Retry'}</span>
         </button>
       </div>
     ) : (
       <div className={`${card} flex items-center gap-2 text-xs text-muted`}>
-        <Loader2 className="w-4 h-4 text-accent" aria-hidden="true" />
         <span>Checking Claude on this computer...</span>
       </div>
     );
@@ -358,8 +355,8 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
           </li>
           <li>Click &quot;Check again&quot; below.</li>
         </ol>
-        <button type="button" onClick={handleReload} disabled={busy === 'load'} className={`${quietButton} mt-4`}>
-          {busy === 'load' ? <Loader2 className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />}
+        <button type="button" onClick={handleReload} disabled={busy === 'load'} aria-busy={busy === 'load'} className={`${quietButton} mt-4`}>
+          {busy !== 'load' && <RefreshCw className="w-3.5 h-3.5" />}
           <span>{busy === 'load' ? 'Checking...' : 'Check again'}</span>
         </button>
       </div>
@@ -368,7 +365,6 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
     body = (
       <div className={`${card} space-y-4`}>
         <div className="flex items-center gap-2">
-          <Loader2 className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
           <span className="text-sm font-bold text-ink">Waiting for you to sign in...</span>
         </div>
         <ol className="text-xs text-ink space-y-3 list-decimal list-inside">
@@ -398,8 +394,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
                 spellCheck={false}
                 className="flex-1 min-w-0 bg-paper border border-line rounded px-3 py-2 text-xs text-ink placeholder:text-muted focus:outline-none focus:border-ink font-mono"
               />
-              <button type="button" onClick={handleSubmitCode} disabled={!code.trim() || busy === 'code'} className={smallPrimary}>
-                {busy === 'code' && <Loader2 className="w-3.5 h-3.5" />}
+              <button type="button" onClick={handleSubmitCode} disabled={!code.trim() || busy === 'code'} aria-busy={busy === 'code'} className={smallPrimary}>
                 <span>{busy === 'code' ? 'Checking...' : 'Finish'}</span>
               </button>
             </div>
@@ -446,7 +441,6 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
 
         <div className="p-4 rounded bg-page border border-hairline space-y-2">
           <label htmlFor="ai-model-select" className="text-xs font-bold text-ink flex items-center gap-2">
-            <Zap className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
             Model
           </label>
           <select
@@ -463,13 +457,13 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
             ))}
           </select>
           <p className="text-[11px] text-muted">
-            Every AI task counts toward this account&apos;s Claude plan limits. Long books use more.
+            Everything Echo asks Claude to do for a chapter counts toward this account&apos;s Claude plan limits. Long books use more.
           </p>
         </div>
 
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <button type="button" onClick={handleTest} disabled={busy === 'test'} className={quietButton}>
-            {busy === 'test' ? <Loader2 className="w-3.5 h-3.5 text-accent" /> : <Zap className="w-3.5 h-3.5 text-accent" />}
+          <button type="button" onClick={handleTest} disabled={busy === 'test'} aria-busy={busy === 'test'} className={quietButton}>
+            {busy !== 'test' && <CheckCircle2 className="w-3.5 h-3.5 text-accent" aria-hidden="true" />}
             <span>{busy === 'test' ? 'Testing...' : 'Test connection'}</span>
           </button>
           <button
@@ -497,10 +491,11 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
                 type="button"
                 onClick={handleDisconnect}
                 disabled={busy === 'forget'}
+                aria-busy={busy === 'forget'}
                 className={`${quietButton} !border-ink`}
               >
-                {busy === 'forget' ? <Loader2 className="w-3.5 h-3.5" /> : <Unplug className="w-3.5 h-3.5" />}
-                <span>Yes, disconnect</span>
+                {busy !== 'forget' && <Unplug className="w-3.5 h-3.5" />}
+                <span>{busy === 'forget' ? 'Working…' : 'Yes, disconnect'}</span>
               </button>
               <button type="button" onClick={() => setConfirmDisconnect(false)} className={quietButton}>
                 Keep it
@@ -554,9 +549,8 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
               {appInUse ? (
                 inUseBadge
               ) : (
-                <button type="button" onClick={() => handleUse()} disabled={busy !== null} className={smallPrimary}>
-                  {busy === 'use-app' && <Loader2 className="w-3.5 h-3.5" />}
-                  <span>Use this account</span>
+                <button type="button" onClick={() => handleUse()} disabled={busy !== null} aria-busy={busy === 'use-app'} className={smallPrimary}>
+                  <span>{busy === 'use-app' ? 'Working…' : 'Use this account'}</span>
                 </button>
               )}
             </div>
@@ -564,9 +558,9 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
               <p className="text-[11px] text-muted">To sign in as someone else, sign this account out first.</p>
               {confirmSignOut ? (
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={handleSignOutApp} disabled={busy === 'logout'} className={`${quietButton} !border-ink`}>
-                    {busy === 'logout' ? <Loader2 className="w-3.5 h-3.5" /> : <LogOut className="w-3.5 h-3.5" />}
-                    <span>Yes, sign out</span>
+                  <button type="button" onClick={handleSignOutApp} disabled={busy === 'logout'} aria-busy={busy === 'logout'} className={`${quietButton} !border-ink`}>
+                    {busy !== 'logout' && <LogOut className="w-3.5 h-3.5" />}
+                    <span>{busy === 'logout' ? 'Working…' : 'Yes, sign out'}</span>
                   </button>
                   <button type="button" onClick={() => setConfirmSignOut(false)} className={quietButton}>
                     Keep it
@@ -593,8 +587,8 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
                 </p>
               </div>
             </div>
-            <button type="button" onClick={handleStart} disabled={busy !== null} className={smallPrimary}>
-              {busy === 'start' ? <Loader2 className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
+            <button type="button" onClick={handleStart} disabled={busy !== null} aria-busy={busy === 'start'} className={smallPrimary}>
+              {busy !== 'start' && <LogIn className="w-3.5 h-3.5" />}
               <span>{busy === 'start' ? 'Opening...' : 'Sign in'}</span>
             </button>
           </div>
@@ -673,7 +667,7 @@ export const ClaudeAccountModal: React.FC<ClaudeAccountModalProps> = ({
       >
         <div className="flex items-center justify-between border-b border-hairline pb-4 mb-5">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded border border-hairline flex items-center justify-center text-line">
+            <div className="w-9 h-9 rounded border border-hairline flex items-center justify-center text-muted">
               <UserPlus className="w-4 h-4" />
             </div>
             <div>

@@ -15,6 +15,9 @@ function files(dir: string): string[] {
 const STYLE_BANS: RegExp[] = [
   /bg-gradient|from-\w+-\d|via-\w+-\d|to-\w+-\d|backdrop-blur|blur-|shadow-2xl|animate-(pulse|ping|bounce)/,
   /\b(indigo|violet|cyan|pink|fuchsia)-\d{2,3}\b/,
+  /\b(bg|text|border|ring|from|via|to|fill|stroke|decoration|outline|divide|placeholder|accent|caret)-(white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b/,
+  /-\[#[0-9a-fA-F]{3,8}\]/,
+  /shadow-(lg|xl)\b|animate-spin|drop-shadow/,
   /\becho-(primary|cyan|violet|pink)\b|\bsurface-\d+\b/,
 ]
 

@@ -76,7 +76,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onSignOut, onOpe
               onOpenClaudeSettings();
             }}
           >
-            <User className="w-3.5 h-3.5 text-line" aria-hidden="true" />
+            <User className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
             <span>Claude account</span>
           </button>
           <button

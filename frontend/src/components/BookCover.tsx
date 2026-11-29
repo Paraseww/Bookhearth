@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
-import { coverColor, coverText, leans } from '@/lib/shelf';
+import { coverColor, coverText, leans, COVER_TEXT } from '@/lib/shelf';
 
 interface BookCoverProps {
   book: BookMetadata;
@@ -48,7 +48,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
           className="relative w-full aspect-[5/7] overflow-hidden rounded-[2px] flex flex-col justify-between py-3 pr-2 pl-4"
           style={{
             background: color,
-            color: '#F6EEDC',
+            color: COVER_TEXT,
           }}
         >
           <span
