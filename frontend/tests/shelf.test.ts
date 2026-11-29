@@ -116,10 +116,10 @@ test('coverOrnament is stable and varies', () => {
 });
 
 test('wrapLines wraps to at most N lines with an ellipsis', () => {
-  assert.deepEqual(wrapLines('Deep Work', 10, 3), ['Deep Work']);
-  const l = wrapLines('The Garden Year of a Very Long Title Indeed Friend', 10, 3);
-  assert.ok(l.length <= 3 && l.every((x) => x.length <= 10));
+  assert.deepEqual(wrapLines('Deep Work', 9, 3), ['Deep Work']);
+  const l = wrapLines('The Garden Year of a Very Long Title Indeed Friend', 9, 3);
+  assert.ok(l.length <= 3 && l.every((x) => x.length <= 9));
   assert.ok(l[l.length - 1].endsWith('…'));
-  assert.deepEqual(wrapLines('Supercalifragilistic', 10, 3), ['Supercali…']);
-  assert.deepEqual(wrapLines('', 10, 3), []);
+  assert.deepEqual(wrapLines('Supercalifragilistic', 9, 3), ['Supercal…']);
+  assert.deepEqual(wrapLines('', 9, 3), []);
 });

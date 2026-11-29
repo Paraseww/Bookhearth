@@ -9,11 +9,22 @@ export const COVER_GRAIN_ID = 'echo-cover-grain';
 export const COVER_ROUGH_ID = 'echo-cover-rough';
 
 const INK = '#3A2E24';
+export const COVER_CLIP_ID = 'echo-cover-clip';
+
+/** Longest a text line may be inside the inner gold frame (x 18 to 64). */
+const MAX_LINE = 44;
+function fit(line: string, perChar: number): { textLength?: number; lengthAdjust?: 'spacingAndGlyphs' } {
+  const w = line.length * perChar;
+  return w > MAX_LINE ? { textLength: MAX_LINE, lengthAdjust: 'spacingAndGlyphs' } : {};
+}
 
 /** Hidden SVG defs, rendered once per page: leather grain and slightly hand-drawn edges. */
 export const CoverFilters: React.FC = () => (
   <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
     <defs>
+      <clipPath id={COVER_CLIP_ID}>
+        <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" />
+      </clipPath>
       <filter id={COVER_GRAIN_ID} x="0" y="0" width="100%" height="100%">
         <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="n" />
         <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0" />
@@ -35,15 +46,14 @@ interface BookCoverProps {
   onRemove: () => void;
 }
 
-/**  */
 export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemove }) => {
   const color = coverColor(book.book_id);
   const text = coverText(book.title, book.author || 'Author unknown');
   const lean = leans(book.book_id);
   const ornament = coverOrnament(book.book_id);
-  const titleLines = wrapLines(text.title, 10, 3);
+  const titleLines = wrapLines(text.title, 9, 3);
   const titleY = titleLines.length === 3 ? 26 : titleLines.length === 2 ? 31 : 36;
-  const authorLine = wrapLines(text.author, 15, 1)[0] ?? '';
+  const authorLine = wrapLines(text.author, 14, 1)[0] ?? '';
   const [menuOpen, setMenuOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -81,18 +91,18 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
         >
           <g filter={`url(#${COVER_ROUGH_ID})`}>
             <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={color} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
-            <rect x="0.6" y="0.6" width="9" height="102.8" style={{ fill: `color-mix(in srgb, ${color} 75%, #000)` }} stroke={INK} strokeWidth="1" />
+            <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: `color-mix(in srgb, ${color} 75%, #000)` }} stroke={INK} strokeWidth="1" />
             <rect x="15" y="8" width="52" height="88" fill="none" stroke={COVER_GOLD} strokeWidth="1.2" />
             <rect x="18" y="11" width="46" height="82" fill="none" stroke={COVER_GOLD} strokeWidth="0.5" />
             {titleLines.map((line, i) => (
-              <text key={i} x="41" y={titleY + i * 10} fill={COVER_TEXT} fontSize="8" textAnchor="middle">
+              <text key={i} x="41" y={titleY + i * 10} fill={COVER_TEXT} fontSize="8" textAnchor="middle" {...fit(line, 5)}>
                 {line}
               </text>
             ))}
             {ornament === 'rule' && <path d="M33 62 h16 M37 65 h8" stroke={COVER_GOLD} strokeWidth="0.8" fill="none" />}
             {ornament === 'circle' && <circle cx="41" cy="63" r="4.5" stroke={COVER_GOLD} strokeWidth="0.8" fill="none" />}
             {ornament === 'diamond' && <path d="M41 58.5 l4.5 4.5 l-4.5 4.5 l-4.5 -4.5 Z" stroke={COVER_GOLD} strokeWidth="0.8" fill="none" />}
-            <text x="41" y="87" fill={COVER_TEXT} fontSize="6" fontStyle="italic" textAnchor="middle">
+            <text x="41" y="87" fill={COVER_TEXT} fontSize="6" fontStyle="italic" textAnchor="middle" {...fit(authorLine, 3.4)}>
               {authorLine}
             </text>
           </g>
