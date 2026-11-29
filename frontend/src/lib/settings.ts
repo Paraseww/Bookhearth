@@ -1,0 +1,57 @@
+import type { ReaderTheme } from './theme.ts';
+
+export type { ReaderTheme };
+export type ReaderFont = 'serif' | 'sans';
+
+export interface ReaderDisplaySettings {
+  theme: ReaderTheme;
+  font: ReaderFont;
+  fontSize: number; // 14 to 26
+  lineHeight: number; // 1.2 to 2.5
+  maxWidth: number; // 480 to 1200
+}
+
+export const SETTINGS_KEY = 'echo_reader_settings_v2';
+
+export const DEFAULT_SETTINGS: ReaderDisplaySettings = {
+  theme: 'cream',
+  font: 'serif',
+  fontSize: 18,
+  lineHeight: 1.8,
+  maxWidth: 720,
+};
+
+function finiteInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function parseTheme(value: unknown): ReaderTheme {
+  if (value === 'cream' || value === 'sepia' || value === 'dark') return value;
+  if (value === 'light') return 'cream';
+  return DEFAULT_SETTINGS.theme;
+}
+
+/** Merges untrusted saved settings over the defaults, keeping only valid values. */
+export function parseSavedSettings(raw: string | null): ReaderDisplaySettings {
+  if (!raw) return DEFAULT_SETTINGS;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+  if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
+  const s = parsed as Record<string, unknown>;
+  return {
+    theme: parseTheme(s.theme),
+    font: s.font === 'serif' || s.font === 'sans' ? s.font : DEFAULT_SETTINGS.font,
+    fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
+    lineHeight: finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
+    maxWidth: finiteInRange(s.maxWidth, 480, 1200) ? s.maxWidth : DEFAULT_SETTINGS.maxWidth,
+  };
+}
+
+/** Switches the whole app's palette. Only touches the document when called. */
+export function applyTheme(theme: ReaderTheme): void {
+  document.documentElement.dataset.theme = theme;
+}

@@ -9,7 +9,14 @@ import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
 import { ReaderTocDrawer } from '@/components/ReaderTocDrawer';
 import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
-import { ReaderDisplayModal, ReaderDisplaySettings } from '@/components/ReaderDisplayModal';
+import { ReaderDisplayModal } from '@/components/ReaderDisplayModal';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+  applyTheme,
+  parseSavedSettings,
+  type ReaderDisplaySettings,
+} from '@/lib/settings';
 import { VoiceStudio } from '@/components/VoiceStudio';
 import { AiGatewayModal } from '@/components/AiGatewayModal';
 import { AiGate } from '@/components/AiGate';
@@ -48,40 +55,7 @@ import {
   signOut,
 } from '@/lib/api';
 
-const DEFAULT_SETTINGS: ReaderDisplaySettings = {
-  theme: 'dark',
-  font: 'serif',
-  fontSize: 18,
-  lineHeight: 1.8,
-  maxWidth: 720,
-};
-
-const SETTINGS_KEY = 'echo_reader_settings';
 const VOICE_KEY = 'echo_voice';
-
-function finiteInRange(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-}
-
-/** Merges untrusted saved settings over the defaults, keeping only valid values. */
-function parseSavedSettings(raw: string | null): ReaderDisplaySettings {
-  if (!raw) return DEFAULT_SETTINGS;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-  if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
-  const s = parsed as Record<string, unknown>;
-  return {
-    theme: s.theme === 'dark' || s.theme === 'sepia' || s.theme === 'light' ? s.theme : DEFAULT_SETTINGS.theme,
-    font: s.font === 'serif' || s.font === 'sans' ? s.font : DEFAULT_SETTINGS.font,
-    fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
-    lineHeight: finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
-    maxWidth: finiteInRange(s.maxWidth, 480, 1200) ? s.maxWidth : DEFAULT_SETTINGS.maxWidth,
-  };
-}
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -157,7 +131,9 @@ export default function Home() {
   // Initialize display settings & voice from localStorage, and fetch models/voices/library
   useEffect(() => {
     try {
-      setDisplaySettings(parseSavedSettings(localStorage.getItem(SETTINGS_KEY)));
+      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY));
+      setDisplaySettings(saved);
+      applyTheme(saved.theme);
       const savedVoice = localStorage.getItem(VOICE_KEY);
       if (savedVoice) setSelectedVoice(savedVoice);
     } catch (e) {
@@ -260,6 +236,7 @@ export default function Home() {
 
   const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
+    applyTheme(updated.theme);
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
     } catch (e) {
@@ -688,28 +665,20 @@ export default function Home() {
     }
   };
 
-  // Dynamic Theme Styling
-  const themeClass =
-    displaySettings.theme === 'dark'
-      ? 'bg-[#121316] text-[#DDD7CE]'
-      : displaySettings.theme === 'sepia'
-        ? 'bg-[#F4ECD8] text-[#3D3222]'
-        : 'bg-[#FBF8F1] text-[#2C2621]';
-
   const activeProviderName = modelConfig?.providers?.find(
     (p) => p.id === modelConfig?.active_provider
   )?.name;
 
   // The gate comes first: nothing else shows until a Claude account is connected.
-  if (!authChecked) return <div className="min-h-screen bg-[#121316]" />;
+  if (!authChecked) return <div className="min-h-screen bg-page" />;
   if (!user) return <SignIn notice={notice} />;
-  if (!configChecked) return <div className="min-h-screen bg-[#121316]" />;
+  if (!configChecked) return <div className="min-h-screen bg-page" />;
   if (!isAiReady) {
     return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
   }
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors duration-200 ${themeClass}`}>
+    <div className={`min-h-screen flex flex-col transition-colors duration-200 bg-page text-ink`}>
       {errorMessage && (
         <div
           role="alert"

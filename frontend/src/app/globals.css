@@ -27,6 +27,44 @@
   --echo-sepia-border: #DBCFAD;
 }
 
+/* App-wide palettes, switched by <html data-theme>. Values mirror PALETTES in src/lib/theme.ts. */
+:root,
+:root[data-theme='cream'] {
+  --page: #F4ECDA;
+  --paper: #FBF6EA;
+  --ink: #3A2E24;
+  --muted: #6B5A47;
+  --line: #8A7458;
+  --hairline: #D9C9AA;
+  --accent: #B07A2E;
+}
+
+:root[data-theme='sepia'] {
+  --page: #E9DCC0;
+  --paper: #F1E6CC;
+  --ink: #3B2F1E;
+  --muted: #66543B;
+  --line: #7F6844;
+  --hairline: #CDBB93;
+  --accent: #8F5F1C;
+}
+
+:root[data-theme='dark'] {
+  --page: #121316;
+  --paper: #1B1D22;
+  --ink: #DDD7CE;
+  --muted: #A39D93;
+  --line: #7F786D;
+  --hairline: #2E3239;
+  --accent: #D9A04A;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+}
+
 /* Custom scrollbars that blend invisibly like an e-reader */
 ::-webkit-scrollbar {
   width: 5px;

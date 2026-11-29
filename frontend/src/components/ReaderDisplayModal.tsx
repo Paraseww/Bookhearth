@@ -1,19 +1,17 @@
 'use client';
 
 import React from 'react';
-import { X, Moon, Sun, BookOpen } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEscapeKey } from '@/lib/hooks';
 
-export type ReaderTheme = 'dark' | 'light' | 'sepia';
-export type ReaderFont = 'serif' | 'sans';
+import type { ReaderDisplaySettings } from '@/lib/settings';
+import { PALETTES, THEME_LABELS, type ReaderTheme } from '@/lib/theme';
 
-export interface ReaderDisplaySettings {
-  theme: ReaderTheme;
-  font: ReaderFont;
-  fontSize: number; // 14 to 26
-  lineHeight: number; // 1.5, 1.8, 2.1
-  maxWidth: number; // 640, 740, 860
-}
+// Kept so components that still import the types from here keep compiling.
+export type { ReaderDisplaySettings, ReaderFont } from '@/lib/settings';
+export type { ReaderTheme } from '@/lib/theme';
+
+const THEMES: ReaderTheme[] = ['cream', 'sepia', 'dark'];
 
 interface ReaderDisplayModalProps {
   isOpen: boolean;
@@ -88,44 +86,24 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
             Vision Mode
           </label>
           <div className="grid grid-cols-3 gap-2">
-            {/* Dark Mode */}
-            <button
-              type="button"
-              aria-pressed={settings.theme === 'dark'}
-              onClick={() => onChange({ ...settings, theme: 'dark' })}
-              className={`p-3 rounded-2xl border text-center transition flex flex-col items-center gap-1.5 ${
-                settings.theme === 'dark' ? 'ring-2 ring-amber-500/80 border-transparent' : ''
-              } bg-[#121316] text-[#DDD7CE] border-[#2E333D]`}
-            >
-              <Moon className="w-4 h-4 text-amber-400" />
-              <span className="text-xs font-semibold">Noir</span>
-            </button>
-
-            {/* Paper Light */}
-            <button
-              type="button"
-              aria-pressed={settings.theme === 'light'}
-              onClick={() => onChange({ ...settings, theme: 'light' })}
-              className={`p-3 rounded-2xl border text-center transition flex flex-col items-center gap-1.5 ${
-                settings.theme === 'light' ? 'ring-2 ring-amber-700/80 border-transparent' : ''
-              } bg-[#FBF8F1] text-[#2C2621] border-[#DFD5C4]`}
-            >
-              <Sun className="w-4 h-4 text-amber-700" />
-              <span className="text-xs font-semibold">Warm Paper</span>
-            </button>
-
-            {/* Sepia */}
-            <button
-              type="button"
-              aria-pressed={settings.theme === 'sepia'}
-              onClick={() => onChange({ ...settings, theme: 'sepia' })}
-              className={`p-3 rounded-2xl border text-center transition flex flex-col items-center gap-1.5 ${
-                settings.theme === 'sepia' ? 'ring-2 ring-amber-800/80 border-transparent' : ''
-              } bg-[#F4ECD8] text-[#3D3222] border-[#DBCFAD]`}
-            >
-              <BookOpen className="w-4 h-4 text-[#8C6B3E]" />
-              <span className="text-xs font-semibold">Sepia</span>
-            </button>
+            {THEMES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={settings.theme === t}
+                onClick={() => onChange({ ...settings, theme: t })}
+                style={{
+                  background: PALETTES[t].page,
+                  color: PALETTES[t].ink,
+                  borderColor: PALETTES[t].hairline,
+                }}
+                className={`p-3 rounded-2xl border text-center transition ${
+                  settings.theme === t ? 'ring-2 ring-amber-700/80 border-transparent' : ''
+                }`}
+              >
+                <span className="text-xs font-semibold">{THEME_LABELS[t]}</span>
+              </button>
+            ))}
           </div>
         </div>
 

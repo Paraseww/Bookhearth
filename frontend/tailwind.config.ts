@@ -9,7 +9,17 @@ const config: Config = {
   darkMode: 'class',
   theme: {
     extend: {
+      fontFamily: {
+        serif: ['Lora', 'Georgia', 'Times New Roman', 'serif'],
+      },
       colors: {
+        page: 'var(--page)',
+        paper: 'var(--paper)',
+        ink: 'var(--ink)',
+        muted: 'var(--muted)',
+        line: 'var(--line)',
+        hairline: 'var(--hairline)',
+        accent: 'var(--accent)',
         background: '#0B0F17',
         surface: {
           50: '#1e2433',
