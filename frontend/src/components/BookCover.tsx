@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
-import { coverColor, coverText, coverOrnament, leans, wrapLines, COVER_TEXT, COVER_GOLD } from '@/lib/shelf';
+import { coverColor, coverText, coverOrnament, titleFontSize, COVER_TEXT, COVER_GOLD } from '@/lib/shelf';
 
 /** Id of the shared texture filters rendered once by CoverFilters. */
 export const COVER_GRAIN_ID = 'echo-cover-grain';
@@ -10,13 +10,12 @@ export const COVER_ROUGH_ID = 'echo-cover-rough';
 
 const INK = '#3A2E24';
 export const COVER_CLIP_ID = 'echo-cover-clip';
+export const PAGE_LINES_ID = 'echo-page-lines';
 
-/** Longest a text line may be inside the inner gold frame (x 18 to 64). */
-const MAX_LINE = 44;
-function fit(line: string, perChar: number): { textLength?: number; lengthAdjust?: 'spacingAndGlyphs' } {
-  const w = line.length * perChar;
-  return w > MAX_LINE ? { textLength: MAX_LINE, lengthAdjust: 'spacingAndGlyphs' } : {};
-}
+/** Book size in CSS px (aspect 74:104, the cover art's viewBox) and the depth of spine and page edges. */
+export const BOOK_W = 112;
+export const BOOK_H = 157;
+const DEPTH = 18;
 
 /** Hidden SVG defs, rendered once per page: leather grain and slightly hand-drawn edges. */
 export const CoverFilters: React.FC = () => (
@@ -25,6 +24,10 @@ export const CoverFilters: React.FC = () => (
       <clipPath id={COVER_CLIP_ID}>
         <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" />
       </clipPath>
+      <pattern id={PAGE_LINES_ID} width="18" height="3" patternUnits="userSpaceOnUse">
+        <rect width="18" height="3" fill="#F3EAD3" />
+        <path d="M0 2.5H18" stroke="#CDBB95" strokeWidth="0.8" />
+      </pattern>
       <filter id={COVER_GRAIN_ID} x="0" y="0" width="100%" height="100%">
         <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="n" />
         <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0" />
@@ -49,11 +52,8 @@ interface BookCoverProps {
 export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemove }) => {
   const color = coverColor(book.book_id);
   const text = coverText(book.title, book.author || 'Author unknown');
-  const lean = leans(book.book_id);
   const ornament = coverOrnament(book.book_id);
-  const titleLines = wrapLines(text.title, 9, 3);
-  const titleY = titleLines.length === 3 ? 26 : titleLines.length === 2 ? 31 : 36;
-  const authorLine = wrapLines(text.author, 14, 1)[0] ?? '';
+  const spine = `color-mix(in srgb, ${color} 70%, #000)`;
   const [menuOpen, setMenuOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -74,39 +74,83 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
   }, [menuOpen]);
 
   return (
-    <div ref={ref} className="relative group mx-auto w-full max-w-[120px]">
+    <div ref={ref} className="relative group mx-auto" style={{ width: BOOK_W }}>
       <button
         type="button"
         onClick={onOpen}
         aria-label={`Open ${book.title}`}
-        className="block w-full text-left font-serif outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-        style={{ transform: lean ? 'rotate(4deg)' : undefined, transformOrigin: 'bottom left' }}
+        className="echo-book-btn block text-left font-serif outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        style={{ width: BOOK_W, height: BOOK_H }}
       >
-        <svg
-          viewBox="0 0 74 104"
-          className="block w-full h-auto"
-          aria-hidden="true"
-          focusable="false"
-          fontFamily="inherit"
-        >
-          <g filter={`url(#${COVER_ROUGH_ID})`}>
-            <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={color} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
-            <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: `color-mix(in srgb, ${color} 75%, #000)` }} stroke={INK} strokeWidth="1" />
-            <rect x="15" y="8" width="52" height="88" fill="none" stroke={COVER_GOLD} strokeWidth="1.2" />
-            <rect x="18" y="11" width="46" height="82" fill="none" stroke={COVER_GOLD} strokeWidth="0.5" />
-            {titleLines.map((line, i) => (
-              <text key={i} x="41" y={titleY + i * 10} fill={COVER_TEXT} fontSize="8" textAnchor="middle" {...fit(line, 5)}>
-                {line}
-              </text>
-            ))}
-            {ornament === 'rule' && <path d="M33 62 h16 M37 65 h8" stroke={COVER_GOLD} strokeWidth="0.8" fill="none" />}
-            {ornament === 'circle' && <circle cx="41" cy="63" r="4.5" stroke={COVER_GOLD} strokeWidth="0.8" fill="none" />}
-            {ornament === 'diamond' && <path d="M41 58.5 l4.5 4.5 l-4.5 4.5 l-4.5 -4.5 Z" stroke={COVER_GOLD} strokeWidth="0.8" fill="none" />}
-            <text x="41" y="87" fill={COVER_TEXT} fontSize="6" fontStyle="italic" textAnchor="middle" {...fit(authorLine, 3.4)}>
-              {authorLine}
-            </text>
-          </g>
-        </svg>
+        <span aria-hidden="true" className="block relative" style={{ width: BOOK_W, height: BOOK_H, perspective: 900 }}>
+          {/* Flat contact shadow on the plank: one ellipse, no blur. Not turned with the book. */}
+          <svg className="absolute left-0 -bottom-1 pointer-events-none" width={BOOK_W} height="8" viewBox="0 0 112 8" focusable="false">
+            <ellipse cx="58" cy="4" rx="46" ry="3.2" style={{ fill: 'color-mix(in srgb, var(--ink) 18%, transparent)' }} />
+          </svg>
+          <span className="echo-book block relative" style={{ width: BOOK_W, height: BOOK_H, transformStyle: 'preserve-3d' }}>
+            <span
+              className="absolute top-0 bottom-0 left-0 block box-border"
+              style={{
+                width: DEPTH,
+                background: spine,
+                border: `1.3px solid ${INK}`,
+                transformOrigin: 'left center',
+                transform: `rotateY(-90deg) translateX(-${DEPTH / 2}px)`,
+              }}
+            >
+              {[14, 20].map((t) => (
+                <i key={t} className="absolute left-0 right-0 block" style={{ top: t, height: 2, background: COVER_GOLD }} />
+              ))}
+              <i className="absolute left-0 right-0 block" style={{ bottom: 14, height: 2, background: COVER_GOLD }} />
+            </span>
+            <span className="absolute inset-0 block overflow-hidden">
+              <svg viewBox="0 0 74 104" className="absolute inset-0 w-full h-full" focusable="false" preserveAspectRatio="none">
+                <g filter={`url(#${COVER_ROUGH_ID})`}>
+                  <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={color} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
+                  <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: spine }} stroke={INK} strokeWidth="1" />
+                  <rect x="15" y="8" width="52" height="88" fill="none" stroke={COVER_GOLD} strokeWidth="1.2" />
+                  <rect x="18" y="11" width="46" height="82" fill="none" stroke={COVER_GOLD} strokeWidth="0.5" />
+                </g>
+              </svg>
+              {/* Title, ornament and author sit inside the inner gold frame; the browser wraps the title by words. */}
+              <span
+                className="absolute flex flex-col items-center text-center"
+                style={{ left: 31, right: 18, top: 22, bottom: 18 }}
+              >
+                <span
+                  className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden"
+                  style={{ color: COVER_TEXT, fontSize: titleFontSize(text.title), lineHeight: 1.2, overflowWrap: 'break-word', hyphens: 'auto' }}
+                >
+                  <span className="block w-full">{text.title}</span>
+                </span>
+                <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={COVER_GOLD} strokeWidth="0.9" className="my-1.5 shrink-0" focusable="false">
+                  {ornament === 'rule' && <path d="M4 3.5h16M8 6.5h8" />}
+                  {ornament === 'circle' && <circle cx="12" cy="5" r="4" />}
+                  {ornament === 'diamond' && <path d="M12 1l4 4-4 4-4-4z" />}
+                </svg>
+                <span className="block w-full truncate italic shrink-0" style={{ color: COVER_TEXT, fontSize: 9 }}>
+                  {text.author}
+                </span>
+              </span>
+            </span>
+            <span
+              className="absolute block box-border"
+              style={{
+                top: 3,
+                bottom: 3,
+                right: 0,
+                width: DEPTH,
+                border: `1px solid ${INK}`,
+                transformOrigin: 'right center',
+                transform: `rotateY(90deg) translateX(${DEPTH / 2}px)`,
+              }}
+            >
+              <svg width="100%" height="100%" focusable="false" className="block">
+                <rect width="100%" height="100%" fill={`url(#${PAGE_LINES_ID})`} />
+              </svg>
+            </span>
+          </span>
+        </span>
       </button>
       <p className="mt-2 text-[11px] text-muted font-serif text-center">{note}</p>
 

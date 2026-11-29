@@ -126,3 +126,20 @@ body {
   opacity: 0.5;
   cursor: default;
 }
+
+/* 3D books on the shelf: turned at rest, turn toward the reader on hover or keyboard focus. */
+.echo-book {
+  transform: rotateY(-28deg);
+  transition: transform 0.45s ease;
+}
+.echo-book-btn:focus-visible .echo-book {
+  transform: rotateY(-8deg) translateY(-6px);
+}
+@media (hover: hover) {
+  .echo-book-btn:hover .echo-book {
+    transform: rotateY(-8deg) translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-book { transition: none; }
+}

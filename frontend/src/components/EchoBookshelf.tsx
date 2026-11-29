@@ -6,6 +6,7 @@ import { AccountMenu } from './AccountMenu';
 import { BookCover, CoverFilters } from './BookCover';
 import { ShelfPlank } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
+import { columnsFor } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -21,15 +22,8 @@ interface EchoBookshelfProps {
   onContinue: () => void;
 }
 
-/** Books per plank: 5 from 1024px, 4 from 640px, 3 below. */
-function columnsFor(width: number): number {
-  if (width >= 1024) return 5;
-  if (width >= 640) return 4;
-  return 3;
-}
-
 function useColumns(): number {
-  const [columns, setColumns] = useState(3);
+  const [columns, setColumns] = useState(2);
   useEffect(() => {
     const update = () => setColumns(columnsFor(window.innerWidth));
     update();
@@ -108,14 +102,14 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const pickFile = () => fileInputRef.current?.click();
 
   const addSpot = (
-    <div key="add" className="mx-auto w-full max-w-[120px]">
+    <div key="add" className="mx-auto w-[112px]">
       <button
         type="button"
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
         aria-label={isUploading ? 'Reading your PDF' : 'Add a PDF'}
-        className="w-full aspect-[5/7] rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        className="w-[112px] h-[157px] rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
@@ -143,7 +137,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           key={book.id}
           role="alertdialog"
           aria-label={`Remove ${book.title}?`}
-          className="mx-auto w-full max-w-[120px] aspect-[5/7] rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
+          className="mx-auto w-[112px] h-[157px] rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
         >
           <p className="text-xs font-semibold">Remove this book?</p>
           <p className="text-[10px] text-muted leading-snug">

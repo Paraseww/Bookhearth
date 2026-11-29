@@ -24,11 +24,6 @@ export function coverColor(bookId: string): string {
   return COVER_COLORS[hash(bookId) % COVER_COLORS.length];
 }
 
-/** About 1 book in 6 leans on the shelf. */
-export function leans(bookId: string): boolean {
-  return hash(`lean:${bookId}`) % 6 === 0;
-}
-
 export type CoverOrnament = 'rule' | 'circle' | 'diamond';
 const ORNAMENTS: readonly CoverOrnament[] = ['rule', 'circle', 'diamond'];
 
@@ -114,8 +109,25 @@ function clamp(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
 
+/** The full title is shown; 200 chars is only a safety cap for absurd input. */
 export function coverText(title: string, author: string): { title: string; author: string } {
-  return { title: clamp(title, 60), author: clamp(author, 28) };
+  return { title: title.slice(0, 200), author: clamp(author, 40) };
+}
+
+/** Cover title size in px: longer titles step down so they fit inside the gold frame. */
+export function titleFontSize(title: string): number {
+  const n = title.length;
+  if (n <= 40) return 12;
+  if (n <= 60) return 11;
+  if (n <= 85) return 10;
+  return 9;
+}
+
+/** Books per plank: 4 from 1024px, 3 from 640px, 2 below. */
+export function columnsFor(width: number): number {
+  if (width >= 1024) return 4;
+  if (width >= 640) return 3;
+  return 2;
 }
 
 export function latestEntry(all: LastChapters, bookIds: string[]): string | null {
@@ -127,28 +139,3 @@ export function latestEntry(all: LastChapters, bookIds: string[]): string | null
   return best;
 }
 
-/** Greedy word wrap for a cover: at most `maxLines` lines of `maxChars`; the last line gets an ellipsis if cut. */
-export function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
-  const lines: string[] = [];
-  let cur = '';
-  let cut = false;
-  for (let word of text.split(/\s+/).filter(Boolean)) {
-    if (word.length > maxChars) word = `${word.slice(0, maxChars - 1)}…`;
-    const next = cur ? `${cur} ${word}` : word;
-    if (next.length <= maxChars) {
-      cur = next;
-    } else if (lines.length + 1 < maxLines) {
-      lines.push(cur);
-      cur = word;
-    } else {
-      cut = true;
-      break;
-    }
-  }
-  if (cur) lines.push(cur);
-  if (cut) {
-    const last = lines[lines.length - 1];
-    lines[lines.length - 1] = last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
-  }
-  return lines;
-}

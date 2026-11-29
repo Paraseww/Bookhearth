@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COVER_COLORS, coverColor, leans, chapterPosition, parseLastChapters, recordChapter,
-  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, wrapLines,
+  COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
+  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, columnsFor,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -21,13 +21,6 @@ test('coverColor is stable, in the palette, and varies', () => {
   }
   assert.ok(new Set(ids.map(coverColor)).size > 1);
   assert.deepEqual([...COVER_COLORS], ['#6B2E22', '#2E3E46', '#56603A', '#8A5A1E', '#4A3A5C', '#5C3B2A', '#2F4A3C']);
-});
-
-test('leans is stable and about 1 in 6', () => {
-  assert.equal(leans('abc'), leans('abc'));
-  const n = 600;
-  const count = Array.from({ length: n }, (_, i) => leans(`id${i}x`)).filter(Boolean).length;
-  assert.ok(count > 40 && count < 180, String(count));
 });
 
 test('chapterPosition counts only chapters', () => {
@@ -70,11 +63,27 @@ test('resumeChapterId', () => {
   assert.equal(resumeChapterId(undefined, matter), 'f');
 });
 
-test('coverText clamps', () => {
-  const t = coverText('x'.repeat(200), 'y'.repeat(50));
-  assert.ok(t.title.length <= 60 && t.title.endsWith('…'));
-  assert.ok(t.author.length <= 28 && t.author.endsWith('…'));
+test('coverText keeps the full title, caps absurd input and clamps the author', () => {
+  const long = 'word '.repeat(30).trim();
+  assert.equal(coverText(long, 'Me').title, long);
+  assert.ok(!coverText(long, 'Me').title.includes('…'));
+  const t = coverText('x'.repeat(250), 'y'.repeat(50));
+  assert.equal(t.title.length, 200);
+  assert.ok(t.author.length <= 40 && t.author.endsWith('…'));
   assert.deepEqual(coverText('Short', 'Me'), { title: 'Short', author: 'Me' });
+});
+
+test('titleFontSize steps down with title length', () => {
+  assert.equal(titleFontSize('Deep Work'), 12);
+  assert.equal(titleFontSize('x'.repeat(55)), 11);
+  assert.equal(titleFontSize('x'.repeat(80)), 10);
+  assert.equal(titleFontSize('x'.repeat(120)), 9);
+});
+
+test('columnsFor: 4 wide, 3 medium, 2 narrow', () => {
+  assert.equal(columnsFor(1280), 4);
+  assert.equal(columnsFor(800), 3);
+  assert.equal(columnsFor(375), 2);
 });
 
 test('latestEntry', () => {
@@ -115,11 +124,3 @@ test('coverOrnament is stable and varies', () => {
   assert.ok(new Set(ids.map(coverOrnament)).size >= 2);
 });
 
-test('wrapLines wraps to at most N lines with an ellipsis', () => {
-  assert.deepEqual(wrapLines('Deep Work', 9, 3), ['Deep Work']);
-  const l = wrapLines('The Garden Year of a Very Long Title Indeed Friend', 9, 3);
-  assert.ok(l.length <= 3 && l.every((x) => x.length <= 9));
-  assert.ok(l[l.length - 1].endsWith('…'));
-  assert.deepEqual(wrapLines('Supercalifragilistic', 9, 3), ['Supercal…']);
-  assert.deepEqual(wrapLines('', 9, 3), []);
-});
