@@ -61,9 +61,12 @@ test('parseLastChapters tolerates garbage', () => {
 test('resumeChapterId', () => {
   const e = { chapter_id: 'c1', n: 1, m: 2, at: 1 };
   assert.equal(resumeChapterId(e, chapters), 'c1');
-  assert.equal(resumeChapterId({ ...e, chapter_id: 'gone' }, chapters), 'f');
-  assert.equal(resumeChapterId(undefined, chapters), 'f');
+  assert.equal(resumeChapterId({ ...e, chapter_id: 'gone' }, chapters), 'c1');
+  assert.equal(resumeChapterId(undefined, chapters), 'c1');
   assert.equal(resumeChapterId(e, []), null);
+  // No chapters at all (only front/back matter): fall back to the first entry.
+  const matter = [{ id: 'f', kind: 'front' }, { id: 'b', kind: 'back' }];
+  assert.equal(resumeChapterId(undefined, matter), 'f');
 });
 
 test('coverText clamps', () => {

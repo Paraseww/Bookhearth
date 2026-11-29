@@ -37,6 +37,7 @@
   --line: #8A7458;
   --hairline: #D9C9AA;
   --accent: #B07A2E;
+  --fixed: #4F7A4A;
 }
 
 :root[data-theme='sepia'] {
@@ -47,6 +48,7 @@
   --line: #7F6844;
   --hairline: #CDBB93;
   --accent: #8F5F1C;
+  --fixed: #4A7345;
 }
 
 :root[data-theme='dark'] {
@@ -57,6 +59,7 @@
   --line: #7F786D;
   --hairline: #2E3239;
   --accent: #D9A04A;
+  --fixed: #7FB07A;
 }
 
 body {
@@ -92,40 +95,6 @@ body {
 .font-reader-sans {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 }
-
-/* Editorial Book Drop-Cap: Classic publishing initial letter */
-.book-drop-cap::first-letter {
-  font-family: 'Lora', Georgia, 'Times New Roman', serif;
-  font-size: 3.25rem;
-  line-height: 0.82;
-  float: left;
-  font-weight: 700;
-  margin-right: 0.75rem;
-  margin-top: 0.18rem;
-  padding-top: 0.05rem;
-  text-transform: uppercase;
-}
-
-@media (min-width: 640px) {
-  .book-drop-cap::first-letter {
-    font-size: 3.75rem;
-    margin-right: 0.85rem;
-    margin-top: 0.22rem;
-  }
-}
-
-.drop-cap-dark::first-letter {
-  color: #FFFFFF; /* Pure white */
-}
-
-.drop-cap-sepia::first-letter {
-  color: #3D3222; /* Classic dark sepia book text */
-}
-
-.drop-cap-light::first-letter {
-  color: #1E1711; /* Deep charcoal book text */
-}
-
 
 /* Thin indeterminate progress line used while a PDF is being read. */
 @keyframes echo-progress-slide {

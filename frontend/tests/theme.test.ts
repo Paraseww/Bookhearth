@@ -21,5 +21,6 @@ for (const t of themes) {
     assert.ok(contrastRatio(p.muted, p.page) >= 4.5, 'muted/page');
     assert.ok(contrastRatio(p.ink, p.paper) >= 4.5, 'ink/paper');
     assert.ok(contrastRatio(p.line, p.page) >= 3, 'line/page');
+    assert.ok(contrastRatio(p.fixed, p.paper) >= 3, 'fixed/paper');
   });
 }

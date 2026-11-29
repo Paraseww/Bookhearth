@@ -3,7 +3,6 @@
 import React from 'react';
 import { Chapter, ChapterFix } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
-import { Sparkles, Clock, BookOpen, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
@@ -14,7 +13,6 @@ interface ReaderCanvasProps {
   chapter: Chapter | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
-  onToggleScriptMode: () => void;
   isEnhancingLayout?: boolean;
   isAiConfigured?: boolean;
   /** Keys `${chapterId}:undo:${fixId}` and `${chapterId}:extract` being worked on. */
@@ -26,7 +24,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
   settings,
   useCleanScript,
-  onToggleScriptMode,
   isEnhancingLayout = false,
   fixingKeys,
   onUndoFix,
@@ -34,9 +31,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
   if (!chapter) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-12 text-center opacity-50">
-        <BookOpen className="w-8 h-8 mb-3 opacity-40" />
-        <p className="text-sm font-medium">Select a chapter from the Table of Contents to begin reading.</p>
+      <div className="flex-1 flex flex-col items-center justify-center p-12 text-center text-muted">
+        <p className="font-serif text-sm">Choose a chapter from the list to begin reading.</p>
       </div>
     );
   }
@@ -363,7 +359,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           text={part.text}
           fix={fix}
           isBusy={isFixing(`undo:${fix.id}`)}
-          isDark={settings.theme === 'dark'}
           onUndo={onUndoFix}
         />
       );
@@ -373,27 +368,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
   const estMinutes = Math.max(1, Math.round((chapter.word_count || 1) / 150));
 
-  const isDark = settings.theme === 'dark';
-  const isSepia = settings.theme === 'sepia';
-
-  const accentColor = isDark
-    ? 'text-amber-400'
-    : isSepia
-    ? 'text-amber-800'
-    : 'text-amber-700';
-
-  const dividerBorder = isDark
-    ? 'border-[#282D37]'
-    : isSepia
-    ? 'border-[#DECFA8]'
-    : 'border-[#E5D8C3]';
-
-  const subheadingColor = isDark
-    ? 'text-amber-300/90 border-[#282D37]'
-    : isSepia
-    ? 'text-[#4A3820] border-[#DECFA8]'
-    : 'text-[#2C241B] border-[#E5D8C3]';
-
   const paragraphSpacing =
     settings.lineHeight <= 1.5
       ? 'space-y-4'
@@ -401,111 +375,49 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       ? 'space-y-8'
       : 'space-y-6';
 
-  const dropCapColorClass = isDark
-    ? 'first-letter:text-white'
-    : isSepia
-    ? 'first-letter:text-[#3D3222]'
-    : 'first-letter:text-[#1E1711]';
+  // A plain body paragraph (not a heading, table, list item, caption or contents grid).
+  const isProse = (p: string | undefined): boolean =>
+    p !== undefined &&
+    contentsTokenIndex(p) === null &&
+    !isTable(p) &&
+    !isSubheading(p) &&
+    !(p.startsWith('[') && p.endsWith(']')) &&
+    !/^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+/.test(p) &&
+    !(p.endsWith(':') && p.length < 90);
 
-  const dropCapThemeClass = isDark
-    ? 'drop-cap-dark'
-    : isSepia
-    ? 'drop-cap-sepia'
-    : 'drop-cap-light';
-
-  // Identify the first actual narrative body paragraph for the classic publishing drop-cap
-  const firstProseIndex = fusedParagraphs.findIndex(
-    (p) =>
-      contentsTokenIndex(p) === null &&
-      !isTable(p) &&
-      !isSubheading(p) &&
-      !(p.startsWith('[') && p.endsWith(']')) &&
-      !(p.endsWith(':') && p.length < 90)
-  );
+  const preparingText = chapter.chapter_number ? `Preparing chapter ${chapter.chapter_number}…` : 'Preparing this section…';
 
   return (
-    <main
-      className="flex-1 w-full mx-auto px-6 sm:px-12 py-10 pb-36 transition-all"
-      style={{ maxWidth: `${settings.maxWidth || 720}px` }}
-    >
-      {/* Editorial Chapter Header */}
-      <header className={`text-center mb-12 pb-8 border-b ${dividerBorder}`}>
-        {/* Eyebrow badge (e.g. CHAPTER 8) */}
-        <div className="flex items-center justify-center gap-2 mb-3">
-          <span className="h-[1px] w-6 bg-current opacity-20"></span>
-          <span className={`text-[11px] font-reader-sans font-bold tracking-[0.25em] uppercase ${accentColor}`}>
-            {eyebrow}
-          </span>
-          <span className="h-[1px] w-6 bg-current opacity-20"></span>
-        </div>
-
-        {/* Main Chapter Title */}
-        <h1
-          className={`text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight mb-4 leading-snug ${fontClass}`}
-        >
-          {mainTitle}
-        </h1>
-
-        {/* Minimal Editorial Metadata Bar (Divided by | with sleek proportional font) */}
-        <div className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs sm:text-[13px] font-reader-sans ${
-          isDark ? 'text-slate-400' : isSepia ? 'text-[#7A6A55]' : 'text-[#786E65]'
-        }`}>
-          <span>
-            Page {chapter.start_page}{chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''}
-          </span>
-          <span className="opacity-30 select-none">|</span>
-          <span>
-            {chapter.word_count?.toLocaleString()} words
-          </span>
-          <span className="opacity-30 select-none">|</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 opacity-60" />
-            <span>~{estMinutes} min listen</span>
-          </span>
-
-          {/* Script Doctor Toggle (Minimal inline indicator) */}
-          {chapter.clean_script && (
-            <>
-              <span className="opacity-30 select-none">|</span>
-              <button
-                onClick={onToggleScriptMode}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium transition ${
-                  useCleanScript
-                    ? 'bg-amber-500/15 text-amber-500 font-semibold'
-                    : 'opacity-70 hover:opacity-100 hover:text-amber-500'
-                }`}
-                title="Toggle between original text and AI-cleaned speech script"
-              >
-                <Sparkles className="w-3 h-3 text-amber-500" />
-                <span>{useCleanScript ? 'Speech Script Active' : 'Clean Script Available'}</span>
-              </button>
-            </>
-          )}
-
-          {/* Automatic Docling AI Layout Status */}
-          {isEnhancingLayout && (
-            <>
-              <span className="opacity-30 select-none">|</span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 animate-pulse">
-                <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-                <span>Preparing text...</span>
-              </span>
-            </>
-          )}
-        </div>
+    <main className="flex-1 w-full px-3 sm:px-6 py-6 sm:py-10 pb-36">
+      <div
+        className="mx-auto border border-hairline bg-paper px-6 py-10 sm:px-14 sm:py-14"
+        style={{ maxWidth: `${settings.maxWidth || 720}px` }}
+      >
+      <header className="mb-10 text-center">
+        <p className="mb-3 font-serif text-sm tracking-[0.2em] text-line [font-variant-caps:all-small-caps]">
+          {eyebrow.toLowerCase()}
+        </p>
+        <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
+        <p className="font-serif text-xs text-muted sm:text-[13px]">
+          Page {chapter.start_page}
+          {chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · {chapter.word_count?.toLocaleString()} words · about {estMinutes} min to listen
+        </p>
+        {isEnhancingLayout && (
+          <p className="mt-3 font-serif text-xs text-muted" role="status">
+            {preparingText}
+          </p>
+        )}
       </header>
 
       {/* Part of the chapter could not be read: Echo reads the pages again by itself. */}
       {showsExtractedText && chapter.too_short && extracting && (
-        <p className="mb-8 flex items-center gap-2 font-reader-sans text-xs opacity-70">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        <p className="mb-8 font-serif text-xs text-muted" role="status">
           {chapter.needs_ocr
             ? 'Reading the pages again. Scanned pages can take a few minutes.'
             : 'Reading the pages again to find the missing text.'}
         </p>
       )}
 
-      {/* Book Reading Paragraphs */}
       <article
         className={`${paragraphSpacing} ${fontClass}`}
         style={{
@@ -514,49 +426,16 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         }}
       >
         {(isEnhancingLayout || chapter.extraction_status === 'extracting') && !chapter.enhanced_layout_text ? (
-          <div className="py-6 space-y-8 animate-in fade-in duration-300">
-            {/* Active AI Layout Status Banner */}
-            <div
-              className={`p-8 rounded-2xl border text-center flex flex-col items-center justify-center transition-all ${
-                isDark
-                  ? 'bg-[#151821] border-indigo-500/25 text-slate-200 shadow-lg shadow-indigo-950/20'
-                  : isSepia
-                  ? 'bg-[#EFE5CD] border-[#DECFA9] text-[#4A3820]'
-                  : 'bg-[#F2EADB] border-[#DFD3BF] text-[#2C241B]'
-              }`}
-            >
-              <div className="w-12 h-12 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-4">
-                <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" />
-              </div>
-              <h3 className="text-base font-semibold tracking-wide text-indigo-300">
-                Preparing your chapter...
-              </h3>
-              <p className="text-xs opacity-75 mt-1.5 max-w-md">
-                {chapter.needs_ocr
-                  ? `These pages are scanned images, so Echo is reading the text from the pictures. This takes a little longer.`
-                  : `Just a moment while we get Pages ${chapter.start_page}–${chapter.end_page} ready for comfortable reading and listening.`}
-              </p>
-            </div>
-
-            {/* Shimmering Skeleton Paragraphs */}
-            <div className="space-y-6 pt-2 animate-pulse opacity-60">
-              <div className="space-y-2.5">
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-full`} />
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[94%]`} />
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[98%]`} />
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[88%]`} />
-              </div>
-              <div className="space-y-2.5">
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[96%]`} />
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[91%]`} />
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[82%]`} />
-              </div>
-              <div className="space-y-2.5">
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-full`} />
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[93%]`} />
-                <div className={`h-4 rounded ${isDark ? 'bg-white/10' : 'bg-black/10'} w-[76%]`} />
-              </div>
-            </div>
+          <div className="py-6 text-center font-serif" role="status">
+            <p className="text-sm text-ink">{preparingText}</p>
+            <p className="mx-auto mt-1.5 max-w-md text-xs text-muted">
+              {chapter.needs_ocr
+                ? 'These pages are scanned pictures, so Echo is reading the text from them. This takes a little longer.'
+                : `Pages ${chapter.start_page}–${chapter.end_page} will be ready in a moment.`}
+            </p>
+            <span className="relative mx-auto mt-4 block h-px w-48 overflow-hidden bg-hairline" aria-hidden="true">
+              <span className="echo-progress-bar absolute inset-y-0 w-1/3 bg-accent" />
+            </span>
           </div>
         ) : (
           fusedParagraphs.map((para, idx) => {
@@ -564,7 +443,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           if (contentsIndex !== null) {
             const entries = contentsBlocks[contentsIndex];
             return entries && entries.length > 0 ? (
-              <ContentsGrid key={idx} entries={entries} isDark={isDark} isSepia={isSepia} />
+              <ContentsGrid key={idx} entries={entries} />
             ) : null;
           }
           if (isTable(para)) {
@@ -605,13 +484,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                     {headerRow.map((col, cIdx) => (
                       <div
                         key={cIdx}
-                        className={`${fontClass} italic text-base sm:text-lg underline underline-offset-4 ${
-                          isDark
-                            ? 'text-white decoration-slate-400/60'
-                            : isSepia
-                            ? 'text-[#3E2E1A] decoration-[#8C6D46]/70'
-                            : 'text-[#1E1711] decoration-slate-400/80'
-                        }`}
+                        className={`${fontClass} italic text-base sm:text-lg underline underline-offset-4 decoration-line`}
                       >
                         {col}
                       </div>
@@ -628,9 +501,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                       {row.map((cell, cIdx) => (
                         <div
                           key={cIdx}
-                          className={`${fontClass} ${
-                            isDark ? 'text-slate-100' : isSepia ? 'text-[#362917]' : 'text-[#201812]'
-                          }`}
+                          className={fontClass}
                         >
                           {cell}
                         </div>
@@ -652,7 +523,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               return (
                 <h2
                   key={idx}
-                  className={`mt-12 mb-5 pt-4 pb-2.5 text-base sm:text-lg font-bold border-b ${subheadingColor} ${fontClass} tracking-[0.14em] [word-spacing:0.25em] uppercase`}
+                  className={`mt-12 mb-5 pt-4 pb-2.5 text-base sm:text-lg font-bold border-b border-hairline ${fontClass} tracking-[0.14em] [word-spacing:0.25em] uppercase`}
                 >
                   {cleanHeading}
                 </h2>
@@ -663,9 +534,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <h2
                 key={idx}
-                className={`mt-12 mb-6 text-center text-lg sm:text-xl font-bold ${
-                  isDark ? 'text-amber-300' : isSepia ? 'text-[#3E2E1A]' : 'text-[#241C15]'
-                } ${fontClass} tracking-normal`}
+                className={`mt-12 mb-6 text-center text-lg sm:text-xl font-bold ${fontClass} tracking-normal`}
               >
                 {cleanHeading}
               </h2>
@@ -681,15 +550,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <figure
                 key={idx}
-                className={`my-6 px-4 py-3 rounded-lg border flex items-start gap-3 ${
-                  isDark
-                    ? 'bg-[#181B22]/70 border-[#282D37] text-slate-300'
-                    : isSepia
-                    ? 'bg-[#EAE0C7]/80 border-[#DECFA9] text-[#4A3B29]'
-                    : 'bg-[#EDE4D3]/80 border-[#DFD3BE] text-[#4E4437]'
-                }`}
+                className="my-6 border-y border-hairline px-4 py-3 text-center text-muted"
               >
-                <ImageIcon className="w-4 h-4 mt-0.5 opacity-60 flex-shrink-0" />
                 <figcaption className="text-xs sm:text-sm italic font-serif leading-snug">
                   {para.slice(1, -1)}
                 </figcaption>
@@ -710,7 +572,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             const content = listMatch[2];
             return (
               <div key={idx} className="flex items-baseline gap-3 sm:gap-4 my-2 sm:my-2.5 pl-1 sm:pl-3">
-                <span className={`font-mono text-sm sm:text-base font-bold select-none flex-shrink-0 ${accentColor}`}>
+                <span className="font-serif text-sm sm:text-base select-none flex-shrink-0 text-muted">
                   {marker}
                 </span>
                 <p
@@ -723,21 +585,15 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             );
           }
 
-          // Opening body paragraph classic editorial drop-cap accent
-          const isDropCapPara = idx === firstProseIndex;
           const isLeadIn = para.endsWith(':') && para.length < 90;
+          // Like a printed book: a paragraph that follows another is indented instead of spaced.
+          const indented = isProse(para) && isProse(fusedParagraphs[idx - 1]);
 
           return (
             <React.Fragment key={idx}>
               <p
-                style={{ lineHeight: settings.lineHeight }}
-                className={`text-left [text-wrap:pretty] ${
-                  isLeadIn ? 'font-semibold sm:font-bold' : ''
-                } ${
-                  isDropCapPara && !isLeadIn
-                    ? `book-drop-cap ${dropCapThemeClass} first-letter:text-5xl sm:first-letter:text-6xl first-letter:font-serif first-letter:font-bold first-letter:float-left first-letter:mr-3 sm:first-letter:mr-3.5 first-letter:leading-[0.82] first-letter:mt-1 first-letter:uppercase ${dropCapColorClass}`
-                    : ''
-                }`}
+                style={{ lineHeight: settings.lineHeight, textIndent: indented ? '1.5em' : undefined }}
+                className={`text-left [text-wrap:pretty] ${isLeadIn ? 'font-semibold' : ''}`}
               >
                 {renderMarked(para, idx)}
               </p>
@@ -747,21 +603,15 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                   {chapter.images!.map((imgUrl, imgIdx) => (
                     <figure
                       key={imgIdx}
-                      className={`rounded-xl overflow-hidden border p-3 text-center ${
-                        isDark
-                          ? 'bg-[#15181F] border-[#282D37]'
-                          : isSepia
-                          ? 'bg-[#EDE4CE] border-[#DECFA9]'
-                          : 'bg-[#EFE7D8] border-[#DFD3BE]'
-                      }`}
+                      className="border border-hairline p-3 text-center"
                     >
                       <img
                         src={imgUrl}
                         alt={`Chapter visual ${imgIdx + 1}`}
-                        className="max-h-[380px] w-auto mx-auto object-contain rounded-lg shadow-sm"
+                        className="max-h-[380px] w-auto mx-auto object-contain "
                         loading="lazy"
                       />
-                      <figcaption className="mt-2 text-xs opacity-60 font-mono tracking-wide">
+                      <figcaption className="mt-2 text-xs text-muted">
                         Illustration {imgIdx + 1}
                       </figcaption>
                     </figure>
@@ -774,17 +624,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         )}
       </article>
 
-      {/* Elegant Editorial Book End Mark */}
-      <footer className={`text-center mt-20 pt-10 border-t ${dividerBorder} opacity-60`}>
-        <div className={`flex items-center justify-center gap-2 mb-2 text-xs ${accentColor}`}>
-          <span>❖</span>
-          <span>❖</span>
-          <span>❖</span>
-        </div>
-        <span className="text-[11px] font-reader-sans font-medium uppercase tracking-[0.2em]">
-          End of {eyebrow}
+      <footer className="mt-16 border-t border-hairline pt-8 text-center">
+        <span className="font-serif text-xs tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
+          end of {eyebrow.toLowerCase()}
         </span>
       </footer>
+      </div>
     </main>
   );
 };

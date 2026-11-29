@@ -6,7 +6,7 @@ import { SETTINGS_KEY } from '../src/lib/settings.ts';
 
 const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
 const layout = readFileSync(new URL('../src/app/layout.tsx', import.meta.url), 'utf8');
-const KEYS = ['page', 'paper', 'ink', 'muted', 'line', 'hairline', 'accent'] as const;
+const KEYS = ['page', 'paper', 'ink', 'muted', 'line', 'hairline', 'accent', 'fixed'] as const;
 
 for (const theme of ['cream', 'sepia', 'dark'] as const) {
   test(`globals.css ${theme} block matches PALETTES`, () => {

@@ -462,13 +462,8 @@ export default function Home() {
     setChapters(bookChapters);
     // Reopen the saved chapter when there is one; else the first real chapter, not the cover or contents page.
     const saved = resume ? lastChapters[book.book_id] : undefined;
-    const savedId = saved ? resumeChapterId(saved, bookChapters) : null;
-    setActiveChapter(
-      bookChapters.find((c) => c.id === savedId) ??
-        bookChapters.find((c) => (c.kind ?? 'chapter') === 'chapter') ??
-        bookChapters[0] ??
-        null,
-    );
+    const startId = resumeChapterId(saved, bookChapters);
+    setActiveChapter(bookChapters.find((c) => c.id === startId) ?? null);
   };
 
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {
@@ -612,6 +607,8 @@ export default function Home() {
     runFix(chapterId, `undo:${fix.id}`, () => undoFix(b, chapterId, fix.id));
   };
 
+  // Unreachable until the Voices panel (Task 5) shows the clean-script switch again.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const handleToggleScriptMode = () => {
     setUseCleanScript((v) => !v);
     // The current track was rendered from the other script.
@@ -727,10 +724,6 @@ export default function Home() {
     }
   };
 
-  const activeProviderName = modelConfig?.providers?.find(
-    (p) => p.id === modelConfig?.active_provider
-  )?.name;
-
   // The gate comes first: nothing else shows until a Claude account is connected.
   if (!authChecked) return <div className="min-h-screen bg-page" />;
   if (!user) return <SignIn notice={notice} />;
@@ -778,7 +771,6 @@ export default function Home() {
         <>
           {/* Whisper-quiet Top Header */}
           <ReaderNavbar
-            theme={displaySettings.theme}
             bookTitle={activeBook?.title}
             chapterTitle={activeChapter?.title}
             onBackToLibrary={() => setCurrentView('library')}
@@ -789,7 +781,6 @@ export default function Home() {
             onOpenGateway={() => setIsGatewayOpen(true)}
             user={user}
             onSignOut={handleSignOut}
-              activeProviderName={activeProviderName}
           />
 
           {/* Central Editorial Reading Column */}
@@ -797,7 +788,6 @@ export default function Home() {
             chapter={activeChapter}
             settings={displaySettings}
             useCleanScript={useCleanScript}
-            onToggleScriptMode={handleToggleScriptMode}
             isEnhancingLayout={isEnhancingLayout}
             isAiConfigured
             fixingKeys={fixingKeys}
@@ -832,7 +822,6 @@ export default function Home() {
         chapters={chapters}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
-        theme={displaySettings.theme}
       />
 
       {/* Aa Display Settings Modal */}
@@ -853,7 +842,6 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         isLoadingScriptDoctor={isLoadingScriptDoctor}
         onRunScriptDoctor={handleRunScriptDoctor}
-        theme={displaySettings.theme}
       />
 
       {/* Voice Casting Studio Modal */}

@@ -65,7 +65,6 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
       <button
         type="button"
         onClick={() => setMenuOpen((o) => !o)}
-        aria-haspopup="menu"
         aria-expanded={menuOpen}
         aria-label={`More for ${book.title}`}
         className="absolute -top-2 -right-2 w-6 h-6 rounded-full border border-hairline bg-paper text-ink text-sm leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
@@ -73,10 +72,9 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
         ⋯
       </button>
       {menuOpen && (
-        <div role="menu" className="absolute top-5 right-0 z-10 rounded border border-hairline bg-paper py-1 min-w-[96px]">
+        <div className="absolute top-5 right-0 z-10 rounded border border-hairline bg-paper py-1 min-w-[96px]">
           <button
             type="button"
-            role="menuitem"
             onClick={() => {
               setMenuOpen(false);
               onRemove();

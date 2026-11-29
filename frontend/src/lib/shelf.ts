@@ -92,7 +92,9 @@ export function shelfNote(entry: LastChapters[string] | undefined): string {
 
 export function resumeChapterId(entry: LastChapters[string] | undefined, chapters: Entry[]): string | null {
   if (entry && chapters.some((c) => c.id === entry.chapter_id)) return entry.chapter_id;
-  return chapters.length ? chapters[0].id : null;
+  // A gone chapter opens the first real chapter, not a cover or contents page.
+  const first = chapters.find((c) => c.kind == null || c.kind === 'chapter') ?? chapters[0];
+  return first ? first.id : null;
 }
 
 function clamp(s: string, max: number): string {

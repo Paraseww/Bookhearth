@@ -8,6 +8,8 @@ export interface Palette {
   line: string;
   hairline: string;
   accent: string;
+  /** Green of the dotted "Fixed" mark. */
+  fixed: string;
 }
 
 /** The three palettes. Keep in step with the [data-theme] blocks in globals.css. */
@@ -20,6 +22,7 @@ export const PALETTES: Record<ReaderTheme, Palette> = {
     line: '#8A7458',
     hairline: '#D9C9AA',
     accent: '#B07A2E',
+    fixed: '#4F7A4A',
   },
   sepia: {
     page: '#E9DCC0',
@@ -29,6 +32,7 @@ export const PALETTES: Record<ReaderTheme, Palette> = {
     line: '#7F6844',
     hairline: '#CDBB93',
     accent: '#8F5F1C',
+    fixed: '#4A7345',
   },
   dark: {
     page: '#121316',
@@ -38,6 +42,7 @@ export const PALETTES: Record<ReaderTheme, Palette> = {
     line: '#7F786D',
     hairline: '#2E3239',
     accent: '#D9A04A',
+    fixed: '#7FB07A',
   },
 };
 

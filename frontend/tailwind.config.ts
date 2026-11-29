@@ -20,6 +20,7 @@ const config: Config = {
         line: 'var(--line)',
         hairline: 'var(--hairline)',
         accent: 'var(--accent)',
+        fixed: 'var(--fixed)',
         background: '#0B0F17',
         surface: {
           50: '#1e2433',
