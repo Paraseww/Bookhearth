@@ -118,9 +118,27 @@ export function coverText(title: string, author: string): { title: string; autho
 export function titleFontSize(title: string): number {
   const n = title.length;
   if (n <= 40) return 12;
-  if (n <= 60) return 11;
-  if (n <= 85) return 10;
-  return 9;
+  if (n <= 60) return 10.5;
+  if (n <= 85) return 9.5;
+  return 8.5;
+}
+
+/** Rough line count for a greedy word wrap at 0.54 x font size per character. Guards the layout budget; the browser measures the real fit. */
+export function estimateTitleLines(title: string, fontPx: number, boxWidthPx: number): number {
+  const perLine = Math.max(1, Math.floor(boxWidthPx / (0.54 * fontPx)));
+  let lines = 0;
+  let cur = 0;
+  for (let word of title.split(/\s+/).filter(Boolean)) {
+    while (word.length > perLine) {
+      if (cur) { lines += 1; cur = 0; }
+      lines += 1;
+      word = word.slice(perLine);
+    }
+    if (cur === 0) cur = word.length;
+    else if (cur + 1 + word.length <= perLine) cur += 1 + word.length;
+    else { lines += 1; cur = word.length; }
+  }
+  return cur ? lines + 1 : lines;
 }
 
 /** Books per plank: 4 from 1024px, 3 from 640px, 2 below. */

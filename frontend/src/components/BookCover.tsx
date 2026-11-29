@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import { coverColor, coverText, coverOrnament, titleFontSize, COVER_TEXT, COVER_GOLD } from '@/lib/shelf';
 
@@ -56,6 +56,26 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
   const spine = `color-mix(in srgb, ${color} 70%, #000)`;
   const [menuOpen, setMenuOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const titleBox = useRef<HTMLSpanElement>(null);
+
+  // Shrink the title step by step until all of it fits the box (never below 7px).
+  useLayoutEffect(() => {
+    const el = titleBox.current;
+    if (!el) return;
+    const fit = () => {
+      let size = titleFontSize(text.title);
+      el.style.fontSize = `${size}px`;
+      while (el.scrollHeight > el.clientHeight && size > 7) {
+        size -= 0.5;
+        el.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text.title]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -94,6 +114,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
                 width: DEPTH,
                 background: spine,
                 border: `1.3px solid ${INK}`,
+                backfaceVisibility: 'hidden',
                 transformOrigin: 'left center',
                 transform: `rotateY(-90deg) translateX(-${DEPTH / 2}px)`,
               }}
@@ -115,20 +136,21 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
               {/* Title, ornament and author sit inside the inner gold frame; the browser wraps the title by words. */}
               <span
                 className="absolute flex flex-col items-center text-center"
-                style={{ left: 31, right: 18, top: 22, bottom: 18 }}
+                style={{ left: 29, right: 16, top: 21, bottom: 17 }}
               >
                 <span
-                  className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden"
+                  ref={titleBox}
+                  className="flex-1 min-h-0 w-full flex flex-col justify-start overflow-hidden"
                   style={{ color: COVER_TEXT, fontSize: titleFontSize(text.title), lineHeight: 1.2, overflowWrap: 'break-word', hyphens: 'auto' }}
                 >
-                  <span className="block w-full">{text.title}</span>
+                  <span className="block w-full my-auto">{text.title}</span>
                 </span>
-                <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={COVER_GOLD} strokeWidth="0.9" className="my-1.5 shrink-0" focusable="false">
+                <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={COVER_GOLD} strokeWidth="0.9" className="my-1 shrink-0" focusable="false">
                   {ornament === 'rule' && <path d="M4 3.5h16M8 6.5h8" />}
                   {ornament === 'circle' && <circle cx="12" cy="5" r="4" />}
                   {ornament === 'diamond' && <path d="M12 1l4 4-4 4-4-4z" />}
                 </svg>
-                <span className="block w-full truncate italic shrink-0" style={{ color: COVER_TEXT, fontSize: 9 }}>
+                <span className="block w-full truncate italic shrink-0" style={{ color: COVER_TEXT, fontSize: 9, lineHeight: 1.2 }}>
                   {text.author}
                 </span>
               </span>
@@ -141,6 +163,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
                 right: 0,
                 width: DEPTH,
                 border: `1px solid ${INK}`,
+                backfaceVisibility: 'hidden',
                 transformOrigin: 'right center',
                 transform: `rotateY(90deg) translateX(${DEPTH / 2}px)`,
               }}

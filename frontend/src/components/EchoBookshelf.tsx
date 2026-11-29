@@ -23,7 +23,7 @@ interface EchoBookshelfProps {
 }
 
 function useColumns(): number {
-  const [columns, setColumns] = useState(2);
+  const [columns, setColumns] = useState(() => (typeof window !== 'undefined' ? columnsFor(window.innerWidth) : 2));
   useEffect(() => {
     const update = () => setColumns(columnsFor(window.innerWidth));
     update();

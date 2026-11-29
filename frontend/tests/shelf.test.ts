@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
-  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, columnsFor,
+  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, columnsFor, estimateTitleLines,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -75,9 +75,9 @@ test('coverText keeps the full title, caps absurd input and clamps the author', 
 
 test('titleFontSize steps down with title length', () => {
   assert.equal(titleFontSize('Deep Work'), 12);
-  assert.equal(titleFontSize('x'.repeat(55)), 11);
-  assert.equal(titleFontSize('x'.repeat(80)), 10);
-  assert.equal(titleFontSize('x'.repeat(120)), 9);
+  assert.equal(titleFontSize('x'.repeat(55)), 10.5);
+  assert.equal(titleFontSize('x'.repeat(80)), 9.5);
+  assert.equal(titleFontSize('x'.repeat(120)), 8.5);
 });
 
 test('columnsFor: 4 wide, 3 medium, 2 narrow', () => {
@@ -124,3 +124,11 @@ test('coverOrnament is stable and varies', () => {
   assert.ok(new Set(ids.map(coverOrnament)).size >= 2);
 });
 
+
+test('a 92-char title fits the title box at some size of 7.5px or more', () => {
+  const title = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex';
+  assert.equal(title.length, 92);
+  let size = titleFontSize(title);
+  while (size >= 7.5 && estimateTitleLines(title, size, 67) * 1.15 * size > 81) size -= 0.5;
+  assert.ok(size >= 7.5, String(size));
+});
