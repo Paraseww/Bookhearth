@@ -24,6 +24,73 @@ export function coverColor(bookId: string): string {
   return COVER_COLORS[hash(bookId) % COVER_COLORS.length];
 }
 
+/** Cover colours in shelf order: a book never shares its left neighbour's colour. */
+export function shelfColors(bookIds: string[]): string[] {
+  const out: string[] = [];
+  for (const id of bookIds) {
+    let i = COVER_COLORS.indexOf(coverColor(id));
+    if (out.length && COVER_COLORS[i] === out[out.length - 1]) i = (i + 1) % COVER_COLORS.length;
+    out.push(COVER_COLORS[i]);
+  }
+  return out;
+}
+
+/** Shelf wood: front edge, top surface, grain lines. The same in every theme. */
+export const WOOD = '#B98A5A';
+export const WOOD_LIGHT = '#D2AA7A';
+export const WOOD_GRAIN = '#8E6339';
+
+/** How a book sits on the shelf: size in px, turn (rotateY) and lean (rotate) in deg. */
+export interface BookPose { width: number; height: number; turn: number; lean: number; lying: boolean }
+
+/** Longest title a lying book can carry: its spine must show the whole title. */
+export const LYING_TITLE_MAX = 30;
+
+export function bookPose(bookId: string, title: string): BookPose {
+  const width = 96 + (hash(`width:${bookId}`) % 21);
+  // Height follows width (ratio 1.32 to 1.46) so every face stays book-shaped.
+  const ratio = 1.32 + (hash(`height:${bookId}`) % 15) / 100;
+  const height = Math.min(164, Math.max(140, Math.round(width * ratio)));
+  const turn = -34 + (hash(`turn:${bookId}`) % 17);
+  const lean = hash(`lean:${bookId}`) % 6 === 0 ? -8 : 0;
+  const lying = title.length <= LYING_TITLE_MAX && hash(`lying:${bookId}`) % 5 === 0;
+  return { width, height, turn, lean, lying };
+}
+
+export type Slot = { kind: 'stand'; id: string } | { kind: 'stack'; ids: string[] };
+
+/** One plank's books as slots: consecutive lying books share a stack (at most 3); a plank is never only one stack. */
+export function arrangePlank(ids: string[], lying: boolean[]): Slot[] {
+  const lies = ids.map((_, i) => lying[i] === true);
+  if (lies.length && lies.every(Boolean)) lies[0] = false;
+  const slots: Slot[] = [];
+  ids.forEach((id, i) => {
+    const last = slots[slots.length - 1];
+    if (!lies[i]) slots.push({ kind: 'stand', id });
+    else if (last?.kind === 'stack' && last.ids.length < 3) last.ids.push(id);
+    else slots.push({ kind: 'stack', ids: [id] });
+  });
+  return slots;
+}
+
+/** The whole shelf as planks of at most `columns` slots, books kept in order. */
+export function arrangeShelf(ids: string[], lying: boolean[], columns: number): Slot[][] {
+  const planks: Slot[][] = [];
+  let start = 0;
+  while (start < ids.length) {
+    let end = start + 1;
+    while (end < ids.length && arrangePlank(ids.slice(start, end + 1), lying.slice(start, end + 1)).length <= columns) end += 1;
+    planks.push(arrangePlank(ids.slice(start, end), lying.slice(start, end)));
+    start = end;
+  }
+  return planks;
+}
+
+/** A standing book leans on its left neighbour only when that neighbour is a standing book. */
+export function leanFor(slotIndex: number, prevKind: Slot['kind'] | null, lean: number): number {
+  return slotIndex === 0 || prevKind !== 'stand' ? 0 : lean;
+}
+
 export type CoverOrnament = 'rule' | 'circle' | 'diamond';
 const ORNAMENTS: readonly CoverOrnament[] = ['rule', 'circle', 'diamond'];
 

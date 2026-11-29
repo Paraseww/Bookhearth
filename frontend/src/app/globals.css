@@ -127,19 +127,44 @@ body {
   cursor: default;
 }
 
-/* 3D books on the shelf: turned at rest, turn toward the reader on hover or keyboard focus. */
+/* Shelf slots slide in from the right and settle, one after another (delay set per slot). */
+@keyframes echo-settle {
+  from { opacity: 0; transform: translateX(60px) rotateY(-50deg); }
+  70% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+.echo-slot {
+  animation: echo-settle 0.7s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+/* 3D books: each turned by its pose (--turn); a leaning book rotates on its bottom-left corner (--lean). */
 .echo-book {
-  transform: rotateY(-28deg);
+  transform: rotateY(var(--turn, -28deg));
   transition: transform 0.45s ease;
 }
-.echo-book-btn:focus-visible .echo-book {
-  transform: rotateY(-8deg) translateY(-6px);
+.echo-book-btn {
+  transform: rotate(var(--lean, 0deg));
+  transform-origin: left bottom;
+  transition: transform 0.45s ease;
 }
-@media (hover: hover) {
-  .echo-book-btn:hover .echo-book {
-    transform: rotateY(-8deg) translateY(-6px);
-  }
+.echo-lie-btn {
+  transition: transform 0.3s ease;
 }
+
+/* Hover or keyboard focus pulls a book toward you; a leaning book straightens, a lying book lifts. */
+@media (prefers-reduced-motion: no-preference) {
+  .echo-book-btn:focus-visible { transform: none; }
+  .echo-book-btn:focus-visible .echo-book { transform: rotateY(-6deg) translateY(-10px); }
+  .echo-lie-btn:focus-visible { transform: translateY(-4px); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .echo-book-btn:hover { transform: none; }
+  .echo-book-btn:hover .echo-book { transform: rotateY(-6deg) translateY(-10px); }
+  .echo-lie-btn:hover { transform: translateY(-4px); }
+}
+
+/* Reduced motion: no entrance and no hover motion; books simply sit in their pose. */
 @media (prefers-reduced-motion: reduce) {
-  .echo-book { transition: none; }
+  .echo-slot { animation: none; }
+  .echo-book, .echo-book-btn, .echo-lie-btn { transition: none; }
 }

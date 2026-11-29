@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, columnsFor, estimateTitleLines,
+  shelfColors, bookPose, arrangePlank, arrangeShelf, leanFor, WOOD, WOOD_LIGHT, WOOD_GRAIN,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -131,4 +132,108 @@ test('a 92-char title fits the title box at some size of 7.5px or more', () => {
   let size = titleFontSize(title);
   while (size >= 7.5 && estimateTitleLines(title, size, 67) * 1.15 * size > 81) size -= 0.5;
   assert.ok(size >= 7.5, String(size));
+});
+
+// ---- Task 10: a lived-in shelf ----
+
+function randomIds(n: number, seed: number): string[] {
+  let x = seed;
+  return Array.from({ length: n }, () => {
+    let id = '';
+    for (let i = 0; i < 16; i++) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      id += (x >>> 16 & 15).toString(16);
+    }
+    return id;
+  });
+}
+
+test('shelfColors gives the two colliding books different colours', () => {
+  assert.equal(coverColor('7319b8d884ed8aec'), coverColor('5add68d1d96b9819'));
+  const [a, b] = shelfColors(['7319b8d884ed8aec', '5add68d1d96b9819']);
+  assert.notEqual(a, b);
+  assert.ok(COVER_COLORS.includes(a) && COVER_COLORS.includes(b));
+});
+
+test('shelfColors never repeats a colour next to itself and is deterministic', () => {
+  const ids = randomIds(40, 7);
+  const colors = shelfColors(ids);
+  assert.equal(colors.length, 40);
+  for (let i = 1; i < colors.length; i++) assert.notEqual(colors[i], colors[i - 1], `at ${i}`);
+  assert.deepEqual(shelfColors(ids), colors);
+  assert.equal(colors[0], coverColor(ids[0]));
+  assert.deepEqual(shelfColors([]), []);
+});
+
+test('bookPose is deterministic and within its ranges', () => {
+  for (const id of randomIds(200, 3)) {
+    const p = bookPose(id, 'Short title');
+    assert.deepEqual(bookPose(id, 'Short title'), p);
+    assert.ok(p.width >= 96 && p.width <= 116, `width ${p.width}`);
+    assert.ok(p.height >= 140 && p.height <= 164, `height ${p.height}`);
+    assert.ok(p.height / p.width >= 1.2 && p.height / p.width <= 1.7, `shape ${p.width}x${p.height}`);
+    assert.ok(p.turn >= -34 && p.turn <= -18, `turn ${p.turn}`);
+    assert.ok(p.lean === 0 || p.lean === -8, `lean ${p.lean}`);
+  }
+});
+
+test('a title over 30 characters never lies down', () => {
+  const long = 'A Title That Is Longer Than Thirty';
+  assert.ok(long.length > 30);
+  for (const id of randomIds(100, 11)) assert.equal(bookPose(id, long).lying, false);
+});
+
+test('across 60 short-titled books some lie and some lean', () => {
+  const poses = randomIds(60, 5).map((id) => bookPose(id, 'Deep Work'));
+  const lying = poses.filter((p) => p.lying).length;
+  const leaning = poses.filter((p) => p.lean !== 0).length;
+  assert.ok(lying > 0 && lying < 30, `lying ${lying}`);
+  assert.ok(leaning > 0 && leaning < 30, `leaning ${leaning}`);
+});
+
+test('arrangePlank merges consecutive lying books into stacks of at most 3', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const lying = [false, true, true, true, true, false, true];
+  assert.deepEqual(arrangePlank(ids, lying), [
+    { kind: 'stand', id: 'a' },
+    { kind: 'stack', ids: ['b', 'c', 'd'] },
+    { kind: 'stack', ids: ['e'] },
+    { kind: 'stand', id: 'f' },
+    { kind: 'stack', ids: ['g'] },
+  ]);
+});
+
+test('arrangePlank stands the first book when every book would lie', () => {
+  assert.deepEqual(arrangePlank(['a', 'b', 'c'], [true, true, true]), [
+    { kind: 'stand', id: 'a' },
+    { kind: 'stack', ids: ['b', 'c'] },
+  ]);
+  assert.deepEqual(arrangePlank(['a'], [true]), [{ kind: 'stand', id: 'a' }]);
+  assert.deepEqual(arrangePlank([], []), []);
+});
+
+test('leanFor: never on the first slot or right after a stack', () => {
+  assert.equal(leanFor(0, null, -8), 0);
+  assert.equal(leanFor(2, 'stack', -8), 0);
+  assert.equal(leanFor(1, 'stand', -8), -8);
+  assert.equal(leanFor(1, 'stand', 0), 0);
+});
+
+test('arrangeShelf keeps order and fills planks with at most `columns` slots', () => {
+  const ids = randomIds(50, 9);
+  const lying = ids.map((id) => bookPose(id, 'Deep Work').lying);
+  for (const columns of [2, 3, 4]) {
+    const planks = arrangeShelf(ids, lying, columns);
+    const flat = planks.flat().flatMap((s) => (s.kind === 'stand' ? [s.id] : s.ids));
+    assert.deepEqual(flat, ids);
+    for (const p of planks) {
+      assert.ok(p.length >= 1 && p.length <= columns, `plank of ${p.length}`);
+      assert.ok(p.some((s) => s.kind === 'stand'), 'every plank has a standing book');
+    }
+  }
+  assert.deepEqual(arrangeShelf([], [], 4), []);
+});
+
+test('wood colours', () => {
+  assert.deepEqual([WOOD, WOOD_LIGHT, WOOD_GRAIN], ['#B98A5A', '#D2AA7A', '#8E6339']);
 });

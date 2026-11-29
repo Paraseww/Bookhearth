@@ -2,7 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
-import { coverColor, coverText, coverOrnament, titleFontSize, COVER_TEXT, COVER_GOLD } from '@/lib/shelf';
+import { coverText, coverOrnament, titleFontSize, COVER_TEXT, COVER_GOLD, type BookPose } from '@/lib/shelf';
 
 /** Id of the shared texture filters rendered once by CoverFilters. */
 export const COVER_GRAIN_ID = 'echo-cover-grain';
@@ -12,9 +12,7 @@ const INK = '#3A2E24';
 export const COVER_CLIP_ID = 'echo-cover-clip';
 export const PAGE_LINES_ID = 'echo-page-lines';
 
-/** Book size in CSS px (aspect 74:104, the cover art's viewBox) and the depth of spine and page edges. */
-export const BOOK_W = 112;
-export const BOOK_H = 157;
+/** Depth of spine and page edges in CSS px. Width and height come from each book's pose. */
 const DEPTH = 18;
 
 /** Hidden SVG defs, rendered once per page: leather grain and slightly hand-drawn edges. */
@@ -42,30 +40,23 @@ export const CoverFilters: React.FC = () => (
   </svg>
 );
 
-interface BookCoverProps {
-  book: BookMetadata;
-  note: string;
-  onOpen: () => void;
-  onRemove: () => void;
-}
-
-export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemove }) => {
-  const color = coverColor(book.book_id);
-  const text = coverText(book.title, book.author || 'Author unknown');
-  const ornament = coverOrnament(book.book_id);
-  const spine = `color-mix(in srgb, ${color} 70%, #000)`;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const titleBox = useRef<HTMLSpanElement>(null);
-
-  // Shrink the title step by step until all of it fits the box (never below 7px).
+/** Shrinks an element's font step by step (0.5px) until `overflows` is false or `minPx` is reached; re-fits on resize and once fonts are ready. */
+function useShrinkToFit(
+  ref: React.RefObject<HTMLElement | null>,
+  text: string,
+  startPx: number,
+  overflows: (el: HTMLElement) => boolean,
+  minPx = 7,
+) {
+  const check = useRef(overflows);
+  check.current = overflows;
   useLayoutEffect(() => {
-    const el = titleBox.current;
+    const el = ref.current;
     if (!el) return;
     const fit = () => {
-      let size = titleFontSize(text.title);
+      let size = startPx;
       el.style.fontSize = `${size}px`;
-      while (el.scrollHeight > el.clientHeight && size > 7) {
+      while (check.current(el) && size > minPx) {
         size -= 0.5;
         el.style.fontSize = `${size}px`;
       }
@@ -82,15 +73,21 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
       cancelled = true;
       ro?.disconnect();
     };
-  }, [text.title]);
+  }, [ref, text, startPx, minPx]);
+}
+
+/** The "⋯" button and its one-item "Remove" menu; closes on outside click or Escape. */
+const RemoveMenu: React.FC<{ title: string; onRemove: () => void; className: string }> = ({ title, onRemove, className }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setMenuOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -98,23 +95,78 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [menuOpen]);
+  }, [open]);
 
   return (
-    <div ref={ref} className="relative group mx-auto" style={{ width: BOOK_W }}>
+    <div ref={ref} className={`absolute z-10 ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label={`More for ${title}`}
+        className={`w-6 h-6 rounded-full border border-hairline bg-paper text-ink text-sm leading-none flex items-center justify-center group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}
+      >
+        ⋯
+      </button>
+      {open && (
+        <div className="absolute top-7 right-0 rounded border border-hairline bg-paper py-1 min-w-[96px]">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onRemove();
+            }}
+            className="w-full px-3 py-1.5 text-left text-xs font-serif text-ink hover:bg-page"
+          >
+            Remove
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface BookCoverProps {
+  book: BookMetadata;
+  color: string;
+  pose: BookPose;
+  /** Effective lean in deg (0 unless it rests on a standing neighbour). */
+  lean: number;
+  onOpen: () => void;
+  onRemove: () => void;
+}
+
+const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
+
+/** A standing 3D book: turned to show its spine, at its own size, maybe leaning on its left neighbour. */
+export const BookCover: React.FC<BookCoverProps> = ({ book, color, pose, lean, onOpen, onRemove }) => {
+  const text = coverText(book.title, book.author || 'Author unknown');
+  const ornament = coverOrnament(book.book_id);
+  const spine = `color-mix(in srgb, ${color} 70%, #000)`;
+  const titleBox = useRef<HTMLSpanElement>(null);
+  const { width: W, height: H } = pose;
+
+  // Shrink the title until all of it fits the box (never below 7px).
+  useShrinkToFit(titleBox, text.title, titleFontSize(text.title), titleOverflows);
+
+  return (
+    <div className="relative group mx-auto" style={{ width: W }}>
       <button
         type="button"
         onClick={onOpen}
         aria-label={`Open ${book.title}`}
         className="echo-book-btn block text-left font-serif outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-        style={{ width: BOOK_W, height: BOOK_H }}
+        style={{ width: W, height: H, '--lean': `${lean}deg` } as React.CSSProperties}
       >
-        <span aria-hidden="true" className="block relative" style={{ width: BOOK_W, height: BOOK_H, perspective: 900 }}>
+        <span aria-hidden="true" className="block relative" style={{ width: W, height: H, perspective: 900 }}>
           {/* Flat contact shadow on the plank: one ellipse, no blur. Not turned with the book. */}
-          <svg className="absolute left-0 -bottom-1 pointer-events-none" width={BOOK_W} height="8" viewBox="0 0 112 8" focusable="false">
+          <svg className="absolute left-0 -bottom-1 pointer-events-none" width={W} height="8" viewBox="0 0 112 8" preserveAspectRatio="none" focusable="false">
             <ellipse cx="58" cy="4" rx="46" ry="3.2" style={{ fill: 'color-mix(in srgb, var(--ink) 18%, transparent)' }} />
           </svg>
-          <span className="echo-book block relative" style={{ width: BOOK_W, height: BOOK_H, transformStyle: 'preserve-3d' }}>
+          <span
+            className="echo-book block relative"
+            style={{ width: W, height: H, transformStyle: 'preserve-3d', '--turn': `${pose.turn}deg` } as React.CSSProperties}
+          >
             <span
               className="absolute top-0 bottom-0 left-0 block box-border"
               style={{
@@ -143,7 +195,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
               {/* Title, ornament and author sit inside the inner gold frame; the browser wraps the title by words. */}
               <span
                 className="absolute flex flex-col items-center text-center"
-                style={{ left: 29, right: 16, top: 21, bottom: 17 }}
+                style={{ left: '26%', right: '14%', top: '13.4%', bottom: '10.8%' }}
               >
                 <span
                   ref={titleBox}
@@ -182,31 +234,119 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
           </span>
         </span>
       </button>
-      <p className="mt-2 text-[11px] text-muted font-serif text-center">{note}</p>
-
-      <button
-        type="button"
-        onClick={() => setMenuOpen((o) => !o)}
-        aria-expanded={menuOpen}
-        aria-label={`More for ${book.title}`}
-        className="absolute -top-2 -right-2 w-6 h-6 rounded-full border border-hairline bg-paper text-ink text-sm leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
-      >
-        ⋯
-      </button>
-      {menuOpen && (
-        <div className="absolute top-5 right-0 z-10 rounded border border-hairline bg-paper py-1 min-w-[96px]">
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              onRemove();
-            }}
-            className="w-full px-3 py-1.5 text-left text-xs font-serif text-ink hover:bg-page"
-          >
-            Remove
-          </button>
-        </div>
-      )}
+      <RemoveMenu title={book.title} onRemove={onRemove} className="-top-2 -right-2" />
     </div>
   );
 };
+
+/** Width of the cream page block at a lying book's right end. */
+const LYING_PAGES = 12;
+
+const spineTitleOverflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+
+interface LyingBookProps {
+  book: BookMetadata;
+  color: string;
+  pose: BookPose;
+  offset: number;
+  onOpen: () => void;
+  onRemove: () => void;
+}
+
+/** One book lying flat: its spine faces us, title along it, gold bands near the ends, page edges at the right. */
+const LyingBook: React.FC<LyingBookProps> = ({ book, color, pose, offset, onOpen, onRemove }) => {
+  // The standing height becomes the spine's thickness (20 to 28px); length is the pose width + 20.
+  const thick = Math.round(20 + (pose.height - 140) / 3);
+  const length = pose.width + 20;
+  const start = Math.min(10.5, Math.floor(thick * 0.45 * 2) / 2);
+  const titleBox = useRef<HTMLSpanElement>(null);
+  useShrinkToFit(titleBox, book.title, start, spineTitleOverflows);
+
+  return (
+    <div className="relative group" style={{ width: length, maxWidth: `calc(100% - ${offset}px)`, marginLeft: offset }}>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`Open ${book.title}`}
+        className="echo-lie-btn block relative w-full font-serif outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        style={{ height: thick }}
+      >
+        <span aria-hidden="true" className="absolute inset-0 block">
+          <span
+            className="absolute top-0 bottom-0 left-0 block box-border overflow-hidden rounded-[2px]"
+            style={{ right: LYING_PAGES - 1, border: `1.2px solid ${INK}` }}
+          >
+            <svg width="100%" height="100%" className="absolute inset-0 block" focusable="false">
+              <rect width="100%" height="100%" fill={color} filter={`url(#${COVER_GRAIN_ID})`} />
+            </svg>
+            <i className="absolute top-0 bottom-0 block" style={{ left: 7, width: 2, background: COVER_GOLD }} />
+            <i className="absolute top-0 bottom-0 block" style={{ right: 7, width: 2, background: COVER_GOLD }} />
+            <span
+              ref={titleBox}
+              className="absolute top-0 bottom-0 flex items-center justify-center whitespace-nowrap overflow-hidden"
+              style={{ left: 13, right: 13, color: COVER_TEXT, fontSize: start, lineHeight: 1 }}
+            >
+              {book.title}
+            </span>
+          </span>
+          <span className="absolute right-0 block box-border" style={{ top: 2, bottom: 2, width: LYING_PAGES, border: `1px solid ${INK}` }}>
+            <svg width="100%" height="100%" focusable="false" className="block">
+              <rect width="100%" height="100%" fill={`url(#${PAGE_LINES_ID})`} />
+            </svg>
+          </span>
+        </span>
+      </button>
+      <RemoveMenu title={book.title} onRemove={onRemove} className="top-1/2 -translate-y-1/2 -right-3" />
+    </div>
+  );
+};
+
+export interface StackEntry {
+  book: BookMetadata;
+  note: string;
+  color: string;
+  pose: BookPose;
+}
+
+const STACK_OFFSETS = [0, 6, 2];
+
+/** Up to three books lying on top of each other; each one opens and removes on its own. */
+export const LyingStack: React.FC<{
+  entries: StackEntry[];
+  onOpen: (book: BookMetadata) => void;
+  onRemove: (book: BookMetadata) => void;
+}> = ({ entries, onOpen, onRemove }) => (
+  <div className="mx-auto w-max max-w-full">
+    <div className="flex flex-col gap-0.5">
+      {entries.map((e, i) => (
+        <LyingBook
+          key={e.book.id}
+          book={e.book}
+          color={e.color}
+          pose={e.pose}
+          offset={STACK_OFFSETS[i % STACK_OFFSETS.length]}
+          onOpen={() => onOpen(e.book)}
+          onRemove={() => onRemove(e.book)}
+        />
+      ))}
+    </div>
+  </div>
+);
+
+/** A shelf note under the plank ("Chapter 2 of 9" or "New"). */
+export const BookNote: React.FC<{ note: string }> = ({ note }) => (
+  <p className="text-[11px] text-muted font-serif text-center">{note}</p>
+);
+
+/** The notes of a stack, one line per book, each marked with its cover colour. */
+export const StackNotes: React.FC<{ entries: StackEntry[] }> = ({ entries }) => (
+  <ul className="space-y-0.5 text-[11px] text-muted font-serif">
+    {entries.map((e) => (
+      <li key={e.book.id} className="flex items-center justify-center gap-1.5">
+        <span aria-hidden="true" className="inline-block w-2 h-2 border border-ink shrink-0" style={{ background: e.color }} />
+        <span className="sr-only">{e.book.title}: </span>
+        {e.note}
+      </li>
+    ))}
+  </ul>
+);

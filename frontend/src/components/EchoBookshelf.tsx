@@ -3,10 +3,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
-import { BookCover, CoverFilters } from './BookCover';
-import { ShelfPlank } from './ShelfPlank';
+import { BookCover, BookNote, CoverFilters, LyingStack, StackNotes, type StackEntry } from './BookCover';
+import { ShelfPlank, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
-import { columnsFor } from '@/lib/shelf';
+import { arrangeShelf, bookPose, columnsFor, leanFor, shelfColors, type Slot } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -21,6 +21,10 @@ interface EchoBookshelfProps {
   continueBook: { book: BookMetadata; label: string } | null;
   onContinue: () => void;
 }
+
+/** Each slot's entrance starts 80ms after the one before, never more than 0.6s in. */
+const STAGGER_MS = 80;
+const STAGGER_CAP_MS = 600;
 
 function useColumns(): number {
   const [columns, setColumns] = useState(() => (typeof window !== 'undefined' ? columnsFor(window.innerWidth) : 2));
@@ -102,14 +106,14 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const pickFile = () => fileInputRef.current?.click();
 
   const addSpot = (
-    <div key="add" className="mx-auto w-[112px]">
+    <div className="mx-auto w-[106px]">
       <button
         type="button"
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
         aria-label={isUploading ? 'Reading your PDF' : 'Add a PDF'}
-        className="w-[112px] h-[157px] rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        className="w-[106px] h-[152px] rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
@@ -122,63 +126,102 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           <span className="text-3xl leading-none" aria-hidden="true">+</span>
         )}
       </button>
-      <p className="mt-2 text-[11px] text-muted font-serif text-center">
-        {isUploading ? '' : books.length === 0 ? 'Add your first PDF' : 'Add a PDF'}
-      </p>
     </div>
   );
+  const addNote = <BookNote note={isUploading ? '' : books.length === 0 ? 'Add your first PDF' : 'Add a PDF'} />;
 
-  const items: React.ReactNode[] = books.map((book) => {
-    const isConfirming = confirmId === book.id;
+  const byId = new Map(books.map((b) => [b.id, b]));
+  const shelfOrder = shelfColors(books.map((b) => b.book_id));
+  const colors = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
+  const poses = new Map(books.map((b) => [b.id, bookPose(b.book_id, b.title)]));
+  const shelf = arrangeShelf(
+    books.map((b) => b.id),
+    books.map((b) => poses.get(b.id)!.lying),
+    columns,
+  );
+
+  const confirmBox = (book: BookMetadata) => {
     const isDeleting = deletingId === book.id;
-    if (isConfirming || isDeleting) {
-      return (
-        <div
-          key={book.id}
-          role="alertdialog"
-          aria-label={`Remove ${book.title}?`}
-          className="mx-auto w-[112px] h-[157px] rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
-        >
-          <p className="text-xs font-semibold">Remove this book?</p>
-          <p className="text-[10px] text-muted leading-snug">
-            The PDF, its chapter text and its audio will be deleted.
-          </p>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => setConfirmId(null)}
-              disabled={isDeleting}
-              autoFocus
-              className="px-2 py-1 text-[11px] border border-line rounded-sm text-ink disabled:opacity-40"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => confirmDelete(book)}
-              disabled={isDeleting}
-              className="px-2 py-1 text-[11px] rounded-sm bg-ink text-paper disabled:opacity-60"
-            >
-              {isDeleting ? 'Removing…' : 'Remove'}
-            </button>
-          </div>
-        </div>
-      );
-    }
     return (
-      <BookCover
-        key={book.id}
-        book={book}
-        note={notes[book.id] ?? 'New'}
-        onOpen={() => onOpenBook(book)}
-        onRemove={() => setConfirmId(book.id)}
-      />
+      <div
+        role="alertdialog"
+        aria-label={`Remove ${book.title}?`}
+        className="mx-auto w-[106px] h-[152px] rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
+      >
+        <p className="text-xs font-semibold">Remove this book?</p>
+        <p className="text-[10px] text-muted leading-snug">
+          The PDF, its chapter text and its audio will be deleted.
+        </p>
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setConfirmId(null)}
+            disabled={isDeleting}
+            autoFocus
+            className="px-2 py-1 text-[11px] border border-line rounded-sm text-ink disabled:opacity-40"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => confirmDelete(book)}
+            disabled={isDeleting}
+            className="px-2 py-1 text-[11px] rounded-sm bg-ink text-paper disabled:opacity-60"
+          >
+            {isDeleting ? 'Removing…' : 'Remove'}
+          </button>
+        </div>
+      </div>
     );
-  });
-  items.push(addSpot);
+  };
 
-  const planks: React.ReactNode[][] = [];
-  for (let i = 0; i < items.length; i += columns) planks.push(items.slice(i, i + columns));
+  const stackEntries = (ids: string[]): StackEntry[] =>
+    ids.map((id) => ({ book: byId.get(id)!, note: notes[id] ?? 'New', color: colors.get(id)!, pose: poses.get(id)! }));
+
+  const slotParts = (slot: Slot, index: number, prev: Slot | null): Pick<PlankSlot, 'book' | 'note'> => {
+    const ids = slot.kind === 'stand' ? [slot.id] : slot.ids;
+    // A book waiting for its "Remove?" answer takes its whole slot until it is answered.
+    const asking = ids.map((id) => byId.get(id)!).find((b) => b.id === confirmId || b.id === deletingId);
+    if (asking) return { book: confirmBox(asking), note: null };
+    if (slot.kind === 'stand') {
+      const book = byId.get(slot.id)!;
+      const pose = poses.get(book.id)!;
+      return {
+        book: (
+          <BookCover
+            book={book}
+            color={colors.get(book.id)!}
+            pose={pose}
+            lean={leanFor(index, prev?.kind ?? null, pose.lean)}
+            onOpen={() => onOpenBook(book)}
+            onRemove={() => setConfirmId(book.id)}
+          />
+        ),
+        note: <BookNote note={notes[book.id] ?? 'New'} />,
+      };
+    }
+    const entries = stackEntries(slot.ids);
+    return {
+      book: <LyingStack entries={entries} onOpen={onOpenBook} onRemove={(book) => setConfirmId(book.id)} />,
+      note: <StackNotes entries={entries} />,
+    };
+  };
+
+  // Planks of slots; the dashed "+" takes the next free slot (a new plank when the last one is full).
+  // Each slot's entrance starts STAGGER_MS after the one before, counted across the whole shelf.
+  let n = 0;
+  const delay = () => Math.min(n++ * STAGGER_MS, STAGGER_CAP_MS);
+  const planks: PlankSlot[][] = shelf.map((plank) =>
+    plank.map((slot, i) => ({
+      key: slot.kind === 'stand' ? slot.id : slot.ids.join('+'),
+      ...slotParts(slot, i, i > 0 ? plank[i - 1] : null),
+      delay: delay(),
+    })),
+  );
+  const addSlot: PlankSlot = { key: 'add', book: addSpot, note: addNote, delay: delay() };
+  const last = planks[planks.length - 1];
+  if (last && last.length < columns) last.push(addSlot);
+  else planks.push([addSlot]);
 
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
@@ -238,9 +281,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       <div className="mt-8">
         {planks.map((row, i) => (
-          <ShelfPlank key={i} columns={columns} sprig={i === 0}>
-            {row}
-          </ShelfPlank>
+          <ShelfPlank key={i} columns={columns} sprig={i === 0} slots={row} />
         ))}
       </div>
     </div>
