@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
-import { BookCover, BookNote, CoverFilters, LyingStack, StackNotes, type StackEntry } from './BookCover';
+import { BookCover, BookNote, CoverFilters, LyingStack, RemoveConfirm, StackNotes, type StackEntry } from './BookCover';
 import { ShelfPlank, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
 import { arrangeShelf, bookPose, columnsFor, leanFor, shelfColors, type Slot } from '@/lib/shelf';
@@ -140,52 +140,27 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
     columns,
   );
 
-  const confirmBox = (book: BookMetadata) => {
-    const isDeleting = deletingId === book.id;
-    return (
-      <div
-        role="alertdialog"
-        aria-label={`Remove ${book.title}?`}
-        className="mx-auto w-[106px] h-[152px] rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
-      >
-        <p className="text-xs font-semibold">Remove this book?</p>
-        <p className="text-[10px] text-muted leading-snug">
-          The PDF, its chapter text and its audio will be deleted.
-        </p>
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            onClick={() => setConfirmId(null)}
-            disabled={isDeleting}
-            autoFocus
-            className="px-2 py-1 text-[11px] border border-line rounded-sm text-ink disabled:opacity-40"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => confirmDelete(book)}
-            disabled={isDeleting}
-            className="px-2 py-1 text-[11px] rounded-sm bg-ink text-paper disabled:opacity-60"
-          >
-            {isDeleting ? 'Removing…' : 'Remove'}
-          </button>
-        </div>
-      </div>
-    );
-  };
-
   const stackEntries = (ids: string[]): StackEntry[] =>
     ids.map((id) => ({ book: byId.get(id)!, note: notes[id] ?? 'New', color: colors.get(id)!, pose: poses.get(id)! }));
 
   const slotParts = (slot: Slot, index: number, prev: Slot | null): Pick<PlankSlot, 'book' | 'note'> => {
-    const ids = slot.kind === 'stand' ? [slot.id] : slot.ids;
-    // A book waiting for its "Remove?" answer takes its whole slot until it is answered.
-    const asking = ids.map((id) => byId.get(id)!).find((b) => b.id === confirmId || b.id === deletingId);
-    if (asking) return { book: confirmBox(asking), note: null };
     if (slot.kind === 'stand') {
       const book = byId.get(slot.id)!;
       const pose = poses.get(book.id)!;
+      // A standing book waiting for its "Remove?" answer takes its slot until it is answered.
+      if (book.id === confirmId || book.id === deletingId) {
+        return {
+          book: (
+            <RemoveConfirm
+              book={book}
+              deleting={book.id === deletingId}
+              onCancel={() => setConfirmId(null)}
+              onConfirm={() => confirmDelete(book)}
+            />
+          ),
+          note: null,
+        };
+      }
       return {
         book: (
           <BookCover
@@ -197,12 +172,23 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             onRemove={() => setConfirmId(book.id)}
           />
         ),
-        note: <BookNote note={notes[book.id] ?? 'New'} />,
+        note: <BookNote title={book.title} note={notes[book.id] ?? 'New'} />,
       };
     }
     const entries = stackEntries(slot.ids);
     return {
-      book: <LyingStack entries={entries} onOpen={onOpenBook} onRemove={(book) => setConfirmId(book.id)} />,
+      // A lying book asks "Remove?" in its own row; the rest of the stack stays.
+      book: (
+        <LyingStack
+          entries={entries}
+          onOpen={onOpenBook}
+          onRemove={(book) => setConfirmId(book.id)}
+          confirmId={confirmId}
+          deletingId={deletingId}
+          onCancelRemove={() => setConfirmId(null)}
+          onConfirmRemove={confirmDelete}
+        />
+      ),
       note: <StackNotes entries={entries} />,
     };
   };

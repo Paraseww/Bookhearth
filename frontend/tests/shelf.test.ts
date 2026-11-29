@@ -4,6 +4,8 @@ import {
   COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, columnsFor, estimateTitleLines,
   shelfColors, bookPose, arrangePlank, arrangeShelf, leanFor, WOOD, WOOD_LIGHT, WOOD_GRAIN,
+  fitsSpine, titleBoxWidth, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX,
+  POSE_MIN_W, POSE_MIN_H, POSE_MAX_W, POSE_MAX_H, LYING_EXTRA, LYING_TITLE_MAX,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -126,13 +128,29 @@ test('coverOrnament is stable and varies', () => {
 });
 
 
-test('a 92-char title fits the title box at some size of 7.5px or more', () => {
+test('a 92-char title fits the smallest cover at 7.5px or more (shared geometry)', () => {
   const title = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex';
   assert.equal(title.length, 92);
+  const box = coverTitleBox(POSE_MIN_W, POSE_MIN_H, title);
   let size = titleFontSize(title);
-  while (size >= 7.5 && estimateTitleLines(title, size, 67) * 1.15 * size > 81) size -= 0.5;
+  while (size >= 7.5 && estimateTitleLines(title, size, box.width) * TITLE_LINE_HEIGHT * size > box.height) size -= 0.5;
   assert.ok(size >= 7.5, String(size));
 });
+
+const TITLE_200 = ('Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex and Getting '
+  + 'What You Want in Your Relationships, With Practical Advice for Every Couple Who Wants to Lasts!');
+
+test('a 200-char title (the cap) fits its cover at 7px or more', () => {
+  assert.equal(TITLE_200.length, 200);
+  // The largest pose holds it...
+  assert.ok(titleFits(TITLE_200, POSE_MAX_W, POSE_MAX_H, TITLE_MIN_PX));
+  // ...and every book with such a title gets a pose whose title box holds it.
+  for (const id of randomIds(50, 13)) {
+    const p = bookPose(id, TITLE_200);
+    assert.ok(titleFits(TITLE_200, p.width, p.height, TITLE_MIN_PX), `${p.width}x${p.height}`);
+  }
+});
+
 
 // ---- Task 10: a lived-in shelf ----
 
@@ -169,8 +187,8 @@ test('bookPose is deterministic and within its ranges', () => {
   for (const id of randomIds(200, 3)) {
     const p = bookPose(id, 'Short title');
     assert.deepEqual(bookPose(id, 'Short title'), p);
-    assert.ok(p.width >= 96 && p.width <= 116, `width ${p.width}`);
-    assert.ok(p.height >= 140 && p.height <= 164, `height ${p.height}`);
+    assert.ok(p.width >= 104 && p.width <= 116, `width ${p.width}`);
+    assert.ok(p.height >= 150 && p.height <= 164, `height ${p.height}`);
     assert.ok(p.height / p.width >= 1.2 && p.height / p.width <= 1.7, `shape ${p.width}x${p.height}`);
     assert.ok(p.turn >= -34 && p.turn <= -18, `turn ${p.turn}`);
     assert.ok(p.lean === 0 || p.lean === -8, `lean ${p.lean}`);
@@ -181,6 +199,19 @@ test('a title over 30 characters never lies down', () => {
   const long = 'A Title That Is Longer Than Thirty';
   assert.ok(long.length > 30);
   for (const id of randomIds(100, 11)) assert.equal(bookPose(id, long).lying, false);
+});
+
+test('spine titles: 20 chars fit the shortest spine, 30 chars never lie', () => {
+  const shortest = POSE_MIN_W + LYING_EXTRA;
+  assert.equal(LYING_TITLE_MAX, 20);
+  assert.ok(fitsSpine('A Twenty Char Title!', shortest), `box ${titleBoxWidth(shortest)}`);
+  assert.equal('A Twenty Char Title!'.length, 20);
+  const t30 = 'Thirty Characters Of Title Ok!';
+  assert.equal(t30.length, 30);
+  assert.equal(fitsSpine(t30, shortest), false);
+  for (const id of randomIds(100, 17)) assert.equal(bookPose(id, t30).lying, false);
+  const t21 = 'Twenty One Characters';
+  for (const id of randomIds(100, 19)) assert.equal(bookPose(id, t21).lying, false);
 });
 
 test('across 60 short-titled books some lie and some lean', () => {

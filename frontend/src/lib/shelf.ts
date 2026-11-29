@@ -43,17 +43,91 @@ export const WOOD_GRAIN = '#8E6339';
 /** How a book sits on the shelf: size in px, turn (rotateY) and lean (rotate) in deg. */
 export interface BookPose { width: number; height: number; turn: number; lean: number; lying: boolean }
 
-/** Longest title a lying book can carry: its spine must show the whole title. */
-export const LYING_TITLE_MAX = 30;
+/** Pose size limits in px. The smallest pose still fits a long title; larger titles grow the pose (see bookPose). */
+export const POSE_MIN_W = 104;
+export const POSE_MAX_W = 116;
+export const POSE_MIN_H = 150;
+export const POSE_MAX_H = 164;
+
+/** Where the title sits on a standing cover, as fractions of the face (inside the inner gold frame). */
+export const COVER_TITLE_BOX = { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108 } as const;
+/** Line height of the cover title. */
+export const TITLE_LINE_HEIGHT = 1.15;
+/** Smallest title size in px; titles never shrink below it. */
+export const TITLE_MIN_PX = 7;
+/** Height under the title taken by the ornament (10px + 4px margin each side) and the author line (9px x 1.2). */
+export const ORNAMENT_PX = 18;
+export const AUTHOR_PX = 10.8;
+
+/** Long titles drop the ornament so all their words have room. */
+export function showOrnament(title: string): boolean {
+  return title.length <= 85;
+}
+
+/** The title box in px for a cover of this size. */
+export function coverTitleBox(width: number, height: number, title: string): { width: number; height: number } {
+  const b = COVER_TITLE_BOX;
+  return {
+    width: width * (1 - b.left - b.right),
+    height: height * (1 - b.top - b.bottom) - (showOrnament(title) ? ORNAMENT_PX : 0) - AUTHOR_PX,
+  };
+}
+
+/** True when the whole title fits the cover's title box at `px` (by the greedy word-wrap estimate). */
+export function titleFits(title: string, width: number, height: number, px: number = TITLE_MIN_PX): boolean {
+  const box = coverTitleBox(width, height, title);
+  return estimateTitleLines(title, px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
+}
+
+/** A lying book's spine: pose width + 20 long; the standing height becomes a 20-28px thickness. */
+export const LYING_EXTRA = 20;
+/** Width of the cream page block at a lying book's right end, the title's inset from each spine end, and the outline. */
+export const LYING_PAGES = 12;
+export const SPINE_TITLE_INSET = 11;
+export const SPINE_BORDER = 1.2;
+/** Left offsets of the books in a stack, top to bottom. */
+export const STACK_OFFSETS: readonly number[] = [0, 6, 2];
+
+export function lyingSpine(pose: Pick<BookPose, 'width' | 'height'>): { length: number; thickness: number } {
+  const span = POSE_MAX_H - POSE_MIN_H;
+  return {
+    length: pose.width + LYING_EXTRA,
+    thickness: Math.round(20 + ((Math.min(POSE_MAX_H, Math.max(POSE_MIN_H, pose.height)) - POSE_MIN_H) * 8) / span),
+  };
+}
+
+/** Room for the spine title on a spine of this length, assuming the widest stack offset. */
+export function titleBoxWidth(spineLengthPx: number): number {
+  const offset = Math.max(...STACK_OFFSETS);
+  return spineLengthPx - offset - (LYING_PAGES - 1) - 2 * SPINE_TITLE_INSET - 2 * SPINE_BORDER;
+}
+
+/** True when the title fits one line on the spine at 8px or more (about 0.5em per character, with a margin). */
+export function fitsSpine(title: string, spineLengthPx: number): boolean {
+  return title.length * 0.5 * 8 <= titleBoxWidth(spineLengthPx);
+}
+
+/** Hard cap on a lying book's title; it must also fit the shortest spine. */
+export const LYING_TITLE_MAX = 20;
 
 export function bookPose(bookId: string, title: string): BookPose {
-  const width = 96 + (hash(`width:${bookId}`) % 21);
-  // Height follows width (ratio 1.32 to 1.46) so every face stays book-shaped.
-  const ratio = 1.32 + (hash(`height:${bookId}`) % 15) / 100;
-  const height = Math.min(164, Math.max(140, Math.round(width * ratio)));
+  let width = POSE_MIN_W + (hash(`width:${bookId}`) % (POSE_MAX_W - POSE_MIN_W + 1));
+  // Height follows width (ratio 1.36 to 1.50) so every face stays book-shaped.
+  const ratio = 1.36 + (hash(`height:${bookId}`) % 15) / 100;
+  let height = Math.min(POSE_MAX_H, Math.max(POSE_MIN_H, Math.round(width * ratio)));
+  // A title too long for this cover grows the book toward the largest pose until it fits at 7px.
+  const w0 = width;
+  const h0 = height;
+  for (let t = 1; t <= 10 && !titleFits(title.slice(0, 200), width, height); t++) {
+    width = Math.round(w0 + ((POSE_MAX_W - w0) * t) / 10);
+    height = Math.round(h0 + ((POSE_MAX_H - h0) * t) / 10);
+  }
   const turn = -34 + (hash(`turn:${bookId}`) % 17);
   const lean = hash(`lean:${bookId}`) % 6 === 0 ? -8 : 0;
-  const lying = title.length <= LYING_TITLE_MAX && hash(`lying:${bookId}`) % 5 === 0;
+  const lying =
+    title.length <= LYING_TITLE_MAX &&
+    fitsSpine(title, POSE_MIN_W + LYING_EXTRA) &&
+    hash(`lying:${bookId}`) % 5 === 0;
   return { width, height, turn, lean, lying };
 }
 

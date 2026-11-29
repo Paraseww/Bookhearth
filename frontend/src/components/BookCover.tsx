@@ -2,7 +2,10 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
-import { coverText, coverOrnament, titleFontSize, COVER_TEXT, COVER_GOLD, type BookPose } from '@/lib/shelf';
+import {
+  coverText, coverOrnament, titleFontSize, showOrnament, lyingSpine, COVER_TEXT, COVER_GOLD, COVER_TITLE_BOX,
+  TITLE_LINE_HEIGHT, TITLE_MIN_PX, LYING_PAGES, SPINE_TITLE_INSET, SPINE_BORDER, STACK_OFFSETS, type BookPose,
+} from '@/lib/shelf';
 
 /** Id of the shared texture filters rendered once by CoverFilters. */
 export const COVER_GRAIN_ID = 'echo-cover-grain';
@@ -40,25 +43,35 @@ export const CoverFilters: React.FC = () => (
   </svg>
 );
 
-/** Shrinks an element's font step by step (0.5px) until `overflows` is false or `minPx` is reached; re-fits on resize and once fonts are ready. */
+/**
+ * Shrinks an element's font step by step (0.5px) until `overflows` is false or `minPx` is reached; re-fits on resize and
+ * once fonts are ready. With `modes`, each mode (e.g. one line, then two lines) gets its own shrink run, in order, until one fits.
+ */
 function useShrinkToFit(
   ref: React.RefObject<HTMLElement | null>,
   text: string,
   startPx: number,
   overflows: (el: HTMLElement) => boolean,
-  minPx = 7,
+  minPx = TITLE_MIN_PX,
+  modes?: ((el: HTMLElement) => void)[],
 ) {
   const check = useRef(overflows);
   check.current = overflows;
+  const steps = useRef(modes);
+  steps.current = modes;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const fit = () => {
-      let size = startPx;
-      el.style.fontSize = `${size}px`;
-      while (check.current(el) && size > minPx) {
-        size -= 0.5;
+      for (const mode of steps.current ?? [() => {}]) {
+        mode(el);
+        let size = startPx;
         el.style.fontSize = `${size}px`;
+        while (check.current(el) && size > minPx) {
+          size -= 0.5;
+          el.style.fontSize = `${size}px`;
+        }
+        if (!check.current(el)) return;
       }
     };
     fit();
@@ -138,7 +151,69 @@ interface BookCoverProps {
 
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
 
-/** A standing 3D book: turned to show its spine, at its own size, maybe leaning on its left neighbour. */
+/** Asks before a book is removed; a compact one sits in a stack row so the other books stay visible. */
+export const RemoveConfirm: React.FC<{
+  book: BookMetadata;
+  deleting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  compact?: boolean;
+}> = ({ book, deleting, onCancel, onConfirm, compact }) => {
+  const buttons = (
+    <div className="flex gap-1.5 justify-center">
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={deleting}
+        autoFocus
+        className="px-2 py-1 text-[11px] border border-line rounded-sm text-ink disabled:opacity-40"
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        onClick={onConfirm}
+        disabled={deleting}
+        className="px-2 py-1 text-[11px] rounded-sm bg-ink text-paper disabled:opacity-60"
+      >
+        {deleting ? 'Removing…' : 'Remove'}
+      </button>
+    </div>
+  );
+  if (compact) {
+    return (
+      <div
+        role="alertdialog"
+        aria-label={`Remove ${book.title}?`}
+        className="w-full rounded-[2px] border border-hairline bg-paper p-1.5 flex flex-col gap-1 text-center font-serif text-ink"
+      >
+        <p className="text-[10px] leading-snug">
+          Remove <em>{book.title}</em>? Its PDF, text and audio will be deleted.
+        </p>
+        {buttons}
+      </div>
+    );
+  }
+  return (
+    <div
+      role="alertdialog"
+      aria-label={`Remove ${book.title}?`}
+      className="mx-auto w-[106px] h-[152px] rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
+    >
+      <p className="text-xs font-semibold">Remove this book?</p>
+      <p className="text-[10px] text-muted leading-snug">The PDF, its chapter text and its audio will be deleted.</p>
+      {buttons}
+    </div>
+  );
+};
+
+const pct = (f: number) => `${f * 100}%`;
+
+/**
+ * A standing 3D book: turned to show its spine, at its own size, maybe leaning on its left neighbour.
+ * The open button is a straight, invisible box at the book's footprint; the drawn (maybe leaning) book takes no clicks,
+ * so a lean never covers the neighbour's "⋯".
+ */
 export const BookCover: React.FC<BookCoverProps> = ({ book, color, pose, lean, onOpen, onRemove }) => {
   const text = coverText(book.title, book.author || 'Author unknown');
   const ornament = coverOrnament(book.book_id);
@@ -150,99 +225,105 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, color, pose, lean, o
   useShrinkToFit(titleBox, text.title, titleFontSize(text.title), titleOverflows);
 
   return (
-    <div className="relative group mx-auto" style={{ width: W }}>
+    <div className="relative group mx-auto" style={{ width: W, height: H }}>
       <button
         type="button"
         onClick={onOpen}
         aria-label={`Open ${book.title}`}
-        className="echo-book-btn block text-left font-serif outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-        style={{ width: W, height: H, '--lean': `${lean}deg` } as React.CSSProperties}
+        className="echo-book-hit absolute inset-0 block outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+      />
+      <span
+        aria-hidden="true"
+        className="echo-book-lean pointer-events-none block relative font-serif"
+        style={{ width: W, height: H, perspective: 900, '--lean': `${lean}deg` } as React.CSSProperties}
       >
-        <span aria-hidden="true" className="block relative" style={{ width: W, height: H, perspective: 900 }}>
-          {/* Flat contact shadow on the plank: one ellipse, no blur. Not turned with the book. */}
-          <svg className="absolute left-0 -bottom-1 pointer-events-none" width={W} height="8" viewBox="0 0 112 8" preserveAspectRatio="none" focusable="false">
-            <ellipse cx="58" cy="4" rx="46" ry="3.2" style={{ fill: 'color-mix(in srgb, var(--ink) 18%, transparent)' }} />
-          </svg>
+        {/* Flat contact shadow on the plank: one ellipse, no blur. Not turned with the book. */}
+        <svg className="absolute left-0 -bottom-1 pointer-events-none" width={W} height="8" viewBox="0 0 112 8" preserveAspectRatio="none" focusable="false">
+          <ellipse cx="58" cy="4" rx="46" ry="3.2" style={{ fill: 'color-mix(in srgb, var(--ink) 18%, transparent)' }} />
+        </svg>
+        <span
+          className="echo-book block relative"
+          style={{ width: W, height: H, transformStyle: 'preserve-3d', '--turn': `${pose.turn}deg` } as React.CSSProperties}
+        >
           <span
-            className="echo-book block relative"
-            style={{ width: W, height: H, transformStyle: 'preserve-3d', '--turn': `${pose.turn}deg` } as React.CSSProperties}
+            className="absolute top-0 bottom-0 left-0 block box-border"
+            style={{
+              width: DEPTH,
+              background: spine,
+              border: `1.3px solid ${INK}`,
+              backfaceVisibility: 'hidden',
+              transformOrigin: 'left center',
+              transform: `rotateY(-90deg) translateX(-${DEPTH / 2}px)`,
+            }}
           >
+            {[14, 20].map((t) => (
+              <i key={t} className="absolute left-0 right-0 block" style={{ top: t, height: 2, background: COVER_GOLD }} />
+            ))}
+            <i className="absolute left-0 right-0 block" style={{ bottom: 14, height: 2, background: COVER_GOLD }} />
+          </span>
+          <span className="absolute inset-0 block overflow-hidden">
+            <svg viewBox="0 0 74 104" className="absolute inset-0 w-full h-full" focusable="false" preserveAspectRatio="none">
+              <g filter={`url(#${COVER_ROUGH_ID})`}>
+                <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={color} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
+                <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: spine }} stroke={INK} strokeWidth="1" />
+                <rect x="15" y="8" width="52" height="88" fill="none" stroke={COVER_GOLD} strokeWidth="1.2" />
+                <rect x="18" y="11" width="46" height="82" fill="none" stroke={COVER_GOLD} strokeWidth="0.5" />
+              </g>
+            </svg>
+            {/* Title, ornament and author sit inside the inner gold frame; the browser wraps the title by words. */}
             <span
-              className="absolute top-0 bottom-0 left-0 block box-border"
-              style={{
-                width: DEPTH,
-                background: spine,
-                border: `1.3px solid ${INK}`,
-                backfaceVisibility: 'hidden',
-                transformOrigin: 'left center',
-                transform: `rotateY(-90deg) translateX(-${DEPTH / 2}px)`,
-              }}
+              className="absolute flex flex-col items-center text-center"
+              style={{ left: pct(COVER_TITLE_BOX.left), right: pct(COVER_TITLE_BOX.right), top: pct(COVER_TITLE_BOX.top), bottom: pct(COVER_TITLE_BOX.bottom) }}
             >
-              {[14, 20].map((t) => (
-                <i key={t} className="absolute left-0 right-0 block" style={{ top: t, height: 2, background: COVER_GOLD }} />
-              ))}
-              <i className="absolute left-0 right-0 block" style={{ bottom: 14, height: 2, background: COVER_GOLD }} />
-            </span>
-            <span className="absolute inset-0 block overflow-hidden">
-              <svg viewBox="0 0 74 104" className="absolute inset-0 w-full h-full" focusable="false" preserveAspectRatio="none">
-                <g filter={`url(#${COVER_ROUGH_ID})`}>
-                  <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={color} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
-                  <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: spine }} stroke={INK} strokeWidth="1" />
-                  <rect x="15" y="8" width="52" height="88" fill="none" stroke={COVER_GOLD} strokeWidth="1.2" />
-                  <rect x="18" y="11" width="46" height="82" fill="none" stroke={COVER_GOLD} strokeWidth="0.5" />
-                </g>
-              </svg>
-              {/* Title, ornament and author sit inside the inner gold frame; the browser wraps the title by words. */}
               <span
-                className="absolute flex flex-col items-center text-center"
-                style={{ left: '26%', right: '14%', top: '13.4%', bottom: '10.8%' }}
+                ref={titleBox}
+                className="flex-1 min-h-0 w-full flex flex-col justify-start overflow-hidden"
+                style={{ color: COVER_TEXT, fontSize: titleFontSize(text.title), lineHeight: TITLE_LINE_HEIGHT, overflowWrap: 'break-word', hyphens: 'auto' }}
               >
-                <span
-                  ref={titleBox}
-                  className="flex-1 min-h-0 w-full flex flex-col justify-start overflow-hidden"
-                  style={{ color: COVER_TEXT, fontSize: titleFontSize(text.title), lineHeight: 1.2, overflowWrap: 'break-word', hyphens: 'auto' }}
-                >
-                  <span className="block w-full my-auto">{text.title}</span>
-                </span>
+                <span className="block w-full my-auto">{text.title}</span>
+              </span>
+              {showOrnament(text.title) && (
                 <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={COVER_GOLD} strokeWidth="0.9" className="my-1 shrink-0" focusable="false">
                   {ornament === 'rule' && <path d="M4 3.5h16M8 6.5h8" />}
                   {ornament === 'circle' && <circle cx="12" cy="5" r="4" />}
                   {ornament === 'diamond' && <path d="M12 1l4 4-4 4-4-4z" />}
                 </svg>
-                <span className="block w-full truncate italic shrink-0" style={{ color: COVER_TEXT, fontSize: 9, lineHeight: 1.2 }}>
-                  {text.author}
-                </span>
+              )}
+              <span className="block w-full truncate italic shrink-0" style={{ color: COVER_TEXT, fontSize: 9, lineHeight: 1.2 }}>
+                {text.author}
               </span>
             </span>
-            <span
-              className="absolute block box-border"
-              style={{
-                top: 3,
-                bottom: 3,
-                right: 0,
-                width: DEPTH,
-                border: `1px solid ${INK}`,
-                backfaceVisibility: 'hidden',
-                transformOrigin: 'right center',
-                transform: `rotateY(90deg) translateX(${DEPTH / 2}px)`,
-              }}
-            >
-              <svg width="100%" height="100%" focusable="false" className="block">
-                <rect width="100%" height="100%" fill={`url(#${PAGE_LINES_ID})`} />
-              </svg>
-            </span>
+          </span>
+          <span
+            className="absolute block box-border"
+            style={{
+              top: 3,
+              bottom: 3,
+              right: 0,
+              width: DEPTH,
+              border: `1px solid ${INK}`,
+              backfaceVisibility: 'hidden',
+              transformOrigin: 'right center',
+              transform: `rotateY(90deg) translateX(${DEPTH / 2}px)`,
+            }}
+          >
+            <svg width="100%" height="100%" focusable="false" className="block">
+              <rect width="100%" height="100%" fill={`url(#${PAGE_LINES_ID})`} />
+            </svg>
           </span>
         </span>
-      </button>
+      </span>
       <RemoveMenu title={book.title} onRemove={onRemove} className="-top-2 -right-2" />
     </div>
   );
 };
 
-/** Width of the cream page block at a lying book's right end. */
-const LYING_PAGES = 12;
-
-const spineTitleOverflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+const spineOverflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight;
+/** Spine titles try one line first; only a spine squeezed by a narrow screen falls back to two lines. */
+const SPINE_MODES = [
+  (el: HTMLElement) => { el.style.whiteSpace = 'nowrap'; },
+  (el: HTMLElement) => { el.style.whiteSpace = 'normal'; },
+];
 
 interface LyingBookProps {
   book: BookMetadata;
@@ -255,12 +336,10 @@ interface LyingBookProps {
 
 /** One book lying flat: its spine faces us, title along it, gold bands near the ends, page edges at the right. */
 const LyingBook: React.FC<LyingBookProps> = ({ book, color, pose, offset, onOpen, onRemove }) => {
-  // The standing height becomes the spine's thickness (20 to 28px); length is the pose width + 20.
-  const thick = Math.round(20 + (pose.height - 140) / 3);
-  const length = pose.width + 20;
+  const { length, thickness: thick } = lyingSpine(pose);
   const start = Math.min(10.5, Math.floor(thick * 0.45 * 2) / 2);
   const titleBox = useRef<HTMLSpanElement>(null);
-  useShrinkToFit(titleBox, book.title, start, spineTitleOverflows);
+  useShrinkToFit(titleBox, book.title, start, spineOverflows, TITLE_MIN_PX, SPINE_MODES);
 
   return (
     <div className="relative group" style={{ width: length, maxWidth: `calc(100% - ${offset}px)`, marginLeft: offset }}>
@@ -274,7 +353,7 @@ const LyingBook: React.FC<LyingBookProps> = ({ book, color, pose, offset, onOpen
         <span aria-hidden="true" className="absolute inset-0 block">
           <span
             className="absolute top-0 bottom-0 left-0 block box-border overflow-hidden rounded-[2px]"
-            style={{ right: LYING_PAGES - 1, border: `1.2px solid ${INK}` }}
+            style={{ right: LYING_PAGES - 1, border: `${SPINE_BORDER}px solid ${INK}` }}
           >
             <svg width="100%" height="100%" className="absolute inset-0 block" focusable="false">
               <rect width="100%" height="100%" fill={color} filter={`url(#${COVER_GRAIN_ID})`} />
@@ -283,8 +362,16 @@ const LyingBook: React.FC<LyingBookProps> = ({ book, color, pose, offset, onOpen
             <i className="absolute top-0 bottom-0 block" style={{ right: 7, width: 2, background: COVER_GOLD }} />
             <span
               ref={titleBox}
-              className="absolute top-0 bottom-0 flex items-center justify-center whitespace-nowrap overflow-hidden"
-              style={{ left: 13, right: 13, color: COVER_TEXT, fontSize: start, lineHeight: 1 }}
+              className="absolute top-0 bottom-0 flex items-center justify-center text-center overflow-hidden"
+              style={{
+                left: SPINE_TITLE_INSET,
+                right: SPINE_TITLE_INSET,
+                color: COVER_TEXT,
+                fontSize: start,
+                lineHeight: 1,
+                whiteSpace: 'nowrap',
+                overflowWrap: 'break-word',
+              }}
             >
               {book.title}
             </span>
@@ -308,34 +395,52 @@ export interface StackEntry {
   pose: BookPose;
 }
 
-const STACK_OFFSETS = [0, 6, 2];
-
-/** Up to three books lying on top of each other; each one opens and removes on its own. */
+/** Up to three books lying on top of each other; each one opens and removes on its own, and asks in its own row. */
 export const LyingStack: React.FC<{
   entries: StackEntry[];
   onOpen: (book: BookMetadata) => void;
   onRemove: (book: BookMetadata) => void;
-}> = ({ entries, onOpen, onRemove }) => (
+  /** The book whose "Remove?" question shows, and the one being removed. */
+  confirmId: string | null;
+  deletingId: string | null;
+  onCancelRemove: () => void;
+  onConfirmRemove: (book: BookMetadata) => void;
+}> = ({ entries, onOpen, onRemove, confirmId, deletingId, onCancelRemove, onConfirmRemove }) => (
   <div className="mx-auto w-max max-w-full">
     <div className="flex flex-col gap-0.5">
-      {entries.map((e, i) => (
-        <LyingBook
-          key={e.book.id}
-          book={e.book}
-          color={e.color}
-          pose={e.pose}
-          offset={STACK_OFFSETS[i % STACK_OFFSETS.length]}
-          onOpen={() => onOpen(e.book)}
-          onRemove={() => onRemove(e.book)}
-        />
-      ))}
+      {entries.map((e, i) =>
+        e.book.id === confirmId || e.book.id === deletingId ? (
+          <div key={e.book.id} style={{ width: lyingSpine(e.pose).length, maxWidth: '100%' }}>
+            <RemoveConfirm
+              compact
+              book={e.book}
+              deleting={e.book.id === deletingId}
+              onCancel={onCancelRemove}
+              onConfirm={() => onConfirmRemove(e.book)}
+            />
+          </div>
+        ) : (
+          <LyingBook
+            key={e.book.id}
+            book={e.book}
+            color={e.color}
+            pose={e.pose}
+            offset={STACK_OFFSETS[i % STACK_OFFSETS.length]}
+            onOpen={() => onOpen(e.book)}
+            onRemove={() => onRemove(e.book)}
+          />
+        ),
+      )}
     </div>
   </div>
 );
 
-/** A shelf note under the plank ("Chapter 2 of 9" or "New"). */
-export const BookNote: React.FC<{ note: string }> = ({ note }) => (
-  <p className="text-[11px] text-muted font-serif text-center">{note}</p>
+/** A shelf note under the plank ("Chapter 2 of 9" or "New"); screen readers hear which book it belongs to. */
+export const BookNote: React.FC<{ title?: string; note: string }> = ({ title, note }) => (
+  <p className="text-[11px] text-muted font-serif text-center">
+    {title && <span className="sr-only">{title}: </span>}
+    {note}
+  </p>
 );
 
 /** The notes of a stack, one line per book, each marked with its cover colour. */
