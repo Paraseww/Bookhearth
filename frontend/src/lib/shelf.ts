@@ -52,18 +52,25 @@ export function hoverShift(w: number): number {
   return Math.round(0.3 * w);
 }
 
+/** Ledge width packed books may use: the hover shift is kept free so a moved last item stays on the ledge. */
+export function ledgeCapacity(ledgeInnerWidth: number, w: number): number {
+  return Math.max(0, ledgeInnerWidth - hoverShift(w));
+}
+
 /** Packed books that fit a ledge this wide (always at least one). */
 export function booksPerLedge(ledgeInnerWidth: number, w: number): number {
   return Math.max(1, Math.floor((ledgeInnerWidth - w) / bookStep(w)) + 1);
 }
 
-const SITE_TAG = /^\s*(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\s*$/i;
+/** A site name like "pdfdrive.com" or "www.z-lib.org": the part after the last dot is 2-24 letters, so "3.12" and "v2.0" are not. */
+const SITE_TAG = /^\s*(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}\s*$/i;
 
 /** The title as readers see it: bracketed site tags like "( Pdfdrive.Com )" dropped, spaces tidied. Never empty. */
 export function displayTitle(raw: string): string {
   const out = raw
     .replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (m, a?: string, b?: string) => (SITE_TAG.test(a ?? b ?? '') ? ' ' : m))
     .replace(/\s+/g, ' ')
+    .replace(/ ([.,;:])/g, '$1')
     .trim();
   return out || raw;
 }

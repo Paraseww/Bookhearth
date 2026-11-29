@@ -6,7 +6,7 @@ import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
-import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, shelfColors } from '@/lib/shelf';
+import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfColors } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -70,7 +70,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const shelfRef = useRef<HTMLDivElement>(null);
   const { w, h, inner } = useShelfLayout(shelfRef);
   const step = bookStep(w);
-  const perLedge = booksPerLedge(inner, w);
+  // Room for the hover shift is kept free, so a moved last book or "+" is never cut off by the ledge's edge.
+  const room = ledgeCapacity(inner, w);
+  const perLedge = booksPerLedge(room, w);
 
   const confirmDelete = async (book: BookMetadata) => {
     setError(null);
@@ -153,6 +155,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   // A packed book shows `step` px before the next one covers it; the last book on a ledge shows all of it.
   const slotFor = (id: string, isLast: boolean): Omit<PlankSlot, 'delay'> => {
     const book = byId.get(id)!;
+    const title = displayTitle(book.title);
     const width = isLast ? w : step;
     // A book waiting for its "Remove?" answer shows the question over its place until it is answered.
     if (book.id === confirmId || book.id === deletingId) {
@@ -188,7 +191,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           onRemove={() => setConfirmId(book.id)}
         />
       ),
-      note: <BookNote title={book.title} note={notes[book.id] ?? 'New'} />,
+      note: <BookNote title={title} note={notes[book.id] ?? 'New'} />,
     };
   };
 
@@ -202,7 +205,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const addSlot: PlankSlot = { key: 'add', kind: 'add', width: w, book: addSpot, note: addNote, delay: delay() };
   const last = ledges[ledges.length - 1];
   const lastWidth = last ? (last.length - 1) * step + w : 0;
-  if (last && lastWidth + ADD_GAP + w <= inner) last.push(addSlot);
+  if (last && lastWidth + ADD_GAP + w <= room) last.push(addSlot);
   else ledges.push([addSlot]);
 
   return (

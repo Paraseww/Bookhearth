@@ -9,6 +9,7 @@ import {
   recordChapter,
   resumeChapterId,
   shelfNote,
+  displayTitle,
   type LastChapters,
 } from '@/lib/shelf';
 import { X, AlertCircle } from 'lucide-react';
@@ -771,7 +772,7 @@ export default function Home() {
         <>
           {/* Whisper-quiet Top Header */}
           <ReaderNavbar
-            bookTitle={activeBook?.title}
+            bookTitle={activeBook ? displayTitle(activeBook.title) : undefined}
             chapterTitle={activeChapter?.title}
             onBackToLibrary={() => setCurrentView('library')}
             onOpenToc={() => setIsTocOpen(true)}
@@ -797,7 +798,7 @@ export default function Home() {
           {/* Floating Immersion Audio Ribbon */}
           <ReaderAudioRibbon
             currentChapter={activeChapter}
-            bookTitle={activeBook?.title || 'Echo Book'}
+            bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
             bookAuthor={activeBook?.author || 'Echo'}
             audioUrl={audioUrl}
             isPlaying={isPlaying}

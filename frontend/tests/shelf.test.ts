@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, estimateTitleLines,
-  shelfColors, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, displayTitle, chunkShelf, showOrnament,
+  shelfColors, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, chunkShelf, showOrnament,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -96,6 +96,20 @@ test('booksPerLedge packs books a step of 0.62 x width apart', () => {
   assert.equal(booksPerLedge(100, 148), 1);
 });
 
+test('ledgeCapacity keeps room for the hover shift so the last item never moves past the ledge', () => {
+  // 1000 - 44 = 956 -> floor((956-148)/92)+1 = 9
+  assert.equal(hoverShift(148), 44);
+  assert.equal(ledgeCapacity(1000, 148), 956);
+  assert.equal(booksPerLedge(ledgeCapacity(1000, 148), 148), 9);
+  for (const inner of [300, 640, 912, 1200]) {
+    for (const w of [112, 132, 148]) {
+      const n = booksPerLedge(ledgeCapacity(inner, w), w);
+      if (n > 1) assert.ok((n - 1) * Math.round(0.62 * w) + w + hoverShift(w) <= inner, `${inner}/${w}`);
+    }
+  }
+  assert.equal(ledgeCapacity(10, 148), 0);
+});
+
 test('displayTitle drops bracketed site tags and keeps real brackets', () => {
   assert.equal(displayTitle('The 48 Laws Of Power ( Pdfdrive.Com )'), 'The 48 Laws Of Power');
   assert.equal(displayTitle('Deep Work [z-lib.org]'), 'Deep Work');
@@ -103,6 +117,11 @@ test('displayTitle drops bracketed site tags and keeps real brackets', () => {
   assert.equal(displayTitle('(pdfdrive.com)'), '(pdfdrive.com)');
   assert.equal(displayTitle('Atomic (www.anything.com) Habits'), 'Atomic Habits');
   assert.equal(displayTitle('  Two   spaces  '), 'Two spaces');
+  assert.equal(displayTitle('Python (3.12)'), 'Python (3.12)');
+  assert.equal(displayTitle('Guide (v2.0)'), 'Guide (v2.0)');
+  assert.equal(displayTitle('Notes [1.2]'), 'Notes [1.2]');
+  assert.equal(displayTitle('Title (pdfdrive.com).'), 'Title.');
+  assert.equal(displayTitle('Title [z-lib.org], Part 2'), 'Title, Part 2');
 });
 
 test('latestEntry', () => {
