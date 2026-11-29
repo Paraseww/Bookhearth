@@ -83,3 +83,11 @@ test('latestEntry', () => {
   assert.equal(latestEntry(all, ['a', 'b', 'c']), 'b');
   assert.equal(latestEntry(all, ['zz']), null);
 });
+
+test('shelfNote shows New for impossible positions', () => {
+  const at = 1;
+  for (const [n, m] of [[7, 5], [0, 2], [1.5, 3], [2, 2.5], [-1, 3]] as const) {
+    assert.equal(shelfNote({ chapter_id: 'x', n, m, at }), 'New');
+  }
+  assert.equal(shelfNote({ chapter_id: 'x', n: 2, m: 5, at }), 'Chapter 2 of 5');
+});

@@ -1,7 +1,16 @@
 'use client';
 
 import { pollDelay, textChanged, type AgentState } from '@/lib/agent';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import {
+  LAST_CHAPTER_KEY,
+  latestEntry,
+  parseLastChapters,
+  recordChapter,
+  resumeChapterId,
+  shelfNote,
+  type LastChapters,
+} from '@/lib/shelf';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
@@ -70,6 +79,8 @@ export default function Home() {
   const [activeBook, setActiveBook] = useState<BookMetadata | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [activeChapter, setActiveChapter] = useState<Chapter | null>(null);
+  // Last opened chapter per book, kept in this browser only.
+  const [lastChapters, setLastChapters] = useState<LastChapters>({});
 
   // Display Settings (Vision mode, font, size)
   const [displaySettings, setDisplaySettings] = useState<ReaderDisplaySettings>(DEFAULT_SETTINGS);
@@ -119,6 +130,50 @@ export default function Home() {
     bookIdRef.current = bookId;
     activeChapterIdRef.current = activeChapterId;
   }, [bookId, activeChapterId]);
+
+  const chaptersRef = useRef<Chapter[]>([]);
+  useEffect(() => {
+    chaptersRef.current = chapters;
+  }, [chapters]);
+
+  // Load the saved reading positions once.
+  useEffect(() => {
+    try {
+      setLastChapters(parseLastChapters(localStorage.getItem(LAST_CHAPTER_KEY)));
+    } catch {
+      // storage unavailable: shelf notes show "New"
+    }
+  }, []);
+
+  // Every chapter open records the reading position.
+  useEffect(() => {
+    if (!bookId || !activeChapterId) return;
+    const list = chaptersRef.current;
+    if (!list.some((c) => c.id === activeChapterId)) return;
+    setLastChapters((prev) => {
+      const next = recordChapter(prev, bookId, list, activeChapterId);
+      try {
+        localStorage.setItem(LAST_CHAPTER_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  }, [bookId, activeChapterId]);
+
+  const shelfNotes = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const b of libraryBooks) out[b.id] = shelfNote(lastChapters[b.id]);
+    return out;
+  }, [libraryBooks, lastChapters]);
+
+  const continueBook = useMemo(() => {
+    const id = latestEntry(lastChapters, libraryBooks.map((b) => b.book_id));
+    const book = id ? libraryBooks.find((b) => b.book_id === id) : undefined;
+    if (!book || !id) return null;
+    const n = lastChapters[id]?.n;
+    return { book, label: n ? `Chapter ${n}` : '' };
+  }, [libraryBooks, lastChapters]);
 
   // Per-operation request sequence numbers. A response is applied only if its
   // sequence number is still the latest one for that operation.
@@ -402,11 +457,18 @@ export default function Home() {
     setLibraryBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
   };
 
-  const showBook = (book: BookMetadata, bookChapters: Chapter[]) => {
+  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false) => {
     setActiveBook(book);
     setChapters(bookChapters);
-    // Open the first real chapter, not the cover or contents page.
-    setActiveChapter(bookChapters.find((c) => (c.kind ?? 'chapter') === 'chapter') ?? bookChapters[0] ?? null);
+    // Reopen the saved chapter when there is one; else the first real chapter, not the cover or contents page.
+    const saved = resume ? lastChapters[book.book_id] : undefined;
+    const savedId = saved ? resumeChapterId(saved, bookChapters) : null;
+    setActiveChapter(
+      bookChapters.find((c) => c.id === savedId) ??
+        bookChapters.find((c) => (c.kind ?? 'chapter') === 'chapter') ??
+        bookChapters[0] ??
+        null,
+    );
   };
 
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {
@@ -433,7 +495,7 @@ export default function Home() {
     try {
       const res = await getBook(book.id);
       if (token !== openBookSeq.current) return;
-      showBook(res.book, res.chapters);
+      showBook(res.book, res.chapters, true);
       addToLibrary(res.book);
     } catch (err) {
       if (token !== openBookSeq.current) return;
@@ -701,15 +763,13 @@ export default function Home() {
         /* The Bookshelf View */
         <EchoBookshelf
           books={libraryBooks}
-          activeBook={activeBook}
-          activeChapter={activeChapter}
           onOpenBook={handleOpenBook}
           onDeleteBook={handleDeleteBook}
-          onResumeReading={() => setCurrentView('reader')}
           onUploadSuccess={handleUploadSuccess}
-          theme={displaySettings.theme}
           onOpenGateway={() => setIsGatewayOpen(true)}
-          activeProviderName={activeProviderName}
+          notes={shelfNotes}
+          continueBook={continueBook}
+          onContinue={() => continueBook && handleOpenBook(continueBook.book)}
           user={user}
           onSignOut={handleSignOut}
         />

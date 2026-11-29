@@ -84,7 +84,10 @@ export function recordChapter(
 }
 
 export function shelfNote(entry: LastChapters[string] | undefined): string {
-  return entry && entry.n != null && entry.m != null ? `Chapter ${entry.n} of ${entry.m}` : 'New';
+  if (!entry) return 'New';
+  const { n, m } = entry;
+  if (n == null || m == null) return 'New';
+  return Number.isInteger(n) && Number.isInteger(m) && n >= 1 && n <= m ? `Chapter ${n} of ${m}` : 'New';
 }
 
 export function resumeChapterId(entry: LastChapters[string] | undefined, chapters: Entry[]): string | null {
