@@ -3,8 +3,8 @@
 
 /**
  * The 12 cover colours (user's pick), each with its own text colour: warm gold or cream on the dark leathers, ink on the
- * light ones. Terracotta and ochre are mid-tones where neither gold nor the usual ink reaches 4.5:1, so they get a deep
- * near-black ink (old orange paperbacks did the same). Frame, ornament, band and spine bands use the text colour.
+ * light ones. Terracotta (#B5654E) and ochre (#A8742A) were darkened with their hue kept (RGB x0.83 and x0.80) so the
+ * cream text reaches 4.5:1 on them (user, 2026-11-30). Frame, ornament, band and spine bands use the text colour.
  */
 export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = [
   { name: 'oxblood', bg: '#7A2634', text: '#EBCB86' },
@@ -13,10 +13,10 @@ export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[
   { name: 'mustard', bg: '#C08A22', text: '#2A1F17' },
   { name: 'navy', bg: '#2F4A6A', text: '#EBCB86' },
   { name: 'sage', bg: '#557043', text: '#FBF1D6' },
-  { name: 'terracotta', bg: '#B5654E', text: '#120A05' },
+  { name: 'terracotta', bg: '#965441', text: '#F3E6B8' },
   { name: 'violet', bg: '#6A5280', text: '#F3E6B8' },
   { name: 'rose', bg: '#C98B8F', text: '#3A2E24' },
-  { name: 'ochre', bg: '#A8742A', text: '#120A05' },
+  { name: 'ochre', bg: '#865D22', text: '#F3E6B8' },
   { name: 'slate', bg: '#4F5B66', text: '#F3E6B8' },
   { name: 'forest', bg: '#2F4A3C', text: '#EBCB86' },
 ];
@@ -28,8 +28,15 @@ export const LABEL_INK = '#3A2E24';
 export type CoverDesign = 'frame' | 'label' | 'corners' | 'halfLeather' | 'band';
 export const COVER_DESIGNS: readonly CoverDesign[] = ['frame', 'label', 'corners', 'halfLeather', 'band'];
 
-/** Longest title the half-leather design takes: just under the 138 chars that fit its narrow box at 7px on the smallest book (see tests). */
-export const HALF_LEATHER_MAX_TITLE = 130;
+/**
+ * Longest title the half-leather design takes. Its narrow box (about 42px on the smallest book) fits about 130 chars at
+ * 7px by the estimate; 100 leaves room for a real font wider than the estimate, since titles must never clip.
+ */
+export const HALF_LEATHER_MAX_TITLE = 100;
+/** Longest author the half-leather design takes: the author wraps to at most 2 lines there, never "…". */
+export const HALF_LEATHER_MAX_AUTHOR = 20;
+/** Author lines the half-leather design keeps room for (other designs: 1 line, clamped). */
+export const HALF_LEATHER_AUTHOR_LINES = 2;
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -43,16 +50,16 @@ function hash(s: string): number {
 export type CoverStyle = { bg: string; text: string; design: CoverDesign };
 
 /** Half-leather leaves the title a narrow box; it is used only for titles that fit there at 7px on the smallest book. */
-function halfLeatherFits(title: string): boolean {
+function halfLeatherFits(title: string, author: string): boolean {
   const { w, h } = bookSize(0);
-  return title.length <= HALF_LEATHER_MAX_TITLE && titleFits(title, w, h, 'halfLeather');
+  return title.length <= HALF_LEATHER_MAX_TITLE && titleFits(title, w, h, 'halfLeather') && authorFits(author, w, h, 'halfLeather');
 }
 
 /**
  * Cover colour and design per book, in shelf order. Both come from the book id's hash; a book never shares its left
  * neighbour's colour or design (it takes the next one instead). Same order in, same styles out.
  */
-export function shelfStyles(bookIds: string[], titles: string[]): CoverStyle[] {
+export function shelfStyles(bookIds: string[], titles: string[], authors: string[] = []): CoverStyle[] {
   const out: CoverStyle[] = [];
   bookIds.forEach((id, i) => {
     const prev = out[out.length - 1];
@@ -60,7 +67,8 @@ export function shelfStyles(bookIds: string[], titles: string[]): CoverStyle[] {
     if (prev && COVER_PALETTE[c].bg === prev.bg) c = (c + 1) % COVER_PALETTE.length;
     let d = hash(`design:${id}`) % COVER_DESIGNS.length;
     const title = titles[i] ?? '';
-    while (COVER_DESIGNS[d] === prev?.design || (COVER_DESIGNS[d] === 'halfLeather' && !halfLeatherFits(title))) {
+    const author = authors[i] ?? '';
+    while (COVER_DESIGNS[d] === prev?.design || (COVER_DESIGNS[d] === 'halfLeather' && !halfLeatherFits(title, author))) {
       d = (d + 1) % COVER_DESIGNS.length;
     }
     out.push({ bg: COVER_PALETTE[c].bg, text: COVER_PALETTE[c].text, design: COVER_DESIGNS[d] });
@@ -116,7 +124,7 @@ export function displayTitle(raw: string): string {
 export const COVER_TITLE_BOXES: Record<CoverDesign, {
   left: number; right: number; top: number; bottom: number; padX: number; padY: number;
 }> = {
-  // Inside the inner gold frame.
+  // Inside the inner frame.
   frame: { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108, padX: 0, padY: 0 },
   // Same place as the frame; the corner pieces sit where the frame's corners would be.
   corners: { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108, padX: 0, padY: 0 },
@@ -150,8 +158,16 @@ export function coverTitleBox(width: number, height: number, title: string, desi
   const b = COVER_TITLE_BOXES[design];
   return {
     width: width * (1 - b.left - b.right - 2 * b.padX),
-    height: height * (1 - b.top - b.bottom) - 2 * b.padY - (hasOrnament(design, title) ? ORNAMENT_PX : 0) - AUTHOR_PX,
+    height: height * (1 - b.top - b.bottom) - 2 * b.padY - (hasOrnament(design, title) ? ORNAMENT_PX : 0)
+      - AUTHOR_PX * (design === 'halfLeather' ? HALF_LEATHER_AUTHOR_LINES : 1),
   };
+}
+
+/** True when the half-leather author fits its 2 lines at `px` (other designs keep one clamped line, always true). */
+export function authorFits(author: string, width: number, height: number, design: CoverDesign, px: number = TITLE_MIN_PX): boolean {
+  if (design !== 'halfLeather') return true;
+  const boxWidth = coverTitleBox(width, height, '', design).width;
+  return author.length <= HALF_LEATHER_MAX_AUTHOR && estimateTitleLines(author, px, boxWidth) <= HALF_LEATHER_AUTHOR_LINES;
 }
 
 /** True when the whole title fits the design's title box at `px` (by the greedy word-wrap estimate). */

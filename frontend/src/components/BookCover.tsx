@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
   coverText, coverOrnament, titleFontSize, hasOrnament, displayTitle, bookSize, COVER_TITLE_BOXES, LABEL_PAPER, LABEL_INK,
+  HALF_LEATHER_AUTHOR_LINES,
   TITLE_LINE_HEIGHT, TITLE_MIN_PX,
 } from '@/lib/shelf';
 import type { CoverDesign } from '@/lib/shelf';
@@ -159,6 +160,10 @@ interface BookCoverProps {
 }
 
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
+const AUTHOR_LINE_HEIGHT = 1.2;
+/** More than HALF_LEATHER_AUTHOR_LINES lines at the element's current size. */
+const authorOverflows = (el: HTMLElement) =>
+  el.scrollHeight > parseFloat(el.style.fontSize) * AUTHOR_LINE_HEIGHT * HALF_LEATHER_AUTHOR_LINES + 0.5;
 
 /** Asks before a book is removed; it lies flat over the book's place (same size, above its neighbours) until answered. */
 export const RemoveConfirm: React.FC<{
@@ -220,6 +225,10 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
 
   // Shrink the title until all of it fits the box (never below 7px).
   useShrinkToFit(titleBox, text.title, startPx, titleOverflows);
+  // Half-leather authors wrap to at most 2 lines and shrink (never below 7px) instead of ending in "…".
+  const authorBox = useRef<HTMLSpanElement>(null);
+  const authorPx = Math.round(9 * scale * 2) / 2;
+  useShrinkToFit(authorBox, design === 'halfLeather' ? text.author : '', authorPx, authorOverflows);
 
   return (
     <div className="relative group" style={{ width: hitW, height: H }}>
@@ -319,9 +328,15 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
                   {ornament === 'diamond' && <path d="M12 1l4 4-4 4-4-4z" />}
                 </svg>
               )}
-              <span className="block w-full truncate italic shrink-0" style={{ color: ink, fontSize: Math.round(9 * scale * 2) / 2, lineHeight: 1.2 }}>
-                {text.author}
-              </span>
+              {design === 'halfLeather' ? (
+                <span ref={authorBox} className="block w-full italic shrink-0" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, overflowWrap: 'break-word' }}>
+                  {text.author}
+                </span>
+              ) : (
+                <span className="block w-full truncate italic shrink-0" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT }}>
+                  {text.author}
+                </span>
+              )}
             </span>
           </span>
           <span

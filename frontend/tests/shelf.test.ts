@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COVER_PALETTE, COVER_DESIGNS, LABEL_PAPER, LABEL_INK, HALF_LEATHER_MAX_TITLE, chapterPosition, parseLastChapters, recordChapter,
+  COVER_PALETTE, COVER_DESIGNS, LABEL_PAPER, LABEL_INK, HALF_LEATHER_MAX_TITLE, HALF_LEATHER_MAX_AUTHOR, authorFits, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, resumeChapterId, coverText, latestEntry, coverOrnament, titleFontSize, estimateTitleLines,
   shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, chunkShelf, showOrnament,
 } from '../src/lib/shelf.ts';
@@ -18,7 +18,7 @@ const chapters = [
 test('the cover palette has the 12 chosen colours, in order', () => {
   assert.deepEqual(COVER_PALETTE.map((c) => c.bg), [
     '#7A2634', '#2C6464', '#D8C49A', '#C08A22', '#2F4A6A', '#557043',
-    '#B5654E', '#6A5280', '#C98B8F', '#A8742A', '#4F5B66', '#2F4A3C',
+    '#965441', '#6A5280', '#C98B8F', '#865D22', '#4F5B66', '#2F4A3C',
   ]);
   assert.deepEqual(COVER_PALETTE.map((c) => c.name), [
     'oxblood', 'teal', 'sand', 'mustard', 'navy', 'sage', 'terracotta', 'violet', 'rose', 'ochre', 'slate', 'forest',
@@ -201,22 +201,31 @@ function prefix(n: number): string {
   return cut.length <= n ? cut : cut.slice(0, cut.lastIndexOf(' ')).trimEnd();
 }
 
-test('half-leather: titles up to HALF_LEATHER_MAX_TITLE fit at 7px at 112x160, longer ones may not', () => {
+test('half-leather: titles up to HALF_LEATHER_MAX_TITLE (100) fit at 7px at 112x160, with room to spare', () => {
+  assert.equal(HALF_LEATHER_MAX_TITLE, 100);
   const ok = prefix(HALF_LEATHER_MAX_TITLE);
-  assert.ok(ok.length > 60 && ok.length <= HALF_LEATHER_MAX_TITLE);
+  assert.ok(ok.length > 90 && ok.length <= HALF_LEATHER_MAX_TITLE);
   assert.ok(titleFits(ok, SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX), `${ok.length}`);
   assert.ok(titleFits('x'.repeat(HALF_LEATHER_MAX_TITLE), SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
-  // Just past the limit there is a title that no longer fits: the limit sits just under the real maximum.
-  assert.ok(!titleFits(prefix(HALF_LEATHER_MAX_TITLE + 20), SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
+  // Headroom: the limit is well under what the estimate allows, and the full 200-char title does not fit.
+  assert.ok(titleFits(prefix(HALF_LEATHER_MAX_TITLE + 15), SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
   assert.ok(!titleFits(TITLE_200, SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
 });
 
-test('the label grows with the title: its box is smaller than the region only by its border and padding', () => {
-  const short = coverTitleBox(SMALL.w, SMALL.h, 'Deep Work', 'label');
-  const long = coverTitleBox(SMALL.w, SMALL.h, TITLE_200, 'label');
-  assert.deepEqual(short, long);
-  assert.ok(long.height > 100 && long.width > 70, JSON.stringify(long));
+test('a 200-char title fits the label at 7px or more at 112x160', () => {
+  assert.ok(titleFits(TITLE_200, SMALL.w, SMALL.h, 'label', TITLE_MIN_PX));
+  // At 9px it would need more room than the label area has, so the measure-and-shrink really is what makes it fit.
+  assert.ok(!titleFits(TITLE_200, SMALL.w, SMALL.h, 'label', 9));
 });
+
+test('half-leather authors: up to 20 chars on at most 2 lines; longer ones rule half-leather out', () => {
+  assert.equal(HALF_LEATHER_MAX_AUTHOR, 20);
+  assert.ok(authorFits('Robert Greene', SMALL.w, SMALL.h, 'halfLeather'));
+  assert.ok(authorFits('Yuval Noah Harari', SMALL.w, SMALL.h, 'halfLeather'));
+  assert.ok(!authorFits('Dr. John Gray and Barbara Gray', SMALL.w, SMALL.h, 'halfLeather'));
+  assert.ok(authorFits('Dr. John Gray and Barbara Gray', SMALL.w, SMALL.h, 'frame'));
+});
+
 
 function randomIds(n: number, seed: number): string[] {
   let x = seed;
@@ -265,6 +274,9 @@ test('half-leather is never chosen for a title over HALF_LEATHER_MAX_TITLE', () 
   const styles = shelfStyles(ids, ids.map(() => long));
   assert.ok(styles.every((s) => s.design !== 'halfLeather'));
   for (let i = 1; i < styles.length; i++) assert.notEqual(styles[i].design, styles[i - 1].design, `design at ${i}`);
+  // A long author rules it out too.
+  const longAuthor = shelfStyles(ids, titlesFor(ids), ids.map(() => 'Dr. John Gray and Barbara Gray'));
+  assert.ok(longAuthor.every((s) => s.design !== 'halfLeather'));
   // With short titles it does appear.
   assert.ok(shelfStyles(ids, titlesFor(ids)).some((s) => s.design === 'halfLeather'));
 });
