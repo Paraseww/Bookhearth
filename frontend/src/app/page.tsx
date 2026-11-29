@@ -27,7 +27,7 @@ import {
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
-import { AiGatewayModal } from '@/components/AiGatewayModal';
+import { ClaudeAccountModal } from '@/components/ClaudeAccountModal';
 import { AiGate } from '@/components/AiGate';
 import { SignIn } from '@/components/SignIn';
 import { signinNotice } from '@/lib/account';
@@ -106,7 +106,7 @@ export default function Home() {
   const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
-  const [isGatewayOpen, setIsGatewayOpen] = useState(false);
+  const [isClaudeAccountOpen, setIsClaudeAccountOpen] = useState(false);
 
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
@@ -223,7 +223,7 @@ export default function Home() {
     setConfigChecked(false);
     setAudioUrl(null);
     setIsPlaying(false);
-    setIsGatewayOpen(false);
+    setIsClaudeAccountOpen(false);
     setErrorMessage(null);
   }, []);
 
@@ -285,7 +285,7 @@ export default function Home() {
   const isAiReady = Boolean(modelConfig?.configured);
   useEffect(() => {
     if (isAiReady) return;
-    setIsGatewayOpen(false);
+    setIsClaudeAccountOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
 
@@ -568,7 +568,7 @@ export default function Home() {
       return res;
     } catch (err) {
       const message = errorText(err, 'Could not fix this');
-      if (message === 'Connect AI to fix this.') setIsGatewayOpen(true);
+      if (message === 'Connect AI to fix this.') setIsClaudeAccountOpen(true);
       else setErrorMessage(message);
       return null;
     } finally {
@@ -736,15 +736,15 @@ export default function Home() {
       {errorMessage && (
         <div
           role="alert"
-          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded-2xl border border-rose-500/40 bg-rose-950/95 text-rose-100 text-xs shadow-2xl"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded border border-ink bg-paper text-ink text-xs font-serif"
         >
-          <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+          <AlertCircle className="w-4 h-4 text-ink shrink-0 mt-0.5" aria-hidden="true" />
           <p className="flex-1 leading-relaxed break-words">{errorMessage}</p>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
             aria-label="Dismiss error"
-            className="p-0.5 rounded-lg text-rose-300 hover:text-white hover:bg-white/10 transition shrink-0"
+            className="p-0.5 rounded text-ink hover:bg-page transition shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -758,7 +758,7 @@ export default function Home() {
           onOpenBook={handleOpenBook}
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
-          onOpenGateway={() => setIsGatewayOpen(true)}
+          onOpenGateway={() => setIsClaudeAccountOpen(true)}
           notes={shelfNotes}
           continueBook={continueBook}
           onContinue={() => continueBook && handleOpenBook(continueBook.book)}
@@ -776,7 +776,7 @@ export default function Home() {
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
-            onOpenGateway={() => setIsGatewayOpen(true)}
+            onOpenGateway={() => setIsClaudeAccountOpen(true)}
             user={user}
             onSignOut={handleSignOut}
           />
@@ -859,10 +859,10 @@ export default function Home() {
         isSynthesizing={isSynthesizing}
       />
 
-      {/* Universal AI Gateway Settings Modal */}
-      <AiGatewayModal
-        isOpen={isGatewayOpen}
-        onClose={() => setIsGatewayOpen(false)}
+      {/* Claude account dialog */}
+      <ClaudeAccountModal
+        isOpen={isClaudeAccountOpen}
+        onClose={() => setIsClaudeAccountOpen(false)}
         config={modelConfig}
         onConfigUpdated={setModelConfig}
       />

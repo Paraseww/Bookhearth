@@ -21,19 +21,6 @@ const config: Config = {
         hairline: 'var(--hairline)',
         accent: 'var(--accent)',
         fixed: 'var(--fixed)',
-        background: '#0B0F17',
-        surface: {
-          50: '#1e2433',
-          100: '#161B26',
-          200: '#111520',
-          300: '#0e121b',
-        },
-        echo: {
-          primary: '#6366f1',
-          cyan: '#06b6d4',
-          violet: '#8b5cf6',
-          pink: '#ec4899',
-        }
       },
     },
   },

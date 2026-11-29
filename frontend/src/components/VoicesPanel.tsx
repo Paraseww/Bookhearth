@@ -34,7 +34,8 @@ const Switch: React.FC<{
   hint?: string;
   checked: boolean;
   onChange: (on: boolean) => void;
-}> = ({ label, hint, checked, onChange }) => (
+  disabled?: boolean;
+}> = ({ label, hint, checked, onChange, disabled = false }) => (
   <div className="flex items-start justify-between gap-4">
     <div>
       <p className="text-sm text-ink">{label}</p>
@@ -45,8 +46,9 @@ const Switch: React.FC<{
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`shrink-0 rounded border border-ink px-3 py-1 font-serif text-sm ${FOCUS} ${
+      className={`shrink-0 rounded border border-ink px-3 py-1 font-serif text-sm disabled:opacity-50 ${FOCUS} ${
         checked ? 'bg-ink text-paper' : 'bg-paper text-ink'
       }`}
     >
@@ -173,7 +175,8 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
 
             <Switch
               label="Read the cleaned narration"
-              hint="Page numbers and notes are left out when reading aloud."
+              hint={characterVoices ? 'Narrator voice only' : 'Page numbers and notes are left out when reading aloud.'}
+              disabled={characterVoices}
               checked={useCleanScript}
               onChange={onCleanScriptChange}
             />
