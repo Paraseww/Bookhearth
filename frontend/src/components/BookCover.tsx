@@ -3,15 +3,24 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
-  coverText, coverOrnament, titleFontSize, showOrnament, displayTitle, bookSize, COVER_TEXT, COVER_GOLD, COVER_TITLE_BOX,
+  coverText, coverOrnament, titleFontSize, hasOrnament, displayTitle, bookSize, COVER_TITLE_BOXES, LABEL_PAPER, LABEL_INK,
   TITLE_LINE_HEIGHT, TITLE_MIN_PX,
 } from '@/lib/shelf';
+import type { CoverDesign } from '@/lib/shelf';
 
 /** Id of the shared texture filters rendered once by CoverFilters. */
 export const COVER_GRAIN_ID = 'echo-cover-grain';
 export const COVER_ROUGH_ID = 'echo-cover-rough';
 
 const INK = '#3A2E24';
+/** Sand base of the half-leather design's marbled paper. */
+const MARBLE = '#C7A46A';
+/** Where the marbled paper starts, in the cover face's 74-unit-wide drawing: the right 42% of the face. */
+const MARBLE_X = 74 * 0.58;
+/** Six wavy marbling strokes across the paper part. */
+const MARBLE_WAVES = [12, 29, 46, 63, 80, 97]
+  .map((y, i) => `M${MARBLE_X} ${y} C${MARBLE_X + 6} ${y - 5 + i % 2 * 2} ${MARBLE_X + 16} ${y + 7} 74 ${y - 1}`)
+  .join(' ');
 export const COVER_CLIP_ID = 'echo-cover-clip';
 export const PAGE_LINES_ID = 'echo-page-lines';
 
@@ -136,7 +145,10 @@ const RemoveMenu: React.FC<{ title: string; onRemove: () => void; className: str
 
 interface BookCoverProps {
   book: BookMetadata;
-  color: string;
+  /** Cover colour, its text colour (also frame, ornament and band lines) and the cover design, from `shelfStyles`. */
+  bg: string;
+  text: string;
+  design: CoverDesign;
   /** Book size in px. */
   w: number;
   h: number;
@@ -193,11 +205,13 @@ const pct = (f: number) => `${f * 100}%`;
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, color, w: W, h: H, hitW, onOpen, onRemove }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, design, w: W, h: H, hitW, onOpen, onRemove }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, book.author || 'Author unknown');
   const ornament = coverOrnament(book.book_id);
-  const spine = `color-mix(in srgb, ${color} 70%, #000)`;
+  const spine = `color-mix(in srgb, ${bg} 75%, black)`;
+  const box = COVER_TITLE_BOXES[design];
+  const padX = W * box.padX;
   const titleBox = useRef<HTMLSpanElement>(null);
   const scale = W / BASE_W;
   const DEPTH = Math.round(W * DEPTH_SHARE);
@@ -240,39 +254,72 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, color, w: W, h: H, h
             }}
           >
             {[14, 20].map((t) => (
-              <i key={t} className="absolute left-0 right-0 block" style={{ top: band(t), height: 2, background: COVER_GOLD }} />
+              <i key={t} className="absolute left-0 right-0 block" style={{ top: band(t), height: 2, background: ink }} />
             ))}
-            <i className="absolute left-0 right-0 block" style={{ bottom: band(14), height: 2, background: COVER_GOLD }} />
+            <i className="absolute left-0 right-0 block" style={{ bottom: band(14), height: 2, background: ink }} />
           </span>
           <span className="absolute inset-0 block overflow-hidden">
             <svg viewBox="0 0 74 104" className="absolute inset-0 w-full h-full" focusable="false" preserveAspectRatio="none">
               <g filter={`url(#${COVER_ROUGH_ID})`}>
-                <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={color} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
+                <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={bg} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
+                {design === 'halfLeather' && (
+                  <g clipPath={`url(#${COVER_CLIP_ID})`}>
+                    <rect x={MARBLE_X} y="0" width={74 - MARBLE_X} height="104" fill={MARBLE} filter={`url(#${COVER_GRAIN_ID})`} />
+                    <path d={MARBLE_WAVES} fill="none" stroke={bg} strokeWidth="1.4" opacity="0.7" />
+                    <path d={`M${MARBLE_X} 0V104`} stroke={INK} strokeWidth="1.2" />
+                  </g>
+                )}
                 <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: spine }} stroke={INK} strokeWidth="1" />
-                <rect x="15" y="8" width="52" height="88" fill="none" stroke={COVER_GOLD} strokeWidth="1.2" />
-                <rect x="18" y="11" width="46" height="82" fill="none" stroke={COVER_GOLD} strokeWidth="0.5" />
+                {design === 'frame' && (
+                  <>
+                    <rect x="15" y="8" width="52" height="88" fill="none" stroke={ink} strokeWidth="1.2" />
+                    <rect x="18" y="11" width="46" height="82" fill="none" stroke={ink} strokeWidth="0.5" />
+                  </>
+                )}
+                {/* Four L-shaped corner pieces where the frame's corners would be; arms of 8 units (about 12px). */}
+                {design === 'corners' && (
+                  <path d="M15 16V8H23M59 8H67V16M15 88V96H23M59 96H67V88" fill="none" stroke={ink} strokeWidth="1.2" />
+                )}
               </g>
             </svg>
-            {/* Title, ornament and author sit inside the inner gold frame; the browser wraps the title by words. */}
+            {/* Title, ornament and author sit in the design's title area; the browser wraps the title by words. */}
             <span
               className="absolute flex flex-col items-center text-center"
-              style={{ left: pct(COVER_TITLE_BOX.left), right: pct(COVER_TITLE_BOX.right), top: pct(COVER_TITLE_BOX.top), bottom: pct(COVER_TITLE_BOX.bottom) }}
+              style={{ left: pct(box.left), right: pct(box.right), top: pct(box.top), bottom: pct(box.bottom) }}
             >
               <span
                 ref={titleBox}
                 className="flex-1 min-h-0 w-full flex flex-col justify-start overflow-hidden"
-                style={{ color: COVER_TEXT, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: 'break-word', hyphens: 'auto' }}
+                style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: 'break-word', hyphens: 'auto' }}
               >
-                <span className="block w-full my-auto">{text.title}</span>
+                {design === 'label' ? (
+                  // A paper label that grows with the title, up to the whole title area (1px border + 4px padding = padY).
+                  <span
+                    className="block w-fit max-w-full mx-auto my-auto"
+                    style={{ background: LABEL_PAPER, color: LABEL_INK, border: `1px solid ${INK}`, padding: `${box.padY - 1}px ${padX - 1}px` }}
+                  >
+                    {text.title}
+                  </span>
+                ) : design === 'band' ? (
+                  // Two lines across the cover with the title between them (1px line + 4px gap = padY).
+                  <span
+                    className="block w-full my-auto"
+                    style={{ borderTop: `1px solid ${ink}`, borderBottom: `1px solid ${ink}`, padding: `${box.padY - 1}px ${padX}px` }}
+                  >
+                    {text.title}
+                  </span>
+                ) : (
+                  <span className="block w-full my-auto">{text.title}</span>
+                )}
               </span>
-              {showOrnament(text.title) && (
-                <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={COVER_GOLD} strokeWidth="0.9" className="my-1 shrink-0" focusable="false">
+              {hasOrnament(design, text.title) && (
+                <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={ink} strokeWidth="0.9" className="my-1 shrink-0" focusable="false">
                   {ornament === 'rule' && <path d="M4 3.5h16M8 6.5h8" />}
                   {ornament === 'circle' && <circle cx="12" cy="5" r="4" />}
                   {ornament === 'diamond' && <path d="M12 1l4 4-4 4-4-4z" />}
                 </svg>
               )}
-              <span className="block w-full truncate italic shrink-0" style={{ color: COVER_TEXT, fontSize: Math.round(9 * scale * 2) / 2, lineHeight: 1.2 }}>
+              <span className="block w-full truncate italic shrink-0" style={{ color: ink, fontSize: Math.round(9 * scale * 2) / 2, lineHeight: 1.2 }}>
                 {text.author}
               </span>
             </span>

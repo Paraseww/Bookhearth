@@ -1,15 +1,35 @@
 // Pure helpers for the bookshelf: cover colours, reading position, continue line.
 // No React, DOM or localStorage here: callers pass raw strings.
 
-/** Warm light gold title colour (lightened from #E8D39A so tan covers reach 4.5:1). */
-export const COVER_TEXT = '#F3E6B8';
-/** Gold for the frame and ornament. */
-export const COVER_GOLD = '#C9A253';
-
-// Oxblood, slate blue, olive, tan, plum, walnut, bottle green.
-export const COVER_COLORS: readonly string[] = [
-  '#6B2E22', '#2E3E46', '#56603A', '#8A5A1E', '#4A3A5C', '#5C3B2A', '#2F4A3C',
+/**
+ * The 12 cover colours (user's pick), each with its own text colour: warm gold or cream on the dark leathers, ink on the
+ * light ones. Terracotta and ochre are mid-tones where neither gold nor the usual ink reaches 4.5:1, so they get a deep
+ * near-black ink (old orange paperbacks did the same). Frame, ornament, band and spine bands use the text colour.
+ */
+export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = [
+  { name: 'oxblood', bg: '#7A2634', text: '#EBCB86' },
+  { name: 'teal', bg: '#2C6464', text: '#F3E6B8' },
+  { name: 'sand', bg: '#D8C49A', text: '#3A2E24' },
+  { name: 'mustard', bg: '#C08A22', text: '#2A1F17' },
+  { name: 'navy', bg: '#2F4A6A', text: '#EBCB86' },
+  { name: 'sage', bg: '#557043', text: '#FBF1D6' },
+  { name: 'terracotta', bg: '#B5654E', text: '#120A05' },
+  { name: 'violet', bg: '#6A5280', text: '#F3E6B8' },
+  { name: 'rose', bg: '#C98B8F', text: '#3A2E24' },
+  { name: 'ochre', bg: '#A8742A', text: '#120A05' },
+  { name: 'slate', bg: '#4F5B66', text: '#F3E6B8' },
+  { name: 'forest', bg: '#2F4A3C', text: '#EBCB86' },
 ];
+
+/** The paper title label of the 'label' design and the ink on it. */
+export const LABEL_PAPER = '#F3E6C8';
+export const LABEL_INK = '#3A2E24';
+
+export type CoverDesign = 'frame' | 'label' | 'corners' | 'halfLeather' | 'band';
+export const COVER_DESIGNS: readonly CoverDesign[] = ['frame', 'label', 'corners', 'halfLeather', 'band'];
+
+/** Longest title the half-leather design takes: just under the 138 chars that fit its narrow box at 7px on the smallest book (see tests). */
+export const HALF_LEATHER_MAX_TITLE = 130;
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -20,18 +40,31 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-export function coverColor(bookId: string): string {
-  return COVER_COLORS[hash(bookId) % COVER_COLORS.length];
+export type CoverStyle = { bg: string; text: string; design: CoverDesign };
+
+/** Half-leather leaves the title a narrow box; it is used only for titles that fit there at 7px on the smallest book. */
+function halfLeatherFits(title: string): boolean {
+  const { w, h } = bookSize(0);
+  return title.length <= HALF_LEATHER_MAX_TITLE && titleFits(title, w, h, 'halfLeather');
 }
 
-/** Cover colours in shelf order: a book never shares its left neighbour's colour. */
-export function shelfColors(bookIds: string[]): string[] {
-  const out: string[] = [];
-  for (const id of bookIds) {
-    let i = COVER_COLORS.indexOf(coverColor(id));
-    if (out.length && COVER_COLORS[i] === out[out.length - 1]) i = (i + 1) % COVER_COLORS.length;
-    out.push(COVER_COLORS[i]);
-  }
+/**
+ * Cover colour and design per book, in shelf order. Both come from the book id's hash; a book never shares its left
+ * neighbour's colour or design (it takes the next one instead). Same order in, same styles out.
+ */
+export function shelfStyles(bookIds: string[], titles: string[]): CoverStyle[] {
+  const out: CoverStyle[] = [];
+  bookIds.forEach((id, i) => {
+    const prev = out[out.length - 1];
+    let c = hash(id) % COVER_PALETTE.length;
+    if (prev && COVER_PALETTE[c].bg === prev.bg) c = (c + 1) % COVER_PALETTE.length;
+    let d = hash(`design:${id}`) % COVER_DESIGNS.length;
+    const title = titles[i] ?? '';
+    while (COVER_DESIGNS[d] === prev?.design || (COVER_DESIGNS[d] === 'halfLeather' && !halfLeatherFits(title))) {
+      d = (d + 1) % COVER_DESIGNS.length;
+    }
+    out.push({ bg: COVER_PALETTE[c].bg, text: COVER_PALETTE[c].text, design: COVER_DESIGNS[d] });
+  });
   return out;
 }
 
@@ -75,8 +108,25 @@ export function displayTitle(raw: string): string {
   return out || raw;
 }
 
-/** Where the title sits on a standing cover, as fractions of the face (inside the inner gold frame). */
-export const COVER_TITLE_BOX = { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108 } as const;
+/**
+ * Where the title area sits on a standing cover, per design, as fractions of the face. The face's left 13% is the
+ * darker spine strip. `padX` (fraction of the width) and `padY` (px) are taken inside the area by the label's border
+ * and padding or by the band's lines and their gap.
+ */
+export const COVER_TITLE_BOXES: Record<CoverDesign, {
+  left: number; right: number; top: number; bottom: number; padX: number; padY: number;
+}> = {
+  // Inside the inner gold frame.
+  frame: { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108, padX: 0, padY: 0 },
+  // Same place as the frame; the corner pieces sit where the frame's corners would be.
+  corners: { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108, padX: 0, padY: 0 },
+  // The label may grow to this whole area; 1px border + 3px padding each side.
+  label: { left: 0.2, right: 0.08, top: 0.09, bottom: 0.08, padX: 0.036, padY: 5 },
+  // The band's lines run from the spine strip to the cover's edge; the title is inset from both ends.
+  band: { left: 0.13, right: 0, top: 0.09, bottom: 0.08, padX: 0.07, padY: 5 },
+  // On the leather part only: the marbled paper takes the right 42%.
+  halfLeather: { left: 0.17, right: 0.45, top: 0.09, bottom: 0.08, padX: 0, padY: 0 },
+};
 /** Line height of the cover title. */
 export const TITLE_LINE_HEIGHT = 1.15;
 /** Smallest title size in px; titles never shrink below it. */
@@ -90,18 +140,23 @@ export function showOrnament(title: string): boolean {
   return title.length <= 85;
 }
 
-/** The title box in px for a cover of this size. */
-export function coverTitleBox(width: number, height: number, title: string): { width: number; height: number } {
-  const b = COVER_TITLE_BOX;
+/** Designs that draw the small ornament under the title. */
+export function hasOrnament(design: CoverDesign, title: string): boolean {
+  return (design === 'frame' || design === 'corners') && showOrnament(title);
+}
+
+/** The box the title's text gets, in px, for a cover of this size and design. */
+export function coverTitleBox(width: number, height: number, title: string, design: CoverDesign): { width: number; height: number } {
+  const b = COVER_TITLE_BOXES[design];
   return {
-    width: width * (1 - b.left - b.right),
-    height: height * (1 - b.top - b.bottom) - (showOrnament(title) ? ORNAMENT_PX : 0) - AUTHOR_PX,
+    width: width * (1 - b.left - b.right - 2 * b.padX),
+    height: height * (1 - b.top - b.bottom) - 2 * b.padY - (hasOrnament(design, title) ? ORNAMENT_PX : 0) - AUTHOR_PX,
   };
 }
 
-/** True when the whole title fits the cover's title box at `px` (by the greedy word-wrap estimate). */
-export function titleFits(title: string, width: number, height: number, px: number = TITLE_MIN_PX): boolean {
-  const box = coverTitleBox(width, height, title);
+/** True when the whole title fits the design's title box at `px` (by the greedy word-wrap estimate). */
+export function titleFits(title: string, width: number, height: number, design: CoverDesign, px: number = TITLE_MIN_PX): boolean {
+  const box = coverTitleBox(width, height, title, design);
   return estimateTitleLines(title, px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
 }
 

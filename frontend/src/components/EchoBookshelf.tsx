@@ -6,7 +6,7 @@ import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
-import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfColors } from '@/lib/shelf';
+import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -149,8 +149,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const addNote = <BookNote note={isUploading ? '' : books.length === 0 ? 'Add your first PDF' : 'Add a PDF'} />;
 
   const byId = new Map(books.map((b) => [b.id, b]));
-  const shelfOrder = shelfColors(books.map((b) => b.book_id));
-  const colors = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
+  const shelfOrder = shelfStyles(books.map((b) => b.book_id), books.map((b) => displayTitle(b.title)));
+  const styles = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
 
   // A packed book shows `step` px before the next one covers it; the last book on a ledge shows all of it.
   const slotFor = (id: string, isLast: boolean): Omit<PlankSlot, 'delay'> => {
@@ -183,7 +183,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       book: (
         <BookCover
           book={book}
-          color={colors.get(book.id)!}
+          {...styles.get(book.id)!}
           w={w}
           h={h}
           hitW={width}

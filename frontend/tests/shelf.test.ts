@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
-  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, estimateTitleLines,
-  shelfColors, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, chunkShelf, showOrnament,
+  COVER_PALETTE, COVER_DESIGNS, LABEL_PAPER, LABEL_INK, HALF_LEATHER_MAX_TITLE, chapterPosition, parseLastChapters, recordChapter,
+  shelfNote, resumeChapterId, coverText, latestEntry, coverOrnament, titleFontSize, estimateTitleLines,
+  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, chunkShelf, showOrnament,
 } from '../src/lib/shelf.ts';
+import type { CoverDesign } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
 const chapters = [
@@ -14,14 +15,14 @@ const chapters = [
   { id: 'b', kind: 'back' },
 ];
 
-test('coverColor is stable, in the palette, and varies', () => {
-  const ids = Array.from({ length: 20 }, (_, i) => `book${i}abc`);
-  for (const id of ids) {
-    assert.equal(coverColor(id), coverColor(id));
-    assert.ok(COVER_COLORS.includes(coverColor(id)));
-  }
-  assert.ok(new Set(ids.map(coverColor)).size > 1);
-  assert.deepEqual([...COVER_COLORS], ['#6B2E22', '#2E3E46', '#56603A', '#8A5A1E', '#4A3A5C', '#5C3B2A', '#2F4A3C']);
+test('the cover palette has the 12 chosen colours, in order', () => {
+  assert.deepEqual(COVER_PALETTE.map((c) => c.bg), [
+    '#7A2634', '#2C6464', '#D8C49A', '#C08A22', '#2F4A6A', '#557043',
+    '#B5654E', '#6A5280', '#C98B8F', '#A8742A', '#4F5B66', '#2F4A3C',
+  ]);
+  assert.deepEqual(COVER_PALETTE.map((c) => c.name), [
+    'oxblood', 'teal', 'sand', 'mustard', 'navy', 'sage', 'terracotta', 'violet', 'rose', 'ochre', 'slate', 'forest',
+  ]);
 });
 
 test('chapterPosition counts only chapters', () => {
@@ -143,14 +144,14 @@ test('shelfNote shows New for impossible positions', () => {
   assert.equal(shelfNote({ chapter_id: 'x', n: 2, m: 5, at }), 'Chapter 2 of 5');
 });
 
-test('cover text is readable on every cover colour (4.5:1)', () => {
-  for (const c of COVER_COLORS) {
-    assert.ok(contrastRatio(COVER_TEXT, c) >= 4.5, `${c} -> ${contrastRatio(COVER_TEXT, c).toFixed(2)}`);
+test('every cover text colour is readable on its cover (4.5:1), and the label too', () => {
+  for (const c of COVER_PALETTE) {
+    const r = contrastRatio(c.text, c.bg);
+    assert.ok(r >= 4.5, `${c.name} ${c.text} on ${c.bg} -> ${r.toFixed(2)}`);
   }
-});
-
-test('cover gold and text colours', () => {
-  assert.equal(COVER_GOLD, '#C9A253');
+  assert.ok(contrastRatio(LABEL_INK, LABEL_PAPER) >= 4.5);
+  assert.equal(LABEL_PAPER, '#F3E6C8');
+  assert.equal(LABEL_INK, '#3A2E24');
 });
 
 test('coverOrnament is stable and varies', () => {
@@ -169,7 +170,7 @@ test('a 92-char title fits without the ornament at the smallest book size, using
   const title = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex';
   assert.equal(title.length, 92);
   assert.equal(showOrnament(title), false);
-  const box = coverTitleBox(SMALL.w, SMALL.h, title);
+  const box = coverTitleBox(SMALL.w, SMALL.h, title, 'frame');
   let size = titleFontSize(title);
   while (size >= 7.5 && estimateTitleLines(title, size, box.width) * TITLE_LINE_HEIGHT * size > box.height) size -= 0.5;
   assert.ok(size >= 7.5, String(size));
@@ -178,16 +179,43 @@ test('a 92-char title fits without the ornament at the smallest book size, using
 test('an 85-char title keeps its ornament and still fits at 7px or more at 112x160', () => {
   const t85 = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding Opposites';
   assert.ok(t85.length <= 85 && showOrnament(t85));
-  assert.ok(titleFits(t85, SMALL.w, SMALL.h, TITLE_MIN_PX));
+  for (const d of ['frame', 'corners'] as const) assert.ok(titleFits(t85, SMALL.w, SMALL.h, d, TITLE_MIN_PX), d);
 });
 
 const TITLE_200 = ('Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex and Getting '
   + 'What You Want in Your Relationships, With Practical Advice for Every Couple Who Wants to Lasts!');
 
-test('a 200-char title (the cap) fits at 7px or more at 112x160, without the ornament', () => {
+test('a 200-char title (the cap) fits at 7px or more at 112x160 in every design but half-leather', () => {
   assert.equal(TITLE_200.length, 200);
   assert.equal(showOrnament(TITLE_200), false);
-  assert.ok(titleFits(TITLE_200, SMALL.w, SMALL.h, TITLE_MIN_PX));
+  for (const d of COVER_DESIGNS) {
+    if (d === 'halfLeather') continue;
+    assert.ok(titleFits(TITLE_200, SMALL.w, SMALL.h, d, TITLE_MIN_PX), d);
+  }
+  assert.equal(COVER_DESIGNS.length, 5);
+});
+
+/** The longest prefix of TITLE_200, cut at a word end, that is at most n chars. */
+function prefix(n: number): string {
+  const cut = TITLE_200.slice(0, n + 1);
+  return cut.length <= n ? cut : cut.slice(0, cut.lastIndexOf(' ')).trimEnd();
+}
+
+test('half-leather: titles up to HALF_LEATHER_MAX_TITLE fit at 7px at 112x160, longer ones may not', () => {
+  const ok = prefix(HALF_LEATHER_MAX_TITLE);
+  assert.ok(ok.length > 60 && ok.length <= HALF_LEATHER_MAX_TITLE);
+  assert.ok(titleFits(ok, SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX), `${ok.length}`);
+  assert.ok(titleFits('x'.repeat(HALF_LEATHER_MAX_TITLE), SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
+  // Just past the limit there is a title that no longer fits: the limit sits just under the real maximum.
+  assert.ok(!titleFits(prefix(HALF_LEATHER_MAX_TITLE + 20), SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
+  assert.ok(!titleFits(TITLE_200, SMALL.w, SMALL.h, 'halfLeather', TITLE_MIN_PX));
+});
+
+test('the label grows with the title: its box is smaller than the region only by its border and padding', () => {
+  const short = coverTitleBox(SMALL.w, SMALL.h, 'Deep Work', 'label');
+  const long = coverTitleBox(SMALL.w, SMALL.h, TITLE_200, 'label');
+  assert.deepEqual(short, long);
+  assert.ok(long.height > 100 && long.width > 70, JSON.stringify(long));
 });
 
 function randomIds(n: number, seed: number): string[] {
@@ -202,21 +230,43 @@ function randomIds(n: number, seed: number): string[] {
   });
 }
 
-test('shelfColors gives the two colliding books different colours', () => {
-  assert.equal(coverColor('7319b8d884ed8aec'), coverColor('5add68d1d96b9819'));
-  const [a, b] = shelfColors(['7319b8d884ed8aec', '5add68d1d96b9819']);
-  assert.notEqual(a, b);
-  assert.ok(COVER_COLORS.includes(a) && COVER_COLORS.includes(b));
+const titlesFor = (ids: string[]) => ids.map((_, i) => `Book ${i}`);
+
+test('shelfStyles gives the two colliding books different colours and different designs', () => {
+  const ids = ['7319b8d884ed8aec', '5add68d1d96b9819'];
+  const [a, b] = shelfStyles(ids, ['The 48 Laws of Power', 'Men Are from Mars, Women Are from Venus']);
+  assert.notEqual(a.bg, b.bg);
+  assert.notEqual(a.design, b.design);
+  for (const s of [a, b]) {
+    const entry = COVER_PALETTE.find((c) => c.bg === s.bg);
+    assert.ok(entry && entry.text === s.text);
+  }
 });
 
-test('shelfColors never repeats a colour next to itself and is deterministic', () => {
-  const ids = randomIds(40, 7);
-  const colors = shelfColors(ids);
-  assert.equal(colors.length, 40);
-  for (let i = 1; i < colors.length; i++) assert.notEqual(colors[i], colors[i - 1], `at ${i}`);
-  assert.deepEqual(shelfColors(ids), colors);
-  assert.equal(colors[0], coverColor(ids[0]));
-  assert.deepEqual(shelfColors([]), []);
+test('shelfStyles: neighbours never share a colour or a design; deterministic; all designs and many colours appear', () => {
+  const ids = randomIds(60, 7);
+  const titles = titlesFor(ids);
+  const styles = shelfStyles(ids, titles);
+  assert.equal(styles.length, 60);
+  for (let i = 1; i < styles.length; i++) {
+    assert.notEqual(styles[i].bg, styles[i - 1].bg, `colour at ${i}`);
+    assert.notEqual(styles[i].design, styles[i - 1].design, `design at ${i}`);
+  }
+  assert.deepEqual(shelfStyles(ids, titles), styles);
+  assert.deepEqual(new Set(styles.map((s) => s.design)), new Set<CoverDesign>(COVER_DESIGNS));
+  assert.ok(new Set(styles.map((s) => s.bg)).size >= 10);
+  assert.deepEqual(shelfStyles([], []), []);
+});
+
+test('half-leather is never chosen for a title over HALF_LEATHER_MAX_TITLE', () => {
+  const ids = randomIds(200, 3);
+  const long = 'x '.repeat(HALF_LEATHER_MAX_TITLE).slice(0, HALF_LEATHER_MAX_TITLE + 1);
+  assert.equal(long.length, HALF_LEATHER_MAX_TITLE + 1);
+  const styles = shelfStyles(ids, ids.map(() => long));
+  assert.ok(styles.every((s) => s.design !== 'halfLeather'));
+  for (let i = 1; i < styles.length; i++) assert.notEqual(styles[i].design, styles[i - 1].design, `design at ${i}`);
+  // With short titles it does appear.
+  assert.ok(shelfStyles(ids, titlesFor(ids)).some((s) => s.design === 'halfLeather'));
 });
 
 test('chunkShelf fills ledges of `perLedge` books in order', () => {
