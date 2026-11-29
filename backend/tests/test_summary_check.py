@@ -29,7 +29,7 @@ def book(books_db, tmp_path, monkeypatch):
     chapter = Chapter(id="bk_ch_1", index=1, title="One", start_page=1, end_page=2, word_count=4,
                       estimated_listening_minutes=1.0, preview_text="p")
     meta = BookMetadata(book_id="bk", filename="a.pdf", title="A", total_pages=2, total_chapters=1)
-    books_db["bk"] = {"metadata": meta, "chapters": {chapter.id: chapter}, "file_path": str(pdf)}
+    books_db["bk"] = {"metadata": meta, "chapters": {chapter.id: chapter}, "file_path": str(pdf), "owner_id": "test-user"}
     cache = deps.docling_service.cache_dir
     with open(deps.docling_service._cache_path("bk", "bk_ch_1"), "w", encoding="utf-8") as f:
         f.write(TEXT)

@@ -78,7 +78,8 @@ Manual setup, if you prefer: create a venv in `backend/.venv`, then run `pip ins
 | Lint and typecheck (ruff, eslint, tsc) | `scripts/dev.sh lint` | `scripts\dev.ps1 lint` |
 
 - **Unified mode:** run `build` once, then `backend`, and open http://localhost:8080.
-- **Dev mode:** run `backend` and `frontend` in two terminals, and open http://localhost:3000.
+- **Dev mode:** run `backend` and `frontend` in two terminals, and open http://localhost:3000. For Google sign-in to come back to :3000, start the backend with `ECHO_FRONTEND_URL=http://localhost:3000` set (the `backend` command is shared with unified mode, so it is not set for you).
+- **Open Echo at the `ECHO_PUBLIC_URL` host** (`localhost` by default, not `127.0.0.1`), or Google sign-in fails.
 
 The backend binds to `127.0.0.1`. On WSL, when Node is installed only on Windows, `dev.sh` runs npm through `cmd.exe`.
 
@@ -153,6 +154,11 @@ Default models: `gemini-3.8-flash`, `claude-opus-5-5` (Anthropic; `claude-sonnet
 | `ECHO_STORAGE_DIR` | `backend/storage` | Root of the storage layout above. |
 | `ECHO_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080` | Comma-separated list of allowed browser origins. |
 | `ECHO_PORT` | `8080` | Port the backend listens on. The dev scripts and the default allowed origins follow it. Change it when 8080 is taken (Docker and Kubernetes labs often use it). |
+| `GOOGLE_CLIENT_ID` | empty | Google OAuth client id. Empty means sign-in is not set up. |
+| `GOOGLE_CLIENT_SECRET` | empty | Google OAuth client secret. |
+| `ECHO_SESSION_SECRET` | random per start | Signs the short sign-in handshake. Set it so a restart does not break sign-ins in progress. |
+| `ECHO_PUBLIC_URL` | `http://localhost:<ECHO_PORT>` | Where browsers reach the backend; Google redirects to `<this>/api/auth/google/callback`. An `https` URL turns on secure cookies. |
+| `ECHO_FRONTEND_URL` | `ECHO_PUBLIC_URL` | Where people land after signing in. |
 | `ECHO_MAX_UPLOAD_MB` | `200` | Upload size limit. |
 | `ECHO_TTS_CONCURRENCY` | `4` | Number of parallel edge-tts requests while synthesizing a chapter. |
 
@@ -188,7 +194,7 @@ The suite also passes without Docling installed. The one docling-parse test skip
 
 ## Security
 
-- **No authentication.** Anyone who can reach the server can read your library, use your API keys through the AI endpoints, and change settings. The scripts bind to `127.0.0.1`. Do not run it with `--host 0.0.0.0` or put it behind a public proxy.
+- **Sign-in with Google is required.** Every book belongs to the account that uploaded it; other accounts get "Book not found" for its chapters, fixes and audio. Books made before accounts existed go to the first person who signs in. The scripts bind to `127.0.0.1`; keep it that way unless you set up `ECHO_PUBLIC_URL` and HTTPS.
 - **CORS** allows only the localhost origins listed above, unless you set `ECHO_CORS_ORIGINS`.
 - **API keys are stored in plain text** in `.env` (or `ECHO_ENV_FILE`) when you save them in the app. `.env` is git-ignored. Protect the file with filesystem permissions, and never commit it.
 - Saved keys are never returned to the browser. They are sent only to the provider's default API URL or to the `AI_BASE_URL` you configured.

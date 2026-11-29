@@ -9,6 +9,7 @@ from app import deps
 from app.routers import books as books_router
 from app.services.docling_service import DoclingService
 from app.store import BookStore
+from conftest import TEST_USER
 
 
 def _meta_entry(upload_dir, book_id):
@@ -99,30 +100,30 @@ def test_store_delete_removes_record_pdf_and_cache(tmp_path):
     upload_dir.mkdir(parents=True)
     docling = _NullDocling()
     store = BookStore(None, docling, str(upload_dir))
-    store.put("b1", _meta_entry(upload_dir, "b1"))
-    store.put("b2", _meta_entry(upload_dir, "b2"))
+    store.put("b1", _meta_entry(upload_dir, "b1"), "u")
+    store.put("b2", _meta_entry(upload_dir, "b2"), "u")
 
     assert store.delete("b1") is True
 
     assert store.get("b1") is None
-    assert [b.book_id for b in store.list_books()] == ["b2"]
+    assert [b.book_id for b in store.list_books("u")] == ["b2"]
     assert not (upload_dir / "b1.pdf").exists()
     assert (upload_dir / "b2.pdf").exists()
     assert docling.forgotten == ["b1"]
     manifest = json.loads((upload_dir.parent / "library.json").read_text(encoding="utf-8"))
     assert list(manifest) == ["b2"]
     # Survives a restart
-    assert [b.book_id for b in BookStore(None, docling, str(upload_dir)).list_books()] == ["b2"]
+    assert [b.book_id for b in BookStore(None, docling, str(upload_dir)).list_books("u")] == ["b2"]
 
 
 def test_store_delete_works_for_a_book_not_loaded_in_memory(tmp_path):
     upload_dir = tmp_path / "storage" / "uploads"
     upload_dir.mkdir(parents=True)
-    BookStore(None, _NullDocling(), str(upload_dir)).put("b1", _meta_entry(upload_dir, "b1"))
+    BookStore(None, _NullDocling(), str(upload_dir)).put("b1", _meta_entry(upload_dir, "b1"), "u")
 
     fresh = BookStore(None, _NullDocling(), str(upload_dir))
     assert fresh.delete("b1") is True
-    assert fresh.list_books() == []
+    assert fresh.list_books("u") == []
     assert not (upload_dir / "b1.pdf").exists()
 
 
@@ -139,7 +140,7 @@ def test_store_delete_never_touches_files_outside_uploads(tmp_path):
     outside = tmp_path / "storage" / "keep.pdf"
     outside.write_bytes(b"%PDF-")
     store = BookStore(None, _NullDocling(), str(upload_dir))
-    store.put("b1", _meta_entry(upload_dir, "b1"))
+    store.put("b1", _meta_entry(upload_dir, "b1"), "u")
     store._records["b1"]["file_name"] = "../keep.pdf"
 
     store.delete("b1")
@@ -168,7 +169,7 @@ def test_delete_endpoint_removes_uploaded_book(client, api_env, sample_pdf):
     upload_dir, audio_dir, store = api_env
     data = open(sample_pdf, "rb").read()
     assert client.post("/api/upload", files={"file": ("s.pdf", data, "application/pdf")}).status_code == 200
-    book_id = hashlib.sha256(data).hexdigest()[:16]
+    book_id = hashlib.sha256(f"{TEST_USER.id}:{hashlib.sha256(data).hexdigest()}".encode()).hexdigest()[:16]
     (audio_dir / f"audio_{book_id}_{book_id}_ch_1_voice_abc.mp3").write_bytes(b"x")
     (audio_dir / "audio_otherbook_otherbook_ch_1_voice_abc.mp3").write_bytes(b"x")
 

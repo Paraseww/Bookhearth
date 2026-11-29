@@ -10,7 +10,8 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
-import { BookMetadata, Chapter } from '@/lib/types';
+import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
+import { AccountMenu } from './AccountMenu';
 import { uploadPdf } from '@/lib/api';
 import { ReaderTheme } from './ReaderDisplayModal';
 
@@ -25,6 +26,8 @@ interface EchoBookshelfProps {
   theme: ReaderTheme;
   onOpenGateway: () => void;
   activeProviderName?: string;
+  user: AccountUser;
+  onSignOut: () => void;
 }
 
 export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
@@ -38,6 +41,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   theme,
   onOpenGateway,
   activeProviderName,
+  user,
+  onSignOut,
 }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string>('');
@@ -123,6 +128,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Your Bookshelf</h1>
         </div>
 
+        <div className="flex items-center gap-2">
         {/* AI Gateway Switcher Pill */}
         <button
           type="button"
@@ -134,6 +140,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           <span className="font-medium">{activeProviderName || 'AI Ready'}</span>
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
         </button>
+        <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} />
+        </div>
       </div>
 
       {/* Continue Reading Feature Card */}

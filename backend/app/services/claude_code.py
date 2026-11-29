@@ -72,6 +72,9 @@ ACCOUNT_SYSTEM = "system"
 ACCOUNT_APP = "app"
 ACCOUNTS = (ACCOUNT_SYSTEM, ACCOUNT_APP)
 
+PER_USER_APP_ONLY = "Sign in to your own Claude account."
+PER_USER_NO_WSL = "Separate Claude accounts per user are not supported when Claude Code runs through WSL from Windows."
+
 # Folder name (under the home directory) of the app's own Claude Code sign-in.
 APP_ACCOUNT_DIRNAME = ".echo-audiobook/claude"
 # Inside WSL the folder is created by the shell, where $HOME is the Linux home.
@@ -142,8 +145,13 @@ class ClaudeCodeEngine:
         workdir: Optional[str] = None,
         app_config_dir: Optional[str] = None,
         account: Optional[str] = None,
+        *,
+        per_user: bool = False,
     ):
         self._fixed_command = list(command) if command else None
+        # One person's own engine (Echo accounts): only the "app" account in its own folder,
+        # never the computer's sign-in, never a server-wide API key.
+        self._per_user = per_user
         self._command: Optional[List[str]] = None
         self._command_checked_at = 0.0
         self._via: Optional[str] = None
@@ -228,9 +236,18 @@ class ClaudeCodeEngine:
         cmd = self.command()
         if cmd is None:
             raise ClaudeCodeError("Claude Code is not installed on this computer.")
+        if self._per_user:
+            if account != ACCOUNT_APP:
+                raise ClaudeCodeError(PER_USER_APP_ONLY)
+            if self._via == "wsl":
+                # The WSL script uses one fixed folder: every user would share one sign-in.
+                raise ClaudeCodeError(PER_USER_NO_WSL)
         env = dict(os.environ)
         # The terminal's own override must not decide which account the app uses.
         env.pop("CLAUDE_CONFIG_DIR", None)
+        if self._per_user:
+            for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+                env.pop(var, None)
         if self._via == "wsl":
             script = _WSL_APP_SCRIPT if account == ACCOUNT_APP else _WSL_SYSTEM_SCRIPT
             # "$@" hands every argument to claude untouched.

@@ -1,14 +1,16 @@
 """FastAPI application: middleware, static mounts and router wiring."""
 import os
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
 
 from app import deps  # noqa: F401  (creates storage dirs and service singletons)
-from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, IMAGES_DIR
-from app.routers import ai, audio, books, cinematic, settings
+from app.auth import current_user, owns_path_book
+from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, SECURE_COOKIES, SESSION_SECRET
+from app.routers import ai, audio, auth, books, cinematic, settings
 
 app = FastAPI(
     title="Intelligent PDF-to-Audiobook API",
@@ -27,11 +29,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Static image directory for reader illustrations
-app.mount("/api/storage/images", StaticFiles(directory=IMAGES_DIR), name="extracted_images")
+# Holds only the short-lived Google sign-in handshake (state), not the signed-in session.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SESSION_SECRET,
+    session_cookie="echo_oauth",
+    max_age=600,
+    same_site="lax",
+    https_only=SECURE_COOKIES,
+)
 
-for _module in (settings, books, ai, audio, cinematic):
+for _module in (auth, settings, audio):
     app.include_router(_module.router)
+for _module in (books, ai, cinematic):
+    app.include_router(_module.router, dependencies=[Depends(current_user), Depends(owns_path_book)])
 
 _FRONTEND_MISSING_HTML = """<!doctype html>
 <html lang="en">

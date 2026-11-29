@@ -9,6 +9,8 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { ReaderTheme } from './ReaderDisplayModal';
+import { AccountMenu } from './AccountMenu';
+import type { AccountUser } from '@/lib/types';
 
 interface ReaderNavbarProps {
   theme: ReaderTheme;
@@ -21,6 +23,8 @@ interface ReaderNavbarProps {
   onOpenNotes: () => void;
   onOpenGateway: () => void;
   activeProviderName?: string;
+  user: AccountUser;
+  onSignOut: () => void;
 }
 
 export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
@@ -34,6 +38,8 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   onOpenNotes,
   onOpenGateway,
   activeProviderName,
+  user,
+  onSignOut,
 }) => {
   const isDark = theme === 'dark';
   const isSepia = theme === 'sepia';
@@ -137,6 +143,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
             <span className="text-[11px] font-semibold">{activeProviderName || 'AI Ready'}</span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
           </button>
+          <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} />
         </div>
       </div>
     </header>

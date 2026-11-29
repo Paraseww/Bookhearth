@@ -38,7 +38,7 @@ def _entry(upload_dir, book_id, title="A Book"):
 def test_manifest_round_trip(dirs):
     spy = _SpyPDFService()
     store = BookStore(spy, None, str(dirs))
-    store.put("b1", _entry(dirs, "b1"))
+    store.put("b1", _entry(dirs, "b1"), "u")
 
     manifest = dirs.parent / "library.json"
     assert manifest.exists()
@@ -67,31 +67,31 @@ def test_unknown_id_does_not_parse(dirs):
 
 def test_missing_pdf_is_not_rehydrated_or_listed(dirs):
     store = BookStore(_SpyPDFService(), None, str(dirs))
-    store.put("b1", _entry(dirs, "b1"))
+    store.put("b1", _entry(dirs, "b1"), "u")
     os.remove(dirs / "b1.pdf")
 
     fresh = BookStore(_SpyPDFService(), None, str(dirs))
     assert fresh.get_or_rehydrate("b1") is None
-    assert fresh.list_books() == []
+    assert fresh.list_books("u") == []
 
 
 def test_list_books_newest_first_and_save_persists_mutation(dirs):
     store = BookStore(_SpyPDFService(), None, str(dirs))
-    store.put("new", _entry(dirs, "new", title="New"))
-    store.put("old", _entry(dirs, "old", title="Old"))
+    store.put("new", _entry(dirs, "new", title="New"), "u")
+    store.put("old", _entry(dirs, "old", title="Old"), "u")
     store._records["new"]["added_at"] = 200.0
     store._records["old"]["added_at"] = 100.0
-    assert [m.book_id for m in store.list_books()] == ["new", "old"]
+    assert [m.book_id for m in store.list_books("u")] == ["new", "old"]
 
     store.get("old")["metadata"].title = "Refined"
     store.save()
     fresh = BookStore(_SpyPDFService(), None, str(dirs))
-    assert [m.title for m in fresh.list_books()] == ["New", "Refined"]
+    assert [m.title for m in fresh.list_books("u")] == ["New", "Refined"]
 
 
 def test_corrupt_manifest_is_ignored(dirs):
     (dirs.parent / "library.json").write_text("{not json", encoding="utf-8")
     store = BookStore(_SpyPDFService(), None, str(dirs))
-    assert store.list_books() == []
-    store.put("b1", _entry(dirs, "b1"))
-    assert [m.book_id for m in BookStore(_SpyPDFService(), None, str(dirs)).list_books()] == ["b1"]
+    assert store.list_books("u") == []
+    store.put("b1", _entry(dirs, "b1"), "u")
+    assert [m.book_id for m in BookStore(_SpyPDFService(), None, str(dirs)).list_books("u")] == ["b1"]

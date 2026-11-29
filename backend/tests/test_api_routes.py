@@ -13,10 +13,8 @@ PRE_SPLIT_ROUTES = {
     ("GET", "/api/llm/status"),
     ("POST", "/api/settings/model"),
     ("POST", "/api/settings/verify"),
-    ("POST", "/api/settings/provider"),
-    ("POST", "/api/settings/api-key"),
-    ("POST", "/api/settings/account/connect"),
-    ("POST", "/api/settings/account/disconnect"),
+    # Removed with per-user Claude (accounts Task 4): /api/settings/provider, /api/settings/api-key,
+    # /api/settings/account/connect, /api/settings/account/disconnect (they wrote keys into the shared .env).
     ("POST", "/api/upload"),
     ("POST", "/api/books/{book_id}/refine-metadata"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/clean-script"),
@@ -35,6 +33,11 @@ PRE_SPLIT_ROUTES = {
 
 # Routes later work packages are planned to add (see plan.md). Keep this list explicit.
 PLANNED_ADDITIONS = {
+    # Google sign-in
+    ("GET", "/api/auth/google/login"),
+    ("GET", "/api/auth/google/callback"),
+    ("GET", "/api/auth/me"),
+    ("POST", "/api/auth/logout"),
     # Book agent: progress, focus on the open chapter, retry a failed step
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/agent"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/focus"),

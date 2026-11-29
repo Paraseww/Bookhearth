@@ -6,6 +6,7 @@ import pytest
 from app import config, deps
 from app.routers import books as books_router
 from app.store import BookStore
+from conftest import TEST_USER
 
 
 @pytest.fixture
@@ -44,7 +45,7 @@ def test_traversal_filename_is_stored_by_hash_only(client, upload_env, sample_pd
     res = _post(client, "../../evil.pdf", data)
     assert res.status_code == 200, res.text
     body = res.json()
-    book_id = hashlib.sha256(data).hexdigest()[:16]
+    book_id = hashlib.sha256(f"{TEST_USER.id}:{hashlib.sha256(data).hexdigest()}".encode()).hexdigest()[:16]
     assert body["success"] is True
     assert body["book"]["book_id"] == book_id
     assert body["book"]["filename"] == "evil.pdf"
@@ -111,7 +112,7 @@ def test_parse_failure_leaves_no_file(client, upload_env, sample_pdf, monkeypatc
     assert res.status_code == 500
     assert "secret" not in res.json()["detail"]
     assert _files(upload_dir) == []
-    assert store.list_books() == []
+    assert store.list_books("u") == []
 
 
 def test_upload_works_when_docling_parse_is_blocked(client, upload_env, sample_pdf, monkeypatch):

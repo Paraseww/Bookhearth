@@ -13,14 +13,12 @@ import {
   LogOut,
   ExternalLink,
   ShieldCheck,
-  Monitor,
   UserPlus,
   ArrowLeftRight,
   ArrowLeft,
   Unplug,
 } from 'lucide-react';
 import {
-  ClaudeAccountChoice,
   ClaudeAccountInfo,
   ClaudeEngineStatus,
   ClaudeLoginState,
@@ -59,7 +57,7 @@ const MODEL_LABELS: Record<string, string> = {
 };
 const FALLBACK_MODELS = ['sonnet', 'haiku', 'opus', 'default'];
 
-type Busy = null | 'load' | 'start' | 'code' | 'cancel' | 'use-system' | 'use-app' | 'model' | 'logout' | 'forget' | 'test';
+type Busy = null | 'load' | 'start' | 'code' | 'cancel' | 'use-app' | 'model' | 'logout' | 'forget' | 'test';
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -198,12 +196,12 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
       'Backend unreachable'
     );
 
-  const handleUse = (account: ClaudeAccountChoice) =>
+  const handleUse = () =>
     run(
-      account === 'system' ? 'use-system' : 'use-app',
+      'use-app',
       async () => {
         setTestResult(null);
-        await activateClaude(account);
+        await activateClaude();
         setChoosing(false);
         await refresh();
       },
@@ -414,7 +412,6 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
       </div>
     );
   } else if (connected && !choosing) {
-    const fromApp = claude.selected === 'app';
     body = (
       <div className="space-y-4">
         <div className={`${card} flex items-start justify-between gap-3`}>
@@ -426,17 +423,15 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
             <p className="text-xs text-slate-300 mt-1 truncate">
               {[claude.account, planLabel(claude.plan)].filter(Boolean).join(' · ')}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              {fromApp ? 'Signed in for Echo only' : 'The account already signed in on this computer'}
-            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Your own Claude account</p>
           </div>
           {claude.active ? (
             inUseBadge
           ) : (
             <button
               type="button"
-              onClick={() => claude.selected && handleUse(claude.selected)}
-              disabled={busy === 'use-system' || busy === 'use-app'}
+              onClick={() => handleUse()}
+              disabled={busy === 'use-app'}
               className={smallPrimary}
             >
               <span>Use Claude</span>
@@ -494,9 +489,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
         <div className="pt-3 border-t border-[#222837] flex items-center justify-between gap-2 flex-wrap">
           <p className="text-[11px] text-slate-500 max-w-[240px]">
             {confirmDisconnect
-              ? fromApp
-                ? 'Echo stops using this account. It stays signed in for Echo, so you can choose it again later.'
-                : 'Echo stops using this account. Claude Code on this computer stays signed in.'
+              ? 'Echo stops using this account. It stays signed in for you, so you can choose it again later.'
               : 'Stop using Claude in Echo. Reading and narration keep working.'}
           </p>
           {confirmDisconnect ? (
@@ -538,8 +531,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
     );
   } else {
     // Choosing an account. Nothing is used until the person picks one here.
-    const { system, app } = claude;
-    const systemInUse = connected && claude.selected === 'system' && claude.active;
+    const { app } = claude;
     const appInUse = connected && claude.selected === 'app' && claude.active;
     body = (
       <div className="space-y-3">
@@ -550,41 +542,20 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
           </p>
         </div>
 
-        {system.signed_in && (
-          <div className={`${card} flex items-center justify-between gap-3`}>
-            <div className="min-w-0 flex items-start gap-3">
-              <Monitor className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-100">The account on this computer</p>
-                <p className="text-xs text-slate-300 mt-0.5 truncate">{accountLine(system)}</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">Already signed in to Claude Code here.</p>
-              </div>
-            </div>
-            {systemInUse ? (
-              inUseBadge
-            ) : (
-              <button type="button" onClick={() => handleUse('system')} disabled={busy !== null} className={smallPrimary}>
-                {busy === 'use-system' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Use this account</span>
-              </button>
-            )}
-          </div>
-        )}
-
         {app.signed_in ? (
           <div className={card}>
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 flex items-start gap-3">
                 <UserPlus className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-100">The account you signed in for Echo</p>
+                  <p className="text-xs font-bold text-slate-100">Your Claude account</p>
                   <p className="text-xs text-slate-300 mt-0.5 truncate">{accountLine(app)}</p>
                 </div>
               </div>
               {appInUse ? (
                 inUseBadge
               ) : (
-                <button type="button" onClick={() => handleUse('app')} disabled={busy !== null} className={smallPrimary}>
+                <button type="button" onClick={() => handleUse()} disabled={busy !== null} className={smallPrimary}>
                   {busy === 'use-app' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Use this account</span>
                 </button>
@@ -605,7 +576,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
               ) : (
                 <button type="button" onClick={() => setConfirmSignOut(true)} className={quietButton}>
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign out</span>
+                  <span>Sign out of Claude</span>
                 </button>
               )}
             </div>
@@ -616,15 +587,14 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
               <UserPlus className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-100">
-                  {system.signed_in ? 'A different account' : 'Sign in with your Claude account'}
+                  Sign in to Claude
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                  Opens the Claude sign-in page, where you pick the account. It is kept for Echo only
-                  {system.signed_in ? ' and does not change the account on this computer.' : '.'}
+                  Opens the Claude sign-in page, where you pick the account. It is kept for your Echo account only.
                 </p>
               </div>
             </div>
-            <button type="button" onClick={handleStart} disabled={busy !== null} className={system.signed_in ? `${quietButton} shrink-0` : smallPrimary}>
+            <button type="button" onClick={handleStart} disabled={busy !== null} className={smallPrimary}>
               {busy === 'start' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
               <span>{busy === 'start' ? 'Opening...' : 'Sign in'}</span>
             </button>
@@ -638,7 +608,7 @@ export const AiSignInPanel: React.FC<AiSignInPanelProps> = ({ config, onConfigUp
         )}
         {confirmSignOut && (
           <p className="text-[11px] text-slate-400 px-1">
-            This signs out only the account signed in for Echo. Claude Code in your terminal stays signed in.
+            This signs out only your Claude account in Echo.
           </p>
         )}
 

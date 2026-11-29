@@ -11,13 +11,15 @@ from pydantic import ValidationError
 from app.deps import (
     get_chapter_source_text,
     get_or_create_cast,
-    llm_service,
+    ai_for_user,
     pdf_service,
     require_ai,
     resolve_book,
     resolve_book_chapter,
     store,
 )
+from app.accounts import User
+from app.auth import current_user
 from app.models import (
     CastingResponse,
     ChapterSummaryResponse,
@@ -39,7 +41,7 @@ def _build(response_cls, result):
 
 
 @router.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse, dependencies=[Depends(require_ai)])
-def refine_metadata(book_id: str):
+def refine_metadata(book_id: str, user: User = Depends(current_user)):  # noqa: B008
     """Pillar 1: Metadata Detective - Recovers Title, Subtitle, Author, and Genre."""
     entry = resolve_book(book_id)
     file_path = entry.get("file_path")
@@ -49,7 +51,7 @@ def refine_metadata(book_id: str):
         cover_text = pdf_service.get_cover_text(file_path, max_pages=4)
 
     metadata = entry["metadata"]
-    result = llm_service.refine_book_metadata(
+    result = ai_for_user(user.id).refine_book_metadata(
         cover_text,
         default_title=metadata.title,
         default_author=metadata.author,
@@ -76,11 +78,11 @@ def refine_metadata(book_id: str):
 
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/clean-script", response_model=CleanScriptResponse, dependencies=[Depends(require_ai)])
-def clean_script(book_id: str, chapter_id: str):
+def clean_script(book_id: str, chapter_id: str, user: User = Depends(current_user)):  # noqa: B008
     """Pillar 2: Audio Script Doctor - Rewrites print text into spoken narration with selected LLM."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     raw_text = get_chapter_source_text(book_id, entry, chapter)
-    result = llm_service.clean_audio_script(raw_text, chapter.title)
+    result = ai_for_user(user.id).clean_audio_script(raw_text, chapter.title)
 
     chapter.clean_script = result["clean_script"]
     # The cast is derived from the clean script, so a new script invalidates it.
@@ -89,11 +91,11 @@ def clean_script(book_id: str, chapter_id: str):
 
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse, dependencies=[Depends(require_ai)])
-def chapter_summary(book_id: str, chapter_id: str):
+def chapter_summary(book_id: str, chapter_id: str, user: User = Depends(current_user)):  # noqa: B008
     """Pillar 4: Study Companion - Generates 2-minute summary & takeaways with selected LLM."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     text_to_summarize = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
-    result = llm_service.summarize_chapter(chapter.title, text_to_summarize)
+    result = ai_for_user(user.id).summarize_chapter(chapter.title, text_to_summarize)
     return _build(ChapterSummaryResponse, result)
 
 

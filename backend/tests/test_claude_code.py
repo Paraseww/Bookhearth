@@ -277,6 +277,10 @@ def client(engine, system_state, monkeypatch):
     monkeypatch.setattr(deps.llm_service, "claude_code", engine)
     monkeypatch.setattr(deps.llm_service, "active_provider_id", "gemini")
     monkeypatch.setattr(deps.llm_service, "active_model", "gemini-3.8-flash")
+    from app.auth import current_user
+    from conftest import TEST_USER
+
+    monkeypatch.setitem(app.dependency_overrides, current_user, lambda: TEST_USER)
     return TestClient(app)
 
 

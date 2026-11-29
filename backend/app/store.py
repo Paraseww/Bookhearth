@@ -60,6 +60,7 @@ class BookStore:
             "file_name": os.path.basename(entry.get("file_path") or ""),
             "added_at": added_at,
             "structure_version": entry.get("structure_version", STRUCTURE_VERSION),
+            "owner_id": entry.get("owner_id"),
         }
 
     def save(self) -> None:
@@ -71,7 +72,10 @@ class BookStore:
             for book_id, rec in self._records.items():
                 entry = self.books.get(book_id)
                 if entry is not None:
-                    self._records[book_id] = self._record_from_entry(entry, rec.get("added_at", time.time()))
+                    new = self._record_from_entry(entry, rec.get("added_at", time.time()))
+                    if not new.get("owner_id"):
+                        new["owner_id"] = rec.get("owner_id")  # never lose the owner
+                    self._records[book_id] = new
             os.makedirs(os.path.dirname(self.manifest_path), exist_ok=True)
             tmp = f"{self.manifest_path}.{os.getpid()}.{threading.get_ident()}.tmp"
             try:
@@ -91,23 +95,52 @@ class BookStore:
     def get(self, book_id: str) -> Optional[BookEntry]:
         return self.books.get(book_id)
 
-    def put(self, book_id: str, entry: BookEntry) -> None:
-        """Registers a book in memory and in the persisted manifest."""
+    def owner_of(self, book_id: str) -> Optional[str]:
+        """The account that owns the book, or ``None`` when unknown or unowned."""
+        with self._lock:
+            rec = self._records.get(book_id)
+        entry = self.books.get(book_id)
+        owner = (rec or {}).get("owner_id") or (entry or {}).get("owner_id")
+        return owner or None
+
+    def claim_unowned(self, user_id: str) -> int:
+        """Gives every book without an owner to ``user_id``. Returns how many (one save)."""
+        count = 0
+        with self._lock:
+            for book_id, rec in self._records.items():
+                if not rec.get("owner_id"):
+                    rec["owner_id"] = user_id
+                    count += 1
+                    entry = self.books.get(book_id)
+                    if entry is not None:
+                        entry["owner_id"] = user_id
+        if count:
+            self.save()
+            logger.info(f"Gave {count} unowned book(s) to user {user_id}.")
+        return count
+
+    def put(self, book_id: str, entry: BookEntry, owner_id: str) -> None:
+        """Registers a book in memory and in the persisted manifest, owned by ``owner_id``."""
+        entry["owner_id"] = owner_id
         entry.setdefault("cast_cache", {})
         entry.setdefault("structure_version", STRUCTURE_VERSION)
         self.books[book_id] = entry
         with self._lock:
             # save() fills in the record from the in-memory entry
-            self._records.setdefault(book_id, {"added_at": time.time()})
+            self._records.setdefault(book_id, {"added_at": time.time()})["owner_id"] = owner_id
         self.save()
 
     def all_entries(self) -> List[BookEntry]:
         return list(self.books.values())
 
-    def list_books(self) -> List[BookMetadata]:
-        """Metadata of every persisted book whose PDF still exists, newest first."""
+    def list_books(self, user_id: str) -> List[BookMetadata]:
+        """Metadata of the user's persisted books whose PDF still exists, newest first."""
         with self._lock:
-            records = sorted(self._records.items(), key=lambda kv: kv[1].get("added_at", 0), reverse=True)
+            records = sorted(
+                (kv for kv in self._records.items() if kv[1].get("owner_id") == user_id),
+                key=lambda kv: kv[1].get("added_at", 0),
+                reverse=True,
+            )
         out: List[BookMetadata] = []
         for book_id, rec in records:
             entry = self.books.get(book_id)
@@ -153,6 +186,7 @@ class BookStore:
                 "file_path": pdf_path,
                 "cast_cache": {},
                 "structure_version": rec.get("structure_version", 1),
+                "owner_id": rec.get("owner_id"),
             }
         except Exception as e:
             logger.warning(f"Could not rebuild book {book_id} from manifest: {e}")
@@ -173,7 +207,8 @@ class BookStore:
         """
         old_meta: BookMetadata = old["metadata"]
         try:
-            meta, chapters = self.pdf_service.extract_book(old["file_path"], old_meta.filename, book_id=book_id)
+            # No AI here: re-detecting is rare and has no user at hand (rules only).
+            meta, chapters = self.pdf_service.extract_book(old["file_path"], old_meta.filename, book_id=book_id, llm=None)
         except Exception as e:
             logger.warning(f"Could not re-detect chapters of {book_id}; keeping the stored list: {e}")
             return old
@@ -189,6 +224,7 @@ class BookStore:
             "file_path": old["file_path"],
             "cast_cache": {},
             "structure_version": STRUCTURE_VERSION,
+            "owner_id": old.get("owner_id"),
             "_needs_save": True,
         }
 

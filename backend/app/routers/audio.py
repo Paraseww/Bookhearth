@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from app.auth import current_user, owns_audio_file, owns_path_book
 from app.config import AUDIO_DIR
 from app.deps import get_chapter_source_text, require_ai, resolve_book_chapter, tts_service
 from app.models import SynthesizeRequest, SynthesizeResponse, VoicesResponse
@@ -75,7 +76,7 @@ def _synthesis_text(book_id: str, chapter_id: str, use_clean_script: bool):
     return chapter, get_chapter_source_text(book_id, entry, chapter)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/synthesize", response_model=SynthesizeResponse, dependencies=[Depends(require_ai)])
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/synthesize", response_model=SynthesizeResponse, dependencies=[Depends(current_user), Depends(owns_path_book), Depends(require_ai)])
 async def synthesize_chapter_audio(
     book_id: str,
     chapter_id: str,
@@ -113,7 +114,7 @@ async def synthesize_chapter_audio(
         raise HTTPException(status_code=500, detail=f"Voice synthesis error: {str(e)}") from e
 
 
-@router.get("/api/audio/{filename}")
+@router.get("/api/audio/{filename}", dependencies=[Depends(owns_audio_file)])
 async def stream_audio_file(filename: str, request: Request):
     """
     HTTP Range partial-content streaming endpoint for neural audiobook MP3s.

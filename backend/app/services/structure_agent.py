@@ -22,11 +22,12 @@ class DocumentStructureAgent:
     """
 
     def __init__(self, llm_gateway: Optional[UniversalAIGateway] = None):
-        self.llm = llm_gateway or UniversalAIGateway()
+        # The uploader's own gateway; None = no AI (never a shared fallback gateway).
+        self.llm = llm_gateway
 
     def is_available(self) -> bool:
-        """Checks if the active AI gateway provider is configured with an API key."""
-        return self.llm.is_configured()
+        """True when a gateway was given and it is connected."""
+        return self.llm is not None and self.llm.is_configured()
 
     def inspect_and_extract_chapters(
         self,

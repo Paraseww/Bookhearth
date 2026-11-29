@@ -125,11 +125,9 @@ class PDFService:
     fallback when pypdfium2 is unavailable or fails on a file.
     """
 
-    def __init__(self, storage_dir: str = "storage", llm_service=None):
+    def __init__(self, storage_dir: str = "storage"):
         self.storage_dir = storage_dir
         os.makedirs(self.storage_dir, exist_ok=True)
-        self.llm_service = llm_service
-        self.structure_agent = DocumentStructureAgent(llm_service)
 
     # ------------------------------------------------------------------
     # Page sources
@@ -207,11 +205,13 @@ class PDFService:
         file_path: str,
         original_filename: str,
         book_id: Optional[str] = None,
+        llm: Optional[Any] = None,
     ) -> Tuple[BookMetadata, List[Chapter]]:
         """
         Parses a PDF into book metadata and a chapter list with exact page ranges.
 
-        ``book_id`` defaults to the first 16 hex chars of the file's SHA-256.
+        ``book_id`` defaults to the first 16 hex chars of the file's SHA-256. ``llm`` is the
+        uploader's own AI gateway for the AI structure step; ``None`` = rules only.
         """
         p = Path(file_path)
         if not p.exists():
@@ -241,7 +241,7 @@ class PDFService:
         detect_pages = pages
         if len(outline_sections) < 2:
             detect_pages = self._with_scanned_headings(p, pages)
-        sections, method = self._detect_sections(detect_pages, total_pages, outline_sections, original_filename)
+        sections, method = self._detect_sections(detect_pages, total_pages, outline_sections, original_filename, llm)
         logger.info(f"Chapter detection for {p.name}: {len(sections)} sections via {method}.")
 
         clean_name = os.path.splitext(original_filename)[0]
@@ -290,6 +290,7 @@ class PDFService:
         total_pages: int,
         outline_sections: List[Dict[str, Any]],
         filename: str,
+        llm: Optional[Any] = None,
     ) -> Tuple[List[Dict[str, Any]], str]:
         """Runs the detection tiers in order and returns (sections, method name)."""
         # Tier 1: bookmarks stored in the PDF
@@ -308,9 +309,10 @@ class PDFService:
             return detected, "headings"
 
         # Tier 3: AI structure agent
-        if self.structure_agent.is_available():
+        agent = DocumentStructureAgent(llm)
+        if agent.is_available():
             try:
-                agent_sections = self.structure_agent.inspect_and_extract_chapters(
+                agent_sections = agent.inspect_and_extract_chapters(
                     front_pages=self._front_pages(pages),
                     page_samples=self._page_samples(pages),
                     total_pages=total_pages,

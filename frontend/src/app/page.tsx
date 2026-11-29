@@ -1,7 +1,7 @@
 'use client';
 
 import { pollDelay, textChanged, type AgentState } from '@/lib/agent';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
@@ -13,8 +13,11 @@ import { ReaderDisplayModal, ReaderDisplaySettings } from '@/components/ReaderDi
 import { VoiceStudio } from '@/components/VoiceStudio';
 import { AiGatewayModal } from '@/components/AiGatewayModal';
 import { AiGate } from '@/components/AiGate';
+import { SignIn } from '@/components/SignIn';
+import { signinNotice } from '@/lib/account';
 
 import {
+  AccountUser,
   BookMetadata,
   Chapter,
   VoiceInfo,
@@ -40,6 +43,9 @@ import {
   undoFix,
   extractAgain,
   setAiRequiredHandler,
+  setSignedOutHandler,
+  getMe,
+  signOut,
 } from '@/lib/api';
 
 const DEFAULT_SETTINGS: ReaderDisplaySettings = {
@@ -104,6 +110,9 @@ export default function Home() {
   const [modelConfig, setModelConfig] = useState<ModelConfigResponse | null>(null);
   // False until the first status answer (or failure), so the sign-in screen does not flash.
   const [configChecked, setConfigChecked] = useState(false);
+  const [user, setUser] = useState<AccountUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [notice, setNotice] = useState<'failed' | 'not_set_up' | null>(null);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string>('en-US-ChristopherNeural');
 
@@ -155,6 +164,53 @@ export default function Home() {
       console.warn('Could not read saved settings:', e);
     }
 
+    // Who is signed in? The Google redirect may leave ?signin=... behind: read it once, then clear it.
+    try {
+      const n = signinNotice(window.location.search);
+      if (n) {
+        setNotice(n);
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    } catch {
+      // No notice
+    }
+    getMe()
+      .then(setUser)
+      .catch((e) => console.warn('Backend currently offline or unreachable:', e))
+      .finally(() => setAuthChecked(true));
+  }, []);
+
+  // Back to the sign-in screen: forget everything that belonged to the signed-in person.
+  const resetSession = useCallback(() => {
+    setUser(null);
+    setCurrentView('library');
+    setActiveBook(null);
+    setChapters([]);
+    setActiveChapter(null);
+    setLibraryBooks([]);
+    setModelConfig(null);
+    setConfigChecked(false);
+    setAudioUrl(null);
+    setIsPlaying(false);
+    setIsGatewayOpen(false);
+    setErrorMessage(null);
+  }, []);
+
+  useEffect(() => {
+    setSignedOutHandler(resetSession);
+    return () => setSignedOutHandler(null);
+  }, [resetSession]);
+
+  const handleSignOut = () => {
+    signOut()
+      .catch((e) => console.warn('Sign-out request failed:', e))
+      .finally(resetSession);
+  };
+
+  // Books, Claude status and voices load only once someone is signed in.
+  const signedInId = user?.id ?? null;
+  useEffect(() => {
+    if (!signedInId) return;
     getModelConfig()
       .then(setModelConfig)
       .catch((e) => console.warn('Backend currently offline or unreachable:', e))
@@ -181,7 +237,7 @@ export default function Home() {
       .catch(() => {
         // Library listing is optional (older backends lack GET /api/books).
       });
-  }, []);
+  }, [signedInId]);
 
   // Any request that finds Claude disconnected (signed out, account removed) brings the
   // sign-in screen back. The open book and chapter stay in state, so signing in resumes them.
@@ -645,6 +701,8 @@ export default function Home() {
   )?.name;
 
   // The gate comes first: nothing else shows until a Claude account is connected.
+  if (!authChecked) return <div className="min-h-screen bg-[#121316]" />;
+  if (!user) return <SignIn notice={notice} />;
   if (!configChecked) return <div className="min-h-screen bg-[#121316]" />;
   if (!isAiReady) {
     return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
@@ -683,6 +741,8 @@ export default function Home() {
           theme={displaySettings.theme}
           onOpenGateway={() => setIsGatewayOpen(true)}
           activeProviderName={activeProviderName}
+          user={user}
+          onSignOut={handleSignOut}
         />
       ) : (
         /* Distraction-Free Reader Canvas */
@@ -698,6 +758,8 @@ export default function Home() {
             onOpenVoiceStudio={() => setIsVoiceStudioOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
             onOpenGateway={() => setIsGatewayOpen(true)}
+            user={user}
+            onSignOut={handleSignOut}
               activeProviderName={activeProviderName}
           />
 
