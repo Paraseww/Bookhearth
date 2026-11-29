@@ -107,3 +107,44 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .echo-progress-bar { animation: none; left: 0; width: 100%; }
 }
+
+/* Audio bar: the range input is an invisible slider over a drawn line. */
+.echo-seek {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.echo-seek::-webkit-slider-runnable-track {
+  height: 2px;
+  background: transparent;
+}
+.echo-seek::-moz-range-track {
+  height: 2px;
+  background: transparent;
+}
+.echo-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 0;
+}
+.echo-seek::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--ink);
+  border: 0;
+}
+.echo-seek:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.echo-seek:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -592,7 +592,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           return (
             <React.Fragment key={idx}>
               <p
-                style={{ lineHeight: settings.lineHeight, textIndent: indented ? '1.5em' : undefined }}
+                style={{
+                  lineHeight: settings.lineHeight,
+                  textIndent: indented ? '1.5em' : undefined,
+                  // No gap between consecutive prose paragraphs, like a printed page.
+                  marginTop: indented ? 0 : undefined,
+                }}
                 className={`text-left [text-wrap:pretty] ${isLeadIn ? 'font-semibold' : ''}`}
               >
                 {renderMarked(para, idx)}

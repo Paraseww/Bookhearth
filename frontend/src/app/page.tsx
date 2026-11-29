@@ -26,7 +26,7 @@ import {
   parseSavedSettings,
   type ReaderDisplaySettings,
 } from '@/lib/settings';
-import { VoiceStudio } from '@/components/VoiceStudio';
+import { VoicesPanel } from '@/components/VoicesPanel';
 import { AiGatewayModal } from '@/components/AiGatewayModal';
 import { AiGate } from '@/components/AiGate';
 import { SignIn } from '@/components/SignIn';
@@ -105,7 +105,7 @@ export default function Home() {
   const [isTocOpen, setIsTocOpen] = useState(false);
   const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
-  const [isVoiceStudioOpen, setIsVoiceStudioOpen] = useState(false);
+  const [isVoicesOpen, setIsVoicesOpen] = useState(false);
   const [isGatewayOpen, setIsGatewayOpen] = useState(false);
 
   // Study Notes & Script Doctor
@@ -607,10 +607,8 @@ export default function Home() {
     runFix(chapterId, `undo:${fix.id}`, () => undoFix(b, chapterId, fix.id));
   };
 
-  // Unreachable until the Voices panel (Task 5) shows the clean-script switch again.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const handleToggleScriptMode = () => {
-    setUseCleanScript((v) => !v);
+  const handleCleanScriptChange = (on: boolean) => {
+    setUseCleanScript(on);
     // The current track was rendered from the other script.
     synthSeq.current++;
     setIsSynthesizing(false);
@@ -649,16 +647,17 @@ export default function Home() {
   const handlePlayCinematic = (voiceOverrides: Record<string, string> = {}) =>
     runSynthesis(
       (bId, chId) => cinematicSynthesize(bId, chId, voiceOverrides, 1.0, selectedVoice),
-      'Cinematic synthesis failed'
+      'Character voices failed to play'
     );
 
   const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
+    if (newMode === playbackMode) return;
     setPlaybackMode(newMode);
-    if (newMode === 'cinematic') {
-      handlePlayCinematic();
-    } else {
-      handlePlayNarrator();
-    }
+    // The current track was made in the other mode; Play makes a new one.
+    synthSeq.current++;
+    setIsSynthesizing(false);
+    setAudioUrl(null);
+    setIsPlaying(false);
   };
 
   const handlePlayPause = () => {
@@ -776,7 +775,6 @@ export default function Home() {
             onBackToLibrary={() => setCurrentView('library')}
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
-            onOpenVoiceStudio={() => setIsVoiceStudioOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
             onOpenGateway={() => setIsGatewayOpen(true)}
             user={user}
@@ -804,13 +802,9 @@ export default function Home() {
             onPlayPause={handlePlayPause}
             onPlayingChange={setIsPlaying}
             onAudioError={setErrorMessage}
-            voices={voices}
-            selectedVoice={selectedVoice}
-            onVoiceChange={handleVoiceChange}
             mode={playbackMode}
-            onToggleMode={handleToggleAudioMode}
+            onOpenVoices={() => setIsVoicesOpen(true)}
             isSynthesizing={isSynthesizing}
-            theme={displaySettings.theme}
           />
         </>
       )}
@@ -844,18 +838,23 @@ export default function Home() {
         onRunScriptDoctor={handleRunScriptDoctor}
       />
 
-      {/* Voice Casting Studio Modal */}
-      <VoiceStudio
-        isOpen={isVoiceStudioOpen}
-        onClose={() => setIsVoiceStudioOpen(false)}
-        chapter={activeChapter}
-        bookId={bookId}
+      {/* Voices panel */}
+      <VoicesPanel
+        isOpen={isVoicesOpen}
+        onClose={() => setIsVoicesOpen(false)}
         voices={voices}
         narratorVoice={selectedVoice}
+        onNarratorChange={handleVoiceChange}
+        mode={playbackMode}
+        onModeChange={handleToggleAudioMode}
+        useCleanScript={useCleanScript}
+        onCleanScriptChange={handleCleanScriptChange}
+        chapter={activeChapter}
+        bookId={bookId}
         onPlayCinematicWithOverrides={(_chapter, overrides) => {
           setPlaybackMode('cinematic');
           handlePlayCinematic(overrides);
-          setIsVoiceStudioOpen(false);
+          setIsVoicesOpen(false);
         }}
         isSynthesizing={isSynthesizing}
       />
