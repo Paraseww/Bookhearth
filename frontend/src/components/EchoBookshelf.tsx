@@ -3,10 +3,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
-import { BookCover, BookNote, CoverFilters, LyingStack, RemoveConfirm, StackNotes, type StackEntry } from './BookCover';
+import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
-import { arrangeShelf, bookPose, columnsFor, leanFor, shelfColors, type Slot } from '@/lib/shelf';
+import { BOOK_W, BOOK_H, chunkShelf, columnsFor, shelfColors } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -106,14 +106,15 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const pickFile = () => fileInputRef.current?.click();
 
   const addSpot = (
-    <div className="mx-auto w-[106px]">
+    <div className="mx-auto" style={{ width: BOOK_W }}>
       <button
         type="button"
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
         aria-label={isUploading ? 'Reading your PDF' : 'Add a PDF'}
-        className="w-[106px] h-[152px] rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        style={{ width: BOOK_W, height: BOOK_H }}
+        className="rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
@@ -133,76 +134,42 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const byId = new Map(books.map((b) => [b.id, b]));
   const shelfOrder = shelfColors(books.map((b) => b.book_id));
   const colors = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
-  const poses = new Map(books.map((b) => [b.id, bookPose(b.book_id, b.title)]));
-  const shelf = arrangeShelf(
-    books.map((b) => b.id),
-    books.map((b) => poses.get(b.id)!.lying),
-    columns,
-  );
 
-  const stackEntries = (ids: string[]): StackEntry[] =>
-    ids.map((id) => ({ book: byId.get(id)!, note: notes[id] ?? 'New', color: colors.get(id)!, pose: poses.get(id)! }));
-
-  const slotParts = (slot: Slot, index: number, prev: Slot | null): Pick<PlankSlot, 'book' | 'note'> => {
-    if (slot.kind === 'stand') {
-      const book = byId.get(slot.id)!;
-      const pose = poses.get(book.id)!;
-      // A standing book waiting for its "Remove?" answer takes its slot until it is answered.
-      if (book.id === confirmId || book.id === deletingId) {
-        return {
-          book: (
-            <RemoveConfirm
-              book={book}
-              deleting={book.id === deletingId}
-              onCancel={() => setConfirmId(null)}
-              onConfirm={() => confirmDelete(book)}
-            />
-          ),
-          note: null,
-        };
-      }
+  const slotParts = (id: string): Pick<PlankSlot, 'book' | 'note'> => {
+    const book = byId.get(id)!;
+    // A book waiting for its "Remove?" answer gives its slot to the question until it is answered.
+    if (book.id === confirmId || book.id === deletingId) {
       return {
         book: (
-          <BookCover
+          <RemoveConfirm
             book={book}
-            color={colors.get(book.id)!}
-            pose={pose}
-            lean={leanFor(index, prev?.kind ?? null, pose.lean)}
-            onOpen={() => onOpenBook(book)}
-            onRemove={() => setConfirmId(book.id)}
+            deleting={book.id === deletingId}
+            onCancel={() => setConfirmId(null)}
+            onConfirm={() => confirmDelete(book)}
           />
         ),
-        note: <BookNote title={book.title} note={notes[book.id] ?? 'New'} />,
+        note: null,
       };
     }
-    const entries = stackEntries(slot.ids);
     return {
-      // A lying book asks "Remove?" in its own row; the rest of the stack stays.
       book: (
-        <LyingStack
-          entries={entries}
-          onOpen={onOpenBook}
-          onRemove={(book) => setConfirmId(book.id)}
-          confirmId={confirmId}
-          deletingId={deletingId}
-          onCancelRemove={() => setConfirmId(null)}
-          onConfirmRemove={confirmDelete}
+        <BookCover
+          book={book}
+          color={colors.get(book.id)!}
+          onOpen={() => onOpenBook(book)}
+          onRemove={() => setConfirmId(book.id)}
         />
       ),
-      note: <StackNotes entries={entries} />,
+      note: <BookNote title={book.title} note={notes[book.id] ?? 'New'} />,
     };
   };
 
-  // Planks of slots; the dashed "+" takes the next free slot (a new plank when the last one is full).
+  // Planks of books; the dashed "+" takes the next free slot (a new plank when the last one is full).
   // Each slot's entrance starts STAGGER_MS after the one before, counted across the whole shelf.
   let n = 0;
   const delay = () => Math.min(n++ * STAGGER_MS, STAGGER_CAP_MS);
-  const planks: PlankSlot[][] = shelf.map((plank) =>
-    plank.map((slot, i) => ({
-      key: slot.kind === 'stand' ? slot.id : slot.ids.join('+'),
-      ...slotParts(slot, i, i > 0 ? plank[i - 1] : null),
-      delay: delay(),
-    })),
+  const planks: PlankSlot[][] = chunkShelf(books.map((b) => b.id), columns).map((plank) =>
+    plank.map((id) => ({ key: id, ...slotParts(id), delay: delay() })),
   );
   const addSlot: PlankSlot = { key: 'add', book: addSpot, note: addNote, delay: delay() };
   const last = planks[planks.length - 1];
@@ -267,7 +234,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       <div className="mt-8">
         {planks.map((row, i) => (
-          <ShelfPlank key={i} columns={columns} sprig={i === 0} slots={row} />
+          <ShelfPlank key={i} columns={columns} slots={row} />
         ))}
       </div>
     </div>

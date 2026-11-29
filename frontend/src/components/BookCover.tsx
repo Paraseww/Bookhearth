@@ -3,8 +3,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
-  coverText, coverOrnament, titleFontSize, showOrnament, lyingSpine, COVER_TEXT, COVER_GOLD, COVER_TITLE_BOX,
-  TITLE_LINE_HEIGHT, TITLE_MIN_PX, LYING_PAGES, SPINE_TITLE_INSET, SPINE_BORDER, STACK_OFFSETS, type BookPose,
+  coverText, coverOrnament, titleFontSize, showOrnament, COVER_TEXT, COVER_GOLD, COVER_TITLE_BOX,
+  TITLE_LINE_HEIGHT, TITLE_MIN_PX, BOOK_W, BOOK_H,
 } from '@/lib/shelf';
 
 /** Id of the shared texture filters rendered once by CoverFilters. */
@@ -15,7 +15,7 @@ const INK = '#3A2E24';
 export const COVER_CLIP_ID = 'echo-cover-clip';
 export const PAGE_LINES_ID = 'echo-page-lines';
 
-/** Depth of spine and page edges in CSS px. Width and height come from each book's pose. */
+/** Depth of spine and page edges in CSS px. */
 const DEPTH = 18;
 
 /** Hidden SVG defs, rendered once per page: leather grain and slightly hand-drawn edges. */
@@ -45,7 +45,7 @@ export const CoverFilters: React.FC = () => (
 
 /**
  * Shrinks an element's font step by step (0.5px) until `overflows` is false or `minPx` is reached; re-fits on resize and
- * once fonts are ready. With `modes`, each mode (e.g. one line, then two lines) gets its own shrink run, in order, until one fits.
+ * once fonts are ready.
  */
 function useShrinkToFit(
   ref: React.RefObject<HTMLElement | null>,
@@ -53,25 +53,18 @@ function useShrinkToFit(
   startPx: number,
   overflows: (el: HTMLElement) => boolean,
   minPx = TITLE_MIN_PX,
-  modes?: ((el: HTMLElement) => void)[],
 ) {
   const check = useRef(overflows);
   check.current = overflows;
-  const steps = useRef(modes);
-  steps.current = modes;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const fit = () => {
-      for (const mode of steps.current ?? [() => {}]) {
-        mode(el);
-        let size = startPx;
+      let size = startPx;
+      el.style.fontSize = `${size}px`;
+      while (check.current(el) && size > minPx) {
+        size -= 0.5;
         el.style.fontSize = `${size}px`;
-        while (check.current(el) && size > minPx) {
-          size -= 0.5;
-          el.style.fontSize = `${size}px`;
-        }
-        if (!check.current(el)) return;
       }
     };
     fit();
@@ -142,24 +135,27 @@ const RemoveMenu: React.FC<{ title: string; onRemove: () => void; className: str
 interface BookCoverProps {
   book: BookMetadata;
   color: string;
-  pose: BookPose;
-  /** Effective lean in deg (0 unless it rests on a standing neighbour). */
-  lean: number;
   onOpen: () => void;
   onRemove: () => void;
 }
 
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
 
-/** Asks before a book is removed; a compact one sits in a stack row so the other books stay visible. */
+/** Asks before a book is removed; it takes the book's slot (same size) until answered. */
 export const RemoveConfirm: React.FC<{
   book: BookMetadata;
   deleting: boolean;
   onCancel: () => void;
   onConfirm: () => void;
-  compact?: boolean;
-}> = ({ book, deleting, onCancel, onConfirm, compact }) => {
-  const buttons = (
+}> = ({ book, deleting, onCancel, onConfirm }) => (
+  <div
+    role="alertdialog"
+    aria-label={`Remove ${book.title}?`}
+    className="mx-auto rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
+    style={{ width: BOOK_W, height: BOOK_H }}
+  >
+    <p className="text-xs font-semibold">Remove this book?</p>
+    <p className="text-[10px] text-muted leading-snug">The PDF, its chapter text and its audio will be deleted.</p>
     <div className="flex gap-1.5 justify-center">
       <button
         type="button"
@@ -179,47 +175,22 @@ export const RemoveConfirm: React.FC<{
         {deleting ? 'Removing…' : 'Remove'}
       </button>
     </div>
-  );
-  if (compact) {
-    return (
-      <div
-        role="alertdialog"
-        aria-label={`Remove ${book.title}?`}
-        className="w-full rounded-[2px] border border-hairline bg-paper p-1.5 flex flex-col gap-1 text-center font-serif text-ink"
-      >
-        <p className="text-[10px] leading-snug">
-          Remove <em>{book.title}</em>? Its PDF, text and audio will be deleted.
-        </p>
-        {buttons}
-      </div>
-    );
-  }
-  return (
-    <div
-      role="alertdialog"
-      aria-label={`Remove ${book.title}?`}
-      className="mx-auto w-[106px] h-[152px] rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
-    >
-      <p className="text-xs font-semibold">Remove this book?</p>
-      <p className="text-[10px] text-muted leading-snug">The PDF, its chapter text and its audio will be deleted.</p>
-      {buttons}
-    </div>
-  );
-};
+  </div>
+);
 
 const pct = (f: number) => `${f * 100}%`;
 
 /**
- * A standing 3D book: turned to show its spine, at its own size, maybe leaning on its left neighbour.
- * The open button is a straight, invisible box at the book's footprint; the drawn (maybe leaning) book takes no clicks,
- * so a lean never covers the neighbour's "⋯".
+ * A standing 3D book: every book the same size, turned the same way to show its spine.
+ * The open button is a straight, invisible box at the book's footprint; the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, color, pose, lean, onOpen, onRemove }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, color, onOpen, onRemove }) => {
   const text = coverText(book.title, book.author || 'Author unknown');
   const ornament = coverOrnament(book.book_id);
   const spine = `color-mix(in srgb, ${color} 70%, #000)`;
   const titleBox = useRef<HTMLSpanElement>(null);
-  const { width: W, height: H } = pose;
+  const W = BOOK_W;
+  const H = BOOK_H;
 
   // Shrink the title until all of it fits the box (never below 7px).
   useShrinkToFit(titleBox, text.title, titleFontSize(text.title), titleOverflows);
@@ -234,8 +205,8 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, color, pose, lean, o
       />
       <span
         aria-hidden="true"
-        className="echo-book-lean pointer-events-none block relative font-serif"
-        style={{ width: W, height: H, perspective: 900, '--lean': `${lean}deg` } as React.CSSProperties}
+        className="echo-book-stage pointer-events-none block relative font-serif"
+        style={{ width: W, height: H, perspective: 900 }}
       >
         {/* Flat contact shadow on the plank: one ellipse, no blur. Not turned with the book. */}
         <svg className="absolute left-0 -bottom-1 pointer-events-none" width={W} height="8" viewBox="0 0 112 8" preserveAspectRatio="none" focusable="false">
@@ -243,7 +214,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, color, pose, lean, o
         </svg>
         <span
           className="echo-book block relative"
-          style={{ width: W, height: H, transformStyle: 'preserve-3d', '--turn': `${pose.turn}deg` } as React.CSSProperties}
+          style={{ width: W, height: H, transformStyle: 'preserve-3d' }}
         >
           <span
             className="absolute top-0 bottom-0 left-0 block box-border"
@@ -318,140 +289,10 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, color, pose, lean, o
   );
 };
 
-const spineOverflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight;
-/** Spine titles try one line first; only a spine squeezed by a narrow screen falls back to two lines. */
-const SPINE_MODES = [
-  (el: HTMLElement) => { el.style.whiteSpace = 'nowrap'; },
-  (el: HTMLElement) => { el.style.whiteSpace = 'normal'; },
-];
-
-interface LyingBookProps {
-  book: BookMetadata;
-  color: string;
-  pose: BookPose;
-  offset: number;
-  onOpen: () => void;
-  onRemove: () => void;
-}
-
-/** One book lying flat: its spine faces us, title along it, gold bands near the ends, page edges at the right. */
-const LyingBook: React.FC<LyingBookProps> = ({ book, color, pose, offset, onOpen, onRemove }) => {
-  const { length, thickness: thick } = lyingSpine(pose);
-  const start = Math.min(10.5, Math.floor(thick * 0.45 * 2) / 2);
-  const titleBox = useRef<HTMLSpanElement>(null);
-  useShrinkToFit(titleBox, book.title, start, spineOverflows, TITLE_MIN_PX, SPINE_MODES);
-
-  return (
-    <div className="relative group" style={{ width: length, maxWidth: `calc(100% - ${offset}px)`, marginLeft: offset }}>
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Open ${book.title}`}
-        className="echo-lie-btn block relative w-full font-serif outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-        style={{ height: thick }}
-      >
-        <span aria-hidden="true" className="absolute inset-0 block">
-          <span
-            className="absolute top-0 bottom-0 left-0 block box-border overflow-hidden rounded-[2px]"
-            style={{ right: LYING_PAGES - 1, border: `${SPINE_BORDER}px solid ${INK}` }}
-          >
-            <svg width="100%" height="100%" className="absolute inset-0 block" focusable="false">
-              <rect width="100%" height="100%" fill={color} filter={`url(#${COVER_GRAIN_ID})`} />
-            </svg>
-            <i className="absolute top-0 bottom-0 block" style={{ left: 7, width: 2, background: COVER_GOLD }} />
-            <i className="absolute top-0 bottom-0 block" style={{ right: 7, width: 2, background: COVER_GOLD }} />
-            <span
-              ref={titleBox}
-              className="absolute top-0 bottom-0 flex items-center justify-center text-center overflow-hidden"
-              style={{
-                left: SPINE_TITLE_INSET,
-                right: SPINE_TITLE_INSET,
-                color: COVER_TEXT,
-                fontSize: start,
-                lineHeight: 1,
-                whiteSpace: 'nowrap',
-                overflowWrap: 'break-word',
-              }}
-            >
-              {book.title}
-            </span>
-          </span>
-          <span className="absolute right-0 block box-border" style={{ top: 2, bottom: 2, width: LYING_PAGES, border: `1px solid ${INK}` }}>
-            <svg width="100%" height="100%" focusable="false" className="block">
-              <rect width="100%" height="100%" fill={`url(#${PAGE_LINES_ID})`} />
-            </svg>
-          </span>
-        </span>
-      </button>
-      <RemoveMenu title={book.title} onRemove={onRemove} className="top-1/2 -translate-y-1/2 -right-3" />
-    </div>
-  );
-};
-
-export interface StackEntry {
-  book: BookMetadata;
-  note: string;
-  color: string;
-  pose: BookPose;
-}
-
-/** Up to three books lying on top of each other; each one opens and removes on its own, and asks in its own row. */
-export const LyingStack: React.FC<{
-  entries: StackEntry[];
-  onOpen: (book: BookMetadata) => void;
-  onRemove: (book: BookMetadata) => void;
-  /** The book whose "Remove?" question shows, and the one being removed. */
-  confirmId: string | null;
-  deletingId: string | null;
-  onCancelRemove: () => void;
-  onConfirmRemove: (book: BookMetadata) => void;
-}> = ({ entries, onOpen, onRemove, confirmId, deletingId, onCancelRemove, onConfirmRemove }) => (
-  <div className="mx-auto w-max max-w-full">
-    <div className="flex flex-col gap-0.5">
-      {entries.map((e, i) =>
-        e.book.id === confirmId || e.book.id === deletingId ? (
-          <div key={e.book.id} style={{ width: lyingSpine(e.pose).length, maxWidth: '100%' }}>
-            <RemoveConfirm
-              compact
-              book={e.book}
-              deleting={e.book.id === deletingId}
-              onCancel={onCancelRemove}
-              onConfirm={() => onConfirmRemove(e.book)}
-            />
-          </div>
-        ) : (
-          <LyingBook
-            key={e.book.id}
-            book={e.book}
-            color={e.color}
-            pose={e.pose}
-            offset={STACK_OFFSETS[i % STACK_OFFSETS.length]}
-            onOpen={() => onOpen(e.book)}
-            onRemove={() => onRemove(e.book)}
-          />
-        ),
-      )}
-    </div>
-  </div>
-);
-
 /** A shelf note under the plank ("Chapter 2 of 9" or "New"); screen readers hear which book it belongs to. */
 export const BookNote: React.FC<{ title?: string; note: string }> = ({ title, note }) => (
   <p className="text-[11px] text-muted font-serif text-center">
     {title && <span className="sr-only">{title}: </span>}
     {note}
   </p>
-);
-
-/** The notes of a stack, one line per book, each marked with its cover colour. */
-export const StackNotes: React.FC<{ entries: StackEntry[] }> = ({ entries }) => (
-  <ul className="space-y-0.5 text-[11px] text-muted font-serif">
-    {entries.map((e) => (
-      <li key={e.book.id} className="flex items-center justify-center gap-1.5">
-        <span aria-hidden="true" className="inline-block w-2 h-2 border border-ink shrink-0" style={{ background: e.color }} />
-        <span className="sr-only">{e.book.title}: </span>
-        {e.note}
-      </li>
-    ))}
-  </ul>
 );

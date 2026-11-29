@@ -137,35 +137,23 @@ body {
   animation: echo-settle 0.7s cubic-bezier(.2, .8, .2, 1) both;
 }
 
-/* 3D books: each turned by its pose (--turn); a leaning book rotates on its bottom-left corner (--lean). */
+/* 3D books: all turned the same way. */
 .echo-book {
-  transform: rotateY(var(--turn, -28deg));
+  transform: rotateY(-28deg);
   transition: transform 0.45s ease;
-}
-.echo-book-lean {
-  transform: rotate(var(--lean, 0deg));
-  transform-origin: left bottom;
-  transition: transform 0.45s ease;
-}
-.echo-lie-btn {
-  transition: transform 0.3s ease;
 }
 
-/* Hover or keyboard focus pulls a book toward you; a leaning book straightens, a lying book lifts.
-   A standing book's open button is a straight box just before the drawn book (.echo-book-hit + .echo-book-lean). */
+/* Hover or keyboard focus pulls a book toward you.
+   A standing book's open button is a straight box just before the drawn book (.echo-book-hit + .echo-book-stage). */
 @media (prefers-reduced-motion: no-preference) {
-  .echo-book-hit:focus-visible + .echo-book-lean { transform: none; }
-  .echo-book-hit:focus-visible + .echo-book-lean .echo-book { transform: rotateY(-6deg) translateY(-10px); }
-  .echo-lie-btn:focus-visible { transform: translateY(-4px); }
+  .echo-book-hit:focus-visible + .echo-book-stage .echo-book { transform: rotateY(-6deg) translateY(-10px); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .echo-book-hit:hover + .echo-book-lean { transform: none; }
-  .echo-book-hit:hover + .echo-book-lean .echo-book { transform: rotateY(-6deg) translateY(-10px); }
-  .echo-lie-btn:hover { transform: translateY(-4px); }
+  .echo-book-hit:hover + .echo-book-stage .echo-book { transform: rotateY(-6deg) translateY(-10px); }
 }
 
-/* Reduced motion: no entrance and no hover motion; books simply sit in their pose. */
+/* Reduced motion: no entrance and no hover motion; books simply sit in place. */
 @media (prefers-reduced-motion: reduce) {
   .echo-slot { animation: none; }
-  .echo-book, .echo-book-lean, .echo-lie-btn { transition: none; }
+  .echo-book { transition: none; }
 }

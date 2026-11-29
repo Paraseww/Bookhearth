@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, columnsFor, estimateTitleLines,
-  shelfColors, bookPose, arrangePlank, arrangeShelf, leanFor, WOOD, WOOD_LIGHT, WOOD_GRAIN,
-  fitsSpine, titleBoxWidth, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX,
-  POSE_MIN_W, POSE_MIN_H, POSE_MAX_W, POSE_MAX_H, LYING_EXTRA, LYING_TITLE_MAX,
+  shelfColors, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, BOOK_W, BOOK_H, chunkShelf, showOrnament,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -128,31 +126,35 @@ test('coverOrnament is stable and varies', () => {
 });
 
 
-test('a 92-char title fits the smallest cover at 7.5px or more (shared geometry)', () => {
+test('every book has one size', () => {
+  assert.equal(BOOK_W, 116);
+  assert.equal(BOOK_H, 164);
+});
+
+test('a 92-char title fits with the ornament at the book size, using the shared geometry', () => {
   const title = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex';
   assert.equal(title.length, 92);
-  const box = coverTitleBox(POSE_MIN_W, POSE_MIN_H, title);
+  assert.equal(showOrnament(title), false);
+  const box = coverTitleBox(BOOK_W, BOOK_H, title);
   let size = titleFontSize(title);
   while (size >= 7.5 && estimateTitleLines(title, size, box.width) * TITLE_LINE_HEIGHT * size > box.height) size -= 0.5;
   assert.ok(size >= 7.5, String(size));
 });
 
+test('an 85-char title keeps its ornament and still fits at 7px or more', () => {
+  const t85 = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding Opposites';
+  assert.ok(t85.length <= 85 && showOrnament(t85));
+  assert.ok(titleFits(t85, BOOK_W, BOOK_H, TITLE_MIN_PX));
+});
+
 const TITLE_200 = ('Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex and Getting '
   + 'What You Want in Your Relationships, With Practical Advice for Every Couple Who Wants to Lasts!');
 
-test('a 200-char title (the cap) fits its cover at 7px or more', () => {
+test('a 200-char title (the cap) fits the book at 7px or more, without the ornament', () => {
   assert.equal(TITLE_200.length, 200);
-  // The largest pose holds it...
-  assert.ok(titleFits(TITLE_200, POSE_MAX_W, POSE_MAX_H, TITLE_MIN_PX));
-  // ...and every book with such a title gets a pose whose title box holds it.
-  for (const id of randomIds(50, 13)) {
-    const p = bookPose(id, TITLE_200);
-    assert.ok(titleFits(TITLE_200, p.width, p.height, TITLE_MIN_PX), `${p.width}x${p.height}`);
-  }
+  assert.equal(showOrnament(TITLE_200), false);
+  assert.ok(titleFits(TITLE_200, BOOK_W, BOOK_H, TITLE_MIN_PX));
 });
-
-
-// ---- Task 10: a lived-in shelf ----
 
 function randomIds(n: number, seed: number): string[] {
   let x = seed;
@@ -183,88 +185,10 @@ test('shelfColors never repeats a colour next to itself and is deterministic', (
   assert.deepEqual(shelfColors([]), []);
 });
 
-test('bookPose is deterministic and within its ranges', () => {
-  for (const id of randomIds(200, 3)) {
-    const p = bookPose(id, 'Short title');
-    assert.deepEqual(bookPose(id, 'Short title'), p);
-    assert.ok(p.width >= 104 && p.width <= 116, `width ${p.width}`);
-    assert.ok(p.height >= 150 && p.height <= 164, `height ${p.height}`);
-    assert.ok(p.height / p.width >= 1.2 && p.height / p.width <= 1.7, `shape ${p.width}x${p.height}`);
-    assert.ok(p.turn >= -34 && p.turn <= -18, `turn ${p.turn}`);
-    assert.ok(p.lean === 0 || p.lean === -8, `lean ${p.lean}`);
-  }
-});
-
-test('a title over 30 characters never lies down', () => {
-  const long = 'A Title That Is Longer Than Thirty';
-  assert.ok(long.length > 30);
-  for (const id of randomIds(100, 11)) assert.equal(bookPose(id, long).lying, false);
-});
-
-test('spine titles: 20 chars fit the shortest spine, 30 chars never lie', () => {
-  const shortest = POSE_MIN_W + LYING_EXTRA;
-  assert.equal(LYING_TITLE_MAX, 20);
-  assert.ok(fitsSpine('A Twenty Char Title!', shortest), `box ${titleBoxWidth(shortest)}`);
-  assert.equal('A Twenty Char Title!'.length, 20);
-  const t30 = 'Thirty Characters Of Title Ok!';
-  assert.equal(t30.length, 30);
-  assert.equal(fitsSpine(t30, shortest), false);
-  for (const id of randomIds(100, 17)) assert.equal(bookPose(id, t30).lying, false);
-  const t21 = 'Twenty One Characters';
-  for (const id of randomIds(100, 19)) assert.equal(bookPose(id, t21).lying, false);
-});
-
-test('across 60 short-titled books some lie and some lean', () => {
-  const poses = randomIds(60, 5).map((id) => bookPose(id, 'Deep Work'));
-  const lying = poses.filter((p) => p.lying).length;
-  const leaning = poses.filter((p) => p.lean !== 0).length;
-  assert.ok(lying > 0 && lying < 30, `lying ${lying}`);
-  assert.ok(leaning > 0 && leaning < 30, `leaning ${leaning}`);
-});
-
-test('arrangePlank merges consecutive lying books into stacks of at most 3', () => {
+test('chunkShelf fills planks of `columns` books in order', () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
-  const lying = [false, true, true, true, true, false, true];
-  assert.deepEqual(arrangePlank(ids, lying), [
-    { kind: 'stand', id: 'a' },
-    { kind: 'stack', ids: ['b', 'c', 'd'] },
-    { kind: 'stack', ids: ['e'] },
-    { kind: 'stand', id: 'f' },
-    { kind: 'stack', ids: ['g'] },
-  ]);
-});
-
-test('arrangePlank stands the first book when every book would lie', () => {
-  assert.deepEqual(arrangePlank(['a', 'b', 'c'], [true, true, true]), [
-    { kind: 'stand', id: 'a' },
-    { kind: 'stack', ids: ['b', 'c'] },
-  ]);
-  assert.deepEqual(arrangePlank(['a'], [true]), [{ kind: 'stand', id: 'a' }]);
-  assert.deepEqual(arrangePlank([], []), []);
-});
-
-test('leanFor: never on the first slot or right after a stack', () => {
-  assert.equal(leanFor(0, null, -8), 0);
-  assert.equal(leanFor(2, 'stack', -8), 0);
-  assert.equal(leanFor(1, 'stand', -8), -8);
-  assert.equal(leanFor(1, 'stand', 0), 0);
-});
-
-test('arrangeShelf keeps order and fills planks with at most `columns` slots', () => {
-  const ids = randomIds(50, 9);
-  const lying = ids.map((id) => bookPose(id, 'Deep Work').lying);
-  for (const columns of [2, 3, 4]) {
-    const planks = arrangeShelf(ids, lying, columns);
-    const flat = planks.flat().flatMap((s) => (s.kind === 'stand' ? [s.id] : s.ids));
-    assert.deepEqual(flat, ids);
-    for (const p of planks) {
-      assert.ok(p.length >= 1 && p.length <= columns, `plank of ${p.length}`);
-      assert.ok(p.some((s) => s.kind === 'stand'), 'every plank has a standing book');
-    }
-  }
-  assert.deepEqual(arrangeShelf([], [], 4), []);
-});
-
-test('wood colours', () => {
-  assert.deepEqual([WOOD, WOOD_LIGHT, WOOD_GRAIN], ['#B98A5A', '#D2AA7A', '#8E6339']);
+  assert.deepEqual(chunkShelf(ids, 3), [['a', 'b', 'c'], ['d', 'e', 'f'], ['g']]);
+  assert.deepEqual(chunkShelf(ids, 4), [['a', 'b', 'c', 'd'], ['e', 'f', 'g']]);
+  assert.deepEqual(chunkShelf(['a', 'b'], 2), [['a', 'b']]);
+  assert.deepEqual(chunkShelf([], 4), []);
 });
