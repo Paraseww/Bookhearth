@@ -4,7 +4,7 @@ import React from 'react';
 export const ShelfPlank: React.FC<{ columns: number; sprig?: boolean; children: React.ReactNode }> = ({ columns, sprig, children }) => (
   <div className="mb-10 relative">
     <div
-      className={`grid items-end gap-x-4 sm:gap-x-6 pl-3 sm:pl-6 ${sprig ? 'pr-[60px]' : 'pr-3 sm:pr-6'}`}
+      className={`grid items-end gap-x-4 sm:gap-x-6 pl-3 sm:pl-6 pr-[60px]`}
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
       {children}
@@ -17,7 +17,7 @@ export const ShelfPlank: React.FC<{ columns: number; sprig?: boolean; children: 
         viewBox="0 0 48 40"
         fill="none"
       >
-        {/* Rests on the plank in the reserved right-hand strip (grid has pr-[60px]), so it never overlaps a cover slot. Decorative sprig: stem and three leaves, ink outline, olive fill. */}
+        {/* Rests on the plank in the reserved right-hand strip (every plank's grid has pr-[60px], so all covers are the same size), so it never overlaps a cover slot. Decorative sprig: stem and three leaves, ink outline, olive fill. */}
         <path d="M24 40 C24 28 26 18 34 6" stroke="#3A2E24" strokeWidth="0.9" />
         <path d="M25 30 C16 28 9 22 6 14 C15 14 23 20 25 30 Z" fill="#6E7F45" stroke="#3A2E24" strokeWidth="0.8" strokeLinejoin="round" />
         <path d="M27 22 C34 22 42 18 45 10 C37 8 29 13 27 22 Z" fill="#6E7F45" stroke="#3A2E24" strokeWidth="0.8" strokeLinejoin="round" />
