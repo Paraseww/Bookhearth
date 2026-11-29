@@ -71,10 +71,17 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, note, onOpen, onRemo
       }
     };
     fit();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
+    // A web font that arrives late can be wider; measure again once fonts are ready.
+    let cancelled = false;
+    document.fonts?.ready.then(() => {
+      if (!cancelled) fit();
+    });
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    ro?.observe(el);
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+    };
   }, [text.title]);
 
   useEffect(() => {
