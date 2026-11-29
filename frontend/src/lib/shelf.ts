@@ -1,10 +1,14 @@
 // Pure helpers for the bookshelf: cover colours, reading position, continue line.
 // No React, DOM or localStorage here: callers pass raw strings.
 
-export const COVER_TEXT = '#F6EEDC';
+/** Warm light gold title colour (lightened from #E8D39A so tan covers reach 4.5:1). */
+export const COVER_TEXT = '#F3E6B8';
+/** Gold for the frame and ornament. */
+export const COVER_GOLD = '#C9A253';
 
+// Oxblood, slate blue, olive, tan, plum, walnut, bottle green.
 export const COVER_COLORS: readonly string[] = [
-  '#7A3E2E', '#2F4B5C', '#5E6B3A', '#8A5A1E', '#4A3A5C', '#6E4B3A', '#3F5A4C',
+  '#6B2E22', '#2E3E46', '#56603A', '#8A5A1E', '#4A3A5C', '#5C3B2A', '#2F4A3C',
 ];
 
 function hash(s: string): number {
@@ -23,6 +27,13 @@ export function coverColor(bookId: string): string {
 /** About 1 book in 6 leans on the shelf. */
 export function leans(bookId: string): boolean {
   return hash(`lean:${bookId}`) % 6 === 0;
+}
+
+export type CoverOrnament = 'rule' | 'circle' | 'diamond';
+const ORNAMENTS: readonly CoverOrnament[] = ['rule', 'circle', 'diamond'];
+
+export function coverOrnament(bookId: string): CoverOrnament {
+  return ORNAMENTS[hash(`ornament:${bookId}`) % ORNAMENTS.length];
 }
 
 type Entry = { id: string; kind?: string | null };
@@ -114,4 +125,30 @@ export function latestEntry(all: LastChapters, bookIds: string[]): string | null
     if (e && (best === null || e.at > all[best].at)) best = id;
   }
   return best;
+}
+
+/** Greedy word wrap for a cover: at most `maxLines` lines of `maxChars`; the last line gets an ellipsis if cut. */
+export function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
+  const lines: string[] = [];
+  let cur = '';
+  let cut = false;
+  for (let word of text.split(/\s+/).filter(Boolean)) {
+    if (word.length > maxChars) word = `${word.slice(0, maxChars - 1)}…`;
+    const next = cur ? `${cur} ${word}` : word;
+    if (next.length <= maxChars) {
+      cur = next;
+    } else if (lines.length + 1 < maxLines) {
+      lines.push(cur);
+      cur = word;
+    } else {
+      cut = true;
+      break;
+    }
+  }
+  if (cur) lines.push(cur);
+  if (cut) {
+    const last = lines[lines.length - 1];
+    lines[lines.length - 1] = last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
+  }
+  return lines;
 }

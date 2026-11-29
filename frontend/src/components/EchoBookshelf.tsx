@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
-import { BookCover } from './BookCover';
+import { BookCover, CoverFilters } from './BookCover';
 import { ShelfPlank } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
 
@@ -188,6 +188,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
+      <CoverFilters />
       <input
         ref={fileInputRef}
         type="file"
@@ -243,7 +244,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       <div className="mt-8">
         {planks.map((row, i) => (
-          <ShelfPlank key={i} columns={columns}>
+          <ShelfPlank key={i} columns={columns} sprig={i === 0}>
             {row}
           </ShelfPlank>
         ))}
