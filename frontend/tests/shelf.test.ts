@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COVER_COLORS, coverColor, chapterPosition, parseLastChapters, recordChapter,
-  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, columnsFor, estimateTitleLines,
-  shelfColors, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, BOOK_W, BOOK_H, chunkShelf, showOrnament,
+  shelfNote, resumeChapterId, coverText, latestEntry, COVER_TEXT, COVER_GOLD, coverOrnament, titleFontSize, estimateTitleLines,
+  shelfColors, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, displayTitle, chunkShelf, showOrnament,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -81,10 +81,28 @@ test('titleFontSize steps down with title length', () => {
   assert.equal(titleFontSize('x'.repeat(120)), 8.5);
 });
 
-test('columnsFor: 4 wide, 3 medium, 2 narrow', () => {
-  assert.equal(columnsFor(1280), 4);
-  assert.equal(columnsFor(800), 3);
-  assert.equal(columnsFor(375), 2);
+test('bookSize: one size per screen width', () => {
+  assert.deepEqual(bookSize(1280), { w: 148, h: 210 });
+  assert.deepEqual(bookSize(800), { w: 132, h: 188 });
+  assert.deepEqual(bookSize(375), { w: 112, h: 160 });
+  for (const v of [375, 800, 1280]) {
+    const { w, h } = bookSize(v);
+    assert.ok(Math.abs(w / h - 0.7) < 0.02, `${w}x${h}`);
+  }
+});
+
+test('booksPerLedge packs books a step of 0.62 x width apart', () => {
+  assert.equal(booksPerLedge(1000, 148), 10);
+  assert.equal(booksPerLedge(100, 148), 1);
+});
+
+test('displayTitle drops bracketed site tags and keeps real brackets', () => {
+  assert.equal(displayTitle('The 48 Laws Of Power ( Pdfdrive.Com )'), 'The 48 Laws Of Power');
+  assert.equal(displayTitle('Deep Work [z-lib.org]'), 'Deep Work');
+  assert.equal(displayTitle('Notes (2nd edition)'), 'Notes (2nd edition)');
+  assert.equal(displayTitle('(pdfdrive.com)'), '(pdfdrive.com)');
+  assert.equal(displayTitle('Atomic (www.anything.com) Habits'), 'Atomic Habits');
+  assert.equal(displayTitle('  Two   spaces  '), 'Two spaces');
 });
 
 test('latestEntry', () => {
@@ -126,34 +144,31 @@ test('coverOrnament is stable and varies', () => {
 });
 
 
-test('every book has one size', () => {
-  assert.equal(BOOK_W, 116);
-  assert.equal(BOOK_H, 164);
-});
+const SMALL = bookSize(375);
 
-test('a 92-char title fits with the ornament at the book size, using the shared geometry', () => {
+test('a 92-char title fits without the ornament at the smallest book size, using the shared geometry', () => {
   const title = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex';
   assert.equal(title.length, 92);
   assert.equal(showOrnament(title), false);
-  const box = coverTitleBox(BOOK_W, BOOK_H, title);
+  const box = coverTitleBox(SMALL.w, SMALL.h, title);
   let size = titleFontSize(title);
   while (size >= 7.5 && estimateTitleLines(title, size, box.width) * TITLE_LINE_HEIGHT * size > box.height) size -= 0.5;
   assert.ok(size >= 7.5, String(size));
 });
 
-test('an 85-char title keeps its ornament and still fits at 7px or more', () => {
+test('an 85-char title keeps its ornament and still fits at 7px or more at 112x160', () => {
   const t85 = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding Opposites';
   assert.ok(t85.length <= 85 && showOrnament(t85));
-  assert.ok(titleFits(t85, BOOK_W, BOOK_H, TITLE_MIN_PX));
+  assert.ok(titleFits(t85, SMALL.w, SMALL.h, TITLE_MIN_PX));
 });
 
 const TITLE_200 = ('Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex and Getting '
   + 'What You Want in Your Relationships, With Practical Advice for Every Couple Who Wants to Lasts!');
 
-test('a 200-char title (the cap) fits the book at 7px or more, without the ornament', () => {
+test('a 200-char title (the cap) fits at 7px or more at 112x160, without the ornament', () => {
   assert.equal(TITLE_200.length, 200);
   assert.equal(showOrnament(TITLE_200), false);
-  assert.ok(titleFits(TITLE_200, BOOK_W, BOOK_H, TITLE_MIN_PX));
+  assert.ok(titleFits(TITLE_200, SMALL.w, SMALL.h, TITLE_MIN_PX));
 });
 
 function randomIds(n: number, seed: number): string[] {
@@ -185,7 +200,7 @@ test('shelfColors never repeats a colour next to itself and is deterministic', (
   assert.deepEqual(shelfColors([]), []);
 });
 
-test('chunkShelf fills planks of `columns` books in order', () => {
+test('chunkShelf fills ledges of `perLedge` books in order', () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
   assert.deepEqual(chunkShelf(ids, 3), [['a', 'b', 'c'], ['d', 'e', 'f'], ['g']]);
   assert.deepEqual(chunkShelf(ids, 4), [['a', 'b', 'c', 'd'], ['e', 'f', 'g']]);

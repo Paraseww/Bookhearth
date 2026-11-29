@@ -35,9 +35,38 @@ export function shelfColors(bookIds: string[]): string[] {
   return out;
 }
 
-/** Every book on the shelf has this size in px (the "+" spot and the remove question match it). */
-export const BOOK_W = 116;
-export const BOOK_H = 164;
+/** Book size in px for this screen width; every book on a shelf (and the "+" spot and the remove question) has it. */
+export function bookSize(viewportWidth: number): { w: number; h: number } {
+  if (viewportWidth >= 1024) return { w: 148, h: 210 };
+  if (viewportWidth >= 640) return { w: 132, h: 188 };
+  return { w: 112, h: 160 };
+}
+
+/** Packed books overlap: each one starts this many px after the one before. */
+export function bookStep(w: number): number {
+  return Math.round(0.62 * w);
+}
+
+/** How far the books after a hovered one move right to make room. */
+export function hoverShift(w: number): number {
+  return Math.round(0.3 * w);
+}
+
+/** Packed books that fit a ledge this wide (always at least one). */
+export function booksPerLedge(ledgeInnerWidth: number, w: number): number {
+  return Math.max(1, Math.floor((ledgeInnerWidth - w) / bookStep(w)) + 1);
+}
+
+const SITE_TAG = /^\s*(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\s*$/i;
+
+/** The title as readers see it: bracketed site tags like "( Pdfdrive.Com )" dropped, spaces tidied. Never empty. */
+export function displayTitle(raw: string): string {
+  const out = raw
+    .replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (m, a?: string, b?: string) => (SITE_TAG.test(a ?? b ?? '') ? ' ' : m))
+    .replace(/\s+/g, ' ')
+    .trim();
+  return out || raw;
+}
 
 /** Where the title sits on a standing cover, as fractions of the face (inside the inner gold frame). */
 export const COVER_TITLE_BOX = { left: 0.26, right: 0.14, top: 0.134, bottom: 0.108 } as const;
@@ -69,11 +98,11 @@ export function titleFits(title: string, width: number, height: number, px: numb
   return estimateTitleLines(title, px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
 }
 
-/** The shelf as planks of `columns` books, in order. */
-export function chunkShelf(ids: string[], columns: number): string[][] {
-  const planks: string[][] = [];
-  for (let i = 0; i < ids.length; i += columns) planks.push(ids.slice(i, i + columns));
-  return planks;
+/** The shelf as ledges of `perLedge` books, in order. */
+export function chunkShelf(ids: string[], perLedge: number): string[][] {
+  const ledges: string[][] = [];
+  for (let i = 0; i < ids.length; i += perLedge) ledges.push(ids.slice(i, i + perLedge));
+  return ledges;
 }
 
 export type CoverOrnament = 'rule' | 'circle' | 'diamond';
@@ -191,13 +220,6 @@ export function estimateTitleLines(title: string, fontPx: number, boxWidthPx: nu
     else { lines += 1; cur = word.length; }
   }
   return cur ? lines + 1 : lines;
-}
-
-/** Books per plank: 4 from 1024px, 3 from 640px, 2 below. */
-export function columnsFor(width: number): number {
-  if (width >= 1024) return 4;
-  if (width >= 640) return 3;
-  return 2;
 }
 
 export function latestEntry(all: LastChapters, bookIds: string[]): string | null {

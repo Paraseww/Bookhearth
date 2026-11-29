@@ -137,23 +137,45 @@ body {
   animation: echo-settle 0.7s cubic-bezier(.2, .8, .2, 1) both;
 }
 
-/* 3D books: all turned the same way. */
+/* Packed shelf: every book turned the same way, each one overlapping the next (later books paint on top). */
 .echo-book {
-  transform: rotateY(-28deg);
-  transition: transform 0.45s ease;
+  transform: rotateY(-38deg);
+  transition: transform 0.35s ease;
+}
+.echo-shelf-item {
+  z-index: var(--echo-z);
+  transition: transform 0.35s ease;
+}
+/* The hovered or focused book comes to the top; a question or an open menu sits above everything. */
+.echo-shelf-book:focus-within { z-index: 100; }
+.echo-shelf-asking,
+.echo-shelf-item:has([aria-expanded="true"]) { z-index: 200; }
+@media (hover: hover) {
+  .echo-shelf-book:hover { z-index: 100; }
 }
 
-/* Hover or keyboard focus pulls a book toward you.
+/* Hover or keyboard focus turns a book toward you; the books after it move aside (a transform, not layout).
    A standing book's open button is a straight box just before the drawn book (.echo-book-hit + .echo-book-stage). */
 @media (prefers-reduced-motion: no-preference) {
-  .echo-book-hit:focus-visible + .echo-book-stage .echo-book { transform: rotateY(-6deg) translateY(-10px); }
+  .echo-book-hit:focus-visible + .echo-book-stage .echo-book { transform: rotateY(-10deg) translateY(-10px); }
+  .echo-shelf-book:has(.echo-book-hit:focus-visible) ~ .echo-shelf-item { transform: translateX(var(--echo-shift)); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .echo-book-hit:hover + .echo-book-stage .echo-book { transform: rotateY(-6deg) translateY(-10px); }
+  .echo-shelf-book:hover .echo-book { transform: rotateY(-10deg) translateY(-10px); }
+  .echo-shelf-book:hover ~ .echo-shelf-item { transform: translateX(var(--echo-shift)); }
+  /* The hovered book's button reaches over the gap it opened, so the pointer never falls between books. */
+  .echo-shelf-book:hover .echo-book-hit::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: var(--echo-shift);
+  }
 }
 
-/* Reduced motion: no entrance and no hover motion; books simply sit in place. */
+/* Reduced motion: no entrance and no hover motion; a hovered book only comes to the top. */
 @media (prefers-reduced-motion: reduce) {
   .echo-slot { animation: none; }
-  .echo-book { transition: none; }
+  .echo-book, .echo-shelf-item { transition: none; }
 }

@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
-import { ShelfPlank, type PlankSlot } from './ShelfPlank';
+import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
-import { BOOK_W, BOOK_H, chunkShelf, columnsFor, shelfColors } from '@/lib/shelf';
+import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, shelfColors } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -26,15 +26,27 @@ interface EchoBookshelfProps {
 const STAGGER_MS = 80;
 const STAGGER_CAP_MS = 600;
 
-function useColumns(): number {
-  const [columns, setColumns] = useState(() => (typeof window !== 'undefined' ? columnsFor(window.innerWidth) : 2));
-  useEffect(() => {
-    const update = () => setColumns(columnsFor(window.innerWidth));
+/** Book size from the screen width, and the ledge's inner width measured from the shelf element. */
+function useShelfLayout(ref: React.RefObject<HTMLElement | null>): { w: number; h: number; inner: number } {
+  const [size, setSize] = useState(() => bookSize(typeof window !== 'undefined' ? window.innerWidth : 0));
+  const [inner, setInner] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const update = () => {
+      const next = bookSize(window.innerWidth);
+      setSize((s) => (s.w === next.w && s.h === next.h ? s : next));
+      if (el) setInner(Math.max(0, el.clientWidth - 2 * LEDGE_PAD));
+    };
     update();
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-  return columns;
+    const ro = typeof ResizeObserver === 'undefined' || !el ? null : new ResizeObserver(update);
+    if (el) ro?.observe(el);
+    return () => {
+      window.removeEventListener('resize', update);
+      ro?.disconnect();
+    };
+  }, [ref]);
+  return { ...size, inner };
 }
 
 export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
@@ -55,7 +67,10 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   // Book whose "Remove?" confirmation is showing, and the one being removed right now
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const columns = useColumns();
+  const shelfRef = useRef<HTMLDivElement>(null);
+  const { w, h, inner } = useShelfLayout(shelfRef);
+  const step = bookStep(w);
+  const perLedge = booksPerLedge(inner, w);
 
   const confirmDelete = async (book: BookMetadata) => {
     setError(null);
@@ -106,14 +121,14 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const pickFile = () => fileInputRef.current?.click();
 
   const addSpot = (
-    <div className="mx-auto" style={{ width: BOOK_W }}>
+    <div style={{ width: w }}>
       <button
         type="button"
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
         aria-label={isUploading ? 'Reading your PDF' : 'Add a PDF'}
-        style={{ width: BOOK_W, height: BOOK_H }}
+        style={{ width: w, height: h }}
         className="rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
@@ -135,14 +150,21 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const shelfOrder = shelfColors(books.map((b) => b.book_id));
   const colors = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
 
-  const slotParts = (id: string): Pick<PlankSlot, 'book' | 'note'> => {
+  // A packed book shows `step` px before the next one covers it; the last book on a ledge shows all of it.
+  const slotFor = (id: string, isLast: boolean): Omit<PlankSlot, 'delay'> => {
     const book = byId.get(id)!;
-    // A book waiting for its "Remove?" answer gives its slot to the question until it is answered.
+    const width = isLast ? w : step;
+    // A book waiting for its "Remove?" answer shows the question over its place until it is answered.
     if (book.id === confirmId || book.id === deletingId) {
       return {
+        key: id,
+        kind: 'asking',
+        width,
         book: (
           <RemoveConfirm
             book={book}
+            w={w}
+            h={h}
             deleting={book.id === deletingId}
             onCancel={() => setConfirmId(null)}
             onConfirm={() => confirmDelete(book)}
@@ -152,10 +174,16 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       };
     }
     return {
+      key: id,
+      kind: 'book',
+      width,
       book: (
         <BookCover
           book={book}
           color={colors.get(book.id)!}
+          w={w}
+          h={h}
+          hitW={width}
           onOpen={() => onOpenBook(book)}
           onRemove={() => setConfirmId(book.id)}
         />
@@ -164,17 +192,18 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
     };
   };
 
-  // Planks of books; the dashed "+" takes the next free slot (a new plank when the last one is full).
+  // Ledges of packed books; the dashed "+" stands after the last book when it fits there whole, else on a new ledge.
   // Each slot's entrance starts STAGGER_MS after the one before, counted across the whole shelf.
   let n = 0;
   const delay = () => Math.min(n++ * STAGGER_MS, STAGGER_CAP_MS);
-  const planks: PlankSlot[][] = chunkShelf(books.map((b) => b.id), columns).map((plank) =>
-    plank.map((id) => ({ key: id, ...slotParts(id), delay: delay() })),
+  const ledges: PlankSlot[][] = chunkShelf(books.map((b) => b.id), perLedge).map((ids) =>
+    ids.map((id, i) => ({ ...slotFor(id, i === ids.length - 1), delay: delay() })),
   );
-  const addSlot: PlankSlot = { key: 'add', book: addSpot, note: addNote, delay: delay() };
-  const last = planks[planks.length - 1];
-  if (last && last.length < columns) last.push(addSlot);
-  else planks.push([addSlot]);
+  const addSlot: PlankSlot = { key: 'add', kind: 'add', width: w, book: addSpot, note: addNote, delay: delay() };
+  const last = ledges[ledges.length - 1];
+  const lastWidth = last ? (last.length - 1) * step + w : 0;
+  if (last && lastWidth + ADD_GAP + w <= inner) last.push(addSlot);
+  else ledges.push([addSlot]);
 
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
@@ -220,7 +249,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             onClick={onContinue}
             className="text-left underline decoration-hairline underline-offset-4 hover:text-ink"
           >
-            Continue <em className="text-ink">{continueBook.book.title}</em>
+            Continue <em className="text-ink">{displayTitle(continueBook.book.title)}</em>
             {continueBook.label ? ` · ${continueBook.label}` : ''}
           </button>
         </p>
@@ -232,9 +261,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         </p>
       )}
 
-      <div className="mt-8">
-        {planks.map((row, i) => (
-          <ShelfPlank key={i} columns={columns} slots={row} />
+      <div ref={shelfRef} className="mt-8">
+        {ledges.map((row, i) => (
+          <ShelfPlank key={i} slots={row} shift={hoverShift(w)} />
         ))}
       </div>
     </div>
