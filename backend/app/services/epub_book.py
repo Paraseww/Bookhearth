@@ -7,6 +7,7 @@ Only the standard library is used for the zip and XML (no AGPL EPUB library).
 import logging
 import os
 import posixpath
+import re
 import zipfile
 import zlib
 from dataclasses import dataclass, field
@@ -16,15 +17,15 @@ from xml.etree import ElementTree as ET
 
 from bs4 import BeautifulSoup
 
-from app.services.chapter_detector import KIND_FRONT, classify_title
+from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, classify_title, named_heading_kind
 from app.services.epub_markdown import NOTES_HEADER, anchor_matcher, anchor_order, markdown_from_soup, parse
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
 
 logger = logging.getLogger("echo.epub")
 
-# The next bump must also refresh chapter titles, word counts and minutes when the section
-# count is unchanged (today a rebuild only rewrites the text files in that case).
-EPUB_VERSION = 1
+# Bump when the reader's output changes: stored EPUB books are read again once (texts and chapter details).
+# 2: chapters nested under a short title page become the sections; front/back matter marks; "Chapter XI" titles.
+EPUB_VERSION = 2
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -32,6 +33,16 @@ NO_TEXT = "This EPUB has no text Echo can read."
 
 SPLIT_WORDS = 15000  # a contents-less file longer than this is split at its headings
 FRONT_MATTER = "Front matter"
+# A contents entry whose chapters are nested under it in other files gives way to them when it looks like a title page:
+# fewer than TITLE_PAGE_WORDS words of its own, or a page the book marks as a part/title page with fewer than
+# PARENT_MAX_WORDS (a part page may carry an epigraph). Its words then open its first chapter. A real chapter with a
+# short intro and sub-sections in other files keeps its title.
+TITLE_PAGE_WORDS = 60
+PARENT_MAX_WORDS = 300
+TITLE_PAGE_MARKS = {"part", "volume", "division", "titlepage", "halftitlepage"}
+# A title that is only a chapter number ("XI", "7", "IX.") reads as "Chapter XI". Only real roman numerals up to 399
+# count, so all-caps words ("CIVIL", "MIX", "DID") and single letters like "M" or "D" stay as they are.
+BARE_NUMBER = re.compile(r"^(?:(?=[IVXLC])C{0,3}(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})|\d+)\.?$")  # I..CCCXCIX
 NCX_TYPE = "application/x-dtbncx+xml"
 PAGE_TYPES = ("application/xhtml+xml", "text/html", "application/x-dtbook+xml", "text/x-oeb1-document", "")
 
@@ -215,7 +226,10 @@ def _collapse(text: str) -> str:
     return " ".join((text or "").split())
 
 
-Entry = Tuple[str, str, Optional[str]]  # (title, zip member name, fragment)
+# (title, zip member name, fragment, file whose front/back matter mark gives the kind: its own file, even when a
+# chapter starts early on its part's title page)
+Entry = Tuple[str, str, Optional[str], str]
+Node = Tuple[str, str, Optional[str], list]  # an Entry plus its nested Nodes, as the contents list has them
 
 
 def _target(base_file: str, href: str) -> Optional[Tuple[str, Optional[str]]]:
@@ -228,46 +242,62 @@ def _target(base_file: str, href: str) -> Optional[Tuple[str, Optional[str]]]:
     return name, (unquote(fragment) or None)
 
 
-def _nav_entries(package: _Package, nav_file: str) -> List[Entry]:
+def _nav_entries(package: _Package, nav_file: str) -> List[Node]:
     soup = parse(package.read(nav_file))
     navs = soup.find_all("nav")
     chosen = next((n for n in navs if "toc" in (n.get("epub:type") or "").split()), navs[0] if navs else None)
     top = chosen.find(["ol", "ul"]) if chosen else None
-    entries: List[Entry] = []
-    for item in top.find_all("li", recursive=False) if top else []:
+    return _nav_nodes(nav_file, top)
+
+
+def _nav_nodes(nav_file: str, listing) -> List[Node]:
+    nodes: List[Node] = []
+    for item in listing.find_all("li", recursive=False) if listing is not None else []:
         own = item.find(["a", "span"], recursive=False)
         first_link = item.find("a", href=True)
         if first_link is None:
             continue
         target = _target(nav_file, first_link["href"])
+        children = _nav_nodes(nav_file, item.find(["ol", "ul"], recursive=False))
         if target:
-            entries.append((_collapse((own or first_link).get_text(" ")), target[0], target[1]))
-    return entries
+            nodes.append((_collapse((own or first_link).get_text(" ")), target[0], target[1], children))
+        else:
+            nodes.extend(children)
+    return nodes
 
 
 def _local_children(node: ET.Element, name: str) -> List[ET.Element]:
     return [child for child in node if _local(child.tag) == name]
 
 
-def _ncx_entries(package: _Package, ncx_file: str) -> List[Entry]:
+def _ncx_entries(package: _Package, ncx_file: str) -> List[Node]:
     root = _parse_xml(package.read(ncx_file))
-    entries: List[Entry] = []
+    nodes: List[Node] = []
     for nav_map in (n for n in root.iter() if _local(n.tag) == "navMap"):
-        for point in _local_children(nav_map, "navPoint"):
-            label = "".join(t.text or "" for t in _label_texts(point))
-            content = _local_children(point, "content")
-            target = _target(ncx_file, content[0].get("src", "")) if content else None
-            if target:
-                entries.append((_collapse(label), target[0], target[1]))
-    return entries
+        nodes.extend(_ncx_nodes(ncx_file, nav_map))
+    return nodes
+
+
+def _ncx_nodes(ncx_file: str, parent: ET.Element) -> List[Node]:
+    nodes: List[Node] = []
+    for point in _local_children(parent, "navPoint"):
+        label = "".join(t.text or "" for t in _label_texts(point))
+        content = _local_children(point, "content")
+        target = _target(ncx_file, content[0].get("src", "")) if content else None
+        children = _ncx_nodes(ncx_file, point)
+        if target:
+            nodes.append((_collapse(label), target[0], target[1], children))
+        else:
+            nodes.extend(children)
+    return nodes
 
 
 def _label_texts(point: ET.Element) -> List[ET.Element]:
     return [t for label in _local_children(point, "navLabel") for t in label.iter() if _local(t.tag) == "text"]
 
 
-def _contents(package: _Package) -> List[Entry]:
-    """Top-level contents entries: the EPUB 3 nav, else the NCX, else none."""
+def _contents(package: _Package) -> List[Node]:
+    """The contents list as nested entries: the EPUB 3 nav, else the NCX, else none."""
     nav_item = next((i for i in package.manifest.values() if "nav" in i.properties.split()), None)
     ncx_item = package.manifest.get(package.toc_id or "") or next(
         (i for i in package.manifest.values() if i.media_type == NCX_TYPE), None
@@ -321,6 +351,24 @@ class _Pages:
             self._orders[name] = anchor_order(soup) if soup is not None else {}
         return self._orders[name]
 
+    def marks(self, name: str) -> List[List[str]]:
+        """The epub:type words on the file's outer body/section/article tags (the first four), outermost first."""
+        soup = self.soup(name)
+        if soup is None:
+            return []
+        return [(tag.get("epub:type") or "").split() for tag in soup.find_all(["body", "section", "article"], limit=4)]
+
+    def matter(self, name: str) -> Optional[str]:
+        """KIND_FRONT / KIND_BACK / KIND_CHAPTER from the file's own front-, back- or bodymatter mark, else None."""
+        for kinds in self.marks(name):
+            if "frontmatter" in kinds:
+                return KIND_FRONT
+            if "backmatter" in kinds:
+                return KIND_BACK
+            if "bodymatter" in kinds:
+                return KIND_CHAPTER
+        return None
+
     def drop(self, name: str) -> None:
         self._soups.pop(name, None)
 
@@ -338,11 +386,69 @@ def _join(parts: List[str]) -> str:
     return text + NOTES_HEADER + "\n".join(notes) if notes else text
 
 
-def _make_section(title: str, markdown: str, ordinal: int, kind: Optional[str] = None) -> Optional[EpubSection]:
+def _make_section(title: str, markdown: str, ordinal: int, kind: Optional[str] = None,
+                  matter: Optional[str] = None) -> Optional[EpubSection]:
+    """A section, or None when it has no words. A bare number title reads "Chapter XI". The kind comes from the title
+    rules; an unknown title they leave as a chapter takes the file's own front/back matter mark (Imprint, Colophon...)."""
     if _words(markdown) < 1:
         return None
     title = _collapse(title) or _first_heading(markdown) or f"Section {ordinal}"
-    return EpubSection(title=title, kind=kind or classify_title(title), markdown=markdown)
+    if BARE_NUMBER.match(title):
+        title = f"Chapter {title.rstrip('.')}"
+    if kind is None:
+        kind = classify_title(title)
+        # A name the title rules know (Preface, Introduction, Epilogue...) keeps its kind; others follow the file's mark.
+        if kind == KIND_CHAPTER and matter in (KIND_FRONT, KIND_BACK) and named_heading_kind(title) is None:
+            kind = matter
+    return EpubSection(title=title, kind=kind, markdown=markdown)
+
+
+def _own_words(pages: "_Pages", spine_index: Dict[str, int], spine: List[str], parent: Node, child: Node) -> int:
+    """Words from the parent entry's start up to its first child's start (a title page holds only a few)."""
+    _, p_name, p_frag, _ = parent
+    _, c_name, c_frag, _ = child
+    if p_name == c_name:
+        return _words(pages.text(p_name, p_frag, c_frag))
+    words = _words(pages.text(p_name, p_frag))
+    start, end = spine_index.get(p_name), spine_index.get(c_name)
+    if start is not None and end is not None:
+        for i in range(start + 1, end):
+            if words >= PARENT_MAX_WORDS:
+                return words  # already too long to be a title page
+            words += _words(pages.text(spine[i]))
+    if c_frag is not None and words < PARENT_MAX_WORDS:
+        words += _words(pages.text(c_name, stop=c_frag))
+    return words
+
+
+def _looks_like_title_page(pages: "_Pages", spine_index: Dict[str, int], spine: List[str], parent: Node, first: Node) -> bool:
+    words = _own_words(pages, spine_index, spine, parent, first)
+    if words < TITLE_PAGE_WORDS:
+        return True
+    marked = any(TITLE_PAGE_MARKS & set(kinds) for kinds in pages.marks(parent[1]))
+    return marked and words < PARENT_MAX_WORDS
+
+
+def _flatten(nodes: List[Node], package: _Package, pages: "_Pages") -> List[Entry]:
+    """The entries that make sections. Nested entries stay inside their parent's section, except under a short title page
+    (a book or part title) whose chapters live in other files: those chapters become the sections, the first one starting
+    at the title page so its words are kept."""
+    spine_index: Dict[str, int] = {}
+    for position, name in enumerate(package.spine):
+        spine_index.setdefault(name, position)
+    out: List[Entry] = []
+    for node in nodes:
+        title, name, fragment, children = node
+        first = children[0] if children else None
+        if first is not None and len(children) >= 2 and first[1] != name and package.has(first[1]) \
+                and _looks_like_title_page(pages, spine_index, package.spine, node, first):
+            inner = _flatten(children, package, pages)
+            if inner:
+                inner[0] = (inner[0][0], name, fragment, inner[0][3])
+                out.extend(inner)
+                continue
+        out.append((title, name, fragment, name))
+    return out
 
 
 def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Pages) -> List[EpubSection]:
@@ -351,16 +457,16 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
     for position, name in enumerate(spine):
         index.setdefault(name, position)
     # (spine position, file, fragment, title, anchor position; -1 = top of the file)
-    usable: List[Tuple[int, str, Optional[str], str, int]] = []
-    for title, name, fragment in entries:
+    usable: List[Tuple[int, str, Optional[str], str, int, str]] = []
+    for title, name, fragment, kind_file in entries:
         if name not in index or not package.has(name):
             continue  # a file that is not in the book (or its reading order)
         where = pages.anchors(name).get(fragment) if fragment is not None else None
         if where is None:
             fragment = None  # unknown id: the section starts at the file's top
-        usable.append((index[name], name, fragment, title, -1 if where is None else where))
+        usable.append((index[name], name, fragment, title, -1 if where is None else where, kind_file))
     usable.sort(key=lambda item: (item[0], item[4]))  # stable: contents order breaks ties
-    merged: List[Tuple[int, str, Optional[str], str, int]] = []
+    merged: List[Tuple[int, str, Optional[str], str, int, str]] = []
     for item in usable:
         if merged and (merged[-1][0], merged[-1][4]) == (item[0], item[4]):
             if not merged[-1][3] and item[3]:
@@ -371,7 +477,7 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
         return []
 
     sections: List[EpubSection] = []
-    first_pos, first_name, first_fragment, _, _ = merged[0]
+    first_pos, first_name, first_fragment = merged[0][:3]
     lead = [pages.text(name) for name in spine[:first_pos]]
     if first_fragment is not None:
         lead.append(pages.text(first_name, stop=first_fragment))
@@ -379,7 +485,7 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
     if front:
         sections.append(front)
 
-    for number, (position, name, fragment, title, _) in enumerate(merged):
+    for number, (position, name, fragment, title, _, kind_file) in enumerate(merged):
         nxt = merged[number + 1] if number + 1 < len(merged) else None
         parts: List[str] = []
         if nxt and nxt[0] == position:
@@ -390,7 +496,7 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
             parts.extend(pages.text(spine[p]) for p in range(position + 1, end))
             if nxt and nxt[2] is not None:
                 parts.append(pages.text(nxt[1], stop=nxt[2]))
-        section = _make_section(title, _join(parts), len(sections) + 1)
+        section = _make_section(title, _join(parts), len(sections) + 1, matter=pages.matter(kind_file))
         if section:
             sections.append(section)
     return sections
@@ -431,7 +537,7 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
             title = _collapse(heading.get_text(" "))
         if not title and soup.title is not None:
             title = _collapse(soup.title.get_text(" "))
-        section = _make_section(title, text, len(sections) + 1)
+        section = _make_section(title, text, len(sections) + 1, matter=pages.matter(name))
         if section:
             sections.append(section)
         pages.drop(name)
@@ -452,7 +558,7 @@ def _read_epub(path) -> EpubBook:
     package = open_epub(path)
     try:
         pages = _Pages(package)
-        sections = _sections_from_entries(package, _contents(package), pages) or _sections_from_spine(package, pages)
+        sections = _sections_from_entries(package, _flatten(_contents(package), package, pages), pages) or _sections_from_spine(package, pages)
         if not sections:
             raise EpubError(NO_TEXT)
         return EpubBook(

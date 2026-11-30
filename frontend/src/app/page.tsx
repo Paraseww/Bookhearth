@@ -9,6 +9,7 @@ import {
   recordChapter,
   resumeChapterId,
   shelfNote,
+  continueLabel,
   displayTitle,
   authorPending,
   type LastChapters,
@@ -174,8 +175,7 @@ export default function Home() {
     const id = latestEntry(lastChapters, libraryBooks.map((b) => b.book_id));
     const book = id ? libraryBooks.find((b) => b.book_id === id) : undefined;
     if (!book || !id) return null;
-    const n = lastChapters[id]?.n;
-    return { book, label: n ? `Chapter ${n}` : '' };
+    return { book, label: continueLabel(lastChapters[id]) };
   }, [libraryBooks, lastChapters]);
 
   // Per-operation request sequence numbers. A response is applied only if its

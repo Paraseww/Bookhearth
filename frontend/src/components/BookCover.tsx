@@ -3,27 +3,20 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
-  coverText, coverOrnament, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_TITLE_BOXES, LABEL_PAPER, LABEL_INK,
-  HALF_LEATHER_AUTHOR_LINES,
+  coverText, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_GOLD, COVER_TITLE_BOX,
   TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps,
 } from '@/lib/shelf';
-import type { CoverDesign } from '@/lib/shelf';
 
 /** Id of the shared texture filters rendered once by CoverFilters. */
 export const COVER_GRAIN_ID = 'echo-cover-grain';
 export const COVER_ROUGH_ID = 'echo-cover-rough';
 
 const INK = '#3A2E24';
-/** Sand base of the half-leather design's marbled paper. */
-const MARBLE = '#C7A46A';
-/** Where the marbled paper starts, in the cover face's 74-unit-wide drawing: the right 42% of the face. */
-const MARBLE_X = 74 * 0.58;
-/** Six wavy marbling strokes across the paper part. */
-const MARBLE_WAVES = [12, 29, 46, 63, 80, 97]
-  .map((y, i) => `M${MARBLE_X} ${y} C${MARBLE_X + 6} ${y - 5 + i % 2 * 2} ${MARBLE_X + 16} ${y + 7} 74 ${y - 1}`)
-  .join(' ');
 export const COVER_CLIP_ID = 'echo-cover-clip';
 export const PAGE_LINES_ID = 'echo-page-lines';
+/** Shared ornaments, drawn once in CoverFilters (our own drawing): a fleuron of two scrolls and a leaf, and the divider. */
+export const FLEURON_ID = 'echo-cover-fleuron';
+export const DIVIDER_ID = 'echo-cover-divider';
 
 /** Depth of spine and page edges as a share of the book's width. */
 const DEPTH_SHARE = 0.155;
@@ -47,6 +40,17 @@ export const CoverFilters: React.FC = () => (
         <feComposite in2="SourceGraphic" operator="in" />
         <feBlend in="SourceGraphic" mode="multiply" />
       </filter>
+      <g id={FLEURON_ID} fill="none" stroke={COVER_GOLD} strokeLinecap="round" strokeWidth="0.7">
+        <path d="M-9 0c3-3.5 6-3.5 9 0c3-3.5 6-3.5 9 0" />
+        <path d="M-9 0c-1.8 0-2.6-1.6-1.6-2.6c.9-.8 2.2-.2 1.9.8" />
+        <path d="M9 0c1.8 0 2.6-1.6 1.6-2.6c-.9-.8-2.2-.2-1.9.8" />
+        <path d="M0 0q-1.6 2.4 0 4.6q1.6-2.2 0-4.6z" fill={COVER_GOLD} stroke="none" />
+        <circle cx="0" cy="-3.2" r="0.8" fill={COVER_GOLD} stroke="none" />
+      </g>
+      <g id={DIVIDER_ID} stroke={COVER_GOLD} strokeLinecap="round">
+        <path d="M-14 0H-3M3 0H14" strokeWidth="0.6" />
+        <path d="M0-2L2 0L0 2L-2 0z" fill={COVER_GOLD} stroke="none" />
+      </g>
       <filter id={COVER_ROUGH_ID}>
         <feTurbulence baseFrequency="0.04" numOctaves="2" seed="2" />
         <feDisplacementMap in="SourceGraphic" scale="1.2" />
@@ -168,10 +172,9 @@ const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void
 
 interface BookCoverProps {
   book: BookMetadata;
-  /** Cover colour, its text colour (also frame, ornament and band lines) and the cover design, from `shelfStyles`. */
+  /** Cover colour and its gold lettering colour, from `shelfStyles`. */
   bg: string;
   text: string;
-  design: CoverDesign;
   /** Book size in px. */
   w: number;
   h: number;
@@ -183,9 +186,6 @@ interface BookCoverProps {
 
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
 const AUTHOR_LINE_HEIGHT = 1.2;
-/** More than HALF_LEATHER_AUTHOR_LINES lines at the element's current size. */
-const authorOverflows = (el: HTMLElement) =>
-  el.scrollHeight > parseFloat(el.style.fontSize) * AUTHOR_LINE_HEIGHT * HALF_LEATHER_AUTHOR_LINES + 0.5;
 
 /** Asks before a book is removed; it lies flat over the book's place (same size, above its neighbours) until answered. */
 export const RemoveConfirm: React.FC<{
@@ -234,40 +234,41 @@ export const RemoveConfirm: React.FC<{
 
 const pct = (f: number) => `${f * 100}%`;
 
+/** A fleuron (flipped below the author), 24 x 10 px: the side scrolls reach x = ±11 plus stroke, so the box is ±12. */
+const Fleuron: React.FC<{ flip?: boolean }> = ({ flip }) => (
+  <svg width="24" height="10" viewBox="-12 -5 24 10" className="shrink-0 my-px" style={flip ? { transform: 'scaleY(-1)' } : undefined} focusable="false">
+    <use href={`#${FLEURON_ID}`} />
+  </svg>
+);
+
 /**
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, design: styleDesign, w: W, h: H, hitW, onOpen, onRemove }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, displayAuthor(book.author));
-  const ornament = coverOrnament(book.book_id);
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
-  // Rescue steps taken for this title and design when it still overflowed at the floor (reset when either changes).
-  const rescueKey = `${styleDesign}:${text.title}`;
-  const [rescued, setRescued] = useState({ key: rescueKey, n: 0 });
-  const rescueN = rescued.key === rescueKey ? rescued.n : 0;
-  const { design, ornament: showOrn, minPx } = applyRescue(styleDesign, text.title, rescueN);
-  const stepCount = rescueSteps(styleDesign, text.title).length;
-  const box = COVER_TITLE_BOXES[design];
-  const padX = W * box.padX;
+  // Rescue steps taken for this title when it still overflowed at the floor (reset when the title changes).
+  const [rescued, setRescued] = useState({ key: text.title, n: 0 });
+  const rescueN = rescued.key === text.title ? rescued.n : 0;
+  const { ornament: showOrn, minPx } = applyRescue(text.title, rescueN);
+  const stepCount = rescueSteps(text.title).length;
+  const box = COVER_TITLE_BOX;
   const titleBox = useRef<HTMLSpanElement>(null);
   const scale = W / BASE_W;
   const DEPTH = Math.round(W * DEPTH_SHARE);
   const band = (px: number) => Math.round(px * scale);
   const startPx = Math.round(titleFontSize(text.title) * scale * 2) / 2;
+  const authorPx = Math.round(9 * scale * 2) / 2;
 
-  // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the ornament
-  // goes, a half-leather/label/band book takes the frame's box, and last the floor drops to 5.5px (one step per re-fit).
+  // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the fleurons
+  // go, and last the floor drops to 5.5px (one step per re-fit).
   useShrinkToFit(titleBox, `${text.title}|${rescueN}`, startPx, titleOverflows, minPx, () =>
     setRescued((r) => {
-      const n = r.key === rescueKey ? r.n : 0;
-      return n === rescueN && n < stepCount ? { key: rescueKey, n: n + 1 } : r;
+      const n = r.key === text.title ? r.n : 0;
+      return n === rescueN && n < stepCount ? { key: text.title, n: n + 1 } : r;
     }));
-  // Half-leather authors wrap to at most 2 lines and shrink (never below 7px) instead of ending in "…".
-  const authorBox = useRef<HTMLSpanElement>(null);
-  const authorPx = Math.round(9 * scale * 2) / 2;
-  useShrinkToFit(authorBox, design === 'halfLeather' ? text.author : '', authorPx, authorOverflows);
 
   return (
     <div className="relative group" style={{ width: hitW, height: H }}>
@@ -303,80 +304,39 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, desig
             }}
           >
             {[14, 20].map((t) => (
-              <i key={t} className="absolute left-0 right-0 block" style={{ top: band(t), height: 2, background: ink }} />
+              <i key={t} className="absolute left-0 right-0 block" style={{ top: band(t), height: 2, background: COVER_GOLD }} />
             ))}
-            <i className="absolute left-0 right-0 block" style={{ bottom: band(14), height: 2, background: ink }} />
+            <i className="absolute left-0 right-0 block" style={{ bottom: band(14), height: 2, background: COVER_GOLD }} />
           </span>
           <span className="absolute inset-0 block overflow-hidden">
             <svg viewBox="0 0 74 104" className="absolute inset-0 w-full h-full" focusable="false" preserveAspectRatio="none">
               <g filter={`url(#${COVER_ROUGH_ID})`}>
                 <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={bg} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
-                {design === 'halfLeather' && (
-                  <g clipPath={`url(#${COVER_CLIP_ID})`}>
-                    <rect x={MARBLE_X} y="0" width={74 - MARBLE_X} height="104" fill={MARBLE} filter={`url(#${COVER_GRAIN_ID})`} />
-                    <path d={MARBLE_WAVES} fill="none" stroke={bg} strokeWidth="1.4" opacity="0.7" />
-                    <path d={`M${MARBLE_X} 0V104`} stroke={INK} strokeWidth="1.2" />
-                  </g>
-                )}
                 <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: spine }} stroke={INK} strokeWidth="1" />
-                {design === 'frame' && (
-                  <>
-                    <rect x="15" y="8" width="52" height="88" fill="none" stroke={ink} strokeWidth="1.2" />
-                    <rect x="18" y="11" width="46" height="82" fill="none" stroke={ink} strokeWidth="0.5" />
-                  </>
-                )}
-                {/* Four L-shaped corner pieces where the frame's corners would be; arms of 8 units (about 12px). */}
-                {design === 'corners' && (
-                  <path d="M15 16V8H23M59 8H67V16M15 88V96H23M59 96H67V88" fill="none" stroke={ink} strokeWidth="1.2" />
-                )}
+                {/* The thin gold rule just inside the edge (right of the spine strip). */}
+                <rect x="12.5" y="4" width="58" height="96" rx="1" fill="none" stroke={COVER_GOLD} strokeWidth="0.55" />
               </g>
             </svg>
-            {/* Title, ornament and author sit in the design's title area; the browser wraps the title by words. */}
+            {/* Fleuron, title, divider, author, fleuron, centred in the title area; the browser wraps the title by words. */}
             <span
-              className="absolute flex flex-col items-center text-center"
+              className="absolute flex flex-col items-center justify-center text-center"
               style={{ left: pct(box.left), right: pct(box.right), top: pct(box.top), bottom: pct(box.bottom) }}
             >
+              {showOrn && <Fleuron />}
               <span
                 ref={titleBox}
-                className="flex-1 min-h-0 w-full flex flex-col justify-start overflow-hidden"
+                className="min-h-0 max-h-full w-full flex flex-col justify-center overflow-hidden font-semibold"
                 style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: 'break-word', hyphens: 'auto' }}
               >
-                {design === 'label' ? (
-                  // A paper label that grows with the title, up to the whole title area (1px border + 4px padding = padY).
-                  <span
-                    className="block w-fit max-w-full mx-auto my-auto"
-                    style={{ background: LABEL_PAPER, color: LABEL_INK, border: `1px solid ${INK}`, padding: `${box.padY - 1}px ${padX - 1}px` }}
-                  >
-                    {text.title}
-                  </span>
-                ) : design === 'band' ? (
-                  // Two lines across the cover with the title between them (1px line + 4px gap = padY).
-                  <span
-                    className="block w-full my-auto"
-                    style={{ borderTop: `1px solid ${ink}`, borderBottom: `1px solid ${ink}`, padding: `${box.padY - 1}px ${padX}px` }}
-                  >
-                    {text.title}
-                  </span>
-                ) : (
-                  <span className="block w-full my-auto">{text.title}</span>
-                )}
+                <span className="block w-full">{text.title}</span>
               </span>
-              {showOrn && (
-                <svg width="24" height="10" viewBox="0 0 24 10" fill="none" stroke={ink} strokeWidth="0.9" className="my-1 shrink-0" focusable="false">
-                  {ornament === 'rule' && <path d="M4 3.5h16M8 6.5h8" />}
-                  {ornament === 'circle' && <circle cx="12" cy="5" r="4" />}
-                  {ornament === 'diamond' && <path d="M12 1l4 4-4 4-4-4z" />}
-                </svg>
-              )}
-              {design === 'halfLeather' ? (
-                <span ref={authorBox} className="block w-full italic shrink-0" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, overflowWrap: 'break-word' }}>
-                  {text.author}
-                </span>
-              ) : (
-                <span className="block w-full truncate italic shrink-0" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT }}>
-                  {text.author}
-                </span>
-              )}
+              <svg width="34" height="6" viewBox="-17 -3 34 6" className="shrink-0 my-1" focusable="false">
+                <use href={`#${DIVIDER_ID}`} />
+              </svg>
+              <span className="block w-full truncate italic shrink-0" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.02em' }}>
+                {text.author}
+              </span>
+              {showOrn && <Fleuron flip />}
             </span>
           </span>
           <span
