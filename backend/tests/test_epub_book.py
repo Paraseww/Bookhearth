@@ -22,7 +22,7 @@ def test_reads_title_and_author(tmp_path):
     assert book.title == "Pride and Prejudice"
     assert book.author == "Jane Austen"
     assert book.language == "en"
-    assert book.sections == []
+    assert [s.markdown for s in book.sections] == ["Hello there."]
 
 
 def test_two_creators_joined(tmp_path):
