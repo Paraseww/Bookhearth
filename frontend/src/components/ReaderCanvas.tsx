@@ -21,6 +21,14 @@ interface ReaderCanvasProps {
   /** Keys `${chapterId}:undo:${fixId}` and `${chapterId}:extract` being worked on. */
   fixingKeys?: Set<string>;
   onUndoFix?: (fix: ChapterFix) => void;
+  /** The blocks as shown (one per `data-para` index), reported when they change. */
+  onParagraphs?: (chapterId: string, paras: string[]) => void;
+  /** Block index of the reader's tick in this chapter. */
+  tickPara?: number | null;
+  /** Click on the margin tick of a block: place the tick there, or remove it when it is already there. */
+  onTick?: (para: number) => void;
+  /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
+  glow?: { para: number; key: number } | null;
 }
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
@@ -32,7 +40,59 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   isEnhancingLayout = false,
   fixingKeys,
   onUndoFix,
+  onParagraphs,
+  tickPara = null,
+  onTick,
+  glow = null,
 }) => {
+  const articleRef = React.useRef<HTMLElement>(null);
+  const parasRef = React.useRef<string[]>([]);
+  const sentRef = React.useRef('');
+  const glowDone = React.useRef<number | null>(null);
+  // The block under the pointer (or last tapped): its margin tick button shows at `top`.
+  const [hover, setHover] = React.useState<{ para: number; top: number } | null>(null);
+  const chapterId = chapter?.id ?? '';
+
+  // Report the shown blocks whenever they change (after render, from the list built below).
+  React.useEffect(() => {
+    const key = `${chapterId}\u0000${parasRef.current.join('\u0001')}`;
+    if (!chapterId || key === sentRef.current) return;
+    sentRef.current = key;
+    onParagraphs?.(chapterId, parasRef.current);
+  });
+
+  // The tick: a mark on the block itself (CSS draws it), so it follows the text when the page reflows.
+  React.useEffect(() => {
+    const root = articleRef.current;
+    if (!root) return;
+    for (const el of root.querySelectorAll('[data-echo-tick]')) el.removeAttribute('data-echo-tick');
+    if (tickPara != null) root.querySelector(`[data-para="${tickPara}"]`)?.setAttribute('data-echo-tick', '');
+  });
+
+  // Continue: bring the saved block to the middle of the screen and let it glow for a moment.
+  React.useEffect(() => {
+    if (!glow || glowDone.current === glow.key) return;
+    const el = articleRef.current?.querySelector<HTMLElement>(`[data-para="${glow.para}"]`);
+    if (!el) return;
+    glowDone.current = glow.key;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    el.classList.remove('echo-spot-glow');
+    void el.offsetWidth; // restart the glow when it runs twice on the same block
+    el.classList.add('echo-spot-glow');
+    const done = () => el.classList.remove('echo-spot-glow');
+    el.addEventListener('animationend', done, { once: true });
+  });
+
+  const pointAt = (e: React.PointerEvent<HTMLElement>) => {
+    if (!onTick) return;
+    const target = (e.target as HTMLElement).closest<HTMLElement>('[data-para]');
+    const root = articleRef.current;
+    if (!target || !root || !root.contains(target)) return;
+    const para = Number(target.dataset.para);
+    const top = target.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    setHover((h) => (h && h.para === para && Math.abs(h.top - top) < 1 ? h : { para, top }));
+  };
 
   if (!chapter) {
     return (
@@ -395,6 +455,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     !/^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+/.test(p) &&
     !(p.endsWith(':') && p.length < 90);
 
+  parasRef.current = fusedParagraphs;
+
   const preparingText = chapter.chapter_number ? `Preparing chapter ${chapter.chapter_number}…` : 'Preparing this section…';
 
   return (
@@ -442,7 +504,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       )}
 
       <article
-        className={`${paragraphSpacing} ${fontClass}`}
+        ref={articleRef}
+        onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
+        onPointerDown={pointAt}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        className={`relative ${paragraphSpacing} ${fontClass}`}
         style={{
           fontSize: `${settings.fontSize}px`,
           lineHeight: settings.lineHeight,
@@ -500,6 +566,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <div
                 key={idx}
+                data-para={idx}
                 className="my-10 sm:my-14 mx-auto w-full max-w-lg sm:max-w-xl px-2 sm:px-6"
               >
                 {headerRow && (
@@ -548,6 +615,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               return (
                 <h2
                   key={idx}
+                  data-para={idx}
                   className={`mt-12 mb-5 pt-4 pb-2.5 text-base sm:text-lg font-bold border-b border-hairline ${fontClass} tracking-[0.14em] [word-spacing:0.25em] uppercase`}
                 >
                   {cleanHeading}
@@ -559,6 +627,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <h2
                 key={idx}
+                data-para={idx}
                 className={`mt-12 mb-6 text-center text-lg sm:text-xl font-bold ${fontClass} tracking-normal`}
               >
                 {cleanHeading}
@@ -575,6 +644,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <figure
                 key={idx}
+                data-para={idx}
                 className="my-6 border-y border-hairline px-4 py-3 text-center text-muted"
               >
                 <figcaption className="text-xs sm:text-sm italic font-serif leading-snug">
@@ -596,7 +666,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             const marker = listMatch[1];
             const content = listMatch[2];
             return (
-              <div key={idx} className="flex items-baseline gap-3 sm:gap-4 my-2 sm:my-2.5 pl-1 sm:pl-3">
+              <div key={idx} data-para={idx} className="flex items-baseline gap-3 sm:gap-4 my-2 sm:my-2.5 pl-1 sm:pl-3">
                 <span className="font-serif text-sm sm:text-base select-none flex-shrink-0 text-muted">
                   {marker}
                 </span>
@@ -617,6 +687,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           return (
             <React.Fragment key={idx}>
               <p
+                data-para={idx}
                 style={{
                   lineHeight: settings.lineHeight,
                   textIndent: indented ? '1.5em' : undefined,
@@ -651,6 +722,20 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </React.Fragment>
           );
         })
+        )}
+        {onTick && hover && hover.para < fusedParagraphs.length && (
+          <button
+            type="button"
+            onClick={() => onTick(hover.para)}
+            aria-label={hover.para === tickPara ? 'Remove my mark' : 'Mark: I stopped here'}
+            title={hover.para === tickPara ? 'Remove my mark' : 'I stopped here'}
+            className={`echo-tick-button absolute -left-6 sm:-left-10 flex h-6 w-6 items-center justify-center rounded-full font-sans text-sm leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+              hover.para === tickPara ? 'text-accent' : 'text-line opacity-60 hover:opacity-100 hover:text-accent'
+            }`}
+            style={{ top: hover.top + 2, fontSize: 15 }}
+          >
+            ✓
+          </button>
         )}
       </article>
 

@@ -18,8 +18,12 @@ interface EchoBookshelfProps {
   onOpenGateway: () => void;
   user: AccountUser;
   onSignOut: () => void;
-  /** Shelf note per book id ("Chapter 2 of 9" or "New"). */
+  /** Shelf note per book id ("45% read", "✓ Finished" or "New"). */
   notes: Record<string, string>;
+  /** Shown on hover per book id: where the reader is ("Chapter 2 of 9"). */
+  hints: Record<string, string>;
+  /** How far each book's bookmark ribbon hangs (0 to 1), or null for none. */
+  ribbons: Record<string, number | null>;
   continueBook: { book: BookMetadata; label: string } | null;
   onContinue: () => void;
   /** The page colour in use, and how to pick another (shared with the reader's Aa panel). */
@@ -91,6 +95,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   notes,
   continueBook,
   onContinue,
+  hints,
+  ribbons,
   theme,
   onPickTheme,
 }) => {
@@ -239,6 +245,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           hitW={width}
           onOpen={() => onOpenBook(book)}
           onRemove={() => setConfirmId(book.id)}
+          hint={hints[book.id]}
+          ribbon={ribbons[book.id] ?? null}
         />
       ),
       note: <BookNote title={title} note={notes[book.id] ?? 'New'} />,

@@ -19,7 +19,15 @@ interface ReaderAudioRibbonProps {
   mode: 'narrator' | 'cinematic';
   onOpenVoices: () => void;
   isSynthesizing: boolean;
+  /** Where the listening is: every few seconds while playing, and on pause and at the end. */
+  onProgress?: (seconds: number, duration: number, ended: boolean) => void;
+  /** Start the next loaded audio at this second (Continue), then `onStartApplied`. */
+  startAt?: number | null;
+  onStartApplied?: () => void;
 }
+
+/** How often the listening spot is saved while playing. */
+const PROGRESS_MS = 5000;
 
 const formatSeconds = (sec: number) => {
   if (isNaN(sec) || !isFinite(sec)) return '0:00';
@@ -40,7 +48,17 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   mode,
   onOpenVoices,
   isSynthesizing,
+  onProgress,
+  startAt = null,
+  onStartApplied,
 }) => {
+  const lastReport = useRef(0);
+  const report = (ended: boolean) => {
+    const a = audioRef.current;
+    if (!a || !onProgress || !audioUrl || !(a.duration > 0) || !isFinite(a.duration)) return;
+    lastReport.current = Date.now();
+    onProgress(ended ? a.duration : a.currentTime, a.duration, ended);
+  };
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
@@ -152,6 +170,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   const handleTimeUpdate = () => {
     if (audioRef.current) {
       setCurrentTime(audioRef.current.currentTime);
+      if (!audioRef.current.paused && Date.now() - lastReport.current >= PROGRESS_MS) report(false);
     }
   };
 
@@ -159,6 +178,12 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     if (audioRef.current) {
       audioRef.current.playbackRate = playbackRateRef.current;
       setDuration(audioRef.current.duration || 0);
+      if (startAt != null && startAt > 0) {
+        const d = audioRef.current.duration;
+        audioRef.current.currentTime = isFinite(d) && d > 0 ? Math.min(startAt, Math.max(0, d - 1)) : startAt;
+        setCurrentTime(audioRef.current.currentTime);
+      }
+      if (startAt != null) onStartApplied?.();
     }
   };
 
@@ -191,8 +216,14 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
         onPlay={() => onPlayingChange(true)}
-        onPause={() => onPlayingChange(false)}
-        onEnded={() => onPlayingChange(false)}
+        onPause={() => {
+          onPlayingChange(false);
+          if (audioRef.current && !audioRef.current.ended) report(false);
+        }}
+        onEnded={() => {
+          onPlayingChange(false);
+          report(true);
+        }}
         onError={() => {
           // An <audio> with no src (after unloading) also fires error; ignore that case.
           if (!audioUrl) return;

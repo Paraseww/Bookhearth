@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  SPOTS_KEY,
+  audioPara,
+  bookPercent,
+  bumpBest,
+  clearTick,
+  findPara,
+  latestSpot,
+  paraFraction,
+  parseSpots,
+  progressNote,
+  resumeSpot,
+  ribbonShare,
+  setSpot,
+  snippetOf,
+  type Spot,
+} from '../src/lib/reading.ts';
+
+const spot = (over: Partial<Spot> = {}): Spot => ({
+  chapter_id: 'c2',
+  para: 3,
+  snippet: 'It was a dark',
+  percent: 40,
+  at: 100,
+  ...over,
+});
+
+const CHAPTERS = [
+  { id: 'f', kind: 'front', word_count: 500 },
+  { id: 'c1', kind: 'chapter', word_count: 1000 },
+  { id: 'c2', kind: 'chapter', word_count: 1000 },
+  { id: 'b', kind: 'back', word_count: 300 },
+];
+
+test('key', () => {
+  assert.equal(SPOTS_KEY, 'echo_reading_spot_v1');
+});
+
+test('garbage storage gives no spots', () => {
+  assert.deepEqual(parseSpots(null), {});
+  assert.deepEqual(parseSpots('x'), {});
+  assert.deepEqual(parseSpots('[1]'), {});
+  assert.deepEqual(parseSpots('{"a":{"tick":{"para":"x"}}}'), { a: { best: 0 } });
+});
+
+test('spots round-trip through storage', () => {
+  const all = setSpot({}, 'bk', 'tick', spot());
+  assert.deepEqual(parseSpots(JSON.stringify(all)), all);
+});
+
+test('a spot raises best, never lowers it', () => {
+  let all = setSpot({}, 'bk', 'audio', spot({ percent: 60 }));
+  all = setSpot(all, 'bk', 'tick', spot({ percent: 20, at: 200 }));
+  assert.equal(all.bk.best, 60);
+  assert.equal(bumpBest(all, 'bk', 10).bk.best, 60);
+  assert.equal(bumpBest(all, 'bk', 70).bk.best, 70);
+});
+
+test('clearing the tick keeps the listening spot', () => {
+  let all = setSpot({}, 'bk', 'audio', spot());
+  all = setSpot(all, 'bk', 'tick', spot({ at: 300 }));
+  all = clearTick(all, 'bk');
+  assert.equal(all.bk.tick, undefined);
+  assert.ok(all.bk.audio);
+});
+
+test('newest of tick and listening wins', () => {
+  const tick = spot({ at: 100 });
+  const audio = spot({ at: 200, para: 9 });
+  assert.deepEqual(latestSpot({ tick, audio, best: 0 }), { spot: audio, kind: 'audio' });
+  assert.deepEqual(latestSpot({ tick: { ...tick, at: 300 }, audio, best: 0 })?.kind, 'tick');
+  assert.equal(latestSpot(undefined), null);
+});
+
+test('resume goes to the spot in the last opened chapter, even if it was opened later', () => {
+  const entry = { tick: spot({ chapter_id: 'c2', at: 100 }), best: 0 };
+  assert.equal(resumeSpot(entry, { chapter_id: 'c2', at: 500 })?.spot.chapter_id, 'c2');
+});
+
+test('resume ignores an old spot when a newer chapter was opened since', () => {
+  const entry = { tick: spot({ chapter_id: 'c2', at: 100 }), best: 0 };
+  assert.equal(resumeSpot(entry, { chapter_id: 'c5', at: 500 }), null);
+  assert.equal(resumeSpot(entry, { chapter_id: 'c5', at: 50 })?.spot.chapter_id, 'c2');
+  assert.equal(resumeSpot(entry, undefined)?.spot.chapter_id, 'c2');
+});
+
+test('snippet is the first 40 characters, spaces collapsed', () => {
+  assert.equal(snippetOf('  Hello   world  '), 'Hello world');
+  assert.equal(snippetOf('x'.repeat(80)).length, 40);
+});
+
+test('paragraph found by its words when the text moved', () => {
+  const paras = ['Intro', 'It was a dark and stormy night', 'More'];
+  assert.equal(findPara(paras, { para: 1, snippet: 'It was a dark and stormy night' }), 1);
+  assert.equal(findPara(['New first', ...paras], { para: 1, snippet: 'It was a dark and stormy night' }), 2);
+  assert.equal(findPara(paras, { para: 7, snippet: 'gone' }), 2);
+  assert.equal(findPara([], { para: 0, snippet: '' }), null);
+});
+
+test('share of the chapter counts up to and including the paragraph', () => {
+  const paras = ['aaaa', 'bbbb', 'cccc', 'dddd'];
+  assert.equal(paraFraction(paras, 0), 0.25);
+  assert.equal(paraFraction(paras, 3), 1);
+  assert.equal(paraFraction([], 0), 0);
+});
+
+test('book percent weighs chapters by words and skips front and back matter', () => {
+  assert.equal(bookPercent(CHAPTERS, 'c1', 0), 0);
+  assert.equal(bookPercent(CHAPTERS, 'c1', 0.5), 25);
+  assert.equal(bookPercent(CHAPTERS, 'c2', 1), 100);
+  assert.equal(bookPercent(CHAPTERS, 'b', 0.5), 100);
+  assert.equal(bookPercent(CHAPTERS, 'f', 1), 0);
+  assert.equal(bookPercent([], 'x', 1), 0);
+});
+
+test('audio time maps to the paragraph by text share', () => {
+  const paras = ['aaaa', 'bbbb', 'cccc', 'dddd'];
+  assert.equal(audioPara(paras, 0, 100), 0);
+  assert.equal(audioPara(paras, 30, 100), 1);
+  assert.equal(audioPara(paras, 99, 100), 3);
+  assert.equal(audioPara(paras, 100, 100), 3);
+  assert.equal(audioPara(paras, 5, 0), 0);
+});
+
+test('shelf note: New, percent read, finished', () => {
+  assert.equal(progressNote(undefined, false), 'New');
+  assert.equal(progressNote(undefined, true), '0% read');
+  assert.equal(progressNote({ best: 44.6 }, true), '45% read');
+  assert.equal(progressNote({ best: 99.6 }, true), '✓ Finished');
+});
+
+test('ribbon only for started, unfinished books', () => {
+  assert.equal(ribbonShare(undefined), null);
+  assert.equal(ribbonShare({ best: 0 }), 0);
+  assert.equal(ribbonShare({ best: 50 }), 0.5);
+  assert.equal(ribbonShare({ best: 99.6 }), null);
+});

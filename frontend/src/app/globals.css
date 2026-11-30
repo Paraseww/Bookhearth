@@ -179,3 +179,29 @@ body {
   .echo-slot { animation: none; }
   .echo-book, .echo-shelf-item { transition: none; }
 }
+
+/* The reader's own mark ("I stopped here"): a gold tick in the left margin of the block. */
+[data-echo-tick] { position: relative; }
+[data-echo-tick]::before {
+  content: '✓';
+  position: absolute;
+  left: -1.1rem;
+  top: 0.1em;
+  color: var(--accent);
+  font-size: 15px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  text-indent: 0;
+  pointer-events: none;
+}
+@media (min-width: 640px) {
+  [data-echo-tick]::before { left: -2.1rem; }
+}
+/* While the tick button sits on the ticked block, it replaces the drawn tick. */
+article:has(.echo-tick-button.text-accent) [data-echo-tick]::before { visibility: hidden; }
+
+/* Continue: the saved block glows softly, then fades. */
+@keyframes echo-spot-glow {
+  0%, 35% { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+  100% { background-color: transparent; }
+}
+.echo-spot-glow { animation: echo-spot-glow 3.2s ease-out; border-radius: 2px; }

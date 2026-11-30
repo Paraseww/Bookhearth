@@ -1,0 +1,188 @@
+/**
+ * Where the reader stopped inside a chapter: the tick they placed ("I stopped here") and the spot Echo saved while
+ * listening. Saved per book in this browser. The newer one is where Continue goes; `best` is the furthest share of the
+ * book reached, shown on the shelf and never going down.
+ */
+
+export const SPOTS_KEY = 'echo_reading_spot_v1';
+
+/** Words this long at the start of a paragraph find it again when the text moved a little. */
+const SNIPPET_CHARS = 40;
+/** A book counts as finished from this share on. */
+const FINISHED_PERCENT = 99.5;
+
+export interface Spot {
+  chapter_id: string;
+  /** Block index in the chapter as the reader shows it. */
+  para: number;
+  snippet: string;
+  /** Share of the book reached at this spot, 0 to 100. */
+  percent: number;
+  at: number;
+  /** Second in the chapter's audio (listening spots only). */
+  audio_s?: number;
+}
+
+export type SpotKind = 'tick' | 'audio';
+export interface BookSpots {
+  tick?: Spot;
+  audio?: Spot;
+  best: number;
+}
+export type Spots = Record<string, BookSpots>;
+
+function parseSpot(v: unknown): Spot | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const r = v as Record<string, unknown>;
+  const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
+  if (typeof r.chapter_id !== 'string' || !num(r.para) || !num(r.percent) || !num(r.at)) return undefined;
+  const spot: Spot = {
+    chapter_id: r.chapter_id,
+    para: Math.max(0, Math.floor(r.para as number)),
+    snippet: typeof r.snippet === 'string' ? r.snippet : '',
+    percent: Math.min(100, Math.max(0, r.percent as number)),
+    at: r.at as number,
+  };
+  if (num(r.audio_s) && (r.audio_s as number) >= 0) spot.audio_s = r.audio_s as number;
+  return spot;
+}
+
+export function parseSpots(raw: string | null): Spots {
+  if (!raw) return {};
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    const out: Spots = {};
+    for (const [id, e] of Object.entries(v as Record<string, unknown>)) {
+      if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
+      const r = e as Record<string, unknown>;
+      const entry: BookSpots = {
+        best: typeof r.best === 'number' && Number.isFinite(r.best) ? Math.min(100, Math.max(0, r.best)) : 0,
+      };
+      const tick = parseSpot(r.tick);
+      const audio = parseSpot(r.audio);
+      if (tick) entry.tick = tick;
+      if (audio) entry.audio = audio;
+      out[id] = entry;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Saves a tick or listening spot; the book's furthest share goes up with it. */
+export function setSpot(all: Spots, bookId: string, kind: SpotKind, spot: Spot): Spots {
+  const prev = all[bookId] ?? { best: 0 };
+  return { ...all, [bookId]: { ...prev, [kind]: spot, best: Math.max(prev.best, spot.percent) } };
+}
+
+export function clearTick(all: Spots, bookId: string): Spots {
+  const prev = all[bookId];
+  if (!prev?.tick) return all;
+  const rest: BookSpots = { ...prev };
+  delete rest.tick;
+  return { ...all, [bookId]: rest };
+}
+
+/** Raises the furthest share reached (opening a chapter reaches its start). */
+export function bumpBest(all: Spots, bookId: string, percent: number): Spots {
+  const prev = all[bookId];
+  if (prev && percent <= prev.best) return all;
+  return { ...all, [bookId]: { ...prev, best: Math.max(prev?.best ?? 0, percent) } };
+}
+
+export function latestSpot(entry: BookSpots | undefined): { spot: Spot; kind: SpotKind } | null {
+  const { tick, audio } = entry ?? {};
+  if (tick && (!audio || tick.at >= audio.at)) return { spot: tick, kind: 'tick' };
+  return audio ? { spot: audio, kind: 'audio' } : null;
+}
+
+/**
+ * Where Continue goes inside the book: the newest spot, when it lies in the last opened chapter or is newer than that
+ * opening. Otherwise null (the last opened chapter opens at its top).
+ */
+export function resumeSpot(
+  entry: BookSpots | undefined,
+  last: { chapter_id: string; at: number } | undefined,
+): { spot: Spot; kind: SpotKind } | null {
+  const latest = latestSpot(entry);
+  if (!latest || !last) return latest;
+  return latest.spot.chapter_id === last.chapter_id || latest.spot.at >= last.at ? latest : null;
+}
+
+export function snippetOf(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, SNIPPET_CHARS);
+}
+
+/** The block index for a saved spot: where its first words are now, else its old index (kept inside the chapter). */
+export function findPara(paras: string[], spot: { para: number; snippet: string }): number | null {
+  if (paras.length === 0) return null;
+  const at = (i: number) => spot.snippet !== '' && snippetOf(paras[i] ?? '') === spot.snippet;
+  if (at(spot.para)) return spot.para;
+  if (spot.snippet) {
+    // The nearest block with the same first words.
+    let best = -1;
+    for (let i = 0; i < paras.length; i++) if (at(i) && (best < 0 || Math.abs(i - spot.para) < Math.abs(best - spot.para))) best = i;
+    if (best >= 0) return best;
+  }
+  return Math.min(Math.max(0, spot.para), paras.length - 1);
+}
+
+/** Share of the chapter's text up to and including block `idx`, 0 to 1. */
+export function paraFraction(paras: string[], idx: number): number {
+  const total = paras.reduce((n, p) => n + p.length, 0);
+  if (total === 0) return 0;
+  let upTo = 0;
+  for (let i = 0; i <= idx && i < paras.length; i++) upTo += paras[i].length;
+  return upTo / total;
+}
+
+/** The block being read at second `t` of `duration`, by share of the text (the voice gives no word timings). */
+export function audioPara(paras: string[], t: number, duration: number): number {
+  if (paras.length === 0 || !(duration > 0)) return 0;
+  const share = Math.min(1, Math.max(0, t / duration));
+  const total = paras.reduce((n, p) => n + p.length, 0);
+  let upTo = 0;
+  for (let i = 0; i < paras.length; i++) {
+    upTo += paras[i].length;
+    if (upTo / total > share) return i;
+  }
+  return paras.length - 1;
+}
+
+type Section = { id: string; kind?: string | null; word_count?: number | null };
+const narrated = (c: Section) => c.kind == null || c.kind === 'chapter';
+
+/**
+ * Share of the book reached, 0 to 100: words of the chapters before this one plus `fraction` of this one, over all
+ * chapter words (front and back matter don't count; back matter counts as the end).
+ */
+export function bookPercent(chapters: Section[], chapterId: string, fraction: number): number {
+  const words = (c: Section) => Math.max(0, c.word_count ?? 0);
+  const total = chapters.filter(narrated).reduce((n, c) => n + words(c), 0);
+  if (total === 0) return 0;
+  let before = 0;
+  for (const c of chapters) {
+    if (c.id === chapterId) {
+      const f = narrated(c) ? Math.min(1, Math.max(0, fraction)) : 0;
+      return Math.round(((before + f * words(c)) / total) * 1000) / 10;
+    }
+    if (narrated(c)) before += words(c);
+  }
+  return 0;
+}
+
+/** Under a book on the shelf: "New" (never opened), "45% read" or "✓ Finished". */
+export function progressNote(entry: { best: number } | undefined, opened: boolean): string {
+  if (!entry && !opened) return 'New';
+  const best = entry?.best ?? 0;
+  if (best >= FINISHED_PERCENT) return '✓ Finished';
+  return `${Math.round(best)}% read`;
+}
+
+/** How far the bookmark ribbon hangs, 0 to 1; null when there is no ribbon (not started or finished). */
+export function ribbonShare(entry: { best: number } | undefined): number | null {
+  if (!entry || entry.best >= FINISHED_PERCENT) return null;
+  return entry.best / 100;
+}

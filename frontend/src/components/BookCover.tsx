@@ -182,6 +182,10 @@ interface BookCoverProps {
   hitW: number;
   onOpen: () => void;
   onRemove: () => void;
+  /** Hover text: where the reader is ("Chapter 2 of 9"). */
+  hint?: string;
+  /** The bookmark ribbon's length, 0 to 1 of its range; null for none. */
+  ribbon?: number | null;
 }
 
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
@@ -245,7 +249,7 @@ const Fleuron: React.FC<{ flip?: boolean }> = ({ flip }) => (
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, hint, ribbon = null }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, displayAuthor(book.author));
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
@@ -277,6 +281,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
         onClick={onOpen}
         data-echo-open={book.id}
         aria-label={`Open ${title}`}
+        title={hint ? `${title} · ${hint}` : title}
         className="echo-book-hit absolute inset-0 block outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       />
       <span
@@ -338,6 +343,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
               </span>
               {showOrn && <Fleuron flip />}
             </span>
+            {ribbon != null && <Ribbon share={ribbon} w={W} h={H} />}
           </span>
           <span
             className="absolute block box-border"
@@ -365,6 +371,29 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
 };
 
 /** A shelf note under the ledge ("Chapter 2 of 9" or "New"), left-aligned to its book; screen readers hear which book it belongs to (`title` is the display title). */
+/**
+ * The gold bookmark ribbon hanging from the top of a started book, just right of the spine strip (left of the title,
+ * so it never covers it and the next book never hides it). Longer as more of the book is read.
+ */
+const Ribbon: React.FC<{ share: number; w: number; h: number }> = ({ share, w, h }) => {
+  const width = Math.max(6, Math.round(w * 0.065));
+  const length = Math.round(h * (0.16 + 0.42 * Math.min(1, Math.max(0, share))));
+  return (
+    <svg
+      className="absolute top-0"
+      style={{ left: Math.round(w * 0.155) }}
+      width={width}
+      height={length}
+      viewBox={`0 0 10 ${length}`}
+      preserveAspectRatio="none"
+      focusable="false"
+    >
+      <path d={`M0 0 H10 V${length} L5 ${length - 5} L0 ${length} Z`} fill={COVER_GOLD} stroke={INK} strokeWidth="0.8" />
+      <path d={`M2.2 0 V${length - 4}`} stroke="color-mix(in srgb, black 25%, transparent)" strokeWidth="0.8" />
+    </svg>
+  );
+};
+
 export const BookNote: React.FC<{ title?: string; note: string }> = ({ title, note }) => (
   <p className="text-[11px] italic leading-snug text-muted font-serif text-left">
     {title && <span className="sr-only">{title}: </span>}
