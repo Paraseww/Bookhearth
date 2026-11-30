@@ -137,3 +137,18 @@ def test_corrupt_deflate_stream_is_not_readable(tmp_path):
     with pytest.raises(EpubError) as err:
         read_epub(str(bad))
     assert err.value.message == NOT_READABLE
+
+
+def test_stray_error_is_logged_and_shown_as_not_readable(tmp_path, monkeypatch, caplog):
+    from app.services import epub_book
+
+    path = make_epub(tmp_path / "s.epub", files={"c.xhtml": "<html><body><p>hi</p></body></html>"}, spine=["c.xhtml"])
+
+    def boom(*a, **k):
+        raise KeyError("bug")
+
+    monkeypatch.setattr(epub_book, "_contents", boom)
+    with caplog.at_level("ERROR", logger="echo.epub"), pytest.raises(epub_book.EpubError) as e:
+        epub_book.read_epub(path)
+    assert e.value.message == epub_book.NOT_READABLE
+    assert "s.epub" in caplog.text and "KeyError" in caplog.text

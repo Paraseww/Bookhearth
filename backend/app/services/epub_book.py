@@ -4,6 +4,8 @@ Only the standard library is used for the zip and XML (no AGPL EPUB library).
 `open_epub` guards the zip, refuses copy-protected books and reads the package
 (metadata, manifest, spine). `read_epub` returns the book's details.
 """
+import logging
+import os
 import posixpath
 import zipfile
 import zlib
@@ -17,6 +19,8 @@ from bs4 import BeautifulSoup
 from app.services.chapter_detector import KIND_FRONT, classify_title
 from app.services.epub_markdown import NOTES_HEADER, anchor_matcher, anchor_order, markdown_from_soup, parse
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
+
+logger = logging.getLogger("echo.epub")
 
 EPUB_VERSION = 1
 
@@ -430,6 +434,7 @@ def read_epub(path) -> EpubBook:
     except EpubError:
         raise
     except Exception as exc:  # a damaged file can break the zip or XML readers in many ways
+        logger.exception(f"Could not read EPUB {os.path.basename(str(path))!r}")
         raise EpubError(NOT_READABLE) from exc
 
 
