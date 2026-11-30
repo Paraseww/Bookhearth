@@ -185,6 +185,16 @@ def enhance_chapter_layout(book_id: str, chapter_id: str):
     """Pillar 5: AI Layout Engine (Docling) - Parses active chapter on demand into structured markdown."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
 
+    if is_epub(entry):
+        text = chapter.enhanced_layout_text or ensure_epub_text(book_id, entry, chapter)
+        if not text:
+            raise HTTPException(status_code=404, detail="Source EPUB file not found")
+        chapter.enhanced_layout_text = text
+        chapter.extraction_status = "ready"
+        _fill_quality(book_id, chapter)
+        return EnhancedLayoutResponse(chapter_id=chapter.id, enhanced_layout_text=text, cached=True,
+                                      engine="EPUB", issues=[], fixes=[], too_short=False)
+
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="Source PDF file not found")
@@ -243,8 +253,25 @@ def get_book_status(book_id: str):
     )
 
 
+NOT_NEEDED_EPUB = "Not needed for EPUB books."
+
+
+def _refuse_epub(entry) -> None:
+    """PDF-only routes: an EPUB's text is exact, so there is nothing to find, fix or read again."""
+    if is_epub(entry):
+        raise HTTPException(status_code=409, detail=NOT_NEEDED_EPUB)
+
+
+def is_epub_book(book_id: str) -> bool:
+    entry = store.get_or_rehydrate(book_id)
+    return entry is not None and is_epub(entry)
+
+
 def _fill_quality(book_id: str, chapter: Chapter) -> None:
-    """Sets the chapter's open issues, applied fixes and missing-text flag."""
+    """Sets the chapter's open issues, applied fixes and missing-text flag (none for EPUB books)."""
+    if is_epub_book(book_id):
+        chapter.issues, chapter.fixes, chapter.too_short = [], [], False
+        return
     quality = docling_service.chapter_quality(book_id, chapter.id, chapter.word_count, chapter.kind or "chapter")
     chapter.issues, chapter.fixes, chapter.too_short = quality["issues"], quality["fixes"], quality["too_short"]
 
@@ -333,6 +360,7 @@ def apply_fixes(book_id: str, chapter_id: str, request: FixRequest, user: User =
     asking AI now. Without AI connected that is a 409 (``Connect AI to fix this.``).
     """
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     text = docling_service.get_cached_markdown(book_id, chapter.id)
     if text is None:
         raise HTTPException(status_code=409, detail="This chapter has not been extracted yet.")
@@ -386,7 +414,8 @@ def prepare_fixes(book_id: str, chapter_id: str, user: User = Depends(current_us
 
     A later click applies a prepared fix at once. Issues already prepared are skipped.
     """
-    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     llm = ai_for_user(user.id)
     if not llm.is_configured():
         raise HTTPException(status_code=409, detail=CONNECT_AI)
@@ -409,6 +438,7 @@ def prepare_fixes(book_id: str, chapter_id: str, user: User = Depends(current_us
 def extract_again(book_id: str, chapter_id: str):
     """For a chapter with missing text: tries the other extraction methods, keeps the fullest."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="Source PDF file not found")
@@ -489,7 +519,8 @@ def retry_agent(book_id: str, chapter_id: str):
 @router.get("/api/books/{book_id}/chapters/{chapter_id}/spots", dependencies=[Depends(require_ai)])
 def get_chapter_spots(book_id: str, chapter_id: str):
     """The find step's spots and jumbled pages for this chapter (404 until the step has run); ``stale`` is true when the chapter text changed since."""
-    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     data = finding_chapter.read_sidecar(finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id))
     if data is None:
         raise HTTPException(status_code=404, detail="No spots found for this chapter yet")

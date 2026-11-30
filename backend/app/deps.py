@@ -229,6 +229,8 @@ def _layout_step(book_id: str, chapter_id: str) -> None:
     entry = store.get_or_rehydrate(book_id)
     if entry is None:
         raise RuntimeError("This book is no longer in the library.")
+    if is_epub(entry):
+        return  # EPUB text is exact: nothing to check or fix
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
@@ -280,6 +282,8 @@ def _find_step(book_id: str, chapter_id: str) -> None:
     entry = store.get_or_rehydrate(book_id)
     if entry is None:
         raise RuntimeError("This book is no longer in the library.")
+    if is_epub(entry):
+        return  # EPUB text is exact: nothing to find
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
@@ -319,6 +323,22 @@ def _previous_line(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Opt
         guide_service.read_guide(guide_service.guide_path(docling_service.cache_dir, book_id, before[-1].id)))
 
 
+def _epub_guide(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> None:
+    """The guide of an EPUB chapter, made from the chapter's own text (never pictures)."""
+    path = guide_service.guide_path(docling_service.cache_dir, book_id, chapter.id)
+    pages = [chapter.start_page]
+    rules = rules_version()
+    if guide_service.is_current(guide_service.read_guide(path), rules, pages):
+        return
+    text = ensure_epub_text(book_id, entry, chapter)
+    if not text:
+        raise RuntimeError("The EPUB file of this book is missing.")
+    llm = ai_for_book(book_id)
+    built = guide_service.build_guide_from_text(text, chapter.title, pages, llm.make_guide, llm.join_guides, add_usage)
+    previous = _previous_line(book_id, entry, chapter)
+    book_agent.write_if_owned(book_id, lambda: guide_service.write_guide(path, rules, pages, previous, built))
+
+
 def _guide_step(book_id: str, chapter_id: str) -> None:
     """Agent step ``guide``: a short summary of the chapter made by Claude from the real PDF
     (pictures of scanned pages, the PDF's own stored text for computer-made pages), kept in
@@ -331,6 +351,9 @@ def _guide_step(book_id: str, chapter_id: str) -> None:
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
+    if is_epub(entry):
+        _epub_guide(book_id, entry, chapter)
+        return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")
@@ -354,6 +377,8 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
     entry = store.get_or_rehydrate(book_id)
     if entry is None:
         raise RuntimeError("This book is no longer in the library.")
+    if is_epub(entry):
+        return  # EPUB text is exact: nothing to fix
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
