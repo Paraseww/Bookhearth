@@ -216,3 +216,7 @@ body {
   100% { background-color: transparent; }
 }
 .echo-spot-glow { animation: echo-spot-glow 3.2s ease-out; border-radius: 2px; }
+
+/* Read-along: the sentence being spoken gets a soft gold tint, the spoken word a stronger one. */
+::highlight(echo-sentence) { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
+::highlight(echo-word) { background-color: color-mix(in srgb, var(--accent) 42%, transparent); }

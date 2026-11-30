@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '../src/lib/readalong.ts';
+
+test('words compare without case or punctuation', () => {
+  assert.equal(normWord('“Hello,'), 'hello');
+  assert.equal(normWord("don't"), 'dont');
+  assert.equal(normWord('—'), '');
+  assert.equal(normWord('1885.'), '1885');
+});
+
+test('tokens keep their place in the text', () => {
+  assert.deepEqual(tokenize('  The sea, — calm.'), [
+    { start: 2, end: 5, norm: 'the', raw: 'The' },
+    { start: 6, end: 10, norm: 'sea', raw: 'sea,' },
+    { start: 13, end: 18, norm: 'calm', raw: 'calm.' },
+  ]);
+});
+
+test('identical words line up one to one', () => {
+  assert.deepEqual(alignWords(['a', 'b', 'c'], ['a', 'b', 'c']), [0, 1, 2]);
+});
+
+test('page words the voice skips (a page number, a heading) are stepped over', () => {
+  assert.deepEqual(alignWords(['the', 'sea', 'was', 'calm'], ['the', 'sea', '42', 'was', 'calm']), [0, 1, 3, 4]);
+});
+
+test('a spoken word not on the page maps to nothing, and the rest still lines up', () => {
+  assert.deepEqual(alignWords(['chapter', 'one', 'the', 'sea'], ['the', 'sea']), [-1, -1, 0, 1]);
+});
+
+test('a common word far ahead is not taken unless the next word agrees', () => {
+  const page = ['x', 'y', 'z', 'w', 'v', 'the', 'end'];
+  assert.deepEqual(alignWords(['the', 'q'], page), [-1, -1]);
+  assert.deepEqual(alignWords(['the', 'end'], page), [5, 6]);
+});
+
+test('unmatched words take the last matched place', () => {
+  assert.deepEqual(fillForward([-1, 0, -1, 2, -1]), [-1, 0, 0, 2, 2]);
+});
+
+test('the word at a moment', () => {
+  const words: Word[] = [[100, 200, 'a'], [300, 400, 'b'], [500, 600, 'c']];
+  assert.equal(wordAt(words, 0), -1);
+  assert.equal(wordAt(words, 100), 0);
+  assert.equal(wordAt(words, 250), 0);
+  assert.equal(wordAt(words, 450), 1);
+  assert.equal(wordAt(words, 9999), 2);
+  assert.equal(wordAt([], 5), -1);
+});
+
+test('sentences end at . ! ? (also before a closing quote) and at a block end', () => {
+  const raws = ['He', 'said', '"Go!"', 'Then', 'left.', 'New', 'block'];
+  const blocks = [0, 0, 0, 0, 0, 1, 1];
+  assert.deepEqual(sentenceIds(raws, blocks), [0, 0, 0, 1, 1, 2, 2]);
+  assert.deepEqual(sentenceIds(['Mr.', 'Smith', 'came.'], [0, 0, 0]), [0, 0, 0]);
+});

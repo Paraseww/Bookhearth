@@ -234,6 +234,8 @@ export interface EnhancedLayoutResponse {
 export interface SynthesizeResponse {
   success: boolean;
   audio_url: string;
+  /** When each word is spoken, for read-along highlighting. */
+  words_url?: string | null;
   filename: string;
   cached: boolean;
   voice: string;
@@ -248,6 +250,7 @@ export interface SynthesizeResponse {
 export interface CinematicSynthesizeResponse {
   success: boolean;
   audio_url: string;
+  words_url?: string | null;
   filename: string;
   cached: boolean;
   mode: string;
