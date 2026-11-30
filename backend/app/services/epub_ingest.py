@@ -51,14 +51,13 @@ def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata
             extraction_status="ready",
         ))
         texts.append(section.markdown)
-    narrated = [ch for ch in chapters if ch.kind == KIND_CHAPTER]
     meta = BookMetadata(
         book_id=book_id,
         filename=display_name,
         title=_title(book.title, display_name),
         author=book.author or "Unknown",
         total_pages=len(chapters),
-        total_chapters=number or len(narrated) or len(chapters),
+        total_chapters=number or len(chapters),
         structure_method="epub",
         format="epub",
         details_checked=bool(book.author),

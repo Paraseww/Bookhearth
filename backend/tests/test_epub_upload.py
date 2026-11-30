@@ -79,7 +79,7 @@ def test_drm_epub_rejected_with_message(user_client, tmp_path, started):
            b'<EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#"><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>'
            b'<CipherData><CipherReference URI="OEBPS/c1.xhtml"/></CipherData></EncryptedData></encryption>')
     path = build(tmp_path, extra={"META-INF/encryption.xml": enc})
-    r = user_client("epub3@example.com").post("/api/upload", files={"file": ("d.epub", open(path, "rb"), "application/epub+zip")})
+    r = upload(user_client("epub3@example.com"), path, name="d.epub")
     assert r.status_code == 400
     assert r.json()["detail"] == "This EPUB is copy-protected (DRM), so Echo can't read it."
 
@@ -95,6 +95,54 @@ def test_failed_epub_upload_leaves_nothing(user_client, tmp_path, started):
     assert r.status_code == 400 and r.json()["detail"] == "This EPUB has no text Echo can read."
     assert set(os.listdir(UPLOAD_DIR)) == before
     assert deps.store._records == records
+
+
+def _cache_files(prefix):
+    return [n for n in os.listdir(deps.docling_service.cache_dir) if n.startswith(prefix)]
+
+
+def test_unexpected_failure_after_texts_is_500_and_cleans_up(user_client, tmp_path, started):
+    c = user_client("epub13@example.com")
+    before = set(os.listdir(UPLOAD_DIR))
+    records = dict(deps.store._records)
+    seen = []
+    real_write = deps.docling_service._write
+    with patch.object(deps.store, "put", side_effect=OSError("disk full")):
+        with patch.object(DoclingService, "_write", staticmethod(lambda p, t: (seen.append(p), real_write(p, t))[1])):
+            r = upload(c, build(tmp_path))
+    assert r.status_code == 500
+    assert seen  # texts were written before the failure
+    assert set(os.listdir(UPLOAD_DIR)) == before
+    assert deps.store._records == records
+    assert not [n for n in _cache_files("") if os.path.join(deps.docling_service.cache_dir, n) in seen]
+
+
+def test_rebuild_removes_fixes_file(user_client, tmp_path, started, cleanup):
+    c = user_client("epub14@example.com")
+    bid, ids = _first(c, tmp_path)
+    cleanup.append(bid)
+    fixes = deps.docling_service._fixes_path(bid, ids[0])
+    with open(fixes, "w") as f:
+        f.write("{}")
+    deps.store._records[bid]["epub_version"] = 0
+    deps.store.books.pop(bid)
+    deps.store.get_or_rehydrate(bid)
+    assert not os.path.exists(fixes)
+
+
+def test_chapter_count_change_purges_caches(user_client, tmp_path, started, cleanup):
+    c = user_client("epub15@example.com")
+    bid, ids = _first(c, tmp_path)
+    cleanup.append(bid)
+    stray = os.path.join(deps.docling_service.cache_dir, f"{bid}_ch_9.guide.json")
+    with open(stray, "w") as f:
+        f.write("{}")
+    rec = deps.store._records[bid]
+    rec["epub_version"] = 0
+    rec["chapters"] = rec["chapters"][:1]
+    deps.store.books.pop(bid)
+    deps.store.get_or_rehydrate(bid)
+    assert not os.path.exists(stray)
 
 
 def test_epub_with_wrong_header_rejected(user_client, tmp_path, started):
@@ -119,14 +167,14 @@ def test_same_epub_twice_same_book(user_client, tmp_path, started, cleanup):
     assert upload(c, path).json()["book"]["book_id"] == a
 
 
-def _first(c, tmp_path, email):
+def _first(c, tmp_path):
     book = upload(c, build(tmp_path)).json()
     return book["book"]["book_id"], [ch["id"] for ch in book["chapters"]]
 
 
 def test_missing_cache_rebuilt_from_epub(user_client, tmp_path, started, cleanup):
     c = user_client("epub8@example.com")
-    bid, ids = _first(c, tmp_path, "")
+    bid, ids = _first(c, tmp_path)
     cleanup.append(bid)
     cache = deps.docling_service._cache_path(bid, ids[1])
     os.remove(cache)
@@ -140,7 +188,7 @@ def test_missing_cache_rebuilt_from_epub(user_client, tmp_path, started, cleanup
 
 def test_epub_version_bump_rebuilds_text(user_client, tmp_path, started, cleanup):
     c = user_client("epub9@example.com")
-    bid, ids = _first(c, tmp_path, "")
+    bid, ids = _first(c, tmp_path)
     cleanup.append(bid)
     cache = deps.docling_service._cache_path(bid, ids[0])
     with open(cache, "w") as f:
@@ -155,7 +203,7 @@ def test_epub_version_bump_rebuilds_text(user_client, tmp_path, started, cleanup
 
 def test_epub_version_bump_with_changed_chapter_count_replaces_chapters(user_client, tmp_path, started, cleanup):
     c = user_client("epub10@example.com")
-    bid, ids = _first(c, tmp_path, "")
+    bid, ids = _first(c, tmp_path)
     cleanup.append(bid)
     rec = deps.store._records[bid]
     rec["epub_version"] = 0
@@ -169,7 +217,7 @@ def test_epub_version_bump_with_changed_chapter_count_replaces_chapters(user_cli
 
 def test_delete_epub_book_removes_file(user_client, tmp_path, started):
     c = user_client("epub11@example.com")
-    bid, ids = _first(c, tmp_path, "")
+    bid, ids = _first(c, tmp_path)
     path = os.path.join(UPLOAD_DIR, f"{bid}.epub")
     assert os.path.isfile(path)
     assert c.delete(f"/api/books/{bid}").status_code == 204

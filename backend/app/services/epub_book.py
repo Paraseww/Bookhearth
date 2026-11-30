@@ -425,6 +425,15 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
 
 
 def read_epub(path) -> EpubBook:
+    try:
+        return _read_epub(path)
+    except EpubError:
+        raise
+    except Exception as exc:  # a damaged file can break the zip or XML readers in many ways
+        raise EpubError(NOT_READABLE) from exc
+
+
+def _read_epub(path) -> EpubBook:
     package = open_epub(path)
     try:
         pages = _Pages(package)

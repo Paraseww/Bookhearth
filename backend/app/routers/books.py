@@ -166,12 +166,14 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
         book_meta, chapters = await run_in_threadpool(ingest, final_path, display_name, book_id, user.id)
     except EpubError as e:
         _remove_quietly(final_path)
+        docling_service.purge_book(book_id)
         raise HTTPException(status_code=400, detail=e.message) from e
     except Exception as e:
         if is_book_epub:
-            logger.exception(f"Failed to read uploaded EPUB {display_name!r}")
+            logger.exception(f"Failed to ingest uploaded EPUB {display_name!r}")
             _remove_quietly(final_path)
-            raise HTTPException(status_code=400, detail=NOT_READABLE_EPUB) from e
+            docling_service.purge_book(book_id)
+            raise HTTPException(status_code=500, detail="Failed to read this EPUB.") from e
         logger.exception(f"Failed to extract uploaded PDF {display_name!r}")
         _remove_quietly(final_path)
         raise HTTPException(status_code=500, detail="Failed to read this PDF. It may be damaged or unsupported.") from e
@@ -251,9 +253,12 @@ def _fill_quality(book_id: str, chapter: Chapter) -> None:
 def get_book(book_id: str):
     entry = resolve_book(book_id)
     chapters_list = list(entry["chapters"].values())
+    if is_epub(entry):
+        lost = next((ch for ch in chapters_list if not ch.enhanced_layout_text
+                     and docling_service.get_chapter_status(book_id, ch.id) != "ready"), None)
+        if lost is not None:
+            ensure_epub_text(book_id, entry, lost)  # a lost text file: all are made again from the EPUB, once
     for ch in chapters_list:
-        if is_epub(entry) and not ch.enhanced_layout_text:
-            ensure_epub_text(book_id, entry, ch)  # a lost text file is made again from the EPUB
         if not ch.enhanced_layout_text:
             cached = docling_service.get_cached_markdown(book_id, ch.id)
             if cached:
