@@ -14,14 +14,17 @@ const chapters = [
   { id: 'b', kind: 'back' },
 ];
 
-test('the cover palette has the 12 deep jewel colours, in order, all with gold lettering', () => {
-  assert.deepEqual(COVER_PALETTE.map((c) => c.bg), [
-    '#6E1A24', '#245A57', '#1E2E5A', '#5A2A48', '#4E5A2A', '#3E5670',
-    '#7A4E28', '#1F3B2C', '#5C1F2E', '#2B4A5E', '#4A3A5C', '#3E5A3A',
-  ]);
-  assert.deepEqual(COVER_PALETTE.map((c) => c.name), [
-    'oxblood', 'teal', 'navy', 'plum', 'olive', 'slate blue', 'brown', 'bottle green', 'burgundy', 'petrol', 'aubergine', 'moss',
-  ]);
+const DARK = [
+  ['red wine', '#5B1A2A'], ['oxblood', '#6E1A24'], ['burgundy', '#4E1424'], ['garnet', '#721C30'],
+  ['claret', '#641E3A'], ['plum', '#4E1F3D'], ['aubergine', '#3E2A4F'], ['deep violet', '#34224F'],
+  ['midnight', '#1B2547'], ['navy', '#1E2E5A'], ['sapphire', '#1E3A6A'], ['petrol', '#1F3F52'],
+  ['deep teal', '#17423F'], ['peacock', '#164A4E'], ['bottle green', '#1F3B2C'], ['forest', '#1E3A24'],
+  ['pine', '#183A30'], ['dark olive', '#39401F'], ['moss', '#2F4426'], ['chocolate', '#4A2C1A'],
+  ['walnut', '#5A3520'], ['rust', '#6A2C18'], ['charcoal', '#2B2B30'], ['slate', '#2C3A48'],
+] as const;
+
+test('the cover palette has the 24 dark colours, in order, all with gold lettering', () => {
+  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), DARK.map(([n, c]) => [n, c]));
   assert.ok(COVER_PALETTE.every((c) => c.text === COVER_TEXT));
   assert.equal(COVER_TEXT, '#EED08A');
   assert.equal(COVER_GOLD, '#D9B45E');
@@ -196,23 +199,51 @@ function randomIds(n: number, seed: number): string[] {
   });
 }
 
+/** Relative luminance of a hex colour (WCAG); every cover colour stays at or below DARK_MAX. */
+function luminance(hex: string): number {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+const DARK_MAX = 0.06;
+
+test('every palette colour is dark', () => {
+  for (const c of COVER_PALETTE) assert.ok(luminance(c.bg) <= DARK_MAX, `${c.name} ${c.bg}`);
+});
+
 test('shelfStyles gives the two colliding books different colours from the palette', () => {
   const [a, b] = shelfStyles(['7319b8d884ed8aec', '5add68d1d96b9819']);
   assert.notEqual(a.bg, b.bg);
-  for (const s of [a, b]) {
-    const entry = COVER_PALETTE.find((c) => c.bg === s.bg);
-    assert.ok(entry && entry.text === s.text);
+  for (const s of [a, b]) assert.ok(COVER_PALETTE.some((c) => c.bg === s.bg && c.text === s.text));
+});
+
+test('shelfStyles: every book on the shelf has its own colour; deterministic', () => {
+  const ids = randomIds(24, 7);
+  const styles = shelfStyles(ids);
+  assert.equal(new Set(styles.map((s) => s.bg)).size, 24);
+  // With exactly as many books as palette colours, every palette colour is used once.
+  assert.deepEqual(new Set(styles.map((s) => s.bg)), new Set(COVER_PALETTE.map((c) => c.bg)));
+  assert.deepEqual(shelfStyles(ids), styles);
+  assert.deepEqual(shelfStyles([]), []);
+});
+
+test('shelfStyles: past the palette, extra colours are made; still unique, dark and readable', () => {
+  const ids = randomIds(80, 3);
+  const styles = shelfStyles(ids);
+  assert.equal(new Set(styles.map((s) => s.bg.toLowerCase())).size, 80);
+  for (const s of styles) {
+    assert.match(s.bg, /^#[0-9A-Fa-f]{6}$/);
+    assert.ok(luminance(s.bg) <= DARK_MAX, s.bg);
+    assert.ok(contrastRatio(s.text, s.bg) >= 4.5, s.bg);
   }
 });
 
-test('shelfStyles: neighbours never share a colour; deterministic; many colours appear', () => {
-  const ids = randomIds(60, 7);
-  const styles = shelfStyles(ids);
-  assert.equal(styles.length, 60);
-  for (let i = 1; i < styles.length; i++) assert.notEqual(styles[i].bg, styles[i - 1].bg, `colour at ${i}`);
-  assert.deepEqual(shelfStyles(ids), styles);
-  assert.ok(new Set(styles.map((s) => s.bg)).size >= 10);
-  assert.deepEqual(shelfStyles([]), []);
+test('shelfStyles: a new book (shelf is newest first) never changes the colours of the books already there', () => {
+  const ids = randomIds(30, 5);
+  const before = shelfStyles(ids);
+  const after = shelfStyles(['ffff0000aaaa5555', ...ids]);
+  assert.deepEqual(after.slice(1), before);
+  assert.ok(!before.some((s) => s.bg === after[0].bg));
 });
 
 test('chunkShelf fills ledges of `perLedge` books in order', () => {

@@ -7,23 +7,17 @@ export const COVER_TEXT = '#EED08A';
 export const COVER_GOLD = '#D9B45E';
 
 /**
- * The 12 deep jewel cover colours (user's pick, 2026-11-30, from a photo of gold-tooled cloth covers). Every one takes the
- * same gold lettering. Teal, olive and slate blue are a shade deeper than the photo so the gold stays readable.
+ * The 24 dark cover colours (user, 2026-11-30: "I like dark colors like red wine, and all the dark colors"). Every one
+ * takes the same gold lettering, at 6.6:1 or more.
  */
-export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = [
-  { name: 'oxblood', bg: '#6E1A24', text: COVER_TEXT },
-  { name: 'teal', bg: '#245A57', text: COVER_TEXT },
-  { name: 'navy', bg: '#1E2E5A', text: COVER_TEXT },
-  { name: 'plum', bg: '#5A2A48', text: COVER_TEXT },
-  { name: 'olive', bg: '#4E5A2A', text: COVER_TEXT },
-  { name: 'slate blue', bg: '#3E5670', text: COVER_TEXT },
-  { name: 'brown', bg: '#7A4E28', text: COVER_TEXT },
-  { name: 'bottle green', bg: '#1F3B2C', text: COVER_TEXT },
-  { name: 'burgundy', bg: '#5C1F2E', text: COVER_TEXT },
-  { name: 'petrol', bg: '#2B4A5E', text: COVER_TEXT },
-  { name: 'aubergine', bg: '#4A3A5C', text: COVER_TEXT },
-  { name: 'moss', bg: '#3E5A3A', text: COVER_TEXT },
-];
+export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = ([
+  ['red wine', '#5B1A2A'], ['oxblood', '#6E1A24'], ['burgundy', '#4E1424'], ['garnet', '#721C30'],
+  ['claret', '#641E3A'], ['plum', '#4E1F3D'], ['aubergine', '#3E2A4F'], ['deep violet', '#34224F'],
+  ['midnight', '#1B2547'], ['navy', '#1E2E5A'], ['sapphire', '#1E3A6A'], ['petrol', '#1F3F52'],
+  ['deep teal', '#17423F'], ['peacock', '#164A4E'], ['bottle green', '#1F3B2C'], ['forest', '#1E3A24'],
+  ['pine', '#183A30'], ['dark olive', '#39401F'], ['moss', '#2F4426'], ['chocolate', '#4A2C1A'],
+  ['walnut', '#5A3520'], ['rust', '#6A2C18'], ['charcoal', '#2B2B30'], ['slate', '#2C3A48'],
+] as const).map(([name, bg]) => ({ name, bg, text: COVER_TEXT }));
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -36,17 +30,41 @@ function hash(s: string): number {
 
 export type CoverStyle = { bg: string; text: string };
 
+/** Hex of an HSL colour (h in degrees, s and l in 0..1). */
+function hslHex(h: number, s: number, l: number): string {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return `#${[0, 8, 4].map((n) => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+/** The k-th extra dark colour for shelves with more books than the palette: hues spread by the golden angle, all dark. */
+function extraColour(k: number): string {
+  return hslHex((k * 137.508 + 11) % 360, 0.45, 0.18);
+}
+
 /**
- * Cover colour per book, in shelf order, from the book id's hash; a book never shares its left neighbour's colour (it
- * takes the next one instead). Same order in, same colours out.
+ * Cover colour per book; `bookIds` in shelf order (newest first). Every book on the shelf gets its own colour (user rule):
+ * books are coloured oldest first, each taking its hash's palette colour or the next free one, and once the palette is
+ * used up, extra dark colours. So a new book never changes the colours of the books already there. Same ids, same colours.
  */
 export function shelfStyles(bookIds: string[]): CoverStyle[] {
-  const out: CoverStyle[] = [];
-  for (const id of bookIds) {
-    const prev = out[out.length - 1];
-    let c = hash(id) % COVER_PALETTE.length;
-    if (prev && COVER_PALETTE[c].bg === prev.bg) c = (c + 1) % COVER_PALETTE.length;
-    out.push({ bg: COVER_PALETTE[c].bg, text: COVER_PALETTE[c].text });
+  const used = new Set<string>();
+  const out: CoverStyle[] = new Array(bookIds.length);
+  let extra = 0;
+  for (let i = bookIds.length - 1; i >= 0; i--) {
+    let bg: string | null = null;
+    const start = hash(bookIds[i]) % COVER_PALETTE.length;
+    for (let j = 0; j < COVER_PALETTE.length && bg === null; j++) {
+      const c = COVER_PALETTE[(start + j) % COVER_PALETTE.length].bg;
+      if (!used.has(c)) bg = c;
+    }
+    while (bg === null) {
+      const c = extraColour(extra++);
+      if (!used.has(c)) bg = c;
+    }
+    used.add(bg);
+    out[i] = { bg, text: COVER_TEXT };
   }
   return out;
 }
