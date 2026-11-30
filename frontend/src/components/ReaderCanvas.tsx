@@ -29,6 +29,8 @@ interface ReaderCanvasProps {
   onTick?: (para: number) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
   glow?: { para: number; key: number } | null;
+  /** Called once the glow has been shown. */
+  onGlowDone?: () => void;
 }
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
@@ -44,6 +46,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   tickPara = null,
   onTick,
   glow = null,
+  onGlowDone,
 }) => {
   const articleRef = React.useRef<HTMLElement>(null);
   const parasRef = React.useRef<string[]>([]);
@@ -53,9 +56,16 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const [hover, setHover] = React.useState<{ para: number; top: number } | null>(null);
   const chapterId = chapter?.id ?? '';
 
+  // A new chapter: no tick button left over at an old position, and no glow left on a reused block.
+  React.useEffect(() => {
+    setHover(null);
+    for (const el of articleRef.current?.querySelectorAll('.echo-spot-glow') ?? []) el.classList.remove('echo-spot-glow');
+  }, [chapterId]);
+
   // Report the shown blocks whenever they change (after render, from the list built below).
   React.useEffect(() => {
-    const key = `${chapterId}\u0000${parasRef.current.join('\u0001')}`;
+    const list = parasRef.current;
+    const key = `${chapterId}|${list.length}|${list.reduce((n, p) => n + p.length, 0)}|${list[0] ?? ''}|${list[list.length - 1] ?? ''}`;
     if (!chapterId || key === sentRef.current) return;
     sentRef.current = key;
     onParagraphs?.(chapterId, parasRef.current);
@@ -82,6 +92,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     el.classList.add('echo-spot-glow');
     const done = () => el.classList.remove('echo-spot-glow');
     el.addEventListener('animationend', done, { once: true });
+    onGlowDone?.();
   });
 
   const pointAt = (e: React.PointerEvent<HTMLElement>) => {
@@ -728,8 +739,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             type="button"
             onClick={() => onTick(hover.para)}
             aria-label={hover.para === tickPara ? 'Remove my mark' : 'Mark: I stopped here'}
+            aria-pressed={hover.para === tickPara}
             title={hover.para === tickPara ? 'Remove my mark' : 'I stopped here'}
-            className={`echo-tick-button absolute -left-6 sm:-left-10 flex h-6 w-6 items-center justify-center rounded-full font-sans text-sm leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+            className={`echo-tick-button absolute -left-8 flex h-6 w-8 items-center justify-center rounded-full font-sans text-sm leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
               hover.para === tickPara ? 'text-accent' : 'text-line opacity-60 hover:opacity-100 hover:text-accent'
             }`}
             style={{ top: hover.top + 2, fontSize: 15 }}

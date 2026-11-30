@@ -53,6 +53,17 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   onStartApplied,
 }) => {
   const lastReport = useRef(0);
+  // Continue into audio that is already loaded: no new 'loadedmetadata', so seek here.
+  useEffect(() => {
+    const a = audioRef.current;
+    if (startAt == null || !a || !audioUrl || a.readyState < 1) return;
+    if (startAt > 0) {
+      const d = a.duration;
+      a.currentTime = isFinite(d) && d > 0 ? Math.min(startAt, Math.max(0, d - 1)) : startAt;
+      setCurrentTime(a.currentTime);
+    }
+    onStartApplied?.();
+  }, [startAt, audioUrl, onStartApplied]);
   const report = (ended: boolean) => {
     const a = audioRef.current;
     if (!a || !onProgress || !audioUrl || !(a.duration > 0) || !isFinite(a.duration)) return;

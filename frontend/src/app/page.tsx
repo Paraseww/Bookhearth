@@ -193,7 +193,11 @@ export default function Home() {
     if (!bookId || !activeChapterId) return;
     const list = chaptersRef.current;
     if (!list.some((c) => c.id === activeChapterId)) return;
-    updateSpots((prev) => bumpBest(prev, bookId, bookPercent(list, activeChapterId, 0)));
+    // Only real chapters count: opening the notes or index at the back is not reading to the end.
+    const opened = list.find((c) => c.id === activeChapterId);
+    if (opened && (opened.kind == null || opened.kind === 'chapter')) {
+      updateSpots((prev) => bumpBest(prev, bookId, bookPercent(list, activeChapterId, 0)));
+    }
     setLastChapters((prev) => {
       const next = recordChapter(prev, bookId, list, activeChapterId);
       try {
@@ -665,6 +669,9 @@ export default function Home() {
     resetChapterState();
     setUseCleanScript(false);
     setActiveChapter(chapter);
+    // Another chapter: the Continue spot and its audio second no longer apply.
+    setGoTo(null);
+    setAudioStart(null);
   };
 
   const handleVoiceChange = (voiceId: string) => {
@@ -949,6 +956,7 @@ export default function Home() {
             tickPara={tickPara}
             onTick={handleTick}
             glow={glow}
+            onGlowDone={() => setGoTo(null)}
           />
 
           {/* Floating Immersion Audio Ribbon */}
