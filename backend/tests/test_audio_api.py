@@ -105,7 +105,7 @@ def test_synthesize_uses_raw_text_when_clean_script_disabled(client, book, monke
 
     async def fake_synth(text, voice, rate):
         spoken.append(text)
-        return b"AUDIO"
+        return b"AUDIO", []
 
     monkeypatch.setattr(tts_service, "synthesize_chunk", fake_synth)
     res = client.post(
@@ -124,5 +124,29 @@ def test_synthesize_uses_raw_text_when_clean_script_disabled(client, book, monke
         assert stream.content == b"AUDIO"
     finally:
         path = os.path.join(AUDIO_DIR, res.json().get("filename", "missing"))
-        if os.path.exists(path):
-            os.remove(path)
+        for p in (path, path + ".words.json"):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+async def _words_engine(text, voice, rate):
+    words = text.split()
+    return b"x" * (600 * len(words)), [[i * 100, i * 100 + 80, w] for i, w in enumerate(words)]
+
+
+def test_words_route_serves_timings_to_the_owner_only(client, book, monkeypatch):
+    from app.deps import tts_service
+
+    monkeypatch.setattr(tts_service, "synthesize_chunk", _words_engine)
+    res = client.post(f"/api/books/{book}/chapters/ch_1/synthesize", json={"voice": "en-US-GuyNeural"})
+    assert res.status_code == 200, res.text
+    words = client.get(res.json()["words_url"])
+    assert words.status_code == 200
+    assert words.json()["words"][0][2]
+    try:
+        assert client.get("/api/audio/audio_wp4_book_missing.mp3/words").status_code == 404
+    finally:
+        path = os.path.join(AUDIO_DIR, res.json()["filename"])
+        for p in (path, path + ".words.json"):
+            if os.path.exists(p):
+                os.remove(p)

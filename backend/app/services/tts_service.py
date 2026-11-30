@@ -4,8 +4,23 @@ import uuid
 import hashlib
 import asyncio
 import weakref
+import json
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 import edge_tts
+
+# One spoken word for read-along highlighting: [start_ms, end_ms, text].
+Word = List[Any]
+# What the speech engine gives for one chunk: its MP3 bytes and its word timings.
+SpokenChunk = Tuple[bytes, List[Word]]
+# Edge voices send 48 kbps constant-bitrate MP3: 6 bytes per millisecond. Used to place each chunk's words after the
+# audio of the chunks before it.
+MP3_BYTES_PER_MS = 6
+WORDS_VERSION = 1
+
+
+def words_path(audio_path: str) -> str:
+    """The word-timings file kept next to an audio file."""
+    return f"{audio_path}.words.json"
 
 # Supported Neural Voices matching PRD specifications
 SUPPORTED_VOICES: List[Dict[str, str]] = [
@@ -476,23 +491,28 @@ class TTSService:
 
         return chunks
 
-    async def synthesize_chunk(self, text: str, voice: str, rate: str) -> bytes:
-        """Synthesizes a single chunk of text using edge-tts Communicate stream."""
-        communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+    async def synthesize_chunk(self, text: str, voice: str, rate: str) -> SpokenChunk:
+        """Synthesizes one chunk with edge-tts: its audio, and when each word is spoken (for read-along)."""
+        communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, boundary="WordBoundary")
         audio_bytes = bytearray()
+        words: List[Word] = []
         async for message in communicate.stream():
             if message["type"] == "audio":
                 audio_bytes.extend(message["data"])
-        return bytes(audio_bytes)
+            elif message["type"] == "WordBoundary":
+                # Offsets and durations come in 100-nanosecond ticks.
+                start = round(message["offset"] / 10_000)
+                words.append([start, start + round(message["duration"] / 10_000), message["text"]])
+        return bytes(audio_bytes), words
 
-    async def synthesize_jobs(self, jobs: List[Tuple[str, str]], rate: str) -> List[bytes]:
+    async def synthesize_jobs(self, jobs: List[Tuple[str, str]], rate: str) -> List[SpokenChunk]:
         """
         Synthesizes ``(text, voice)`` jobs concurrently (bounded by the TTS semaphore).
         Results come back in job order; on the first failure the remaining jobs are cancelled.
         """
         sem = self._sem
 
-        async def _run(text: str, voice: str) -> bytes:
+        async def _run(text: str, voice: str) -> SpokenChunk:
             async with sem:
                 return await self.synthesize_chunk(text, voice, rate)
 
@@ -527,7 +547,37 @@ class TTSService:
 
     @staticmethod
     def is_cached(filepath: str) -> bool:
-        return os.path.isfile(filepath) and os.path.getsize(filepath) > 0
+        """Ready audio: the file and its word timings (audio made before read-along is made again once)."""
+        return os.path.isfile(filepath) and os.path.getsize(filepath) > 0 and os.path.isfile(words_path(filepath))
+
+    @staticmethod
+    def join_words(parts: List[SpokenChunk]) -> List[Word]:
+        """All chunks' words on one timeline: each chunk's words shift by the audio length of the chunks before it."""
+        out: List[Word] = []
+        shift = 0
+        for audio, words in parts:
+            out.extend([start + shift, end + shift, text] for start, end, text in words)
+            shift += round(len(audio) / MP3_BYTES_PER_MS)
+        return out
+
+    async def write_words(self, filepath: str, words: List[Word]) -> None:
+        """Writes the word timings next to the audio file (atomically)."""
+        target = words_path(filepath)
+        temp = f"{target}.{uuid.uuid4().hex}.tmp"
+
+        def _write() -> None:
+            try:
+                with open(temp, "w", encoding="utf-8") as f:
+                    json.dump({"v": WORDS_VERSION, "words": words}, f, ensure_ascii=False, separators=(",", ":"))
+                os.replace(temp, target)
+            except BaseException:
+                try:
+                    os.remove(temp)
+                except OSError:
+                    pass
+                raise
+
+        await asyncio.to_thread(_write)
 
     async def synthesize_and_store(self, filepath: str, jobs: List[Tuple[str, str]], rate: str) -> bool:
         """
@@ -540,10 +590,12 @@ class TTSService:
         async with self.lock_for(filepath):
             if self.is_cached(filepath):
                 return True
-            audio_parts = await self.synthesize_jobs(jobs, rate)
-            if not any(audio_parts):
+            parts = await self.synthesize_jobs(jobs, rate)
+            if not any(audio for audio, _ in parts):
                 raise RuntimeError("Speech engine returned no audio.")
-            await self.write_atomically(filepath, audio_parts)
+            # Timings first: the audio file appearing is what marks the pair as ready.
+            await self.write_words(filepath, self.join_words(parts))
+            await self.write_atomically(filepath, [audio for audio, _ in parts])
             return False
 
     async def synthesize_chapter(
@@ -580,6 +632,7 @@ class TTSService:
             "cached": cached,
             "filename": filename,
             "audio_url": f"/api/audio/{filename}",
+            "words_url": f"/api/audio/{filename}/words",
             "voice": selected_voice,
             "speed": speed,
             "file_size_bytes": os.path.getsize(filepath),

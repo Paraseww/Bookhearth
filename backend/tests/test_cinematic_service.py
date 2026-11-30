@@ -163,6 +163,8 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
         dummy_audio = b"ID3_FULL_CAST_DRAMA_STITCHED_BYTES" * 30
         with open(filepath, "wb") as f:
             f.write(dummy_audio)
+        with open(filepath + ".words.json", "w") as f:  # cached audio has its word timings
+            f.write('{"v": 1, "words": []}')
 
         try:
             res = self.client.post(
@@ -236,6 +238,8 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
         dummy_audio = b"ID3_NARRATOR_ONLY_FALLBACK_BYTES" * 15
         with open(filepath, "wb") as f:
             f.write(dummy_audio)
+        with open(filepath + ".words.json", "w") as f:  # cached audio has its word timings
+            f.write('{"v": 1, "words": []}')
 
         try:
             res = self.client.post(
@@ -284,7 +288,7 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
 
         async def fake_synth(text, voice, rate):
             captured.setdefault("voices", []).append(voice)
-            return b"AUDIO"
+            return b"AUDIO", []
 
         with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
             res = self.client.post(self._cinematic_url(), json={"narrator_voice": "en-US-JennyNeural"})
@@ -301,8 +305,9 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
             self.assertEqual(len(captured["voices"]), 4)
         finally:
             path = os.path.join(self.cinematic.audio_dir, res.json().get("filename", "missing"))
-            if os.path.exists(path):
-                os.remove(path)
+            for p in (path, path + ".words.json"):
+                if os.path.exists(p):
+                    os.remove(p)
 
     def test_narrator_only_fallback_counts_one_character(self):
         chapter_id = "ch_quiet"
@@ -314,7 +319,7 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
         books_db[self.test_book_id]["cast_cache"][chapter_id] = {"characters": [], "segments": []}
 
         async def fake_synth(text, voice, rate):
-            return b"AUDIO"
+            return b"AUDIO", []
 
         with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
             res = self.client.post(self._cinematic_url(chapter_id), json={})
@@ -323,8 +328,9 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
             self.assertEqual(res.json()["characters_count"], 1)
         finally:
             path = os.path.join(self.cinematic.audio_dir, res.json().get("filename", "missing"))
-            if os.path.exists(path):
-                os.remove(path)
+            for p in (path, path + ".words.json"):
+                if os.path.exists(p):
+                    os.remove(p)
 
     def test_cinematic_segments_synthesized_concurrently_in_order(self):
         segments = [
@@ -339,7 +345,7 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
             idx = int(text.split()[2])
             await asyncio.sleep(0.002 * (6 - idx))
             in_flight["now"] -= 1
-            return f"[{idx}]".encode()
+            return f"[{idx}]".encode(), []
 
         with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
             result = asyncio.run(self.cinematic.synthesize_cinematic_chapter(
@@ -354,8 +360,9 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
             leftovers = [p for p in os.listdir(self.cinematic.audio_dir) if p.endswith(".tmp")]
             self.assertEqual(leftovers, [])
         finally:
-            if os.path.exists(path):
-                os.remove(path)
+            for p in (path, path + ".words.json"):
+                if os.path.exists(p):
+                    os.remove(p)
 
     def test_cast_assignment_full_payload(self):
         res = self.client.get(

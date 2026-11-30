@@ -211,6 +211,7 @@ class CinematicService:
             "cached": cached,
             "filename": filename,
             "audio_url": f"/api/audio/{filename}",
+            "words_url": f"/api/audio/{filename}/words",
             "mode": "cinematic",
             "speed": speed,
             "file_size_bytes": os.path.getsize(filepath),

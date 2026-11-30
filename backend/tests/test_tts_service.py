@@ -163,6 +163,10 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         
         with open(test_filepath, "wb") as f:
             f.write(test_payload)
+        
+        with open(test_filepath + ".words.json", "w") as f:  # cached audio has its word timings
+        
+            f.write('{"v": 1, "words": []}')
             
         file_size = len(test_payload)
 
@@ -233,6 +237,8 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         dummy_audio = b"ID3_MOCK_MP3_STREAM_CONTENT" * 20
         with open(filepath, "wb") as f:
             f.write(dummy_audio)
+        with open(filepath + ".words.json", "w") as f:  # cached audio has its word timings
+            f.write('{"v": 1, "words": []}')
 
         try:
             # Send synthesize request to API
@@ -269,6 +275,8 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         )
         with open(clean_filepath, "wb") as f:
             f.write(b"CLEAN_SCRIPT_AUDIO_BYTES")
+        with open(clean_filepath + ".words.json", "w") as f:  # cached audio has its word timings
+            f.write('{"v": 1, "words": []}')
 
         try:
             res_clean = self.client.post(
@@ -288,6 +296,8 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         )
         with open(raw_filepath, "wb") as f:
             f.write(b"RAW_TEXT_AUDIO_BYTES")
+        with open(raw_filepath + ".words.json", "w") as f:  # cached audio has its word timings
+            f.write('{"v": 1, "words": []}')
 
         try:
             res_raw = self.client.post(
@@ -327,7 +337,7 @@ def _fake_engine(delay_for=None):
     """AsyncMock standing in for edge-tts: returns the chunk text as bytes."""
     async def _fake(text, voice, rate):
         await asyncio.sleep(delay_for(text) if delay_for else 0.01)
-        return f"<{text}>".encode("utf-8")
+        return f"<{text}>".encode("utf-8"), []
     return AsyncMock(side_effect=_fake)
 
 
@@ -368,7 +378,7 @@ def test_chunk_order_preserved_under_concurrency(tmp_path, monkeypatch):
     with open(os.path.join(tmp_path, result["filename"]), "rb") as f:
         data = f.read()
     assert data == b"".join(f"<{c}>".encode("utf-8") for c in chunks)
-    assert os.listdir(tmp_path) == [result["filename"]]
+    assert sorted(os.listdir(tmp_path)) == sorted([result["filename"], result["filename"] + ".words.json"])
 
 
 def test_failed_synthesis_leaves_no_files(tmp_path, monkeypatch):
@@ -380,7 +390,7 @@ def test_failed_synthesis_leaves_no_files(tmp_path, monkeypatch):
         if calls["n"] == 2:
             raise RuntimeError("edge-tts down")
         await asyncio.sleep(0.01)
-        return b"x"
+        return b"x", []
 
     monkeypatch.setattr(tts, "synthesize_chunk", _flaky)
     with pytest.raises(RuntimeError, match="edge-tts down"):

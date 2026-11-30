@@ -484,7 +484,7 @@ def delete_book(book_id: str):
     except OSError:
         names = []
     for name in names:
-        if name.startswith(prefixes) and name.endswith(".mp3"):
+        if name.startswith(prefixes) and name.endswith((".mp3", ".mp3.words.json")):
             _remove_quietly(os.path.join(AUDIO_DIR, name))
     return Response(status_code=204)
 
