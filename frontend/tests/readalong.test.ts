@@ -29,9 +29,9 @@ test('a spoken word not on the page maps to nothing, and the rest still lines up
   assert.deepEqual(alignWords(['chapter', 'one', 'the', 'sea'], ['the', 'sea']), [-1, -1, 0, 1]);
 });
 
-test('a common word far ahead is not taken unless the next word agrees', () => {
+test('matches never cross: a word only matches after the previous match', () => {
   const page = ['x', 'y', 'z', 'w', 'v', 'the', 'end'];
-  assert.deepEqual(alignWords(['the', 'q'], page), [-1, -1]);
+  assert.deepEqual(alignWords(['the', 'end', 'x'], page), [5, 6, -1]);
   assert.deepEqual(alignWords(['the', 'end'], page), [5, 6]);
 });
 
@@ -64,4 +64,25 @@ test('after a long stretch the voice skipped, the words are found again', () => 
 
 test('a dash between words splits them', () => {
   assert.deepEqual(tokenize('sea\u2014Youthful').map((t) => t.norm), ['sea', 'youthful']);
+});
+
+test('a spoken title that repeats words of the first sentence does not drag the rest ahead', () => {
+  // The voice reads "Chapter 8 Discovering Our Different Emotional Needs"; the page has no title, and its first
+  // sentence also says "different emotional needs".
+  const spoken = 'chapter8 discovering our different emotional needs men and women generally are unaware that they have different emotional needs as a result they do not know how to support each other'.split(' ');
+  const page = 'men and women generally are unaware that they have different emotional needs as a result they do not know how to support each other'.split(' ');
+  const map = alignWords(spoken, page);
+  assert.deepEqual(map.slice(0, 6), [-1, -1, -1, -1, -1, -1]);
+  assert.deepEqual(map.slice(6), page.map((_, i) => i));
+});
+
+test('a long chapter with small differences lines up almost entirely, in order', () => {
+  const base = Array.from({ length: 3000 }, (_, i) => ['the', 'sea', 'ship', 'wind', 'and', 'a', 'sail', 'of'][i % 8] + (i % 97 === 0 ? `x${i}` : ''));
+  const page = base.filter((_, i) => i % 211 !== 5); // the page lacks a few words
+  const spoken = base.flatMap((w, i) => (i % 307 === 9 ? [w, 'extra'] : [w])); // the voice adds a few
+  const map = alignWords(spoken, page);
+  const matched = map.filter((x) => x >= 0);
+  assert.ok(matched.length > page.length * 0.97, `matched ${matched.length} of ${page.length}`);
+  for (let i = 1; i < matched.length; i++) assert.ok(matched[i] > matched[i - 1]);
+  map.forEach((j, i) => j >= 0 && assert.equal(page[j], spoken[i]));
 });
