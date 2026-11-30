@@ -136,6 +136,10 @@ export default function Home() {
 
   // Audio Playback state
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  // New or no narration: the spoken block is unknown again until read-along reports one.
+  useEffect(() => {
+    spokenBlock.current = null;
+  }, [audioUrl, readAlong]);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackMode, setPlaybackMode] = useState<'narrator' | 'cinematic'>('narrator');
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);

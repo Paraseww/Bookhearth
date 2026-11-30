@@ -242,7 +242,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     'rounded px-2 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-serif text-ink">
+    <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-serif text-ink">
       <audio
         ref={audioRef}
         onTimeUpdate={handleTimeUpdate}

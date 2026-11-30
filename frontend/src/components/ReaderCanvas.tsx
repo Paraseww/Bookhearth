@@ -148,7 +148,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   React.useEffect(() => {
     const list = parasRef.current;
     const text = `${chapterId}|${list.length}|${list.reduce((n, p) => n + p.length, 0)}|${list[0] ?? ''}`;
-    if (indexKey.current.words === words && indexKey.current.text === text) return;
+    // Also rebuild when React replaced the text nodes (a fix mark added, same length).
+    const toks = indexRef.current?.tokens;
+    const connected = !toks || toks.length === 0 || (toks[0].node.isConnected && toks[toks.length - 1].node.isConnected);
+    if (indexKey.current.words === words && indexKey.current.text === text && connected) return;
     indexKey.current = { words, text };
     indexRef.current = null;
     sentenceRange.current = null;
@@ -207,6 +210,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       lastPage = page;
       if (page < 0) {
         clearHighlights();
+        lastSentence = -1;
         return;
       }
       const H = HighlightCtor();
@@ -244,15 +248,21 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       followingRef.current = false;
       setFollowing(false);
     };
+    // Touch and keys count only on the page: not typing, not dragging the audio bar's seek line.
+    const onPage = (e: Event) => !(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], [data-audio-bar]');
     const keys = (e: KeyboardEvent) => {
-      if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) pause();
+      if (onPage(e) && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) pause();
     };
+    const moved = (e: Event) => {
+      if (onPage(e)) pause();
+    };
+    // A mouse wheel scrolls the page wherever the pointer is (also over the audio bar).
     window.addEventListener('wheel', pause, { passive: true });
-    window.addEventListener('touchmove', pause, { passive: true });
+    window.addEventListener('touchmove', moved, { passive: true });
     window.addEventListener('keydown', keys);
     return () => {
       window.removeEventListener('wheel', pause);
-      window.removeEventListener('touchmove', pause);
+      window.removeEventListener('touchmove', moved);
       window.removeEventListener('keydown', keys);
     };
   }, [words]);
@@ -938,7 +948,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         )}
       </article>
 
-      {words && words.length > 0 && !following && (
+      {words && words.length > 0 && !following && highlights() && (
         <button
           type="button"
           onClick={backToVoice}

@@ -593,7 +593,10 @@ class TTSService:
             parts = await self.synthesize_jobs(jobs, rate)
             if not any(audio for audio, _ in parts):
                 raise RuntimeError("Speech engine returned no audio.")
-            # Timings first: the audio file appearing is what marks the pair as ready.
+            # Timings first: the audio file appearing is what marks the pair as ready. Old audio made before
+            # read-along goes first, so new timings never end up beside it.
+            if os.path.exists(filepath):
+                os.remove(filepath)
             await self.write_words(filepath, self.join_words(parts))
             await self.write_atomically(filepath, [audio for audio, _ in parts])
             return False

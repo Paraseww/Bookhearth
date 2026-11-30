@@ -55,3 +55,13 @@ test('sentences end at . ! ? (also before a closing quote) and at a block end', 
   assert.deepEqual(sentenceIds(raws, blocks), [0, 0, 0, 1, 1, 2, 2]);
   assert.deepEqual(sentenceIds(['Mr.', 'Smith', 'came.'], [0, 0, 0]), [0, 0, 0]);
 });
+
+test('after a long stretch the voice skipped, the words are found again', () => {
+  const page = ['start', ...Array.from({ length: 60 }, (_, i) => `t${i}`), 'the', 'sea', 'was', 'calm'];
+  const spoken = ['start', ...Array.from({ length: 9 }, (_, i) => `x${i}`), 'the', 'sea', 'was', 'calm'];
+  assert.deepEqual(alignWords(spoken, page).slice(-4), [61, 62, 63, 64]);
+});
+
+test('a dash between words splits them', () => {
+  assert.deepEqual(tokenize('sea\u2014Youthful').map((t) => t.norm), ['sea', 'youthful']);
+});

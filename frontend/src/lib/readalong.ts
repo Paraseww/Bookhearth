@@ -14,8 +14,11 @@ export interface Token {
   raw: string;
 }
 
-/** Page words are only matched this far ahead of the last match. */
+/** Page words are only matched this far ahead of the last match... */
 const WINDOW = 40;
+/** ...unless this many spoken words in a row found nothing: then the rest of the page is searched (a long table or
+ * block the voice skipped), and a match there must be confirmed by the next two words. */
+const LOST_AFTER = 8;
 /** A match further ahead than this must be confirmed by the next word too. */
 const NEAR = 3;
 /** Words that end in a full stop without ending the sentence. */
@@ -28,7 +31,8 @@ export function normWord(s: string): string {
 /** The words of a text with their character positions; tokens with no letters or digits are left out. */
 export function tokenize(text: string): Token[] {
   const out: Token[] = [];
-  for (const m of text.matchAll(/\S+/g)) {
+  // A dash joining two words ("sea—Youthful") is spoken as two words.
+  for (const m of text.matchAll(/[^\s\u2013\u2014]+/g)) {
     const norm = normWord(m[0]);
     if (norm) out.push({ start: m.index!, end: m.index! + m[0].length, norm, raw: m[0] });
   }
@@ -42,18 +46,21 @@ export function tokenize(text: string): Token[] {
 export function alignWords(spoken: string[], page: string[]): number[] {
   const out: number[] = new Array(spoken.length).fill(-1);
   let cursor = 0;
+  let misses = 0;
   for (let i = 0; i < spoken.length; i++) {
     const w = spoken[i];
     if (!w) continue;
-    const limit = Math.min(page.length, cursor + WINDOW);
+    const lost = misses >= LOST_AFTER;
+    const limit = lost ? page.length : Math.min(page.length, cursor + WINDOW);
     for (let j = cursor; j < limit; j++) {
       if (page[j] !== w) continue;
-      const next = spoken[i + 1];
-      if (j - cursor > NEAR && next !== undefined && page[j + 1] !== next) continue;
+      const confirms = (k: number) => spoken[i + k] === undefined || page[j + k] === spoken[i + k];
+      if (j - cursor > NEAR && !(confirms(1) && (!lost || confirms(2)))) continue;
       out[i] = j;
       cursor = j + 1;
       break;
     }
+    misses = out[i] < 0 ? misses + 1 : 0;
   }
   return out;
 }
