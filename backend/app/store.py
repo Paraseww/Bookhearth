@@ -218,10 +218,11 @@ class BookStore:
         if len(chapters) != len(old["chapters"]):
             removed = self.docling_service.purge_book(book_id)
             logger.info(f"Re-read EPUB {book_id}: {len(chapters)} sections ({removed} cached files cleared).")
-            old["chapters"] = {ch.id: ch for ch in chapters}
             old["cast_cache"] = {}
-            old_meta.total_pages, old_meta.total_chapters = meta.total_pages, meta.total_chapters
-        epub_ingest.write_texts(self.docling_service, book_id, list(old["chapters"].values()), texts)
+        # Same ids (numbered by order) either way: titles, kinds, numbers and word counts are always the new reader's.
+        old["chapters"] = {ch.id: ch for ch in chapters}
+        old_meta.total_pages, old_meta.total_chapters = meta.total_pages, meta.total_chapters
+        epub_ingest.write_texts(self.docling_service, book_id, chapters, texts)
         old["epub_version"] = EPUB_VERSION
         old["_needs_save"] = True
         return old
