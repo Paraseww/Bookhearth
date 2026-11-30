@@ -1,5 +1,6 @@
 'use client';
 
+import { fusesPageBreaks, showsPages } from '@/lib/books';
 import React from 'react';
 import { Chapter, ChapterFix } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
@@ -11,6 +12,7 @@ import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
+  book?: { format?: string | null } | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
   onShowPageText?: () => void;
@@ -23,6 +25,7 @@ interface ReaderCanvasProps {
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
+  book,
   settings,
   useCleanScript,
   onShowPageText,
@@ -284,6 +287,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       continue;
     }
 
+    if (!fusesPageBreaks(book)) {
+      fusedParagraphs.push(para);
+      continue;
+    }
+
     const prev = fusedParagraphs[fusedParagraphs.length - 1];
     if (contentsTokenIndex(prev) !== null || contentsTokenIndex(para) !== null) {
       fusedParagraphs.push(para);
@@ -401,8 +409,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         </p>
         <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
         <p className="font-serif text-xs text-muted sm:text-[13px]">
-          Page {chapter.start_page}
-          {chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · {chapter.word_count?.toLocaleString()} words · about {estMinutes} min to listen
+          {showsPages(book) &&
+            `Page ${chapter.start_page}${chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · `}
+          {chapter.word_count?.toLocaleString()} words · about {estMinutes} min to listen
         </p>
         {useCleanScript && chapter.clean_script && (
           <p className="mt-3 font-serif text-xs text-muted">
@@ -445,7 +454,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             <p className="mx-auto mt-1.5 max-w-md text-xs text-muted">
               {chapter.needs_ocr
                 ? 'These pages are scanned pictures, so Echo is reading the text from them. This takes a little longer.'
-                : `Pages ${chapter.start_page}–${chapter.end_page} will be ready in a moment.`}
+                : showsPages(book)
+                  ? `Pages ${chapter.start_page}–${chapter.end_page} will be ready in a moment.`
+                  : 'This chapter will be ready in a moment.'}
             </p>
             <span className="relative mx-auto mt-4 block h-px w-48 overflow-hidden bg-hairline" aria-hidden="true">
               <span className="echo-progress-bar absolute inset-y-0 w-1/3 bg-accent" />

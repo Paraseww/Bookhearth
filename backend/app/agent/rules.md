@@ -12,7 +12,7 @@ Add no comments, greetings or explanations of your own.
 
 ## Guide
 
-You get the pages of one chapter, as pictures or as the raw text stored in the PDF. Write a short summary of the chapter. A program will use it later to check its own copy of the text, so be exact.
+You get the pages of one chapter, as pictures or as the raw text stored in the PDF, or as the text of the chapter taken from the book itself. Write a short summary of the chapter. A program will use it later to check its own copy of the text, so be exact.
 Write 5 to 8 plain sentences. Say what the chapter is about, in the order it goes.
 List the names of people and places, and the special terms, spelled exactly as the pages spell them.
 Reply with JSON only, shaped like this: {"summary": "...", "names": ["..."], "terms": ["..."]}

@@ -11,7 +11,9 @@ from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensu
 from app.accounts import AccountStore, User
 from app.models import Chapter
 from app.services.book_agent import BookAgent
+from app.services.book_details import BookDetails
 from app.services.cinematic_service import CinematicService
+from app.services import epub_ingest
 from app.services.docling_service import DoclingService
 from app.services.finding import chapter as finding_chapter
 from app.services import guide as guide_service
@@ -55,6 +57,9 @@ def ai_for_book(book_id: str) -> UniversalAIGateway:
     return user_ai.gateway_for(owner)
 
 
+book_details = BookDetails(store, pdf_service, ai_for_book)
+
+
 def require_ai(user: User = Depends(current_user)) -> None:  # noqa: B008
     """Dependency for every route that needs AI: Echo does nothing until the user's own Claude is connected."""
     if not ai_for_user(user.id).is_configured():
@@ -88,6 +93,30 @@ def resolve_book_chapter(book_id: str, chapter_id: str) -> Tuple[Dict[str, Any],
     return entry, chapter
 
 
+def is_epub(entry: Dict[str, Any]) -> bool:
+    return entry["metadata"].format == "epub"
+
+
+def ensure_epub_text(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Optional[str]:
+    """The chapter's text of an EPUB book. When the cache file is gone, every chapter's text is
+    made again from the EPUB (no Docling). ``None`` when the EPUB can't be read."""
+    cached = docling_service.get_cached_markdown(book_id, chapter.id)
+    if cached:
+        return cached
+    path = entry.get("file_path")
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        _, chapters, texts = epub_ingest.build_book(path, book_id, entry["metadata"].filename)
+    except Exception as e:
+        logger.warning(f"Could not read EPUB text for {book_id}: {e}")
+        return None
+    if store.get(book_id) is None:
+        return None  # the book was deleted while its text was being made: write nothing
+    epub_ingest.write_texts(docling_service, book_id, chapters, texts)
+    return docling_service.get_cached_markdown(book_id, chapter.id)
+
+
 def get_chapter_source_text(book_id: str, entry: Dict[str, Any], chapter: Chapter, *, enhance: bool = True) -> str:
     """Best available full text of a chapter. Blocking: call from a threadpool.
 
@@ -101,6 +130,14 @@ def get_chapter_source_text(book_id: str, entry: Dict[str, Any], chapter: Chapte
     if cached:
         chapter.enhanced_layout_text = cached
         return cached
+
+    if is_epub(entry):
+        text = ensure_epub_text(book_id, entry, chapter)
+        if text:
+            chapter.enhanced_layout_text = text
+            chapter.extraction_status = "ready"
+            return text
+        return chapter.text or chapter.preview_text or chapter.title or ""
 
     pdf_path = entry.get("file_path")
     if enhance and pdf_path and os.path.exists(pdf_path):
@@ -135,6 +172,13 @@ def _extract_step(book_id: str, chapter_id: str) -> None:
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
+    if is_epub(entry):
+        text = ensure_epub_text(book_id, entry, chapter)
+        if not text:
+            raise RuntimeError("The EPUB file of this book is missing.")
+        chapter.enhanced_layout_text = text
+        chapter.extraction_status = "ready"
+        return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")
@@ -187,6 +231,8 @@ def _layout_step(book_id: str, chapter_id: str) -> None:
     entry = store.get_or_rehydrate(book_id)
     if entry is None:
         raise RuntimeError("This book is no longer in the library.")
+    if is_epub(entry):
+        return  # EPUB text is exact: nothing to check or fix
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
@@ -238,6 +284,8 @@ def _find_step(book_id: str, chapter_id: str) -> None:
     entry = store.get_or_rehydrate(book_id)
     if entry is None:
         raise RuntimeError("This book is no longer in the library.")
+    if is_epub(entry):
+        return  # EPUB text is exact: nothing to find
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
@@ -277,6 +325,22 @@ def _previous_line(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Opt
         guide_service.read_guide(guide_service.guide_path(docling_service.cache_dir, book_id, before[-1].id)))
 
 
+def _epub_guide(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> None:
+    """The guide of an EPUB chapter, made from the chapter's own text (never pictures)."""
+    path = guide_service.guide_path(docling_service.cache_dir, book_id, chapter.id)
+    pages = [chapter.start_page]
+    rules = rules_version()
+    if guide_service.is_current(guide_service.read_guide(path), rules, pages):
+        return
+    text = ensure_epub_text(book_id, entry, chapter)
+    if not text:
+        raise RuntimeError("The EPUB file of this book is missing.")
+    llm = ai_for_book(book_id)
+    built = guide_service.build_guide_from_text(text, chapter.title, pages, llm.make_guide, llm.join_guides, add_usage)
+    previous = _previous_line(book_id, entry, chapter)
+    book_agent.write_if_owned(book_id, lambda: guide_service.write_guide(path, rules, pages, previous, built))
+
+
 def _guide_step(book_id: str, chapter_id: str) -> None:
     """Agent step ``guide``: a short summary of the chapter made by Claude from the real PDF
     (pictures of scanned pages, the PDF's own stored text for computer-made pages), kept in
@@ -289,6 +353,9 @@ def _guide_step(book_id: str, chapter_id: str) -> None:
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
+    if is_epub(entry):
+        _epub_guide(book_id, entry, chapter)
+        return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")
@@ -312,6 +379,8 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
     entry = store.get_or_rehydrate(book_id)
     if entry is None:
         raise RuntimeError("This book is no longer in the library.")
+    if is_epub(entry):
+        return  # EPUB text is exact: nothing to fix
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")

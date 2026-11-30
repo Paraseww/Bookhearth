@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 GUIDE_VERSION = 1
 MAX_PICTURES = 20  # pages per Claude call
+GUIDE_PART_WORDS = 3000  # words per Claude call for an EPUB chapter
 PICTURE_WIDTH = 800
 PICTURE_QUALITY = 70
 PREVIOUS_CHARS = 240
@@ -132,6 +133,44 @@ def build_guide(pdf_path: str, pages: List[int], title: str, scanned: List[int],
         add_usage(usage, used)
     source = "pictures" if scan == set(pages) else "mixed" if scan else "text"
     return {"source": source, **result, "usage": usage}
+
+
+def split_parts(text: str, max_words: int = GUIDE_PART_WORDS) -> List[str]:
+    """The text cut on blank lines into parts of at most ``max_words`` words (one paragraph longer
+    than that is cut by words)."""
+    parts: List[List[str]] = []
+    count = 0
+    for paragraph in re.split(r"\n\s*\n", text):
+        words = paragraph.split()
+        if not words:
+            continue
+        for i in range(0, len(words), max_words):
+            piece = words[i:i + max_words]
+            if not parts or count + len(piece) > max_words:
+                parts.append([])
+                count = 0
+            parts[-1].append(" ".join(piece))
+            count += len(piece)
+    return ["\n\n".join(p) for p in parts]
+
+
+def build_guide_from_text(text: str, title: str, pages: List[int], make: Make, join: Make,
+                          add_usage: Callable[[Dict[str, Any], Optional[Dict[str, Any]]], Dict[str, Any]]
+                          ) -> Dict[str, Any]:
+    """Like ``build_guide`` for an EPUB chapter: Claude reads the chapter's own text, in parts."""
+    usage: Dict[str, Any] = {}
+    parts: List[Dict[str, Any]] = []
+    chunks = split_parts(text) or [""]
+    for number, part in enumerate(chunks, 1):
+        made, used = make(title, pages, text=part, source="book", part=(number, len(chunks)))
+        add_usage(usage, used)
+        parts.append(made)
+    if len(parts) == 1:
+        result = parts[0]
+    else:
+        result, used = join(title, parts)
+        add_usage(usage, used)
+    return {"source": "text", **result, "usage": usage}
 
 
 def write_guide(path: str, rules: Optional[str], pages: List[int], previous: Optional[str],

@@ -17,6 +17,9 @@ docling>=2.148.0,<3.0
 pypdfium2>=5.15.1,<6.0
 # Word frequencies for the finding detectors (non-word check).
 wordfreq>=3.1.1,<4.0
+# EPUB reading (HTML to text). Both are permissive licences, unlike EbookLib.
+beautifulsoup4>=4.12,<5
+lxml>=5,<7
 # Google sign-in and signed-in sessions.
 authlib>=1.9.10,<2.0
 itsdangerous>=2.2,<3.0

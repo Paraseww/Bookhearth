@@ -1,12 +1,13 @@
 'use client';
 
+import { isBookFile, BOOK_ACCEPT } from '@/lib/books';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
-import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
+import { bookSize, bookStep, booksPerLedge, chunkShelf, displayAuthor, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -111,8 +112,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   };
 
   const processFile = async (file: File) => {
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      setError('Please choose a valid PDF file.');
+    if (!isBookFile(file.name)) {
+      setError('Echo reads PDF and EPUB files.');
       return;
     }
 
@@ -127,7 +128,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       });
     } catch (err: unknown) {
       // Shows the backend's 400/413 detail (e.g. "File is not a PDF", size limit).
-      setError(err instanceof Error && err.message ? err.message : 'Failed to import PDF');
+      setError(err instanceof Error && err.message ? err.message : 'Failed to import book');
     } finally {
       setIsUploading(false);
     }
@@ -143,13 +144,13 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
-        aria-label={isUploading ? 'Reading your PDF' : 'Add a PDF'}
+        aria-label={isUploading ? 'Reading your book' : 'Add a book'}
         style={{ width: w, height: h }}
         className="rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
-            <span className="text-[11px] leading-snug text-muted">Reading your PDF…</span>
+            <span className="text-[11px] leading-snug text-muted">Reading your book…</span>
             <span className="block w-4/5 h-px bg-hairline relative overflow-hidden" aria-hidden="true">
               <span className="echo-progress-bar absolute inset-y-0 w-1/3 bg-accent" />
             </span>
@@ -160,13 +161,13 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       </button>
     </div>
   );
-  const addNote = <BookNote note={isUploading ? '' : books.length === 0 ? 'Add your first PDF' : 'Add a PDF'} />;
+  const addNote = <BookNote note={isUploading ? '' : books.length === 0 ? 'Add your first book' : 'Add a book'} />;
 
   const byId = new Map(books.map((b) => [b.id, b]));
   const shelfOrder = shelfStyles(
     books.map((b) => b.book_id),
     books.map((b) => displayTitle(b.title)),
-    books.map((b) => b.author || 'Author unknown'),
+    books.map((b) => displayAuthor(b.author)),
   );
   const styles = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
 
@@ -235,7 +236,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,application/pdf"
+        accept={BOOK_ACCEPT}
         onChange={handleFileChange}
         className="hidden"
         tabIndex={-1}
@@ -253,7 +254,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             disabled={isUploading}
             className="px-3 py-1.5 text-sm border border-line rounded-sm text-ink hover:bg-paper disabled:opacity-50 disabled:cursor-wait"
           >
-            + Add a PDF
+            + Add a book
           </button>
           <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} />
         </div>

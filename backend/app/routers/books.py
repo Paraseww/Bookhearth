@@ -13,8 +13,10 @@ from app import config
 from app.accounts import User
 from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import ai_for_user, book_agent, docling_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
+from app.deps import ai_for_user, book_agent, book_details, docling_service, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
+from app.services import epub_ingest
+from app.services.epub_book import EpubError
 from app.services.finding import chapter as finding_chapter
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
 from app.services.text_layer import pages_needing_ocr
@@ -24,6 +26,7 @@ logger = logging.getLogger("echo.api")
 router = APIRouter(tags=["books"])
 
 _CHUNK = 1024 * 1024
+NOT_READABLE_EPUB = "This file is not a readable EPUB."
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
@@ -66,13 +69,38 @@ def _ingest(saved_path: str, display_name: str, book_id: str, owner_id: str):
         chapters=chapters,
         pdf_path=saved_path,
     )
+    # The author is only on the cover: Claude reads it in the background.
+    book_details.start(book_meta.book_id)
+    return book_meta, chapters
+
+
+def _ingest_epub(saved_path: str, display_name: str, book_id: str, owner_id: str):
+    """Blocking part of an EPUB upload: read it, write every chapter's text, register the book."""
+    book_meta, chapters, texts = epub_ingest.build_book(saved_path, book_id, display_name)
+    epub_ingest.write_texts(docling_service, book_id, chapters, texts)
+    store.put(book_meta.book_id, {
+        "metadata": book_meta,
+        "chapters": {ch.id: ch for ch in chapters},
+        "file_path": saved_path,
+        "cast_cache": {},
+    }, owner_id)
+    if not book_meta.author or book_meta.author == "Unknown":
+        book_details.start(book_meta.book_id)  # no author in the EPUB: Claude reads the first pages
     return book_meta, chapters
 
 
 @router.get("/api/books", response_model=List[BookMetadata])
 def list_books(user: User = Depends(current_user)):  # noqa: B008
-    """Library: the signed-in user's books that are still on disk, newest first."""
-    return store.list_books(user.id)
+    """Library: the signed-in user's books that are still on disk, newest first.
+
+    Books whose author is still unknown get their cover read once in the background.
+    """
+    books = store.list_books(user.id)
+    if ai_for_user(user.id).is_configured():
+        for meta in books:
+            if not meta.details_checked and (meta.author or "Unknown") == "Unknown":
+                book_details.start(meta.book_id)
+    return books
 
 
 @router.post("/api/upload", response_model=UploadResponse, dependencies=[Depends(require_ai)])
@@ -83,8 +111,10 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
     per owner: the same person uploading the same PDF again gets the existing book,
     while another person gets their own.
     """
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be a PDF")
+    name = (file.filename or "").lower()
+    if not name.endswith((".pdf", ".epub")):
+        raise HTTPException(status_code=400, detail="Echo reads PDF and EPUB files.")
+    is_book_epub = name.endswith(".epub")
     display_name = display_filename(file.filename)
 
     os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -105,7 +135,10 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
                     head += chunk[: 5 - len(head)]
                 sha.update(chunk)
                 buffer.write(chunk)
-        if head != b"%PDF-":
+        if is_book_epub:
+            if not head.startswith(b"PK\x03\x04"):
+                raise HTTPException(status_code=400, detail=NOT_READABLE_EPUB)
+        elif head != b"%PDF-":
             raise HTTPException(status_code=400, detail="File is not a PDF")
     except BaseException:
         _remove_quietly(part_path)
@@ -121,7 +154,7 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
         _remove_quietly(part_path)
         return UploadResponse(success=True, book=existing["metadata"], chapters=list(existing["chapters"].values()))
 
-    final_path = os.path.join(UPLOAD_DIR, f"{book_id}.pdf")
+    final_path = os.path.join(UPLOAD_DIR, f"{book_id}.{'epub' if is_book_epub else 'pdf'}")
     upload_root = os.path.realpath(UPLOAD_DIR) + os.sep
     if not os.path.realpath(final_path).startswith(upload_root):
         _remove_quietly(part_path)
@@ -129,8 +162,18 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
     os.replace(part_path, final_path)
 
     try:
-        book_meta, chapters = await run_in_threadpool(_ingest, final_path, display_name, book_id, user.id)
+        ingest = _ingest_epub if is_book_epub else _ingest
+        book_meta, chapters = await run_in_threadpool(ingest, final_path, display_name, book_id, user.id)
+    except EpubError as e:
+        _remove_quietly(final_path)
+        docling_service.purge_book(book_id)
+        raise HTTPException(status_code=400, detail=e.message) from e
     except Exception as e:
+        if is_book_epub:
+            logger.exception(f"Failed to ingest uploaded EPUB {display_name!r}")
+            _remove_quietly(final_path)
+            docling_service.purge_book(book_id)
+            raise HTTPException(status_code=500, detail="Failed to read this EPUB.") from e
         logger.exception(f"Failed to extract uploaded PDF {display_name!r}")
         _remove_quietly(final_path)
         raise HTTPException(status_code=500, detail="Failed to read this PDF. It may be damaged or unsupported.") from e
@@ -141,6 +184,16 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
 def enhance_chapter_layout(book_id: str, chapter_id: str):
     """Pillar 5: AI Layout Engine (Docling) - Parses active chapter on demand into structured markdown."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
+
+    if is_epub(entry):
+        text = chapter.enhanced_layout_text or ensure_epub_text(book_id, entry, chapter)
+        if not text:
+            raise HTTPException(status_code=404, detail="Source EPUB file not found")
+        chapter.enhanced_layout_text = text
+        chapter.extraction_status = "ready"
+        _fill_quality(book_id, chapter)
+        return EnhancedLayoutResponse(chapter_id=chapter.id, enhanced_layout_text=text, cached=True,
+                                      engine="EPUB", issues=[], fixes=[], too_short=False)
 
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
@@ -200,8 +253,25 @@ def get_book_status(book_id: str):
     )
 
 
+NOT_NEEDED_EPUB = "Not needed for EPUB books."
+
+
+def _refuse_epub(entry) -> None:
+    """PDF-only routes: an EPUB's text is exact, so there is nothing to find, fix or read again."""
+    if is_epub(entry):
+        raise HTTPException(status_code=409, detail=NOT_NEEDED_EPUB)
+
+
+def is_epub_book(book_id: str) -> bool:
+    entry = store.get_or_rehydrate(book_id)
+    return entry is not None and is_epub(entry)
+
+
 def _fill_quality(book_id: str, chapter: Chapter) -> None:
-    """Sets the chapter's open issues, applied fixes and missing-text flag."""
+    """Sets the chapter's open issues, applied fixes and missing-text flag (none for EPUB books)."""
+    if is_epub_book(book_id):
+        chapter.issues, chapter.fixes, chapter.too_short = [], [], False
+        return
     quality = docling_service.chapter_quality(book_id, chapter.id, chapter.word_count, chapter.kind or "chapter")
     chapter.issues, chapter.fixes, chapter.too_short = quality["issues"], quality["fixes"], quality["too_short"]
 
@@ -210,6 +280,11 @@ def _fill_quality(book_id: str, chapter: Chapter) -> None:
 def get_book(book_id: str):
     entry = resolve_book(book_id)
     chapters_list = list(entry["chapters"].values())
+    if is_epub(entry):
+        lost = next((ch for ch in chapters_list if not ch.enhanced_layout_text
+                     and docling_service.get_chapter_status(book_id, ch.id) != "ready"), None)
+        if lost is not None:
+            ensure_epub_text(book_id, entry, lost)  # a lost text file: all are made again from the EPUB, once
     for ch in chapters_list:
         if not ch.enhanced_layout_text:
             cached = docling_service.get_cached_markdown(book_id, ch.id)
@@ -225,7 +300,9 @@ def get_book(book_id: str):
 
 @router.get("/api/books/{book_id}/chapters/{chapter_id}", dependencies=[Depends(require_ai)])
 def get_chapter(book_id: str, chapter_id: str):
-    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    if is_epub(entry) and not chapter.enhanced_layout_text:
+        ensure_epub_text(book_id, entry, chapter)
     if not chapter.enhanced_layout_text:
         cached = docling_service.get_cached_markdown(book_id, chapter.id)
         if cached:
@@ -283,6 +360,7 @@ def apply_fixes(book_id: str, chapter_id: str, request: FixRequest, user: User =
     asking AI now. Without AI connected that is a 409 (``Connect AI to fix this.``).
     """
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     text = docling_service.get_cached_markdown(book_id, chapter.id)
     if text is None:
         raise HTTPException(status_code=409, detail="This chapter has not been extracted yet.")
@@ -336,7 +414,8 @@ def prepare_fixes(book_id: str, chapter_id: str, user: User = Depends(current_us
 
     A later click applies a prepared fix at once. Issues already prepared are skipped.
     """
-    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     llm = ai_for_user(user.id)
     if not llm.is_configured():
         raise HTTPException(status_code=409, detail=CONNECT_AI)
@@ -359,6 +438,7 @@ def prepare_fixes(book_id: str, chapter_id: str, user: User = Depends(current_us
 def extract_again(book_id: str, chapter_id: str):
     """For a chapter with missing text: tries the other extraction methods, keeps the fullest."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="Source PDF file not found")
@@ -439,7 +519,8 @@ def retry_agent(book_id: str, chapter_id: str):
 @router.get("/api/books/{book_id}/chapters/{chapter_id}/spots", dependencies=[Depends(require_ai)])
 def get_chapter_spots(book_id: str, chapter_id: str):
     """The find step's spots and jumbled pages for this chapter (404 until the step has run); ``stale`` is true when the chapter text changed since."""
-    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    _refuse_epub(entry)
     data = finding_chapter.read_sidecar(finding_chapter.spots_path(docling_service.cache_dir, book_id, chapter.id))
     if data is None:
         raise HTTPException(status_code=404, detail="No spots found for this chapter yet")

@@ -10,6 +10,7 @@ import {
   resumeChapterId,
   shelfNote,
   displayTitle,
+  authorPending,
   type LastChapters,
 } from '@/lib/shelf';
 import { X, AlertCircle } from 'lucide-react';
@@ -17,6 +18,7 @@ import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
+import { showsPages } from '@/lib/books';
 import { ReaderTocDrawer } from '@/components/ReaderTocDrawer';
 import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
 import { ReaderDisplayModal } from '@/components/ReaderDisplayModal';
@@ -270,6 +272,33 @@ export default function Home() {
         // Library listing is optional (older backends lack GET /api/books).
       });
   }, [signedInId]);
+
+  // Claude reads each new book's cover for the author in the background: refresh the
+  // shelf every 5 s while some author is still pending (for at most 2 minutes).
+  const authorsPending = currentView === 'library' && authorPending(libraryBooks);
+  useEffect(() => {
+    if (!signedInId || !authorsPending) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      if (tries > 24) {
+        clearInterval(timer);
+        return;
+      }
+      listBooks()
+        .then((books) => {
+          const fresh = new Map(books.map((b) => [b.id, b]));
+          setLibraryBooks((prev) => prev.map((b) => {
+            const f = fresh.get(b.id);
+            return f && (f.author !== b.author || f.details_checked !== b.details_checked) ? { ...b, ...f } : b;
+          }));
+        })
+        .catch(() => {
+          // Try again on the next tick.
+        });
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [signedInId, authorsPending]);
 
   // Any request that finds Claude disconnected (signed out, account removed) brings the
   // sign-in screen back. The open book and chapter stay in state, so signing in resumes them.
@@ -786,6 +815,7 @@ export default function Home() {
           {/* Central Editorial Reading Column */}
           <ReaderCanvas
             chapter={activeChapter}
+            book={activeBook}
             settings={displaySettings}
             useCleanScript={useCleanScript}
             onShowPageText={() => handleCleanScriptChange(false)}
@@ -799,7 +829,7 @@ export default function Home() {
           <ReaderAudioRibbon
             currentChapter={activeChapter}
             bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
-            bookAuthor={activeBook?.author || 'Echo'}
+            bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Echo'}
             audioUrl={audioUrl}
             isPlaying={isPlaying}
             onPlayPause={handlePlayPause}
@@ -817,6 +847,7 @@ export default function Home() {
         isOpen={isTocOpen}
         onClose={() => setIsTocOpen(false)}
         chapters={chapters}
+        showPages={showsPages(activeBook)}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
       />
