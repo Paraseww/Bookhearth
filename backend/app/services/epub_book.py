@@ -6,6 +6,7 @@ Only the standard library is used for the zip and XML (no AGPL EPUB library).
 """
 import posixpath
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from urllib.parse import unquote
@@ -55,6 +56,7 @@ class ManifestItem:
 class _Package:
     def __init__(self, zf: zipfile.ZipFile, opf_path: str):
         self._zip = zf
+        self._names = frozenset(zf.namelist())
         self.opf_path = opf_path
         self.opf_dir = posixpath.dirname(opf_path) + "/" if posixpath.dirname(opf_path) else ""
         self.title = ""
@@ -72,11 +74,11 @@ class _Package:
     def read(self, name: str) -> bytes:
         try:
             return self._zip.read(name)
-        except (KeyError, zipfile.BadZipFile, RuntimeError, OSError) as exc:
+        except (KeyError, zipfile.BadZipFile, RuntimeError, OSError, NotImplementedError, zlib.error, EOFError) as exc:
             raise EpubError(NOT_READABLE) from exc
 
     def has(self, name: str) -> bool:
-        return name in self._zip.namelist()
+        return name in self._names
 
     def close(self) -> None:
         self._zip.close()
@@ -153,7 +155,7 @@ def open_epub(path) -> _Package:
     except EpubError:
         zf.close()
         raise
-    except (zipfile.BadZipFile, RuntimeError, OSError, NotImplementedError) as exc:
+    except (zipfile.BadZipFile, RuntimeError, OSError, NotImplementedError, zlib.error, EOFError) as exc:
         zf.close()
         raise EpubError(NOT_READABLE) from exc
 

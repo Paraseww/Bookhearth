@@ -124,3 +124,16 @@ def test_hrefs_with_spaces_and_folders_resolve(tmp_path):
     assert package.manifest["item0"].media_type == "application/xhtml+xml"
     assert b"Hello there" in package.read(package.spine[0])
     assert package.toc_id is None
+
+
+def test_corrupt_deflate_stream_is_not_readable(tmp_path):
+    path = build(tmp_path)
+    data = bytearray(open(path, "rb").read())
+    start = data.index(b"META-INF/container.xml") + len("META-INF/container.xml")
+    for i in range(start + 4, start + 24):
+        data[i] ^= 0xFF
+    bad = tmp_path / "bad.epub"
+    bad.write_bytes(bytes(data))
+    with pytest.raises(EpubError) as err:
+        read_epub(str(bad))
+    assert err.value.message == NOT_READABLE
