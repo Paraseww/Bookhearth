@@ -28,8 +28,6 @@ import {
   SETTINGS_KEY,
   applyTheme,
   parseSavedSettings,
-  toggleNight,
-  withTheme,
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
@@ -322,8 +320,7 @@ export default function Home() {
     setErrorMessage(null);
   }, [isAiReady]);
 
-  const handleUpdateDisplaySettings = (picked: ReaderDisplaySettings) => {
-    const updated = withTheme(picked, picked.theme);
+  const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
     applyTheme(updated.theme);
     try {
@@ -799,8 +796,8 @@ export default function Home() {
           onContinue={() => continueBook && handleOpenBook(continueBook.book)}
           user={user}
           onSignOut={handleSignOut}
-          isNight={displaySettings.theme === 'dark'}
-          onToggleNight={() => handleUpdateDisplaySettings(toggleNight(displaySettings))}
+          theme={displaySettings.theme}
+          onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme })}
         />
       ) : (
         /* Distraction-Free Reader Canvas */

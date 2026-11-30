@@ -2,8 +2,6 @@ import type { ReaderTheme } from './theme.ts';
 
 export type { ReaderTheme };
 export type ReaderFont = 'serif' | 'sans';
-/** The light looks the night switch returns to. */
-export type LightTheme = 'cream' | 'sepia';
 
 export interface ReaderDisplaySettings {
   theme: ReaderTheme;
@@ -11,8 +9,6 @@ export interface ReaderDisplaySettings {
   fontSize: number; // 14 to 26
   lineHeight: number; // 1.2 to 2.5
   maxWidth: number; // 480 to 1200
-  /** The light look the night switch goes back to (the last one picked). */
-  lightTheme: LightTheme;
 }
 
 export const SETTINGS_KEY = 'echo_reader_settings_v2';
@@ -23,7 +19,6 @@ export const DEFAULT_SETTINGS: ReaderDisplaySettings = {
   fontSize: 18,
   lineHeight: 1.8,
   maxWidth: 720,
-  lightTheme: 'cream',
 };
 
 function finiteInRange(value: unknown, min: number, max: number): value is number {
@@ -58,18 +53,7 @@ export function parseSavedSettings(raw: string | null, prefersDark = false): Rea
     fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
     lineHeight: finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
     maxWidth: finiteInRange(s.maxWidth, 480, 1200) ? s.maxWidth : DEFAULT_SETTINGS.maxWidth,
-    lightTheme: s.lightTheme === 'sepia' || (s.lightTheme === undefined && s.theme === 'sepia') ? 'sepia' : 'cream',
   };
-}
-
-/** Settings with this theme; picking a light look also makes it the one the night switch returns to. */
-export function withTheme(settings: ReaderDisplaySettings, theme: ReaderTheme): ReaderDisplaySettings {
-  return theme === 'dark' ? { ...settings, theme } : { ...settings, theme, lightTheme: theme };
-}
-
-/** The night switch: Night, or back to the light look the reader came from. */
-export function toggleNight(settings: ReaderDisplaySettings): ReaderDisplaySettings {
-  return withTheme(settings, settings.theme === 'dark' ? settings.lightTheme : 'dark');
 }
 
 /** Switches the whole app's palette. Only touches the document when called. */
