@@ -8,6 +8,7 @@ interface ReaderTocDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   chapters: Chapter[];
+  showPages?: boolean;
   activeChapterId: string | null;
   onSelectChapter: (chapter: Chapter) => void;
 }
@@ -18,6 +19,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   isOpen,
   onClose,
   chapters,
+  showPages = true,
   activeChapterId,
   onSelectChapter,
 }) => {
@@ -114,8 +116,8 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{chapter.title}</span>
                     <span className="mt-0.5 block text-xs font-normal text-muted">
-                      ~{minutes} min · p. {chapter.start_page}
-                      {chapter.end_page !== chapter.start_page ? `-${chapter.end_page}` : ''}
+                      ~{minutes} min{showPages ? ` · p. ${chapter.start_page}` : ''}
+                      {showPages && chapter.end_page !== chapter.start_page ? `-${chapter.end_page}` : ''}
                     </span>
                   </span>
                   {status === 'extracting' && <span className="shrink-0 pt-0.5 text-xs text-muted">Preparing…</span>}

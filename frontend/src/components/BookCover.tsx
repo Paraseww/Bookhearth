@@ -209,7 +209,7 @@ export const RemoveConfirm: React.FC<{
     style={{ width: w, height: h }}
   >
     <p className="text-xs font-semibold">Remove this book?</p>
-    <p className="text-[10px] text-muted leading-snug">The PDF, its chapter text and its audio will be deleted.</p>
+    <p className="text-[10px] text-muted leading-snug">The book file, its chapter text and its audio will be deleted.</p>
     <div className="flex gap-1.5 justify-center">
       <button
         type="button"

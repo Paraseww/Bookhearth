@@ -18,6 +18,7 @@ import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
+import { showsPages } from '@/lib/books';
 import { ReaderTocDrawer } from '@/components/ReaderTocDrawer';
 import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
 import { ReaderDisplayModal } from '@/components/ReaderDisplayModal';
@@ -814,6 +815,7 @@ export default function Home() {
           {/* Central Editorial Reading Column */}
           <ReaderCanvas
             chapter={activeChapter}
+            book={activeBook}
             settings={displaySettings}
             useCleanScript={useCleanScript}
             onShowPageText={() => handleCleanScriptChange(false)}
@@ -845,6 +847,7 @@ export default function Home() {
         isOpen={isTocOpen}
         onClose={() => setIsTocOpen(false)}
         chapters={chapters}
+        showPages={showsPages(activeBook)}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
       />

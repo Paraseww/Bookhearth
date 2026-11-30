@@ -14,6 +14,8 @@ export interface BookMetadata {
   genre?: string | null;
   description?: string | null;
   one_sentence_description?: string | null;
+  /** 'pdf' or 'epub'. EPUB page numbers are section numbers and are never shown. */
+  format?: 'pdf' | 'epub';
   total_pages: number;
   total_chapters: number;
   /** How the chapters were found: 'bookmarks' | 'headings' | 'ai' | 'page-blocks'. */

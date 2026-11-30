@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Echo — read and listen to your PDFs',
-  description: 'Upload a PDF, read it like a book and listen to it.',
+  title: 'Echo — read and listen to your books',
+  description: 'Upload a PDF or EPUB, read it like a book and listen to it.',
   icons: {
     icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="%232C2621"/><path d="M35 50 Q50 30 65 50 Q50 70 35 50 Z" fill="%23FBF8F1"/></svg>',
   },
