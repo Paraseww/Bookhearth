@@ -118,7 +118,7 @@ export const TITLE_MIN_PX = 7;
 export const FLEURON_PX = 12;
 /** Height of the divider between title and author: 6px plus 4px margin each side. */
 export const DIVIDER_PX = 14;
-/** Height of the author line (9px x 1.2). */
+/** Height of the author line on the smallest book (9px x 1.2); it scales with the book's width. */
 export const AUTHOR_PX = 10.8;
 
 /** Long titles drop the two fleurons so all their words have room. */
@@ -131,7 +131,9 @@ export function coverTitleBox(width: number, height: number, title: string): { w
   const b = COVER_TITLE_BOX;
   return {
     width: width * (1 - b.left - b.right),
-    height: height * (1 - b.top - b.bottom) - (showOrnament(title) ? 2 * FLEURON_PX : 0) - DIVIDER_PX - AUTHOR_PX,
+    // The author line grows with the book (the cover scales its 9px size by width / smallest width); the fleurons and divider do not.
+    height: height * (1 - b.top - b.bottom) - (showOrnament(title) ? 2 * FLEURON_PX : 0) - DIVIDER_PX
+      - AUTHOR_PX * (width / bookSize(0).w),
   };
 }
 

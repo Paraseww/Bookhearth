@@ -234,9 +234,9 @@ export const RemoveConfirm: React.FC<{
 
 const pct = (f: number) => `${f * 100}%`;
 
-/** A fleuron (flipped below the author), 20 x 10 px. */
+/** A fleuron (flipped below the author), 24 x 10 px: the side scrolls reach x = ±11 plus stroke, so the box is ±12. */
 const Fleuron: React.FC<{ flip?: boolean }> = ({ flip }) => (
-  <svg width="20" height="10" viewBox="-10 -5 20 10" className="shrink-0 my-px" style={flip ? { transform: 'scaleY(-1)' } : undefined} focusable="false">
+  <svg width="24" height="10" viewBox="-12 -5 24 10" className="shrink-0 my-px" style={flip ? { transform: 'scaleY(-1)' } : undefined} focusable="false">
     <use href={`#${FLEURON_ID}`} />
   </svg>
 );
