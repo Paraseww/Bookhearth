@@ -3,7 +3,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
-  coverText, coverOrnament, titleFontSize, displayTitle, bookSize, COVER_TITLE_BOXES, LABEL_PAPER, LABEL_INK,
+  coverText, coverOrnament, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_TITLE_BOXES, LABEL_PAPER, LABEL_INK,
   HALF_LEATHER_AUTHOR_LINES,
   TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps,
 } from '@/lib/shelf';
@@ -240,7 +240,7 @@ const pct = (f: number) => `${f * 100}%`;
  */
 export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, design: styleDesign, w: W, h: H, hitW, onOpen, onRemove }) => {
   const title = displayTitle(book.title);
-  const text = coverText(title, book.author || 'Author unknown');
+  const text = coverText(title, displayAuthor(book.author));
   const ornament = coverOrnament(book.book_id);
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
   // Rescue steps taken for this title and design when it still overflowed at the floor (reset when either changes).

@@ -40,6 +40,8 @@ class BookMetadata(BaseModel):
     total_chapters: int
     # How the chapters were found: "bookmarks", "headings", "ai" or "page-blocks"
     structure_method: Optional[str] = None
+    # True once Claude has read the cover for the author (done once per book)
+    details_checked: bool = False
 
 class BookStatusResponse(BaseModel):
     book_id: str

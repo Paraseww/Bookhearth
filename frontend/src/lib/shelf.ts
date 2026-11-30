@@ -109,6 +109,17 @@ const SITE_TAG = /^\s*(?:www\.[a-z0-9-]+(?:\.[a-z0-9-]+)*|[a-z0-9-]+(?:\.[a-z0-9
 /** An all-capitals ending is a product name (".NET"), not a site. */
 const isSiteTag = (t: string) => SITE_TAG.test(t) && !/\.[A-Z]{2,}\s*$/.test(t);
 
+/** The author as readers see it: the backend's "Unknown" placeholder (or nothing) reads "Author unknown". */
+export function displayAuthor(raw: string | null | undefined): string {
+  const a = (raw ?? '').trim();
+  return a && a !== 'Unknown' ? a : 'Author unknown';
+}
+
+/** True while some book still waits for Claude to read its cover for the author. */
+export function authorPending(books: { author?: string | null; details_checked?: boolean | null }[]): boolean {
+  return books.some((b) => !b.details_checked && displayAuthor(b.author) === 'Author unknown');
+}
+
 /** The title as readers see it: bracketed site tags like "( Pdfdrive.Com )" dropped, spaces tidied. Never empty. */
 export function displayTitle(raw: string): string {
   const out = raw

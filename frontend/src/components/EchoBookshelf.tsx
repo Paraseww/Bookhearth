@@ -6,7 +6,7 @@ import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
-import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
+import { bookSize, bookStep, booksPerLedge, chunkShelf, displayAuthor, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -166,7 +166,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const shelfOrder = shelfStyles(
     books.map((b) => b.book_id),
     books.map((b) => displayTitle(b.title)),
-    books.map((b) => b.author || 'Author unknown'),
+    books.map((b) => displayAuthor(b.author)),
   );
   const styles = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
 

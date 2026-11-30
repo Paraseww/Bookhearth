@@ -18,6 +18,8 @@ export interface BookMetadata {
   total_chapters: number;
   /** How the chapters were found: 'bookmarks' | 'headings' | 'ai' | 'page-blocks'. */
   structure_method?: string | null;
+  /** True once Claude has read the cover for the author (the backend does it once per book). */
+  details_checked?: boolean;
 }
 
 /** 'front' = cover, contents, acknowledgments; 'chapter' = narrated; 'back' = index, notes. */

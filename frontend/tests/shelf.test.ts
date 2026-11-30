@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COVER_PALETTE, COVER_DESIGNS, LABEL_PAPER, LABEL_INK, HALF_LEATHER_MAX_TITLE, HALF_LEATHER_MAX_AUTHOR, authorFits, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, resumeChapterId, coverText, latestEntry, coverOrnament, titleFontSize, estimateTitleLines,
-  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, chunkShelf, showOrnament, rescueSteps, applyRescue,
+  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, showOrnament, rescueSteps, applyRescue,
 } from '../src/lib/shelf.ts';
 import type { CoverDesign } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
@@ -342,4 +342,19 @@ test('displayTitle keeps real names with dots and strips only site endings', () 
   assert.equal(displayTitle('Book (www.whatever)'), 'Book');
   assert.equal(displayTitle('Book [library.me]'), 'Book');
   assert.equal(displayTitle('Book (Pdfdrive.Com)'), 'Book');
+});
+
+test('displayAuthor: the backend placeholder reads as "Author unknown"', () => {
+  assert.equal(displayAuthor('John Gray, Ph.D.'), 'John Gray, Ph.D.');
+  assert.equal(displayAuthor('Unknown'), 'Author unknown');
+  assert.equal(displayAuthor('  '), 'Author unknown');
+  assert.equal(displayAuthor(null), 'Author unknown');
+});
+
+test('authorPending: only books whose cover has not been read yet', () => {
+  assert.equal(authorPending([{ author: 'Unknown' }]), true);
+  assert.equal(authorPending([{ author: 'Unknown', details_checked: true }]), false);
+  assert.equal(authorPending([{ author: 'Jane' }, {}]), true);
+  assert.equal(authorPending([{ author: 'Jane' }]), false);
+  assert.equal(authorPending([]), false);
 });

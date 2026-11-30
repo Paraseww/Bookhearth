@@ -13,7 +13,7 @@ from app import config
 from app.accounts import User
 from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import ai_for_user, book_agent, docling_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
+from app.deps import ai_for_user, book_agent, book_details, docling_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
 from app.services.finding import chapter as finding_chapter
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
@@ -66,13 +66,23 @@ def _ingest(saved_path: str, display_name: str, book_id: str, owner_id: str):
         chapters=chapters,
         pdf_path=saved_path,
     )
+    # The author is only on the cover: Claude reads it in the background.
+    book_details.start(book_meta.book_id)
     return book_meta, chapters
 
 
 @router.get("/api/books", response_model=List[BookMetadata])
 def list_books(user: User = Depends(current_user)):  # noqa: B008
-    """Library: the signed-in user's books that are still on disk, newest first."""
-    return store.list_books(user.id)
+    """Library: the signed-in user's books that are still on disk, newest first.
+
+    Books whose author is still unknown get their cover read once in the background.
+    """
+    books = store.list_books(user.id)
+    if ai_for_user(user.id).is_configured():
+        for meta in books:
+            if not meta.details_checked and (meta.author or "Unknown") == "Unknown":
+                book_details.start(meta.book_id)
+    return books
 
 
 @router.post("/api/upload", response_model=UploadResponse, dependencies=[Depends(require_ai)])

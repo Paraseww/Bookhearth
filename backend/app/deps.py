@@ -11,6 +11,7 @@ from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensu
 from app.accounts import AccountStore, User
 from app.models import Chapter
 from app.services.book_agent import BookAgent
+from app.services.book_details import BookDetails
 from app.services.cinematic_service import CinematicService
 from app.services.docling_service import DoclingService
 from app.services.finding import chapter as finding_chapter
@@ -53,6 +54,9 @@ def ai_for_book(book_id: str) -> UniversalAIGateway:
     if not owner:
         raise RuntimeError("This book has no owner.")
     return user_ai.gateway_for(owner)
+
+
+book_details = BookDetails(store, pdf_service, ai_for_book)
 
 
 def require_ai(user: User = Depends(current_user)) -> None:  # noqa: B008
