@@ -32,6 +32,7 @@ import {
   snippetOf,
   type Spots,
 } from '@/lib/reading';
+import type { Word } from '@/lib/readalong';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
@@ -71,6 +72,7 @@ import {
   getBook,
   deleteBook,
   synthesizeChapter,
+  getWordTimings,
   cinematicSynthesize,
   getSummary,
   cleanScript,
@@ -111,6 +113,9 @@ export default function Home() {
   const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number } | null>(null);
   const [audioStart, setAudioStart] = useState<{ chapterId: string; seconds: number } | null>(null);
   const goToKey = useRef(0);
+  // Read-along: the word timings of the loaded narration, and the block whose sentence is being spoken.
+  const [readAlong, setReadAlong] = useState<{ audioUrl: string; chapterId: string; words: Word[] } | null>(null);
+  const spokenBlock = useRef<{ chapterId: string; block: number } | null>(null);
 
   const updateSpots = useCallback((change: (prev: Spots) => Spots) => {
     setSpots((prev) => {
@@ -131,6 +136,10 @@ export default function Home() {
 
   // Audio Playback state
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  // New or no narration: the spoken block is unknown again until read-along reports one.
+  useEffect(() => {
+    spokenBlock.current = null;
+  }, [audioUrl, readAlong]);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackMode, setPlaybackMode] = useState<'narrator' | 'cinematic'>('narrator');
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
@@ -566,6 +575,13 @@ export default function Home() {
     setCurrentView('reader');
   };
 
+  const handleSpokenBlock = useCallback(
+    (block: number) => {
+      if (activeChapterIdRef.current) spokenBlock.current = { chapterId: activeChapterIdRef.current, block };
+    },
+    [],
+  );
+
   const handleParagraphs = useCallback((chapterId: string, paras: string[]) => {
     setShownParas({ chapterId, paras });
   }, []);
@@ -607,7 +623,12 @@ export default function Home() {
 
   const handleListenProgress = (seconds: number, duration: number, ended: boolean) => {
     if (!bookId || !activeChapterId || !paras || paras.length === 0 || !(duration > 0)) return;
-    const para = audioPara(paras, seconds, duration);
+    // Exact when read-along knows the spoken sentence; else estimated from the share of audio played.
+    const spoken = spokenBlock.current;
+    const para =
+      spoken && spoken.chapterId === activeChapterId && spoken.block < paras.length
+        ? spoken.block
+        : audioPara(paras, seconds, duration);
     const percent = bookPercent(chapters, activeChapterId, ended ? 1 : seconds / duration);
     updateSpots((prev) =>
       setListenSpot(prev, bookId, {
@@ -789,7 +810,7 @@ export default function Home() {
   };
 
   const runSynthesis = async (
-    synth: (bId: string, chapterId: string) => Promise<{ audio_url: string }>,
+    synth: (bId: string, chapterId: string) => Promise<{ audio_url: string; words_url?: string | null }>,
     fallbackError: string
   ) => {
     if (!bookId || !activeChapter) return;
@@ -802,6 +823,13 @@ export default function Home() {
       if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
       setAudioUrl(res.audio_url);
       setIsPlaying(true);
+      // Read-along: fetch when each word is spoken (the audio plays meanwhile; highlighting starts when they arrive).
+      if (res.words_url) {
+        const audioUrlNow = res.audio_url;
+        getWordTimings(res.words_url)
+          .then((words) => setReadAlong({ audioUrl: audioUrlNow, chapterId, words }))
+          .catch((e) => console.warn('Word timings unavailable:', e));
+      }
     } catch (err) {
       if (seq !== synthSeq.current) return;
       setErrorMessage(errorText(err, fallbackError));
@@ -974,6 +1002,12 @@ export default function Home() {
             onTick={handleTick}
             glow={glow}
             onGlowDone={() => setGoTo(null)}
+            words={
+              readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId
+                ? readAlong.words
+                : null
+            }
+            onSpokenBlock={handleSpokenBlock}
           />
 
           {/* Floating Immersion Audio Ribbon */}

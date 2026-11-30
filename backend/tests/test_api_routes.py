@@ -27,6 +27,7 @@ PRE_SPLIT_ROUTES = {
     ("GET", "/api/voices"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/synthesize"),
     ("GET", "/api/audio/{filename}"),
+    ("GET", "/api/audio/{filename}/words"),
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/cast-assignment"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/cinematic-synthesize"),
 }

@@ -337,3 +337,9 @@ export function prepareFixes(bookId: string, chapterId: string): Promise<Chapter
 export function extractAgain(bookId: string, chapterId: string): Promise<ChapterFixResponse> {
   return postJson<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/extract-again`);
 }
+
+/** When each word of a narration is spoken: [start_ms, end_ms, word] in order. */
+export async function getWordTimings(wordsUrl: string): Promise<[number, number, string][]> {
+  const data = await request<{ v: number; words: [number, number, string][] }>(wordsUrl);
+  return Array.isArray(data.words) ? data.words : [];
+}

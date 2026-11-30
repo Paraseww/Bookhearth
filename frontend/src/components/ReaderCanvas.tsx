@@ -9,6 +9,8 @@ import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
+import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
+import { onTime } from '@/lib/playbackClock';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -32,6 +34,35 @@ interface ReaderCanvasProps {
   glow?: { para: number; key: number } | null;
   /** Called once the glow has been shown. */
   onGlowDone?: () => void;
+  /** When each word of the loaded narration is spoken (read-along); null when there is none for this chapter. */
+  words?: Word[] | null;
+  /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
+  onSpokenBlock?: (block: number) => void;
+}
+
+type PageWord = { node: Text; start: number; end: number; block: number };
+type ReadAlongIndex = { tokens: PageWord[]; map: number[]; sentence: number[]; first: number[]; last: number[] };
+
+/** The browser's text highlights (CSS Custom Highlight API), or null where it isn't supported. */
+function highlights(): { set(name: string, h: unknown): void; delete(name: string): void } | null {
+  const reg = (globalThis.CSS as unknown as { highlights?: { set(n: string, h: unknown): void; delete(n: string): boolean } })?.highlights;
+  return reg && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? reg : null;
+}
+const HighlightCtor = () => (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
+
+function clearHighlights() {
+  const reg = highlights();
+  reg?.delete('echo-word');
+  reg?.delete('echo-sentence');
+}
+
+/** The element that scrolls the reader (the page itself when nothing inside scrolls). */
+function scrollerOf(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
 }
 
 const NO_MARKS: number[] = [];
@@ -51,6 +82,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   onTick,
   glow = null,
   onGlowDone,
+  words = null,
+  onSpokenBlock,
 }) => {
   const articleRef = React.useRef<HTMLElement>(null);
   const parasRef = React.useRef<string[]>([]);
@@ -101,6 +134,152 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     el.addEventListener('animationend', done, { once: true });
     onGlowDone?.();
   });
+
+  // ---- Read-along: the spoken sentence and word are highlighted; the page follows the voice. ----
+  const indexRef = React.useRef<ReadAlongIndex | null>(null);
+  const [following, setFollowing] = React.useState(true);
+  const followingRef = React.useRef(true);
+  const spokenBlockCb = React.useRef(onSpokenBlock);
+  spokenBlockCb.current = onSpokenBlock;
+  const sentenceRange = React.useRef<Range | null>(null);
+  const indexKey = React.useRef<{ words: Word[] | null; text: string }>({ words: null, text: '' });
+
+  // Line the spoken words up with the page's words, again whenever the narration or the shown text changes.
+  React.useEffect(() => {
+    const list = parasRef.current;
+    const text = `${chapterId}|${list.length}|${list.reduce((n, p) => n + p.length, 0)}|${list[0] ?? ''}`;
+    // Also rebuild when React replaced the text nodes (a fix mark added, same length).
+    const toks = indexRef.current?.tokens;
+    const connected = !toks || toks.length === 0 || (toks[0].node.isConnected && toks[toks.length - 1].node.isConnected);
+    if (indexKey.current.words === words && indexKey.current.text === text && connected) return;
+    indexKey.current = { words, text };
+    indexRef.current = null;
+    sentenceRange.current = null;
+    clearHighlights();
+    const root = articleRef.current;
+    if (!root || !words || words.length === 0) return;
+    const tokens: PageWord[] = [];
+    const raws: string[] = [];
+    for (const blockEl of root.querySelectorAll<HTMLElement>('[data-para]')) {
+      const block = Number(blockEl.dataset.para);
+      const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+        for (const t of tokenize(n.data)) {
+          tokens.push({ node: n, start: t.start, end: t.end, block });
+          raws.push(t.raw);
+        }
+      }
+    }
+    const map = fillForward(alignWords(words.map((w) => normWord(w[2])), raws.map(normWord)));
+    const sentence = sentenceIds(raws, tokens.map((t) => t.block));
+    const first: number[] = [];
+    const last: number[] = [];
+    sentence.forEach((id, i) => {
+      if (first[id] === undefined) first[id] = i;
+      last[id] = i;
+    });
+    indexRef.current = { tokens, map, sentence, first, last };
+  });
+  React.useEffect(() => () => clearHighlights(), []);
+
+  // Follow the clock: highlight when the spoken word changes; scroll when the sentence leaves the middle of the screen.
+  React.useEffect(() => {
+    if (!words || words.length === 0) return;
+    let lastPage = -2;
+    let lastSentence = -1;
+    let lastIndex: ReadAlongIndex | null = null;
+    let wasPlaying = false;
+    return onTime((ms, playing) => {
+      const index = indexRef.current;
+      const reg = highlights();
+      if (playing && !wasPlaying) {
+        followingRef.current = true;
+        setFollowing(true);
+      }
+      wasPlaying = playing;
+      if (!index || !reg) return;
+      if (index !== lastIndex) {
+        // Rebuilt for new text: draw again from scratch.
+        lastIndex = index;
+        lastPage = -2;
+        lastSentence = -1;
+      }
+      const w = wordAt(words, ms);
+      const page = w >= 0 ? index.map[w] ?? -1 : -1;
+      if (page === lastPage) return;
+      lastPage = page;
+      if (page < 0) {
+        clearHighlights();
+        lastSentence = -1;
+        return;
+      }
+      const H = HighlightCtor();
+      const tok = index.tokens[page];
+      const word = new Range();
+      word.setStart(tok.node, tok.start);
+      word.setEnd(tok.node, tok.end);
+      reg.set('echo-word', new H(word));
+      const sid = index.sentence[page];
+      if (sid === lastSentence) return;
+      lastSentence = sid;
+      const a = index.tokens[index.first[sid]];
+      const b = index.tokens[index.last[sid]];
+      const sentence = new Range();
+      sentence.setStart(a.node, a.start);
+      sentence.setEnd(b.node, b.end);
+      reg.set('echo-sentence', new H(sentence));
+      sentenceRange.current = sentence;
+      spokenBlockCb.current?.(tok.block);
+      // Keep the sentence in the middle band of the screen, between the top bar and the audio bar.
+      const box = sentence.getBoundingClientRect();
+      const bandTop = 90;
+      const bandBottom = window.innerHeight - 140;
+      if (followingRef.current && playing && (box.top < bandTop || box.bottom > bandBottom)) {
+        bringIntoView(box);
+      }
+    });
+  }, [words]);
+
+  // Scrolling by hand pauses following (until "Back to the voice" or the next play).
+  React.useEffect(() => {
+    if (!words || words.length === 0) return;
+    const pause = () => {
+      if (!followingRef.current) return;
+      followingRef.current = false;
+      setFollowing(false);
+    };
+    // Touch and keys count only on the page: not typing, not dragging the audio bar's seek line.
+    const onPage = (e: Event) => !(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], [data-audio-bar]');
+    const keys = (e: KeyboardEvent) => {
+      if (onPage(e) && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) pause();
+    };
+    const moved = (e: Event) => {
+      if (onPage(e)) pause();
+    };
+    // A mouse wheel scrolls the page wherever the pointer is (also over the audio bar).
+    window.addEventListener('wheel', pause, { passive: true });
+    window.addEventListener('touchmove', moved, { passive: true });
+    window.addEventListener('keydown', keys);
+    return () => {
+      window.removeEventListener('wheel', pause);
+      window.removeEventListener('touchmove', moved);
+      window.removeEventListener('keydown', keys);
+    };
+  }, [words]);
+
+  const backToVoice = () => {
+    followingRef.current = true;
+    setFollowing(true);
+    const range = sentenceRange.current;
+    if (range) bringIntoView(range.getBoundingClientRect());
+  };
+
+  /** Scrolls so a box (the spoken sentence) sits a third of the way down the screen. */
+  function bringIntoView(box: DOMRect) {
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const by = box.top - window.innerHeight * 0.35;
+    (scrollerOf(articleRef.current) ?? window).scrollBy({ top: by, behavior: still ? 'auto' : 'smooth' });
+  }
 
   const pointAt = (e: React.PointerEvent<HTMLElement>) => {
     if (!onTick) return;
@@ -768,6 +947,16 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           </button>
         )}
       </article>
+
+      {words && words.length > 0 && !following && highlights() && (
+        <button
+          type="button"
+          onClick={backToVoice}
+          className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full border border-line bg-paper px-4 py-1.5 font-serif text-sm text-ink hover:border-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        >
+          Back to the voice
+        </button>
+      )}
 
       <footer className="mt-16 border-t border-hairline pt-8 text-center">
         <span className="font-serif text-xs tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">

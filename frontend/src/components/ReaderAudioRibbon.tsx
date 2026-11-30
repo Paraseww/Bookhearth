@@ -3,6 +3,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Chapter } from '@/lib/types';
 import { getAudioStreamUrl } from '@/lib/api';
+import { publishTime } from '@/lib/playbackClock';
 
 const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
@@ -53,6 +54,26 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   onStartApplied,
 }) => {
   const lastReport = useRef(0);
+  // Read-along: while playing, publish the time every frame (the reader only acts when the spoken word changes).
+  const frame = useRef(0);
+  const publishNow = () => {
+    const a = audioRef.current;
+    if (a) publishTime(a.currentTime * 1000, !a.paused && !a.ended);
+  };
+  const runClock = () => {
+    cancelAnimationFrame(frame.current);
+    const tick = () => {
+      publishNow();
+      const a = audioRef.current;
+      if (a && !a.paused && !a.ended) frame.current = requestAnimationFrame(tick);
+    };
+    tick();
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  // New or no audio: the clock starts again from 0.
+  useEffect(() => {
+    publishTime(0, false);
+  }, [audioUrl]);
   // Continue into audio that is already loaded: no new 'loadedmetadata', so seek here.
   useEffect(() => {
     const a = audioRef.current;
@@ -221,13 +242,18 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     'rounded px-2 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-serif text-ink">
+    <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-serif text-ink">
       <audio
         ref={audioRef}
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
-        onPlay={() => onPlayingChange(true)}
+        onPlay={() => {
+          onPlayingChange(true);
+          runClock();
+        }}
+        onSeeked={publishNow}
         onPause={() => {
+          publishNow();
           onPlayingChange(false);
           if (audioRef.current && !audioRef.current.ended) report(false);
         }}

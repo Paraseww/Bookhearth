@@ -252,6 +252,8 @@ class SynthesizeRequest(BaseModel):
 class SynthesizeResponse(BaseModel):
     success: bool
     audio_url: str
+    # Word timings for read-along highlighting.
+    words_url: Optional[str] = None
     filename: str
     cached: bool
     voice: str
@@ -293,6 +295,7 @@ class CinematicSynthesizeRequest(BaseModel):
 class CinematicSynthesizeResponse(BaseModel):
     success: bool
     audio_url: str
+    words_url: Optional[str] = None
     filename: str
     cached: bool
     mode: str = "cinematic"

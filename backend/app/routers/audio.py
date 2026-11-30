@@ -4,14 +4,14 @@ import re
 from typing import Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.auth import current_user, owns_audio_file, owns_path_book
 from app.config import AUDIO_DIR
 from app.deps import get_chapter_source_text, require_ai, resolve_book_chapter, tts_service
 from app.models import SynthesizeRequest, SynthesizeResponse, VoicesResponse
-from app.services.tts_service import DEFAULT_VOICE
+from app.services.tts_service import DEFAULT_VOICE, words_path
 
 router = APIRouter(tags=["audio"])
 
@@ -112,6 +112,16 @@ async def synthesize_chapter_audio(
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Voice synthesis error: {str(e)}") from e
+
+
+@router.get("/api/audio/{filename}/words", dependencies=[Depends(owns_audio_file)])
+async def audio_word_timings(filename: str):
+    """When each word of this audio is spoken (for read-along highlighting): {"v": 1, "words": [[start_ms, end_ms, text]]}."""
+    safe_filename = os.path.basename(filename)
+    path = words_path(os.path.join(AUDIO_DIR, safe_filename))
+    if not safe_filename.endswith(".mp3") or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Word timings not found")
+    return FileResponse(path, media_type="application/json")
 
 
 @router.get("/api/audio/{filename}", dependencies=[Depends(owns_audio_file)])
