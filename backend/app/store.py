@@ -215,10 +215,18 @@ class BookStore:
         except Exception as e:
             logger.warning(f"Could not re-read EPUB {book_id}; keeping the stored list: {e}")
             return old
-        if len(chapters) != len(old["chapters"]):
+        # Per-chapter summaries, spots and casts are keyed by chapter id: they stay only when every chapter's text is
+        # unchanged (then the narration scripts carry over too); otherwise the book's caches are cleared.
+        before = [self.docling_service.get_cached_markdown(book_id, ch.id) for ch in chapters]
+        if len(chapters) != len(old["chapters"]) or before != texts:
             removed = self.docling_service.purge_book(book_id)
-            logger.info(f"Re-read EPUB {book_id}: {len(chapters)} sections ({removed} cached files cleared).")
+            logger.info(f"Re-read EPUB {book_id}: {len(chapters)} sections, new text ({removed} cached files cleared).")
             old["cast_cache"] = {}
+        else:
+            for ch in chapters:
+                prev = old["chapters"].get(ch.id)
+                if prev is not None:
+                    ch.clean_script = prev.clean_script
         # Same ids (numbered by order) either way: titles, kinds, numbers and word counts are always the new reader's.
         old["chapters"] = {ch.id: ch for ch in chapters}
         old_meta.total_pages, old_meta.total_chapters = meta.total_pages, meta.total_chapters

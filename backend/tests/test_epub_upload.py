@@ -214,6 +214,40 @@ def test_epub_version_bump_refreshes_chapter_details_when_the_count_is_unchanged
     assert (ch.title, ch.kind, ch.chapter_number, ch.word_count) == ("One", "chapter", 1, 5)
 
 
+def _guide_file(bid, ch_id):
+    return os.path.join(deps.docling_service.cache_dir, f"{bid}_{ch_id}.guide.json")
+
+
+def test_rebuild_with_new_text_drops_old_summaries(user_client, tmp_path, started, cleanup):
+    c = user_client("epub9c@example.com")
+    bid, ids = _first(c, tmp_path)
+    cleanup.append(bid)
+    with open(_guide_file(bid, ids[0]), "w") as f:
+        f.write("{}")
+    with open(deps.docling_service._cache_path(bid, ids[0]), "w") as f:
+        f.write("text made by the older reader")
+    deps.store._records[bid]["epub_version"] = 0
+    deps.store.books.pop(bid)
+    deps.store.get_or_rehydrate(bid)
+    assert not os.path.exists(_guide_file(bid, ids[0]))
+    assert deps.docling_service.get_cached_markdown(bid, ids[0]) == "## One\n\nalpha beta gamma"
+
+
+def test_rebuild_with_the_same_text_keeps_summaries_and_scripts(user_client, tmp_path, started, cleanup):
+    c = user_client("epub9d@example.com")
+    bid, ids = _first(c, tmp_path)
+    cleanup.append(bid)
+    with open(_guide_file(bid, ids[0]), "w") as f:
+        f.write("{}")
+    rec = deps.store._records[bid]
+    rec["chapters"][0]["clean_script"] = "A tidy script."
+    rec["epub_version"] = 0
+    deps.store.books.pop(bid)
+    entry = deps.store.get_or_rehydrate(bid)
+    assert os.path.exists(_guide_file(bid, ids[0]))
+    assert entry["chapters"][ids[0]].clean_script == "A tidy script."
+
+
 def test_epub_version_bump_with_changed_chapter_count_replaces_chapters(user_client, tmp_path, started, cleanup):
     c = user_client("epub10@example.com")
     bid, ids = _first(c, tmp_path)

@@ -33,11 +33,16 @@ NO_TEXT = "This EPUB has no text Echo can read."
 
 SPLIT_WORDS = 15000  # a contents-less file longer than this is split at its headings
 FRONT_MATTER = "Front matter"
-# A contents entry whose chapters are nested under it (a book or part title page) gives way to those chapters when it
-# holds fewer words than this of its own; its words then open its first chapter.
+# A contents entry whose chapters are nested under it in other files gives way to them when it looks like a title page:
+# fewer than TITLE_PAGE_WORDS words of its own, or a page the book marks as a part/title page with fewer than
+# PARENT_MAX_WORDS (a part page may carry an epigraph). Its words then open its first chapter. A real chapter with a
+# short intro and sub-sections in other files keeps its title.
+TITLE_PAGE_WORDS = 60
 PARENT_MAX_WORDS = 300
-# A title that is only a chapter number ("XI", "7", "IX.") reads as "Chapter XI".
-BARE_NUMBER = re.compile(r"^(?:[IVXLCDM]+|\d+)\.?$")
+TITLE_PAGE_MARKS = {"part", "volume", "division", "titlepage", "halftitlepage"}
+# A title that is only a chapter number ("XI", "7", "IX.") reads as "Chapter XI". Only real roman numerals up to 399
+# count, so all-caps words ("CIVIL", "MIX", "DID") and single letters like "M" or "D" stay as they are.
+BARE_NUMBER = re.compile(r"^(?:(?=[IVXLC])C{0,3}(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})|\d+)\.?$")  # I..CCCXCIX
 NCX_TYPE = "application/x-dtbncx+xml"
 PAGE_TYPES = ("application/xhtml+xml", "text/html", "application/x-dtbook+xml", "text/x-oeb1-document", "")
 
@@ -346,13 +351,16 @@ class _Pages:
             self._orders[name] = anchor_order(soup) if soup is not None else {}
         return self._orders[name]
 
-    def matter(self, name: str) -> Optional[str]:
-        """KIND_FRONT / KIND_BACK / KIND_CHAPTER from the file's own front-, back- or bodymatter mark, else None."""
+    def marks(self, name: str) -> List[List[str]]:
+        """The epub:type words on the file's outer body/section/article tags (the first four), outermost first."""
         soup = self.soup(name)
         if soup is None:
-            return None
-        for tag in soup.find_all(["body", "section", "article"], limit=4):
-            kinds = (tag.get("epub:type") or "").split()
+            return []
+        return [(tag.get("epub:type") or "").split() for tag in soup.find_all(["body", "section", "article"], limit=4)]
+
+    def matter(self, name: str) -> Optional[str]:
+        """KIND_FRONT / KIND_BACK / KIND_CHAPTER from the file's own front-, back- or bodymatter mark, else None."""
+        for kinds in self.marks(name):
             if "frontmatter" in kinds:
                 return KIND_FRONT
             if "backmatter" in kinds:
@@ -404,10 +412,21 @@ def _own_words(pages: "_Pages", spine_index: Dict[str, int], spine: List[str], p
     words = _words(pages.text(p_name, p_frag))
     start, end = spine_index.get(p_name), spine_index.get(c_name)
     if start is not None and end is not None:
-        words += sum(_words(pages.text(spine[i])) for i in range(start + 1, end))
-    if c_frag is not None:
+        for i in range(start + 1, end):
+            if words >= PARENT_MAX_WORDS:
+                return words  # already too long to be a title page
+            words += _words(pages.text(spine[i]))
+    if c_frag is not None and words < PARENT_MAX_WORDS:
         words += _words(pages.text(c_name, stop=c_frag))
     return words
+
+
+def _looks_like_title_page(pages: "_Pages", spine_index: Dict[str, int], spine: List[str], parent: Node, first: Node) -> bool:
+    words = _own_words(pages, spine_index, spine, parent, first)
+    if words < TITLE_PAGE_WORDS:
+        return True
+    marked = any(TITLE_PAGE_MARKS & set(kinds) for kinds in pages.marks(parent[1]))
+    return marked and words < PARENT_MAX_WORDS
 
 
 def _flatten(nodes: List[Node], package: _Package, pages: "_Pages") -> List[Entry]:
@@ -421,8 +440,8 @@ def _flatten(nodes: List[Node], package: _Package, pages: "_Pages") -> List[Entr
     for node in nodes:
         title, name, fragment, children = node
         first = children[0] if children else None
-        if first is not None and first[1] != name and package.has(first[1]) \
-                and _own_words(pages, spine_index, package.spine, node, first) < PARENT_MAX_WORDS:
+        if first is not None and len(children) >= 2 and first[1] != name and package.has(first[1]) \
+                and _looks_like_title_page(pages, spine_index, package.spine, node, first):
             inner = _flatten(children, package, pages)
             if inner:
                 inner[0] = (inner[0][0], name, fragment, inner[0][3])

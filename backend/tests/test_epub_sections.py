@@ -446,3 +446,59 @@ def test_known_narrated_sections_stay_chapters_even_in_front_matter(tmp_path):
     items = link("Preface", "p.xhtml") + link("Imprint", "i.xhtml") + link("I", "c.xhtml")
     book = read_epub(build(tmp_path, files=files, nav=nav(items)))
     assert summary(book) == [("Preface", KIND_CHAPTER), ("Imprint", KIND_FRONT), ("Chapter I", KIND_CHAPTER)]
+
+
+def test_all_caps_words_are_not_chapter_numbers(tmp_path):
+    names = ["CIVIL", "MIX", "XIV", "M", "IIII", "DID", "CCCXCIX"]
+    files = {f"c{i}.xhtml": page(f"<p>text {i}</p>") for i in range(len(names))}
+    items = "".join(link(t, f"c{i}.xhtml") for i, t in enumerate(names))
+    book = read_epub(build(tmp_path, files=files, nav=nav(items)))
+    assert [s.title for s in book.sections] == ["CIVIL", "MIX", "Chapter XIV", "M", "IIII", "DID", "Chapter CCCXCIX"]
+
+
+def test_a_short_chapter_with_sub_sections_in_other_files_keeps_its_title(tmp_path):
+    # A real chapter (not a title page): a 70-word intro, its two sub-sections in their own files.
+    intro = "<h2>Chapter 3: The Storm</h2><p>" + " ".join(["wind"] * 70) + "</p>"
+    files = {"c3.xhtml": matter("bodymatter", intro), "c3a.xhtml": page("<h3>Part A</h3><p>rain</p>"),
+             "c3b.xhtml": page("<h3>Part B</h3><p>calm</p>")}
+    inner = "<ol>" + link("Part A", "c3a.xhtml") + link("Part B", "c3b.xhtml") + "</ol>"
+    book = read_epub(build(tmp_path, files=files, nav=nav(link("Chapter 3: The Storm", "c3.xhtml", inner))))
+    assert [s.title for s in book.sections] == ["Chapter 3: The Storm"]
+
+
+def test_a_part_page_with_an_epigraph_still_gives_way_to_its_chapters(tmp_path):
+    part = '<section epub:type="part"><h2>Part One</h2><p>' + " ".join(["epigraph"] * 120) + "</p></section>"
+    files = {"p1.xhtml": page(part), "c1.xhtml": page("<h2>1</h2><p>one</p>"), "c2.xhtml": page("<h2>2</h2><p>two</p>")}
+    inner = "<ol>" + link("1", "c1.xhtml") + link("2", "c2.xhtml") + "</ol>"
+    book = read_epub(build(tmp_path, files=files, nav=nav(link("Part One", "p1.xhtml", inner))))
+    assert [s.title for s in book.sections] == ["Chapter 1", "Chapter 2"]
+
+
+def _spine_words(path):
+    with zipfile.ZipFile(path) as z:
+        texts = [epub_markdown(z.read(n)) for n in sorted(z.namelist()) if n.endswith(".xhtml") and "nav" not in n]
+    return sorted(" ".join(texts).split())
+
+
+@pytest.mark.parametrize("layout", ["two_parts", "fragments", "first_child_in_parent_file", "missing_child_file"])
+def test_nested_layouts_keep_every_word_exactly_once(tmp_path, layout):
+    files = {
+        "p1.xhtml": page("<h2>Part One</h2>"), "a.xhtml": page("<h2>A</h2><p>alpha</p>"),
+        "b.xhtml": page('<h2 id="b1">B1</h2><p>beta</p><h2 id="b2">B2</h2><p>bravo</p>'),
+        "p2.xhtml": page("<h2>Part Two</h2><p>gamma</p>"), "c.xhtml": page("<h2>C</h2><p>charlie</p>"),
+    }
+    if layout == "two_parts":
+        items = link("Part One", "p1.xhtml", "<ol>" + link("A", "a.xhtml") + link("B", "b.xhtml") + "</ol>") \
+            + link("Part Two", "p2.xhtml", "<ol>" + link("C", "c.xhtml") + link("C2", "c.xhtml") + "</ol>")
+    elif layout == "fragments":
+        items = link("Part One", "p1.xhtml", "<ol>" + link("A", "a.xhtml") + link("B1", "b.xhtml#b1")
+                     + link("B2", "b.xhtml#b2") + "</ol>") + link("Part Two", "p2.xhtml") + link("C", "c.xhtml")
+    elif layout == "first_child_in_parent_file":
+        items = link("Part One", "p1.xhtml", "<ol>" + link("Top", "p1.xhtml") + link("A", "a.xhtml") + "</ol>") \
+            + link("B", "b.xhtml") + link("Part Two", "p2.xhtml") + link("C", "c.xhtml")
+    else:
+        items = link("Part One", "p1.xhtml", "<ol>" + link("Gone", "gone.xhtml") + link("A", "a.xhtml") + "</ol>") \
+            + link("B", "b.xhtml") + link("Part Two", "p2.xhtml") + link("C", "c.xhtml")
+    path = build(tmp_path, files=files, nav=nav(items))
+    book = read_epub(path)
+    assert sorted(" ".join(s.markdown for s in book.sections).split()) == _spine_words(path)
