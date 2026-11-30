@@ -4,8 +4,11 @@ import {
   SPOTS_KEY,
   audioPara,
   bookPercent,
+  addMark,
   bumpBest,
-  clearTick,
+  newestMark,
+  removeMark,
+  setListenSpot,
   findPara,
   latestSpot,
   paraFraction,
@@ -13,7 +16,6 @@ import {
   progressNote,
   resumeSpot,
   ribbonShare,
-  setSpot,
   snippetOf,
   type Spot,
 } from '../src/lib/reading.ts';
@@ -42,45 +44,62 @@ test('garbage storage gives no spots', () => {
   assert.deepEqual(parseSpots(null), {});
   assert.deepEqual(parseSpots('x'), {});
   assert.deepEqual(parseSpots('[1]'), {});
-  assert.deepEqual(parseSpots('{"a":{"tick":{"para":"x"}}}'), { a: { best: 0 } });
+  assert.deepEqual(parseSpots('{"a":{"marks":[{"para":"x"}]}}'), { a: { best: 0 } });
 });
 
 test('spots round-trip through storage', () => {
-  const all = setSpot({}, 'bk', 'tick', spot());
+  const all = setListenSpot(addMark({}, 'bk', spot()), 'bk', spot({ para: 7, audio_s: 12 }));
   assert.deepEqual(parseSpots(JSON.stringify(all)), all);
 });
 
 test('a spot raises best, never lowers it', () => {
-  let all = setSpot({}, 'bk', 'audio', spot({ percent: 60 }));
-  all = setSpot(all, 'bk', 'tick', spot({ percent: 20, at: 200 }));
+  let all = setListenSpot({}, 'bk', spot({ percent: 60 }));
+  all = addMark(all, 'bk', spot({ percent: 20, at: 200 }));
   assert.equal(all.bk.best, 60);
   assert.equal(bumpBest(all, 'bk', 10).bk.best, 60);
   assert.equal(bumpBest(all, 'bk', 70).bk.best, 70);
 });
 
-test('clearing the tick keeps the listening spot', () => {
-  let all = setSpot({}, 'bk', 'audio', spot());
-  all = setSpot(all, 'bk', 'tick', spot({ at: 300 }));
-  all = clearTick(all, 'bk');
-  assert.equal(all.bk.tick, undefined);
+test('marks are all kept; removing one keeps the others and the listening spot', () => {
+  let all = setListenSpot({}, 'bk', spot());
+  all = addMark(all, 'bk', spot({ para: 1, at: 300 }));
+  all = addMark(all, 'bk', spot({ para: 5, at: 400 }));
+  assert.equal(all.bk.marks?.length, 2);
+  assert.equal(newestMark(all.bk)?.para, 5);
+  all = removeMark(all, 'bk', 'c2', 5);
+  assert.deepEqual(all.bk.marks?.map((m) => m.para), [1]);
+  assert.equal(newestMark(all.bk)?.para, 1);
   assert.ok(all.bk.audio);
+  assert.equal(removeMark(all, 'bk', 'c2', 9), all);
+});
+
+test('marking the same block again makes it the newest, not a second mark', () => {
+  let all = addMark({}, 'bk', spot({ para: 1, at: 100 }));
+  all = addMark(all, 'bk', spot({ para: 2, at: 200 }));
+  all = addMark(all, 'bk', spot({ para: 1, at: 300 }));
+  assert.deepEqual(all.bk.marks?.map((m) => m.para), [2, 1]);
+});
+
+test('an old single tick in storage becomes a mark', () => {
+  const raw = JSON.stringify({ bk: { tick: spot(), best: 10 } });
+  assert.equal(parseSpots(raw).bk.marks?.length, 1);
 });
 
 test('newest of tick and listening wins', () => {
   const tick = spot({ at: 100 });
   const audio = spot({ at: 200, para: 9 });
-  assert.deepEqual(latestSpot({ tick, audio, best: 0 }), { spot: audio, kind: 'audio' });
-  assert.deepEqual(latestSpot({ tick: { ...tick, at: 300 }, audio, best: 0 })?.kind, 'tick');
+  assert.deepEqual(latestSpot({ marks: [tick], audio, best: 0 }), { spot: audio, kind: 'audio' });
+  assert.deepEqual(latestSpot({ marks: [{ ...tick, at: 300 }], audio, best: 0 })?.kind, 'tick');
   assert.equal(latestSpot(undefined), null);
 });
 
 test('resume goes to the spot in the last opened chapter, even if it was opened later', () => {
-  const entry = { tick: spot({ chapter_id: 'c2', at: 100 }), best: 0 };
+  const entry = { marks: [spot({ chapter_id: 'c2', at: 100 })], best: 0 };
   assert.equal(resumeSpot(entry, { chapter_id: 'c2', at: 500 })?.spot.chapter_id, 'c2');
 });
 
 test('resume ignores an old spot when a newer chapter was opened since', () => {
-  const entry = { tick: spot({ chapter_id: 'c2', at: 100 }), best: 0 };
+  const entry = { marks: [spot({ chapter_id: 'c2', at: 100 })], best: 0 };
   assert.equal(resumeSpot(entry, { chapter_id: 'c5', at: 500 }), null);
   assert.equal(resumeSpot(entry, { chapter_id: 'c5', at: 50 })?.spot.chapter_id, 'c2');
   assert.equal(resumeSpot(entry, undefined)?.spot.chapter_id, 'c2');

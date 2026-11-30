@@ -23,15 +23,18 @@ interface ReaderCanvasProps {
   onUndoFix?: (fix: ChapterFix) => void;
   /** The blocks as shown (one per `data-para` index), reported when they change. */
   onParagraphs?: (chapterId: string, paras: string[]) => void;
-  /** Block index of the reader's tick in this chapter. */
-  tickPara?: number | null;
-  /** Click on the margin tick of a block: place the tick there, or remove it when it is already there. */
+  /** Blocks the reader marked in this chapter, and the book's newest mark when it is in this chapter. */
+  markParas?: number[];
+  newestMark?: number | null;
+  /** Click on the margin tick of a block: mark it, or remove its mark when it has one. */
   onTick?: (para: number) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
   glow?: { para: number; key: number } | null;
   /** Called once the glow has been shown. */
   onGlowDone?: () => void;
 }
+
+const NO_MARKS: number[] = [];
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
@@ -43,7 +46,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   fixingKeys,
   onUndoFix,
   onParagraphs,
-  tickPara = null,
+  markParas = NO_MARKS,
+  newestMark = null,
   onTick,
   glow = null,
   onGlowDone,
@@ -71,13 +75,16 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     onParagraphs?.(chapterId, parasRef.current);
   });
 
-  // The tick: a mark on the block itself (CSS draws it), so it follows the text when the page reflows.
+  // Marks live on the blocks themselves (CSS draws the gold bar and tick), so they follow the text when it reflows.
   React.useEffect(() => {
     const root = articleRef.current;
     if (!root) return;
-    for (const el of root.querySelectorAll('[data-echo-tick]')) el.removeAttribute('data-echo-tick');
-    if (tickPara != null) root.querySelector(`[data-para="${tickPara}"]`)?.setAttribute('data-echo-tick', '');
+    for (const el of root.querySelectorAll('[data-echo-mark]')) el.removeAttribute('data-echo-mark');
+    for (const p of markParas) {
+      root.querySelector(`[data-para="${p}"]`)?.setAttribute('data-echo-mark', p === newestMark ? 'newest' : 'older');
+    }
   });
+  const marked = hover ? markParas.includes(hover.para) : false;
 
   // Continue: bring the saved block to the middle of the screen and let it glow for a moment.
   React.useEffect(() => {
@@ -738,13 +745,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           <button
             type="button"
             onClick={() => onTick(hover.para)}
-            aria-label={hover.para === tickPara ? 'Remove my mark' : 'Mark: I stopped here'}
-            aria-pressed={hover.para === tickPara}
-            title={hover.para === tickPara ? 'Remove my mark' : 'I stopped here'}
-            className={`echo-tick-button absolute -left-8 flex h-6 w-8 items-center justify-center rounded-full font-sans text-sm leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
-              hover.para === tickPara ? 'text-accent' : 'text-line opacity-60 hover:opacity-100 hover:text-accent'
+            aria-label={marked ? 'Remove this mark' : 'Mark: I stopped here'}
+            aria-pressed={marked}
+            title={marked ? 'Remove this mark' : 'Mark: I stopped here'}
+            className={`echo-tick-button absolute -left-8 flex h-6 w-8 items-center justify-start pl-1 rounded font-sans text-sm leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+              marked ? 'text-transparent' : 'text-line opacity-60 hover:opacity-100 hover:text-accent'
             }`}
-            style={{ top: hover.top + 2, fontSize: 15 }}
+            // marginTop 0: the article's paragraph spacing would push it down.
+            style={{ top: hover.top + 2, marginTop: 0, fontSize: 15 }}
           >
             ✓
           </button>

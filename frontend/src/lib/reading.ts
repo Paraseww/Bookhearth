@@ -1,7 +1,7 @@
 /**
- * Where the reader stopped inside a chapter: the tick they placed ("I stopped here") and the spot Echo saved while
- * listening. Saved per book in this browser. The newer one is where Continue goes; `best` is the furthest share of the
- * book reached, shown on the shelf and never going down.
+ * Where the reader stopped inside a book: the marks they placed ("I stopped here", all kept and shown) and the spot
+ * Echo saved while listening. Saved per book in this browser. The newest of them is where Continue goes; `best` is the
+ * furthest share of the book reached, shown on the shelf and never going down.
  */
 
 export const SPOTS_KEY = 'echo_reading_spot_v1';
@@ -25,7 +25,8 @@ export interface Spot {
 
 export type SpotKind = 'tick' | 'audio';
 export interface BookSpots {
-  tick?: Spot;
+  /** The reader's marks, oldest first; at most one per block. */
+  marks?: Spot[];
   audio?: Spot;
   best: number;
 }
@@ -59,9 +60,10 @@ export function parseSpots(raw: string | null): Spots {
       const entry: BookSpots = {
         best: typeof r.best === 'number' && Number.isFinite(r.best) ? Math.min(100, Math.max(0, r.best)) : 0,
       };
-      const tick = parseSpot(r.tick);
+      // An older save kept a single `tick`.
+      const marks = (Array.isArray(r.marks) ? r.marks : [r.tick]).map(parseSpot).filter((m): m is Spot => !!m);
       const audio = parseSpot(r.audio);
-      if (tick) entry.tick = tick;
+      if (marks.length) entry.marks = marks.sort((a, b) => a.at - b.at);
       if (audio) entry.audio = audio;
       out[id] = entry;
     }
@@ -71,18 +73,32 @@ export function parseSpots(raw: string | null): Spots {
   }
 }
 
-/** Saves a tick or listening spot; the book's furthest share goes up with it. */
-export function setSpot(all: Spots, bookId: string, kind: SpotKind, spot: Spot): Spots {
+const sameBlock = (m: Spot, chapterId: string, para: number) => m.chapter_id === chapterId && m.para === para;
+
+/** Saves the listening spot; the book's furthest share goes up with it. */
+export function setListenSpot(all: Spots, bookId: string, spot: Spot): Spots {
   const prev = all[bookId] ?? { best: 0 };
-  return { ...all, [bookId]: { ...prev, [kind]: spot, best: Math.max(prev.best, spot.percent) } };
+  return { ...all, [bookId]: { ...prev, audio: spot, best: Math.max(prev.best, spot.percent) } };
 }
 
-export function clearTick(all: Spots, bookId: string): Spots {
+/** Adds a mark (it becomes the newest); earlier marks stay. */
+export function addMark(all: Spots, bookId: string, spot: Spot): Spots {
+  const prev = all[bookId] ?? { best: 0 };
+  const marks = (prev.marks ?? []).filter((m) => !sameBlock(m, spot.chapter_id, spot.para));
+  return { ...all, [bookId]: { ...prev, marks: [...marks, spot], best: Math.max(prev.best, spot.percent) } };
+}
+
+/** Removes the mark on this block (saved index `para` in that chapter). */
+export function removeMark(all: Spots, bookId: string, chapterId: string, para: number): Spots {
   const prev = all[bookId];
-  if (!prev?.tick) return all;
-  const rest: BookSpots = { ...prev };
-  delete rest.tick;
-  return { ...all, [bookId]: rest };
+  const marks = prev?.marks ?? [];
+  if (!marks.some((m) => sameBlock(m, chapterId, para))) return all;
+  return { ...all, [bookId]: { ...prev, marks: marks.filter((m) => !sameBlock(m, chapterId, para)) } };
+}
+
+export function newestMark(entry: BookSpots | undefined): Spot | undefined {
+  const marks = entry?.marks ?? [];
+  return marks.reduce<Spot | undefined>((a, m) => (!a || m.at >= a.at ? m : a), undefined);
 }
 
 /** Raises the furthest share reached (opening a chapter reaches its start). */
@@ -93,7 +109,8 @@ export function bumpBest(all: Spots, bookId: string, percent: number): Spots {
 }
 
 export function latestSpot(entry: BookSpots | undefined): { spot: Spot; kind: SpotKind } | null {
-  const { tick, audio } = entry ?? {};
+  const tick = newestMark(entry);
+  const audio = entry?.audio;
   if (tick && (!audio || tick.at >= audio.at)) return { spot: tick, kind: 'tick' };
   return audio ? { spot: audio, kind: 'audio' } : null;
 }

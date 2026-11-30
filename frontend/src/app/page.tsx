@@ -18,15 +18,17 @@ import {
   SPOTS_KEY,
   audioPara,
   bookPercent,
+  addMark,
   bumpBest,
-  clearTick,
+  newestMark,
+  removeMark,
+  setListenSpot,
   findPara,
   paraFraction,
   parseSpots,
   progressNote,
   resumeSpot,
   ribbonShare,
-  setSpot,
   snippetOf,
   type Spots,
 } from '@/lib/reading';
@@ -571,21 +573,35 @@ export default function Home() {
   // The open chapter's blocks, once the reader has shown them.
   const paras = shownParas && shownParas.chapterId === activeChapterId ? shownParas.paras : null;
 
-  const tickPara = useMemo(() => {
-    const tick = spots[bookId]?.tick;
-    if (!tick || !paras || tick.chapter_id !== activeChapterId) return null;
-    return findPara(paras, tick);
+  // The marks in the open chapter, as shown block indices (re-found by their first words), and the book's newest one.
+  const chapterMarks = useMemo(() => {
+    const out = new Map<number, number>(); // shown block -> saved index
+    let newest: number | null = null;
+    const entry = spots[bookId];
+    if (!paras || !activeChapterId) return { out, newest };
+    const top = newestMark(entry);
+    for (const m of entry?.marks ?? []) {
+      if (m.chapter_id !== activeChapterId) continue;
+      const shown = findPara(paras, m);
+      if (shown == null) continue;
+      out.set(shown, m.para);
+      if (m === top) newest = shown;
+    }
+    return { out, newest };
   }, [spots, bookId, paras, activeChapterId]);
+  const markParas = useMemo(() => [...chapterMarks.out.keys()], [chapterMarks]);
 
+  // One click marks a block; a click on a marked block removes that mark. Other marks stay.
   const handleTick = (para: number) => {
     if (!bookId || !activeChapterId || !paras || para >= paras.length) return;
-    if (para === tickPara) {
-      updateSpots((prev) => clearTick(prev, bookId));
+    const saved = chapterMarks.out.get(para);
+    if (saved !== undefined) {
+      updateSpots((prev) => removeMark(prev, bookId, activeChapterId, saved));
       return;
     }
     const percent = bookPercent(chapters, activeChapterId, paraFraction(paras, para));
     updateSpots((prev) =>
-      setSpot(prev, bookId, 'tick', { chapter_id: activeChapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
+      addMark(prev, bookId, { chapter_id: activeChapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
     );
   };
 
@@ -594,7 +610,7 @@ export default function Home() {
     const para = audioPara(paras, seconds, duration);
     const percent = bookPercent(chapters, activeChapterId, ended ? 1 : seconds / duration);
     updateSpots((prev) =>
-      setSpot(prev, bookId, 'audio', {
+      setListenSpot(prev, bookId, {
         chapter_id: activeChapterId,
         para,
         snippet: snippetOf(paras[para]),
@@ -953,7 +969,8 @@ export default function Home() {
             fixingKeys={fixingKeys}
             onUndoFix={handleUndoFix}
             onParagraphs={handleParagraphs}
-            tickPara={tickPara}
+            markParas={markParas}
+            newestMark={chapterMarks.newest}
             onTick={handleTick}
             glow={glow}
             onGlowDone={() => setGoTo(null)}
