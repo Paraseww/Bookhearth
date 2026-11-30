@@ -26,3 +26,14 @@ test('valid theme kept, out-of-range number replaced', () => {
 test('unknown theme falls back to cream', () => {
   assert.equal(parseSavedSettings('{"theme":"neon"}').theme, 'cream');
 });
+
+test('first visit follows the device: dark device starts in Night', () => {
+  assert.equal(parseSavedSettings(null, true).theme, 'dark');
+  assert.equal(parseSavedSettings(null, false).theme, 'cream');
+  assert.equal(parseSavedSettings('{"fontSize":20}', true).theme, 'dark');
+});
+
+test('a theme the reader picked wins over the device', () => {
+  assert.equal(parseSavedSettings('{"theme":"sepia"}', true).theme, 'sepia');
+  assert.equal(parseSavedSettings('{"theme":"cream"}', true).theme, 'cream');
+});

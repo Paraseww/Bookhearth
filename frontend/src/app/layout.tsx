@@ -9,8 +9,9 @@ export const metadata: Metadata = {
   },
 };
 
-// Runs before first paint so the saved theme never flashes. Keep the key in step with SETTINGS_KEY.
-const THEME_SCRIPT = `try{var t='cream';var r=localStorage.getItem('echo_reader_settings_v2');if(r){var v=JSON.parse(r).theme;if(v==='cream'||v==='sepia'||v==='dark')t=v;}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='cream';}`;
+// Runs before first paint so the saved theme never flashes; with none saved, a dark device starts in Night (same rule
+// as parseSavedSettings). Keep the key in step with SETTINGS_KEY.
+const THEME_SCRIPT = `try{var t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'cream';var r=localStorage.getItem('echo_reader_settings_v2');if(r){var v=JSON.parse(r).theme;if(v==='cream'||v==='sepia'||v==='dark')t=v;else if(v==='light')t='cream';}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='cream';}`;
 
 export default function RootLayout({
   children,

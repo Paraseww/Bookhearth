@@ -21,7 +21,20 @@ interface ReaderCanvasProps {
   /** Keys `${chapterId}:undo:${fixId}` and `${chapterId}:extract` being worked on. */
   fixingKeys?: Set<string>;
   onUndoFix?: (fix: ChapterFix) => void;
+  /** The blocks as shown (one per `data-para` index), reported when they change. */
+  onParagraphs?: (chapterId: string, paras: string[]) => void;
+  /** Blocks the reader marked in this chapter, and the book's newest mark when it is in this chapter. */
+  markParas?: number[];
+  newestMark?: number | null;
+  /** Click on the margin tick of a block: mark it, or remove its mark when it has one. */
+  onTick?: (para: number) => void;
+  /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
+  glow?: { para: number; key: number } | null;
+  /** Called once the glow has been shown. */
+  onGlowDone?: () => void;
 }
+
+const NO_MARKS: number[] = [];
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
@@ -32,7 +45,72 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   isEnhancingLayout = false,
   fixingKeys,
   onUndoFix,
+  onParagraphs,
+  markParas = NO_MARKS,
+  newestMark = null,
+  onTick,
+  glow = null,
+  onGlowDone,
 }) => {
+  const articleRef = React.useRef<HTMLElement>(null);
+  const parasRef = React.useRef<string[]>([]);
+  const sentRef = React.useRef('');
+  const glowDone = React.useRef<number | null>(null);
+  // The block under the pointer (or last tapped): its margin tick button shows at `top`.
+  const [hover, setHover] = React.useState<{ para: number; top: number } | null>(null);
+  const chapterId = chapter?.id ?? '';
+
+  // A new chapter: no tick button left over at an old position, and no glow left on a reused block.
+  React.useEffect(() => {
+    setHover(null);
+    for (const el of articleRef.current?.querySelectorAll('.echo-spot-glow') ?? []) el.classList.remove('echo-spot-glow');
+  }, [chapterId]);
+
+  // Report the shown blocks whenever they change (after render, from the list built below).
+  React.useEffect(() => {
+    const list = parasRef.current;
+    const key = `${chapterId}|${list.length}|${list.reduce((n, p) => n + p.length, 0)}|${list[0] ?? ''}|${list[list.length - 1] ?? ''}`;
+    if (!chapterId || key === sentRef.current) return;
+    sentRef.current = key;
+    onParagraphs?.(chapterId, parasRef.current);
+  });
+
+  // Marks live on the blocks themselves (CSS draws the gold bar and tick), so they follow the text when it reflows.
+  React.useEffect(() => {
+    const root = articleRef.current;
+    if (!root) return;
+    for (const el of root.querySelectorAll('[data-echo-mark]')) el.removeAttribute('data-echo-mark');
+    for (const p of markParas) {
+      root.querySelector(`[data-para="${p}"]`)?.setAttribute('data-echo-mark', p === newestMark ? 'newest' : 'older');
+    }
+  });
+  const marked = hover ? markParas.includes(hover.para) : false;
+
+  // Continue: bring the saved block to the middle of the screen and let it glow for a moment.
+  React.useEffect(() => {
+    if (!glow || glowDone.current === glow.key) return;
+    const el = articleRef.current?.querySelector<HTMLElement>(`[data-para="${glow.para}"]`);
+    if (!el) return;
+    glowDone.current = glow.key;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    el.classList.remove('echo-spot-glow');
+    void el.offsetWidth; // restart the glow when it runs twice on the same block
+    el.classList.add('echo-spot-glow');
+    const done = () => el.classList.remove('echo-spot-glow');
+    el.addEventListener('animationend', done, { once: true });
+    onGlowDone?.();
+  });
+
+  const pointAt = (e: React.PointerEvent<HTMLElement>) => {
+    if (!onTick) return;
+    const target = (e.target as HTMLElement).closest<HTMLElement>('[data-para]');
+    const root = articleRef.current;
+    if (!target || !root || !root.contains(target)) return;
+    const para = Number(target.dataset.para);
+    const top = target.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    setHover((h) => (h && h.para === para && Math.abs(h.top - top) < 1 ? h : { para, top }));
+  };
 
   if (!chapter) {
     return (
@@ -395,6 +473,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     !/^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+/.test(p) &&
     !(p.endsWith(':') && p.length < 90);
 
+  parasRef.current = fusedParagraphs;
+
   const preparingText = chapter.chapter_number ? `Preparing chapter ${chapter.chapter_number}…` : 'Preparing this section…';
 
   return (
@@ -442,7 +522,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       )}
 
       <article
-        className={`${paragraphSpacing} ${fontClass}`}
+        ref={articleRef}
+        onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
+        onPointerDown={pointAt}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        className={`relative ${paragraphSpacing} ${fontClass}`}
         style={{
           fontSize: `${settings.fontSize}px`,
           lineHeight: settings.lineHeight,
@@ -500,6 +584,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <div
                 key={idx}
+                data-para={idx}
                 className="my-10 sm:my-14 mx-auto w-full max-w-lg sm:max-w-xl px-2 sm:px-6"
               >
                 {headerRow && (
@@ -548,6 +633,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
               return (
                 <h2
                   key={idx}
+                  data-para={idx}
                   className={`mt-12 mb-5 pt-4 pb-2.5 text-base sm:text-lg font-bold border-b border-hairline ${fontClass} tracking-[0.14em] [word-spacing:0.25em] uppercase`}
                 >
                   {cleanHeading}
@@ -559,6 +645,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <h2
                 key={idx}
+                data-para={idx}
                 className={`mt-12 mb-6 text-center text-lg sm:text-xl font-bold ${fontClass} tracking-normal`}
               >
                 {cleanHeading}
@@ -575,6 +662,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             return (
               <figure
                 key={idx}
+                data-para={idx}
                 className="my-6 border-y border-hairline px-4 py-3 text-center text-muted"
               >
                 <figcaption className="text-xs sm:text-sm italic font-serif leading-snug">
@@ -596,7 +684,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             const marker = listMatch[1];
             const content = listMatch[2];
             return (
-              <div key={idx} className="flex items-baseline gap-3 sm:gap-4 my-2 sm:my-2.5 pl-1 sm:pl-3">
+              <div key={idx} data-para={idx} className="flex items-baseline gap-3 sm:gap-4 my-2 sm:my-2.5 pl-1 sm:pl-3">
                 <span className="font-serif text-sm sm:text-base select-none flex-shrink-0 text-muted">
                   {marker}
                 </span>
@@ -617,6 +705,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           return (
             <React.Fragment key={idx}>
               <p
+                data-para={idx}
                 style={{
                   lineHeight: settings.lineHeight,
                   textIndent: indented ? '1.5em' : undefined,
@@ -651,6 +740,32 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </React.Fragment>
           );
         })
+        )}
+        {onTick && hover && hover.para < fusedParagraphs.length && (
+          <button
+            type="button"
+            onClick={() => onTick(hover.para)}
+            aria-label={marked ? 'Remove this mark' : 'Mark: I stopped here'}
+            aria-pressed={marked}
+            title={marked ? 'Remove this mark' : 'Mark: I stopped here'}
+            className={`echo-tick-button absolute flex h-6 items-center font-sans leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+              marked
+                ? 'gap-1 whitespace-nowrap rounded-full border border-line bg-paper px-2 text-xs text-ink hover:border-ink'
+                : '-left-8 w-8 justify-start pl-1 rounded text-line opacity-60 hover:opacity-100 hover:text-accent'
+            }`}
+            // marginTop 0: the article's paragraph spacing would push it down. The Remove pill ends at the text's
+            // edge (no gap), so the pointer never leaves the article on the way to it.
+            style={{ top: hover.top + 2, marginTop: 0, fontSize: marked ? undefined : 15, right: marked ? '100%' : undefined }}
+          >
+            {marked ? (
+              <>
+                <span aria-hidden="true">✕</span>
+                <span className="hidden sm:inline">Remove</span>
+              </>
+            ) : (
+              '✓'
+            )}
+          </button>
         )}
       </article>
 

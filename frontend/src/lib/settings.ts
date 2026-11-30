@@ -25,25 +25,30 @@ function finiteInRange(value: unknown, min: number, max: number): value is numbe
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 }
 
-function parseTheme(value: unknown): ReaderTheme {
+function parseTheme(value: unknown, fallback: ReaderTheme): ReaderTheme {
   if (value === 'cream' || value === 'sepia' || value === 'dark') return value;
   if (value === 'light') return 'cream';
+  if (value === undefined) return fallback;
   return DEFAULT_SETTINGS.theme;
 }
 
-/** Merges untrusted saved settings over the defaults, keeping only valid values. */
-export function parseSavedSettings(raw: string | null): ReaderDisplaySettings {
-  if (!raw) return DEFAULT_SETTINGS;
+/**
+ * Merges untrusted saved settings over the defaults, keeping only valid values. With no saved theme, a device set to
+ * dark mode (`prefersDark`) starts in Night.
+ */
+export function parseSavedSettings(raw: string | null, prefersDark = false): ReaderDisplaySettings {
+  const first: ReaderDisplaySettings = prefersDark ? { ...DEFAULT_SETTINGS, theme: 'dark' } : DEFAULT_SETTINGS;
+  if (!raw) return first;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return DEFAULT_SETTINGS;
+    return first;
   }
-  if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return first;
   const s = parsed as Record<string, unknown>;
   return {
-    theme: parseTheme(s.theme),
+    theme: parseTheme(s.theme, first.theme),
     font: s.font === 'serif' || s.font === 'sans' ? s.font : DEFAULT_SETTINGS.font,
     fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
     lineHeight: finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,

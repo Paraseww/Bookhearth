@@ -14,6 +14,24 @@ import {
   authorPending,
   type LastChapters,
 } from '@/lib/shelf';
+import {
+  SPOTS_KEY,
+  audioPara,
+  bookPercent,
+  addMark,
+  bumpBest,
+  newestMark,
+  removeMark,
+  setListenSpot,
+  findPara,
+  paraFraction,
+  parseSpots,
+  progressNote,
+  resumeSpot,
+  ribbonShare,
+  snippetOf,
+  type Spots,
+} from '@/lib/reading';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
@@ -85,6 +103,28 @@ export default function Home() {
   const [activeChapter, setActiveChapter] = useState<Chapter | null>(null);
   // Last opened chapter per book, kept in this browser only.
   const [lastChapters, setLastChapters] = useState<LastChapters>({});
+  // Ticks and listening spots per book (this browser).
+  const [spots, setSpots] = useState<Spots>({});
+  // The open chapter's blocks as the reader shows them.
+  const [shownParas, setShownParas] = useState<{ chapterId: string; paras: string[] } | null>(null);
+  // Continue: the spot to scroll to (and glow), and the second to start that chapter's audio at.
+  const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number } | null>(null);
+  const [audioStart, setAudioStart] = useState<{ chapterId: string; seconds: number } | null>(null);
+  const goToKey = useRef(0);
+
+  const updateSpots = useCallback((change: (prev: Spots) => Spots) => {
+    setSpots((prev) => {
+      const next = change(prev);
+      if (next !== prev) {
+        try {
+          localStorage.setItem(SPOTS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage failures
+        }
+      }
+      return next;
+    });
+  }, []);
 
   // Display Settings (Vision mode, font, size)
   const [displaySettings, setDisplaySettings] = useState<ReaderDisplaySettings>(DEFAULT_SETTINGS);
@@ -144,16 +184,22 @@ export default function Home() {
   useEffect(() => {
     try {
       setLastChapters(parseLastChapters(localStorage.getItem(LAST_CHAPTER_KEY)));
+      setSpots(parseSpots(localStorage.getItem(SPOTS_KEY)));
     } catch {
       // storage unavailable: shelf notes show "New"
     }
   }, []);
 
-  // Every chapter open records the reading position.
+  // Every chapter open records the reading position, and reaching its start counts toward the book's share read.
   useEffect(() => {
     if (!bookId || !activeChapterId) return;
     const list = chaptersRef.current;
     if (!list.some((c) => c.id === activeChapterId)) return;
+    // Only real chapters count: opening the notes or index at the back is not reading to the end.
+    const opened = list.find((c) => c.id === activeChapterId);
+    if (opened && (opened.kind == null || opened.kind === 'chapter')) {
+      updateSpots((prev) => bumpBest(prev, bookId, bookPercent(list, activeChapterId, 0)));
+    }
     setLastChapters((prev) => {
       const next = recordChapter(prev, bookId, list, activeChapterId);
       try {
@@ -163,20 +209,33 @@ export default function Home() {
       }
       return next;
     });
-  }, [bookId, activeChapterId]);
+  }, [bookId, activeChapterId, updateSpots]);
 
+  // Under each book: how much is read ("45% read", "✓ Finished"); the chapter shows on hover; the ribbon's length.
   const shelfNotes = useMemo(() => {
     const out: Record<string, string> = {};
-    for (const b of libraryBooks) out[b.id] = shelfNote(lastChapters[b.id]);
+    for (const b of libraryBooks) out[b.id] = progressNote(spots[b.id], b.id in lastChapters);
+    return out;
+  }, [libraryBooks, lastChapters, spots]);
+  const shelfHints = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const b of libraryBooks) if (lastChapters[b.id]) out[b.id] = shelfNote(lastChapters[b.id]);
     return out;
   }, [libraryBooks, lastChapters]);
+  const shelfRibbons = useMemo(() => {
+    const out: Record<string, number | null> = {};
+    for (const b of libraryBooks) out[b.id] = ribbonShare(spots[b.id]);
+    return out;
+  }, [libraryBooks, spots]);
 
   const continueBook = useMemo(() => {
     const id = latestEntry(lastChapters, libraryBooks.map((b) => b.book_id));
     const book = id ? libraryBooks.find((b) => b.book_id === id) : undefined;
     if (!book || !id) return null;
-    return { book, label: continueLabel(lastChapters[id]) };
-  }, [libraryBooks, lastChapters]);
+    const label = continueLabel(lastChapters[id]);
+    const marked = resumeSpot(spots[id], lastChapters[id])?.kind === 'tick';
+    return { book, label: marked ? (label ? `${label} · ✓ your mark` : '✓ your mark') : label };
+  }, [libraryBooks, lastChapters, spots]);
 
   // Per-operation request sequence numbers. A response is applied only if its
   // sequence number is still the latest one for that operation.
@@ -189,7 +248,8 @@ export default function Home() {
   // Initialize display settings & voice from localStorage, and fetch models/voices/library
   useEffect(() => {
     try {
-      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY));
+      const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY), prefersDark);
       setDisplaySettings(saved);
       applyTheme(saved.theme);
       const savedVoice = localStorage.getItem(VOICE_KEY);
@@ -487,12 +547,13 @@ export default function Home() {
     setLibraryBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
   };
 
-  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false) => {
+  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false, atChapter?: string) => {
     setActiveBook(book);
     setChapters(bookChapters);
     // Reopen the saved chapter when there is one; else the first real chapter, not the cover or contents page.
     const saved = resume ? lastChapters[book.book_id] : undefined;
-    const startId = resumeChapterId(saved, bookChapters);
+    const startId =
+      atChapter && bookChapters.some((c) => c.id === atChapter) ? atChapter : resumeChapterId(saved, bookChapters);
     setActiveChapter(bookChapters.find((c) => c.id === startId) ?? null);
   };
 
@@ -505,8 +566,85 @@ export default function Home() {
     setCurrentView('reader');
   };
 
-  const handleOpenBook = async (book: BookMetadata) => {
+  const handleParagraphs = useCallback((chapterId: string, paras: string[]) => {
+    setShownParas({ chapterId, paras });
+  }, []);
+
+  // The open chapter's blocks, once the reader has shown them.
+  const paras = shownParas && shownParas.chapterId === activeChapterId ? shownParas.paras : null;
+
+  // The marks in the open chapter, as shown block indices (re-found by their first words), and the book's newest one.
+  const chapterMarks = useMemo(() => {
+    const out = new Map<number, number>(); // shown block -> saved index
+    let newest: number | null = null;
+    const entry = spots[bookId];
+    if (!paras || !activeChapterId) return { out, newest };
+    const top = newestMark(entry);
+    for (const m of entry?.marks ?? []) {
+      if (m.chapter_id !== activeChapterId) continue;
+      const shown = findPara(paras, m);
+      if (shown == null) continue;
+      out.set(shown, m.para);
+      if (m === top) newest = shown;
+    }
+    return { out, newest };
+  }, [spots, bookId, paras, activeChapterId]);
+  const markParas = useMemo(() => [...chapterMarks.out.keys()], [chapterMarks]);
+
+  // One click marks a block; a click on a marked block removes that mark. Other marks stay.
+  const handleTick = (para: number) => {
+    if (!bookId || !activeChapterId || !paras || para >= paras.length) return;
+    const saved = chapterMarks.out.get(para);
+    if (saved !== undefined) {
+      updateSpots((prev) => removeMark(prev, bookId, activeChapterId, saved));
+      return;
+    }
+    const percent = bookPercent(chapters, activeChapterId, paraFraction(paras, para));
+    updateSpots((prev) =>
+      addMark(prev, bookId, { chapter_id: activeChapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
+    );
+  };
+
+  const handleListenProgress = (seconds: number, duration: number, ended: boolean) => {
+    if (!bookId || !activeChapterId || !paras || paras.length === 0 || !(duration > 0)) return;
+    const para = audioPara(paras, seconds, duration);
+    const percent = bookPercent(chapters, activeChapterId, ended ? 1 : seconds / duration);
+    updateSpots((prev) =>
+      setListenSpot(prev, bookId, {
+        chapter_id: activeChapterId,
+        para,
+        snippet: snippetOf(paras[para]),
+        percent,
+        at: Date.now(),
+        ...(ended ? {} : { audio_s: Math.floor(seconds) }),
+      }),
+    );
+  };
+
+  // Continue: open the book at the newest tick or listening spot (when there is one), else at the last chapter's top.
+  const handleContinue = (book: BookMetadata) => {
+    const target = resumeSpot(spots[book.id], lastChapters[book.id]);
+    if (target) {
+      const { spot, kind } = target;
+      setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current });
+      setAudioStart(kind === 'audio' && spot.audio_s ? { chapterId: spot.chapter_id, seconds: spot.audio_s } : null);
+    } else {
+      setGoTo(null);
+      setAudioStart(null);
+    }
+    void handleOpenBook(book, target?.spot.chapter_id);
+  };
+
+  const glow = useMemo(() => {
+    if (!goTo || !paras || goTo.chapterId !== activeChapterId) return null;
+    const para = findPara(paras, goTo);
+    return para == null ? null : { para, key: goTo.key };
+  }, [goTo, paras, activeChapterId]);
+
+  const handleOpenBook = async (book: BookMetadata, atChapter?: string) => {
     if (book.id === activeBook?.id && chapters.length > 0) {
+      const at = atChapter ? chapters.find((c) => c.id === atChapter) : undefined;
+      if (at && at.id !== activeChapterId) handleSelectChapter(at);
       setCurrentView('reader');
       return;
     }
@@ -520,7 +658,7 @@ export default function Home() {
     try {
       const res = await getBook(book.id);
       if (token !== openBookSeq.current) return;
-      showBook(res.book, res.chapters, true);
+      showBook(res.book, res.chapters, true, atChapter);
       addToLibrary(res.book);
     } catch (err) {
       if (token !== openBookSeq.current) return;
@@ -547,6 +685,9 @@ export default function Home() {
     resetChapterState();
     setUseCleanScript(false);
     setActiveChapter(chapter);
+    // Another chapter: the Continue spot and its audio second no longer apply.
+    setGoTo(null);
+    setAudioStart(null);
   };
 
   const handleVoiceChange = (voiceId: string) => {
@@ -792,9 +933,13 @@ export default function Home() {
           onOpenGateway={() => setIsClaudeAccountOpen(true)}
           notes={shelfNotes}
           continueBook={continueBook}
-          onContinue={() => continueBook && handleOpenBook(continueBook.book)}
+          onContinue={() => continueBook && handleContinue(continueBook.book)}
+          hints={shelfHints}
+          ribbons={shelfRibbons}
           user={user}
           onSignOut={handleSignOut}
+          theme={displaySettings.theme}
+          onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme })}
         />
       ) : (
         /* Distraction-Free Reader Canvas */
@@ -823,6 +968,12 @@ export default function Home() {
             isAiConfigured
             fixingKeys={fixingKeys}
             onUndoFix={handleUndoFix}
+            onParagraphs={handleParagraphs}
+            markParas={markParas}
+            newestMark={chapterMarks.newest}
+            onTick={handleTick}
+            glow={glow}
+            onGlowDone={() => setGoTo(null)}
           />
 
           {/* Floating Immersion Audio Ribbon */}
@@ -838,6 +989,9 @@ export default function Home() {
             mode={playbackMode}
             onOpenVoices={() => setIsVoicesOpen(true)}
             isSynthesizing={isSynthesizing}
+            onProgress={handleListenProgress}
+            startAt={audioStart && audioStart.chapterId === activeChapterId ? audioStart.seconds : null}
+            onStartApplied={() => setAudioStart(null)}
           />
         </>
       )}

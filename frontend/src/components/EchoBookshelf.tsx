@@ -7,6 +7,7 @@ import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
+import { PALETTES, THEME_LABELS, type ReaderTheme } from '@/lib/theme';
 import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
 
 interface EchoBookshelfProps {
@@ -17,10 +18,43 @@ interface EchoBookshelfProps {
   onOpenGateway: () => void;
   user: AccountUser;
   onSignOut: () => void;
-  /** Shelf note per book id ("Chapter 2 of 9" or "New"). */
+  /** Shelf note per book id ("45% read", "✓ Finished" or "New"). */
   notes: Record<string, string>;
+  /** Shown on hover per book id: where the reader is ("Chapter 2 of 9"). */
+  hints: Record<string, string>;
+  /** How far each book's bookmark ribbon hangs (0 to 1), or null for none. */
+  ribbons: Record<string, number | null>;
   continueBook: { book: BookMetadata; label: string } | null;
   onContinue: () => void;
+  /** The page colour in use, and how to pick another (shared with the reader's Aa panel). */
+  theme: ReaderTheme;
+  onPickTheme: (theme: ReaderTheme) => void;
+}
+
+const THEME_ORDER: ReaderTheme[] = ['cream', 'sepia', 'dark'];
+
+/** Three colour dots in the top bar: one click picks Cream, Sepia or Night (the same setting as the reader's Aa panel). */
+function ThemeDots({ theme, onPick }: { theme: ReaderTheme; onPick: (theme: ReaderTheme) => void }) {
+  return (
+    <div role="group" aria-label="Page colour" className="flex items-center gap-1.5">
+      {THEME_ORDER.map((t) => (
+        <button
+          key={t}
+          type="button"
+          onClick={() => onPick(t)}
+          aria-pressed={theme === t}
+          aria-label={THEME_LABELS[t]}
+          title={THEME_LABELS[t]}
+          className="w-5 h-5 rounded-full outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+          style={{
+            background: PALETTES[t].page,
+            border: `1px solid ${PALETTES[t].line}`,
+            boxShadow: theme === t ? '0 0 0 2px var(--page), 0 0 0 3.5px var(--ink)' : undefined,
+          }}
+        />
+      ))}
+    </div>
+  );
 }
 
 /** Each slot's entrance starts 80ms after the one before, never more than 0.6s in. */
@@ -61,6 +95,10 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   notes,
   continueBook,
   onContinue,
+  hints,
+  ribbons,
+  theme,
+  onPickTheme,
 }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -207,6 +245,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           hitW={width}
           onOpen={() => onOpenBook(book)}
           onRemove={() => setConfirmId(book.id)}
+          hint={hints[book.id]}
+          ribbon={ribbons[book.id] ?? null}
         />
       ),
       note: <BookNote title={title} note={notes[book.id] ?? 'New'} />,
@@ -244,6 +284,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           Echo <em className="font-normal text-muted">audiobooks</em>
         </h1>
         <div className="flex items-center gap-3">
+          <ThemeDots theme={theme} onPick={onPickTheme} />
           <button
             type="button"
             onClick={pickFile}
