@@ -111,6 +111,8 @@ def ensure_epub_text(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> O
     except Exception as e:
         logger.warning(f"Could not read EPUB text for {book_id}: {e}")
         return None
+    if store.get(book_id) is None:
+        return None  # the book was deleted while its text was being made: write nothing
     epub_ingest.write_texts(docling_service, book_id, chapters, texts)
     return docling_service.get_cached_markdown(book_id, chapter.id)
 

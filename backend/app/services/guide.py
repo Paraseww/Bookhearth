@@ -160,8 +160,9 @@ def build_guide_from_text(text: str, title: str, pages: List[int], make: Make, j
     """Like ``build_guide`` for an EPUB chapter: Claude reads the chapter's own text, in parts."""
     usage: Dict[str, Any] = {}
     parts: List[Dict[str, Any]] = []
-    for part in split_parts(text) or [""]:
-        made, used = make(title, pages, text=part)
+    chunks = split_parts(text) or [""]
+    for number, part in enumerate(chunks, 1):
+        made, used = make(title, pages, text=part, source="book", part=(number, len(chunks)))
         add_usage(usage, used)
         parts.append(made)
     if len(parts) == 1:

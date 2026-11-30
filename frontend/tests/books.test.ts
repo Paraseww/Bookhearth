@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { showsPages, isBookFile, BOOK_ACCEPT } from '../src/lib/books.ts';
+import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT } from '../src/lib/books.ts';
 
 test('showsPages is false only for epub', () => {
   assert.equal(showsPages({ format: 'epub' }), false);
@@ -19,4 +19,11 @@ test('isBookFile accepts .pdf and .epub case-insensitively', () => {
 
 test('BOOK_ACCEPT lists both formats', () => {
   assert.equal(BOOK_ACCEPT, '.pdf,.epub,application/pdf,application/epub+zip');
+});
+
+test('fusesPageBreaks is false only for epub', () => {
+  assert.equal(fusesPageBreaks({ format: 'epub' }), false);
+  assert.equal(fusesPageBreaks({ format: 'pdf' }), true);
+  assert.equal(fusesPageBreaks({}), true);
+  assert.equal(fusesPageBreaks(null), true);
 });

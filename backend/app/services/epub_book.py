@@ -22,6 +22,8 @@ from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-
 
 logger = logging.getLogger("echo.epub")
 
+# The next bump must also refresh chapter titles, word counts and minutes when the section
+# count is unchanged (today a rebuild only rewrites the text files in that case).
 EPUB_VERSION = 1
 
 NOT_READABLE = "This file is not a readable EPUB."
@@ -35,6 +37,7 @@ PAGE_TYPES = ("application/xhtml+xml", "text/html", "application/x-dtbook+xml", 
 
 MAX_ENTRIES = 5000
 MAX_UNPACKED = 200 * 1024 * 1024
+MAX_DOC_BYTES = 30 * 1024 * 1024  # one content document (spine file, nav, NCX, OPF) over this is never parsed
 FONT_SUFFIXES = (".otf", ".ttf", ".woff", ".woff2")
 FONT_ALGORITHMS = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"}
 
@@ -88,6 +91,9 @@ class _Package:
 
     def read(self, name: str) -> bytes:
         try:
+            if self._zip.getinfo(name).file_size > MAX_DOC_BYTES:
+                logger.warning(f"EPUB document {name!r} is too large to read; skipped")
+                raise EpubError(NOT_READABLE)
             return self._zip.read(name)
         except (KeyError, zipfile.BadZipFile, RuntimeError, OSError, NotImplementedError, zlib.error, EOFError) as exc:
             raise EpubError(NOT_READABLE) from exc
@@ -297,7 +303,10 @@ class _Pages:
     def soup(self, name: str) -> Optional[BeautifulSoup]:
         if name not in self._soups:
             readable = self.package.has(name) and self.types.get(name, "") in PAGE_TYPES
-            self._soups[name] = parse(self.package.read(name)) if readable else None
+            try:
+                self._soups[name] = parse(self.package.read(name)) if readable else None
+            except EpubError:
+                self._soups[name] = None  # too large or damaged: this file is skipped
         return self._soups[name]
 
     def text(self, name: str, start: Optional[str] = None, stop: Optional[str] = None) -> str:
@@ -414,6 +423,7 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
                 )
                 if section:
                     sections.append(section)
+            pages.drop(name)
             continue
         title = ""
         heading = soup.find(["h1", "h2", "h3"])

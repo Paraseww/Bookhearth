@@ -152,3 +152,25 @@ def test_stray_error_is_logged_and_shown_as_not_readable(tmp_path, monkeypatch, 
         epub_book.read_epub(path)
     assert e.value.message == epub_book.NOT_READABLE
     assert "s.epub" in caplog.text and "KeyError" in caplog.text
+
+
+def test_oversized_spine_file_is_skipped(tmp_path, monkeypatch):
+    big = "<html><body><p>" + "word " * 200 + "</p></body></html>"
+    monkeypatch.setattr(epub_book, "MAX_DOC_BYTES", 500)
+    book = read_epub(build(tmp_path, files={"big.xhtml": big, "a.xhtml": PAGE}))
+    assert [s.markdown for s in book.sections] == ["Hello there."]
+
+
+def test_only_oversized_spine_file_has_no_text(tmp_path, monkeypatch):
+    big = "<html><body><p>" + "word " * 200 + "</p></body></html>"
+    monkeypatch.setattr(epub_book, "MAX_DOC_BYTES", 500)
+    with pytest.raises(EpubError) as err:
+        read_epub(build(tmp_path, files={"big.xhtml": big}))
+    assert err.value.message == "This EPUB has no text Echo can read."
+
+
+def test_oversized_nav_falls_back_to_spine(tmp_path, monkeypatch):
+    nav = '<html><body><nav epub:type="toc"><ol><li><a href="a.xhtml">T</a></li></ol></nav>' + "<!--" + "x" * 800 + "--></body></html>"
+    monkeypatch.setattr(epub_book, "MAX_DOC_BYTES", 600)
+    book = read_epub(build(tmp_path, nav=nav))
+    assert len(book.sections) == 1

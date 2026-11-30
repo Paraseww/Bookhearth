@@ -1,6 +1,6 @@
 'use client';
 
-import { showsPages } from '@/lib/books';
+import { fusesPageBreaks, showsPages } from '@/lib/books';
 import React from 'react';
 import { Chapter, ChapterFix } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
@@ -283,6 +283,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const fusedParagraphs: string[] = [];
   for (const para of cleanParagraphs) {
     if (fusedParagraphs.length === 0) {
+      fusedParagraphs.push(para);
+      continue;
+    }
+
+    if (!fusesPageBreaks(book)) {
       fusedParagraphs.push(para);
       continue;
     }

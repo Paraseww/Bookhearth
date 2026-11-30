@@ -1051,14 +1051,19 @@ class UniversalAIGateway:
         return {"summary": summary.strip(), "names": words("names"), "terms": words("terms")}
 
     def make_guide(self, title: str, pages: List[int], pictures: Optional[List[bytes]] = None,
-                   text: Optional[str] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+                   text: Optional[str] = None, source: str = "pdf",
+                   part: Optional[Tuple[int, int]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """``({"summary", "names", "terms"}, usage)`` for these chapter pages, shown as ``pictures``
-        (one JPEG per page) or as the PDF's raw ``text``."""
+        (one JPEG per page) or as the PDF's raw ``text``. ``source="book"`` is an EPUB chapter's own
+        text (``pages`` is a section number then, so it is not named; ``part`` is ``(i, n)``)."""
         from app.agent.rules import rules_for
 
         span = f"{pages[0]} to {pages[-1]}" if len(pages) > 1 else str(pages[0])
         if pictures:
             user = f'These pictures are pages {span} of the chapter "{title}". Write the guide.'
+        elif source == "book":
+            where = f" (part {part[0]} of {part[1]})" if part else ""
+            user = f'This is the text of the chapter "{title}"{where}. Write the guide.\n\n{text or ""}'
         else:
             user = f'This is the raw text of pages {span} of the chapter "{title}". Write the guide.\n\n{text or ""}'
         raw, usage = self._ask("guide", rules_for("guide"), user, images=pictures or None)

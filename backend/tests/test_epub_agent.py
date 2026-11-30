@@ -66,7 +66,7 @@ def test_agent_on_epub_runs_only_extract_and_guide(epub_book, fake_claude, monke
     makes = []
     real = deps.llm_service.make_guide
     monkeypatch.setattr(deps.llm_service, "make_guide",
-                        lambda title, pages, pictures=None, text=None: makes.append((pictures, text)) or real(title, pages, pictures, text))
+                        lambda title, pages, pictures=None, text=None, **k: makes.append((pictures, text)) or real(title, pages, pictures, text, **k))
 
     state = run_agent(book, ch)
 
@@ -86,7 +86,7 @@ def test_long_epub_chapter_guide_in_parts(epub_book, fake_claude, monkeypatch):
     makes, joins = [], []
     real_make, real_join = deps.llm_service.make_guide, deps.llm_service.join_guides
     monkeypatch.setattr(deps.llm_service, "make_guide",
-                        lambda title, pages, pictures=None, text=None: makes.append(text) or real_make(title, pages, pictures, text))
+                        lambda title, pages, pictures=None, text=None, **k: makes.append(text) or real_make(title, pages, pictures, text, **k))
     monkeypatch.setattr(deps.llm_service, "join_guides", lambda title, parts: joins.append(parts) or real_join(title, parts))
 
     state = run_agent(book, ch)
@@ -99,7 +99,7 @@ def test_long_epub_chapter_guide_in_parts(epub_book, fake_claude, monkeypatch):
 def test_guide_from_text_single_part():
     made = []
 
-    def make(title, pages, text=None, pictures=None):
+    def make(title, pages, text=None, pictures=None, **k):
         made.append((pages, text))
         return {"summary": "s", "names": [], "terms": []}, {}
 
@@ -147,3 +147,40 @@ def test_enhance_layout_returns_epub_text(epub_book, monkeypatch):
     body = r.json()
     assert body["enhanced_layout_text"] == "## One\n\nalpha beta gamma"
     assert body["issues"] == [] and body["too_short"] is False
+
+
+def test_deleted_book_gets_no_cache_files_from_a_rebuild(epub_book, monkeypatch):
+    c, book, ch = epub_book()
+    cache = deps.docling_service.cache_dir
+    deps.docling_service.purge_book(book)  # the cache files are gone: the next read rebuilds them
+    entry = deps.store.get(book)
+    chapter = deps._find_chapter(entry["chapters"], ch)
+    real = deps.epub_ingest.build_book
+
+    def build_then_delete(*a, **k):
+        out = real(*a, **k)
+        deps.store.delete(book)  # the reader deletes the book while it is being rebuilt
+        return out
+
+    monkeypatch.setattr(deps.epub_ingest, "build_book", build_then_delete)
+    before = set(os.listdir(cache))
+    assert deps.ensure_epub_text(book, entry, chapter) is None
+    assert not [n for n in set(os.listdir(cache)) - before if n.startswith(f"{book}_ch_")]
+
+
+def test_epub_guide_prompt_names_the_chapter_not_pages(epub_book, fake_claude):
+    c, book, ch = epub_book()
+    run_agent(book, ch)
+    assert fake_claude[0]["user"].startswith('This is the text of the chapter "One" (part 1 of 1). Write the guide.')
+    assert "pages" not in fake_claude[0]["user"].split("\n")[0]
+
+
+def test_pdf_guide_prompts_are_unchanged(monkeypatch):
+    seen = []
+    monkeypatch.setattr(deps.llm_service, "_complete", lambda m, s, u, json_mode=False, images=None: seen.append(u) or json.dumps(REPLY))
+    deps.llm_service.make_guide("T", [3, 4], text="abc")
+    deps.llm_service.make_guide("T", [3], text="abc")
+    deps.llm_service.make_guide("T", [3, 4], pictures=[b"x"])
+    assert seen == ['This is the raw text of pages 3 to 4 of the chapter "T". Write the guide.\n\nabc',
+                    'This is the raw text of pages 3 of the chapter "T". Write the guide.\n\nabc',
+                    'These pictures are pages 3 to 4 of the chapter "T". Write the guide.']
