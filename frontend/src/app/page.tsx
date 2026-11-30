@@ -28,6 +28,8 @@ import {
   SETTINGS_KEY,
   applyTheme,
   parseSavedSettings,
+  toggleNight,
+  withTheme,
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
@@ -189,7 +191,8 @@ export default function Home() {
   // Initialize display settings & voice from localStorage, and fetch models/voices/library
   useEffect(() => {
     try {
-      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY));
+      const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY), prefersDark);
       setDisplaySettings(saved);
       applyTheme(saved.theme);
       const savedVoice = localStorage.getItem(VOICE_KEY);
@@ -319,7 +322,8 @@ export default function Home() {
     setErrorMessage(null);
   }, [isAiReady]);
 
-  const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
+  const handleUpdateDisplaySettings = (picked: ReaderDisplaySettings) => {
+    const updated = withTheme(picked, picked.theme);
     setDisplaySettings(updated);
     applyTheme(updated.theme);
     try {
@@ -795,6 +799,8 @@ export default function Home() {
           onContinue={() => continueBook && handleOpenBook(continueBook.book)}
           user={user}
           onSignOut={handleSignOut}
+          isNight={displaySettings.theme === 'dark'}
+          onToggleNight={() => handleUpdateDisplaySettings(toggleNight(displaySettings))}
         />
       ) : (
         /* Distraction-Free Reader Canvas */
