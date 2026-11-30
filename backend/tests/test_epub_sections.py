@@ -347,3 +347,14 @@ def test_malformed_contents_files_fall_back(tmp_path):
     # a nav with no usable links does not hide a good NCX
     path = make_epub(tmp_path / "n.epub", files=files, nav=nav(""), ncx=ncx(point("From NCX", "a.xhtml")), spine=["a.xhtml"])
     assert [s.title for s in read_epub(path).sections] == ["From NCX"]
+
+
+def test_entries_in_one_list_or_table_do_not_duplicate_it(tmp_path):
+    for body in (
+        '<ul><li id="p">a</li><li id="q">b</li></ul><p>post</p>',
+        '<table><tr><td id="p">a</td></tr><tr><td id="q">b</td></tr></table><p>post</p>',
+    ):
+        items = link("P", "a.xhtml#p") + link("Q", "a.xhtml#q")
+        book = read_epub(build(tmp_path, files={"a.xhtml": page(body)}, nav=nav(items)))
+        words = [w for w in all_words(book) if w not in ("|", "---")]
+        assert sorted(words) == ["a", "b", "post"]

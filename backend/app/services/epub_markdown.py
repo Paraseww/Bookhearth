@@ -100,7 +100,7 @@ class _Converter:
     def tag(self, tag: Tag) -> None:
         # Tags written out whole (headings, lists, tables, notes) are never walked into,
         # so an anchor anywhere inside them counts as the tag itself.
-        whole = tag.name in HEADING_PREFIX or tag.name in ("ul", "ol", "table") or _is_note(tag)
+        whole = _is_whole(tag)
         if self.start is not None and not self.started and _hit(tag, self.start, whole):
             self.buf = []
             self.started = True
@@ -223,17 +223,29 @@ def parse(html: bytes) -> BeautifulSoup:
         return BeautifulSoup(html, "lxml")
 
 
-def has_anchor(soup: BeautifulSoup, anchor_id: str) -> bool:
-    return any(_is_anchor(tag, anchor_id) for tag in soup.find_all(True))
+def _is_whole(tag: Tag) -> bool:
+    """Tags the converter writes out as one block without walking into them."""
+    return tag.name in HEADING_PREFIX or tag.name in ("ul", "ol", "table") or _is_note(tag)
 
 
 def anchor_order(soup: BeautifulSoup) -> dict:
-    """Anchor id -> document position (first one wins)."""
+    """Anchor id -> document position of the block the converter emits it in (first one wins).
+
+    An anchor inside a heading, list, table or note takes the position of the outermost such
+    block, so two anchors in one list or table share a position."""
     order: dict = {}
-    for position, tag in enumerate(soup.find_all(True)):
-        for value in (tag.get("id"), tag.get("name") if tag.name == "a" else None):
-            if value:
-                order.setdefault(value, position)
+    tags = soup.find_all(True)
+    positions = {id(tag): position for position, tag in enumerate(tags)}
+    for tag in tags:
+        names = [v for v in (tag.get("id"), tag.get("name") if tag.name == "a" else None) if v]
+        if not names:
+            continue
+        block = tag
+        for parent in tag.parents:
+            if isinstance(parent, Tag) and _is_whole(parent):
+                block = parent
+        for value in names:
+            order.setdefault(value, positions[id(block)])
     return order
 
 
@@ -264,8 +276,9 @@ def epub_markdown(html: bytes, start_id: Optional[str] = None, stop_id: Optional
 
     An id that is not in the page is ignored (start at the top, run to the end)."""
     soup = parse(html)
-    if start_id is not None and not has_anchor(soup, start_id):
+    known = anchor_order(soup)
+    if start_id not in known:
         start_id = None
-    if stop_id is not None and not has_anchor(soup, stop_id):
+    if stop_id not in known:
         stop_id = None
     return markdown_from_soup(soup, anchor_matcher(start_id), anchor_matcher(stop_id))
