@@ -13,8 +13,10 @@ from app import config
 from app.accounts import User
 from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import ai_for_user, book_agent, book_details, docling_service, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
+from app.deps import ai_for_user, book_agent, book_details, docling_service, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
+from app.services import epub_ingest
+from app.services.epub_book import EpubError
 from app.services.finding import chapter as finding_chapter
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
 from app.services.text_layer import pages_needing_ocr
@@ -24,6 +26,7 @@ logger = logging.getLogger("echo.api")
 router = APIRouter(tags=["books"])
 
 _CHUNK = 1024 * 1024
+NOT_READABLE_EPUB = "This file is not a readable EPUB."
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
@@ -71,6 +74,21 @@ def _ingest(saved_path: str, display_name: str, book_id: str, owner_id: str):
     return book_meta, chapters
 
 
+def _ingest_epub(saved_path: str, display_name: str, book_id: str, owner_id: str):
+    """Blocking part of an EPUB upload: read it, write every chapter's text, register the book."""
+    book_meta, chapters, texts = epub_ingest.build_book(saved_path, book_id, display_name)
+    epub_ingest.write_texts(docling_service, book_id, chapters, texts)
+    store.put(book_meta.book_id, {
+        "metadata": book_meta,
+        "chapters": {ch.id: ch for ch in chapters},
+        "file_path": saved_path,
+        "cast_cache": {},
+    }, owner_id)
+    if not book_meta.author or book_meta.author == "Unknown":
+        book_details.start(book_meta.book_id)  # no author in the EPUB: Claude reads the first pages
+    return book_meta, chapters
+
+
 @router.get("/api/books", response_model=List[BookMetadata])
 def list_books(user: User = Depends(current_user)):  # noqa: B008
     """Library: the signed-in user's books that are still on disk, newest first.
@@ -93,8 +111,10 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
     per owner: the same person uploading the same PDF again gets the existing book,
     while another person gets their own.
     """
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be a PDF")
+    name = (file.filename or "").lower()
+    if not name.endswith((".pdf", ".epub")):
+        raise HTTPException(status_code=400, detail="Echo reads PDF and EPUB files.")
+    is_book_epub = name.endswith(".epub")
     display_name = display_filename(file.filename)
 
     os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -115,7 +135,10 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
                     head += chunk[: 5 - len(head)]
                 sha.update(chunk)
                 buffer.write(chunk)
-        if head != b"%PDF-":
+        if is_book_epub:
+            if not head.startswith(b"PK\x03\x04"):
+                raise HTTPException(status_code=400, detail=NOT_READABLE_EPUB)
+        elif head != b"%PDF-":
             raise HTTPException(status_code=400, detail="File is not a PDF")
     except BaseException:
         _remove_quietly(part_path)
@@ -131,7 +154,7 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
         _remove_quietly(part_path)
         return UploadResponse(success=True, book=existing["metadata"], chapters=list(existing["chapters"].values()))
 
-    final_path = os.path.join(UPLOAD_DIR, f"{book_id}.pdf")
+    final_path = os.path.join(UPLOAD_DIR, f"{book_id}.{'epub' if is_book_epub else 'pdf'}")
     upload_root = os.path.realpath(UPLOAD_DIR) + os.sep
     if not os.path.realpath(final_path).startswith(upload_root):
         _remove_quietly(part_path)
@@ -139,8 +162,16 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
     os.replace(part_path, final_path)
 
     try:
-        book_meta, chapters = await run_in_threadpool(_ingest, final_path, display_name, book_id, user.id)
+        ingest = _ingest_epub if is_book_epub else _ingest
+        book_meta, chapters = await run_in_threadpool(ingest, final_path, display_name, book_id, user.id)
+    except EpubError as e:
+        _remove_quietly(final_path)
+        raise HTTPException(status_code=400, detail=e.message) from e
     except Exception as e:
+        if is_book_epub:
+            logger.exception(f"Failed to read uploaded EPUB {display_name!r}")
+            _remove_quietly(final_path)
+            raise HTTPException(status_code=400, detail=NOT_READABLE_EPUB) from e
         logger.exception(f"Failed to extract uploaded PDF {display_name!r}")
         _remove_quietly(final_path)
         raise HTTPException(status_code=500, detail="Failed to read this PDF. It may be damaged or unsupported.") from e
@@ -221,6 +252,8 @@ def get_book(book_id: str):
     entry = resolve_book(book_id)
     chapters_list = list(entry["chapters"].values())
     for ch in chapters_list:
+        if is_epub(entry) and not ch.enhanced_layout_text:
+            ensure_epub_text(book_id, entry, ch)  # a lost text file is made again from the EPUB
         if not ch.enhanced_layout_text:
             cached = docling_service.get_cached_markdown(book_id, ch.id)
             if cached:
@@ -235,7 +268,9 @@ def get_book(book_id: str):
 
 @router.get("/api/books/{book_id}/chapters/{chapter_id}", dependencies=[Depends(require_ai)])
 def get_chapter(book_id: str, chapter_id: str):
-    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    if is_epub(entry) and not chapter.enhanced_layout_text:
+        ensure_epub_text(book_id, entry, chapter)
     if not chapter.enhanced_layout_text:
         cached = docling_service.get_cached_markdown(book_id, chapter.id)
         if cached:

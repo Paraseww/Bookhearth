@@ -18,6 +18,8 @@ import time
 from typing import Any, Dict, List, Optional
 
 from app.models import BookMetadata, Chapter
+from app.services import epub_ingest
+from app.services.epub_book import EPUB_VERSION
 from app.services.pdf_service import STRUCTURE_VERSION
 
 logger = logging.getLogger("echo.store")
@@ -61,6 +63,7 @@ class BookStore:
             "added_at": added_at,
             "structure_version": entry.get("structure_version", STRUCTURE_VERSION),
             "owner_id": entry.get("owner_id"),
+            **({"epub_version": entry.get("epub_version", EPUB_VERSION)} if entry["metadata"].format == "epub" else {}),
         }
 
     def save(self) -> None:
@@ -188,16 +191,40 @@ class BookStore:
                 "structure_version": rec.get("structure_version", 1),
                 "owner_id": rec.get("owner_id"),
             }
+            if entry["metadata"].format == "epub":
+                entry["epub_version"] = rec.get("epub_version", 0)
         except Exception as e:
             logger.warning(f"Could not rebuild book {book_id} from manifest: {e}")
             return None
-        if entry["structure_version"] < STRUCTURE_VERSION:
+        if entry["metadata"].format == "epub":
+            if entry["epub_version"] != EPUB_VERSION:
+                entry = self._rebuild_epub(book_id, entry)
+        elif entry["structure_version"] < STRUCTURE_VERSION:
             entry = self._redetect(book_id, entry)
         # setdefault: a concurrent request may have rebuilt it first
         stored = self.books.setdefault(book_id, entry)
         if stored is entry and entry.pop("_needs_save", False):
             self.save()
         return stored
+
+    def _rebuild_epub(self, book_id: str, old: BookEntry) -> BookEntry:
+        """Reads an EPUB stored by an older reader again: new texts, and new chapters when they changed."""
+        old_meta: BookMetadata = old["metadata"]
+        try:
+            meta, chapters, texts = epub_ingest.build_book(old["file_path"], book_id, old_meta.filename)
+        except Exception as e:
+            logger.warning(f"Could not re-read EPUB {book_id}; keeping the stored list: {e}")
+            return old
+        if len(chapters) != len(old["chapters"]):
+            removed = self.docling_service.purge_book(book_id)
+            logger.info(f"Re-read EPUB {book_id}: {len(chapters)} sections ({removed} cached files cleared).")
+            old["chapters"] = {ch.id: ch for ch in chapters}
+            old["cast_cache"] = {}
+            old_meta.total_pages, old_meta.total_chapters = meta.total_pages, meta.total_chapters
+        epub_ingest.write_texts(self.docling_service, book_id, list(old["chapters"].values()), texts)
+        old["epub_version"] = EPUB_VERSION
+        old["_needs_save"] = True
+        return old
 
     def _redetect(self, book_id: str, old: BookEntry) -> BookEntry:
         """Rebuilds the chapter list of a book stored by an older version.

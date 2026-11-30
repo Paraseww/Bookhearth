@@ -13,6 +13,7 @@ from app.models import Chapter
 from app.services.book_agent import BookAgent
 from app.services.book_details import BookDetails
 from app.services.cinematic_service import CinematicService
+from app.services import epub_ingest
 from app.services.docling_service import DoclingService
 from app.services.finding import chapter as finding_chapter
 from app.services import guide as guide_service
@@ -92,6 +93,28 @@ def resolve_book_chapter(book_id: str, chapter_id: str) -> Tuple[Dict[str, Any],
     return entry, chapter
 
 
+def is_epub(entry: Dict[str, Any]) -> bool:
+    return entry["metadata"].format == "epub"
+
+
+def ensure_epub_text(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Optional[str]:
+    """The chapter's text of an EPUB book. When the cache file is gone, every chapter's text is
+    made again from the EPUB (no Docling). ``None`` when the EPUB can't be read."""
+    cached = docling_service.get_cached_markdown(book_id, chapter.id)
+    if cached:
+        return cached
+    path = entry.get("file_path")
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        _, chapters, texts = epub_ingest.build_book(path, book_id, entry["metadata"].filename)
+    except Exception as e:
+        logger.warning(f"Could not read EPUB text for {book_id}: {e}")
+        return None
+    epub_ingest.write_texts(docling_service, book_id, chapters, texts)
+    return docling_service.get_cached_markdown(book_id, chapter.id)
+
+
 def get_chapter_source_text(book_id: str, entry: Dict[str, Any], chapter: Chapter, *, enhance: bool = True) -> str:
     """Best available full text of a chapter. Blocking: call from a threadpool.
 
@@ -105,6 +128,14 @@ def get_chapter_source_text(book_id: str, entry: Dict[str, Any], chapter: Chapte
     if cached:
         chapter.enhanced_layout_text = cached
         return cached
+
+    if is_epub(entry):
+        text = ensure_epub_text(book_id, entry, chapter)
+        if text:
+            chapter.enhanced_layout_text = text
+            chapter.extraction_status = "ready"
+            return text
+        return chapter.text or chapter.preview_text or chapter.title or ""
 
     pdf_path = entry.get("file_path")
     if enhance and pdf_path and os.path.exists(pdf_path):
@@ -139,6 +170,13 @@ def _extract_step(book_id: str, chapter_id: str) -> None:
     chapter = _find_chapter(entry["chapters"], chapter_id)
     if chapter is None:
         raise RuntimeError("This chapter is no longer in the book.")
+    if is_epub(entry):
+        text = ensure_epub_text(book_id, entry, chapter)
+        if not text:
+            raise RuntimeError("The EPUB file of this book is missing.")
+        chapter.enhanced_layout_text = text
+        chapter.extraction_status = "ready"
+        return
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):
         raise RuntimeError("The PDF file of this book is missing.")

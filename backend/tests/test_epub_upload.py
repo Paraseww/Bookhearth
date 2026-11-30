@@ -1,0 +1,221 @@
+import os
+from unittest.mock import patch
+
+import pytest
+
+from app import deps
+from app.config import UPLOAD_DIR
+from app.services.docling_service import DoclingService
+from tests.epub_samples import make_epub
+
+NS = 'xmlns="http://www.w3.org/1999/xhtml"'
+
+
+def page(body):
+    return f'<?xml version="1.0"?><html {NS}><head></head><body>{body}</body></html>'
+
+
+FILES = {
+    "c1.xhtml": page("<h1>One</h1><p>alpha beta gamma</p>"),
+    "c2.xhtml": page("<h1>Two</h1><p>delta epsilon</p>"),
+}
+
+
+def build(tmp_path, name="b.epub", **kw):
+    kw.setdefault("files", FILES)
+    kw.setdefault("spine", list(kw["files"]))
+    return make_epub(tmp_path / name, **kw)
+
+
+def upload(c, path, name="book.epub"):
+    with open(path, "rb") as f:
+        return c.post("/api/upload", files={"file": (name, f, "application/epub+zip")})
+
+
+@pytest.fixture
+def started():
+    with patch.object(deps.book_details, "start") as start:
+        yield start
+
+
+@pytest.fixture
+def cleanup():
+    ids = []
+    yield ids
+    for i in ids:
+        deps.store.delete(i)
+
+
+def test_upload_epub_end_to_end(user_client, tmp_path, started, cleanup):
+    c = user_client("epub1@example.com")
+    r = upload(c, build(tmp_path, title="My Book"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    book = body["book"]
+    cleanup.append(book["book_id"])
+    assert book["format"] == "epub" and book["author"] == "Jane Doe" and book["title"] == "My Book"
+    assert book["details_checked"] is True and book["total_pages"] == 2
+    ids = [ch["id"] for ch in body["chapters"]]
+    assert ids == [f"{book['book_id']}_ch_1", f"{book['book_id']}_ch_2"]
+    assert [ch["extraction_status"] for ch in body["chapters"]] == ["ready", "ready"]
+    got = c.get(f"/api/books/{book['book_id']}/chapters/{ids[0]}").json()
+    assert got["enhanced_layout_text"] == "## One\n\nalpha beta gamma"
+    assert got["extraction_status"] == "ready" and got["start_page"] == got["end_page"] == 1
+    assert os.path.isfile(os.path.join(UPLOAD_DIR, f"{book['book_id']}.epub"))
+    started.assert_not_called()
+
+
+def test_upload_epub_without_author_starts_cover_read(user_client, tmp_path, started, cleanup):
+    c = user_client("epub2@example.com")
+    r = upload(c, build(tmp_path, creators=()))
+    book = r.json()["book"]
+    cleanup.append(book["book_id"])
+    assert book["author"] == "Unknown" and book["details_checked"] is False
+    started.assert_called_once_with(book["book_id"])
+
+
+def test_drm_epub_rejected_with_message(user_client, tmp_path, started):
+    enc = (b'<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+           b'<EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#"><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>'
+           b'<CipherData><CipherReference URI="OEBPS/c1.xhtml"/></CipherData></EncryptedData></encryption>')
+    path = build(tmp_path, extra={"META-INF/encryption.xml": enc})
+    r = user_client("epub3@example.com").post("/api/upload", files={"file": ("d.epub", open(path, "rb"), "application/epub+zip")})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "This EPUB is copy-protected (DRM), so Echo can't read it."
+
+
+def test_failed_epub_upload_leaves_nothing(user_client, tmp_path, started):
+    before = set(os.listdir(UPLOAD_DIR)) if os.path.isdir(UPLOAD_DIR) else set()
+    records = dict(deps.store._records)
+    bad = tmp_path / "bad.epub"
+    bad.write_bytes(b"PK\x03\x04 not really a zip")
+    r = upload(user_client("epub4@example.com"), bad)
+    assert r.status_code == 400 and r.json()["detail"] == "This file is not a readable EPUB."
+    r = upload(user_client("epub4@example.com"), build(tmp_path, files={"c.xhtml": page("<p> </p>")}))
+    assert r.status_code == 400 and r.json()["detail"] == "This EPUB has no text Echo can read."
+    assert set(os.listdir(UPLOAD_DIR)) == before
+    assert deps.store._records == records
+
+
+def test_epub_with_wrong_header_rejected(user_client, tmp_path, started):
+    bad = tmp_path / "x.epub"
+    bad.write_bytes(b"hello world")
+    r = upload(user_client("epub5@example.com"), bad)
+    assert r.status_code == 400 and r.json()["detail"] == "This file is not a readable EPUB."
+
+
+def test_other_extension_rejected(user_client, tmp_path):
+    f = tmp_path / "a.mobi"
+    f.write_bytes(b"x")
+    r = upload(user_client("epub6@example.com"), f, name="a.mobi")
+    assert r.status_code == 400 and r.json()["detail"] == "Echo reads PDF and EPUB files."
+
+
+def test_same_epub_twice_same_book(user_client, tmp_path, started, cleanup):
+    c = user_client("epub7@example.com")
+    path = build(tmp_path)
+    a = upload(c, path).json()["book"]["book_id"]
+    cleanup.append(a)
+    assert upload(c, path).json()["book"]["book_id"] == a
+
+
+def _first(c, tmp_path, email):
+    book = upload(c, build(tmp_path)).json()
+    return book["book"]["book_id"], [ch["id"] for ch in book["chapters"]]
+
+
+def test_missing_cache_rebuilt_from_epub(user_client, tmp_path, started, cleanup):
+    c = user_client("epub8@example.com")
+    bid, ids = _first(c, tmp_path, "")
+    cleanup.append(bid)
+    cache = deps.docling_service._cache_path(bid, ids[1])
+    os.remove(cache)
+    with patch.object(DoclingService, "enhance_chapter", side_effect=AssertionError("docling used")):
+        got = c.get(f"/api/books/{bid}/chapters/{ids[1]}").json()
+        assert got["enhanced_layout_text"] == "## Two\n\ndelta epsilon"
+        os.remove(cache)
+        deps._extract_step(bid, ids[1])
+    assert os.path.isfile(cache)
+
+
+def test_epub_version_bump_rebuilds_text(user_client, tmp_path, started, cleanup):
+    c = user_client("epub9@example.com")
+    bid, ids = _first(c, tmp_path, "")
+    cleanup.append(bid)
+    cache = deps.docling_service._cache_path(bid, ids[0])
+    with open(cache, "w") as f:
+        f.write("stale")
+    deps.store._records[bid]["epub_version"] = 0
+    deps.store.books.pop(bid)
+    entry = deps.store.get_or_rehydrate(bid)
+    assert entry["epub_version"] == 1 and len(entry["chapters"]) == 2
+    assert deps.docling_service.get_cached_markdown(bid, ids[0]) == "## One\n\nalpha beta gamma"
+    assert deps.store._records[bid]["epub_version"] == 1
+
+
+def test_epub_version_bump_with_changed_chapter_count_replaces_chapters(user_client, tmp_path, started, cleanup):
+    c = user_client("epub10@example.com")
+    bid, ids = _first(c, tmp_path, "")
+    cleanup.append(bid)
+    rec = deps.store._records[bid]
+    rec["epub_version"] = 0
+    rec["chapters"] = rec["chapters"][:1]
+    deps.store.books.pop(bid)
+    entry = deps.store.get_or_rehydrate(bid)
+    assert len(entry["chapters"]) == 2
+    assert entry["metadata"].total_pages == 2
+    assert deps.docling_service.get_cached_markdown(bid, ids[1]) == "## Two\n\ndelta epsilon"
+
+
+def test_delete_epub_book_removes_file(user_client, tmp_path, started):
+    c = user_client("epub11@example.com")
+    bid, ids = _first(c, tmp_path, "")
+    path = os.path.join(UPLOAD_DIR, f"{bid}.epub")
+    assert os.path.isfile(path)
+    assert c.delete(f"/api/books/{bid}").status_code == 204
+    assert not os.path.exists(path)
+    assert not os.path.exists(deps.docling_service._cache_path(bid, ids[0]))
+
+
+def test_old_record_without_format_is_pdf(client, sample_pdf, books_db):
+    with open(sample_pdf, "rb") as f:
+        r = client.post("/api/upload", files={"file": ("s.pdf", f, "application/pdf")})
+    bid = r.json()["book"]["book_id"]
+    try:
+        assert r.json()["book"]["format"] == "pdf"
+        rec = deps.store._records[bid]
+        assert "epub_version" not in rec
+        rec["metadata"].pop("format", None)
+        deps.store.books.pop(bid)
+        entry = deps.store.get_or_rehydrate(bid)
+        assert entry["metadata"].format == "pdf" and "epub_version" not in entry
+    finally:
+        deps.store.delete(bid)
+
+
+def test_cover_text_for_epub_details(tmp_path):
+    from app.services import epub_ingest
+
+    words = " ".join(f"w{i}" for i in range(2000))
+    path = build(tmp_path, files={"c1.xhtml": page(f"<h1>One</h1><p>{words}</p>")})
+    text = epub_ingest.cover_text(path)
+    assert len(text.split()) == 1500
+    assert text.startswith("## One w0")
+
+
+def test_book_details_reads_epub_cover(user_client, tmp_path, started, cleanup):
+    c = user_client("epub12@example.com")
+    path = build(tmp_path, creators=())
+    bid = upload(c, path).json()["book"]["book_id"]
+    cleanup.append(bid)
+    seen = {}
+
+    class Fake:
+        def refine_book_metadata(self, cover, default_title, default_author):
+            seen["cover"] = cover
+            return {"ai_enhanced": True, "author": "Found Author"}
+
+    details = deps.book_details.__class__(deps.store, deps.pdf_service, lambda _id: Fake())
+    assert details.fill(bid) is True
+    assert "alpha beta gamma" in seen["cover"]
+    assert deps.store.get(bid)["metadata"].author == "Found Author"

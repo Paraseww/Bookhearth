@@ -8,6 +8,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
 
+from app.services import epub_ingest
 from app.deps import (
     get_chapter_source_text,
     get_or_create_cast,
@@ -48,7 +49,13 @@ def refine_metadata(book_id: str, user: User = Depends(current_user)):  # noqa: 
 
     cover_text = ""
     if file_path and os.path.exists(file_path):
-        cover_text = pdf_service.get_cover_text(file_path, max_pages=4)
+        if entry["metadata"].format == "epub":
+            try:
+                cover_text = epub_ingest.cover_text(file_path)
+            except ValueError:  # the EPUB can't be read now: refine from the stored title only
+                cover_text = ""
+        else:
+            cover_text = pdf_service.get_cover_text(file_path, max_pages=4)
 
     metadata = entry["metadata"]
     result = ai_for_user(user.id).refine_book_metadata(

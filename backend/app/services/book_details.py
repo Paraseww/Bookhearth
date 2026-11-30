@@ -10,6 +10,8 @@ import os
 import threading
 from typing import Callable, Set
 
+from app.services import epub_ingest
+
 logger = logging.getLogger("echo.book_details")
 
 UNKNOWN = "Unknown"
@@ -35,7 +37,12 @@ class BookDetails:
         if entry is None or not self.needs_fill(entry):
             return False
         path = entry.get("file_path")
-        cover = self.pdf_service.get_cover_text(path, max_pages=4) if path and os.path.exists(path) else ""
+        cover = ""
+        if path and os.path.exists(path):
+            if entry["metadata"].format == "epub":
+                cover = epub_ingest.cover_text(path)
+            else:
+                cover = self.pdf_service.get_cover_text(path, max_pages=4)
         meta = entry["metadata"]
         result = self.ai_for_book(book_id).refine_book_metadata(cover, default_title=meta.title, default_author=UNKNOWN)
         if not result.get("ai_enhanced"):
