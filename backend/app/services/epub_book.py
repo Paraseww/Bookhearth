@@ -15,7 +15,7 @@ from xml.etree import ElementTree as ET
 from bs4 import BeautifulSoup
 
 from app.services.chapter_detector import KIND_FRONT, classify_title
-from app.services.epub_markdown import NOTES_HEADER, anchor_matcher, has_anchor, markdown_from_soup, parse
+from app.services.epub_markdown import NOTES_HEADER, anchor_matcher, anchor_order, markdown_from_soup, parse
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
 
 EPUB_VERSION = 1
@@ -244,7 +244,7 @@ def _ncx_entries(package: _Package, ncx_file: str) -> List[Entry]:
     entries: List[Entry] = []
     for nav_map in (n for n in root.iter() if _local(n.tag) == "navMap"):
         for point in _local_children(nav_map, "navPoint"):
-            label = "".join(t.text or "" for t in point.iter() if _local(t.tag) == "text" and t in _label_texts(point))
+            label = "".join(t.text or "" for t in _label_texts(point))
             content = _local_children(point, "content")
             target = _target(ncx_file, content[0].get("src", "")) if content else None
             if target:
@@ -265,7 +265,10 @@ def _contents(package: _Package) -> List[Entry]:
     for item, reader in ((nav_item, _nav_entries), (ncx_item, _ncx_entries)):
         if item is None or not package.has(item.href):
             continue
-        entries = reader(package, item.href)
+        try:
+            entries = reader(package, item.href)
+        except EpubError:
+            continue  # a broken contents file: try the next source
         if entries:
             return entries
     return []
@@ -285,6 +288,7 @@ class _Pages:
         self.package = package
         self.types = {item.href: item.media_type for item in package.manifest.values()}
         self._soups: Dict[str, Optional[BeautifulSoup]] = {}
+        self._orders: Dict[str, dict] = {}
 
     def soup(self, name: str) -> Optional[BeautifulSoup]:
         if name not in self._soups:
@@ -297,6 +301,12 @@ class _Pages:
         if soup is None:
             return ""
         return markdown_from_soup(soup, anchor_matcher(start), anchor_matcher(stop))
+
+    def anchors(self, name: str) -> dict:
+        if name not in self._orders:
+            soup = self.soup(name)
+            self._orders[name] = anchor_order(soup) if soup is not None else {}
+        return self._orders[name]
 
     def drop(self, name: str) -> None:
         self._soups.pop(name, None)
@@ -327,27 +337,28 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
     index = {}
     for position, name in enumerate(spine):
         index.setdefault(name, position)
-    usable: List[Tuple[int, str, Optional[str], str]] = []
+    # (spine position, file, fragment, title, anchor position; -1 = top of the file)
+    usable: List[Tuple[int, str, Optional[str], str, int]] = []
     for title, name, fragment in entries:
         if name not in index or not package.has(name):
             continue  # a file that is not in the book (or its reading order)
-        soup = pages.soup(name)
-        if fragment is not None and (soup is None or not has_anchor(soup, fragment)):
+        where = pages.anchors(name).get(fragment) if fragment is not None else None
+        if where is None:
             fragment = None  # unknown id: the section starts at the file's top
-        usable.append((index[name], name, fragment, title))
-    usable.sort(key=lambda item: item[0])  # stable: contents order is kept inside one file
-    merged: List[Tuple[int, str, Optional[str], str]] = []
+        usable.append((index[name], name, fragment, title, -1 if where is None else where))
+    usable.sort(key=lambda item: (item[0], item[4]))  # stable: contents order breaks ties
+    merged: List[Tuple[int, str, Optional[str], str, int]] = []
     for item in usable:
-        if merged and merged[-1][:3] == item[:3]:
+        if merged and (merged[-1][0], merged[-1][4]) == (item[0], item[4]):
             if not merged[-1][3] and item[3]:
                 merged[-1] = item
-            continue
+            continue  # same place: one section, so no text is shown twice
         merged.append(item)
     if not merged:
         return []
 
     sections: List[EpubSection] = []
-    first_pos, first_name, first_fragment, _ = merged[0]
+    first_pos, first_name, first_fragment, _, _ = merged[0]
     lead = [pages.text(name) for name in spine[:first_pos]]
     if first_fragment is not None:
         lead.append(pages.text(first_name, stop=first_fragment))
@@ -355,7 +366,7 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
     if front:
         sections.append(front)
 
-    for number, (position, name, fragment, title) in enumerate(merged):
+    for number, (position, name, fragment, title, _) in enumerate(merged):
         nxt = merged[number + 1] if number + 1 < len(merged) else None
         parts: List[str] = []
         if nxt and nxt[0] == position:

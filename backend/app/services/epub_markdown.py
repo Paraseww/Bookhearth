@@ -19,7 +19,7 @@ DROPPED = {"img", "svg", "script", "style", "head", "title", "noscript", "audio"
 BLOCKS = {
     "p", "div", "section", "article", "aside", "blockquote", "main", "header", "footer", "figure",
     "figcaption", "pre", "address", "dl", "dt", "dd", "details", "summary", "fieldset", "form",
-    "body", "html", "nav", "caption",
+    "body", "html", "nav", "caption", "center", "hgroup", "menu", "dir", "legend", "search", "li",
 }
 HEADING_PREFIX = {"h1": "## ", "h2": "## ", "h3": "### ", "h4": "### ", "h5": "### ", "h6": "### "}
 NOTE_TYPES = {"footnote", "endnote", "doc-footnote", "doc-endnote"}
@@ -45,6 +45,19 @@ def _tidy(text: str) -> str:
     """One line per `br`; whitespace (including &nbsp;) collapsed."""
     lines = (re.sub(r"\s+", " ", part.replace("­", "")).strip() for part in text.split(BREAK))
     return "\n".join(line for line in lines if line)
+
+
+def _hit(tag: Tag, matcher: Matcher, whole: bool) -> bool:
+    if matcher(tag):
+        return True
+    return whole and any(matcher(d) for d in tag.find_all(True))
+
+
+def _has_block_child(tag: Tag) -> bool:
+    return any(
+        isinstance(c, Tag) and (c.name in BLOCKS or c.name in HEADING_PREFIX or c.name in ("ul", "ol", "table"))
+        for c in tag.children
+    )
 
 
 def _is_dropped(tag: Tag) -> bool:
@@ -85,10 +98,13 @@ class _Converter:
                     self.buf.append(str(child))
 
     def tag(self, tag: Tag) -> None:
-        if self.start is not None and not self.started and self.start(tag):
+        # Tags written out whole (headings, lists, tables, notes) are never walked into,
+        # so an anchor anywhere inside them counts as the tag itself.
+        whole = tag.name in HEADING_PREFIX or tag.name in ("ul", "ol", "table") or _is_note(tag)
+        if self.start is not None and not self.started and _hit(tag, self.start, whole):
             self.buf = []
             self.started = True
-        elif self.started and self.stop is not None and self.stop(tag):
+        elif self.started and self.stop is not None and _hit(tag, self.stop, whole):
             self.flush()
             raise _Stop()
         if _is_dropped(tag):
@@ -113,7 +129,7 @@ class _Converter:
             self.emit(self.table(tag))
         elif name == "hr":
             self.flush()
-        elif name in BLOCKS:
+        elif name in BLOCKS or _has_block_child(tag):
             self.flush()
             self.walk(tag)
             self.flush()
@@ -209,6 +225,16 @@ def parse(html: bytes) -> BeautifulSoup:
 
 def has_anchor(soup: BeautifulSoup, anchor_id: str) -> bool:
     return any(_is_anchor(tag, anchor_id) for tag in soup.find_all(True))
+
+
+def anchor_order(soup: BeautifulSoup) -> dict:
+    """Anchor id -> document position (first one wins)."""
+    order: dict = {}
+    for position, tag in enumerate(soup.find_all(True)):
+        for value in (tag.get("id"), tag.get("name") if tag.name == "a" else None):
+            if value:
+                order.setdefault(value, position)
+    return order
 
 
 def _is_anchor(tag: Tag, anchor_id: str) -> bool:

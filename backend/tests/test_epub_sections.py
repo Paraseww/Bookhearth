@@ -286,3 +286,64 @@ def test_no_text_at_all_raises(tmp_path):
     with pytest.raises(EpubError) as raised:
         read_epub(build(tmp_path, files=files))
     assert raised.value.message == NO_TEXT == epub_book.NO_TEXT
+
+
+def all_words(book):
+    return [w for s in book.sections for w in s.markdown.split() if w not in ("##", "###", "-")]
+
+
+def test_anchor_inside_heading_cuts_sections(tmp_path):
+    body = (
+        '<h2><a id="x"></a>One</h2><p>alpha beta</p>'
+        '<h2><a id="y"></a>Two</h2><p>gamma</p>'
+    )
+    items = link("One", "a.xhtml#x") + link("Two", "a.xhtml#y")
+    book = read_epub(build(tmp_path, files={"a.xhtml": page(body)}, nav=nav(items)))
+    assert [(s.title, s.markdown) for s in book.sections] == [
+        ("One", "## One\n\nalpha beta"),
+        ("Two", "## Two\n\ngamma"),
+    ]
+
+
+def test_anchor_on_list_item_and_table_cell():
+    html = (
+        b'<html><body><p>zero</p><ul><li>a</li><li id="li">b</li></ul><p>mid</p>'
+        b'<table><tr><td id="td">cell</td></tr></table><p>end</p></body></html>'
+    )
+    assert epub_markdown(html, start_id="li") == "- a\n- b\n\nmid\n\n| cell |\n| --- |\n\nend"
+    assert epub_markdown(html, stop_id="li") == "zero"
+    assert epub_markdown(html, start_id="td") == "| cell |\n| --- |\n\nend"
+    assert epub_markdown(html, start_id="li", stop_id="td") == "- a\n- b\n\nmid"
+    note = b'<html><body><p>t</p><p id="s">s</p><aside epub:type="footnote"><a id="in"></a>n</aside></body></html>'
+    assert epub_markdown(note, start_id="in") == "\n\n---\n\n**Notes**\n\nn"
+
+
+def test_second_id_missing_does_not_duplicate_text(tmp_path):
+    body = '<h2 id="x">X</h2><p>one</p>'
+    items = link("X", "a.xhtml#x") + link("Y", "a.xhtml#nope")
+    book = read_epub(build(tmp_path, files={"a.xhtml": page(body)}, nav=nav(items)))
+    assert sorted(all_words(book)) == sorted(["X", "one"])
+
+
+def test_entries_out_of_document_order_do_not_duplicate_text(tmp_path):
+    body = '<p>zero</p><h2 id="a">A</h2><p>one</p><h2 id="b">B</h2><p>two</p>'
+    items = link("B", "a.xhtml#b") + link("A", "a.xhtml#a")
+    book = read_epub(build(tmp_path, files={"a.xhtml": page(body)}, nav=nav(items)))
+    assert sorted(all_words(book)) == sorted(["zero", "A", "one", "B", "two"])
+    assert [s.title for s in book.sections] == ["Front matter", "A", "B"]
+
+
+def test_unlisted_block_tags_do_not_glue_words():
+    html = b"<html><body><center>CHAPTER I</center><center>Title</center><hgroup><h1>One</h1><p>sub</p></hgroup></body></html>"
+    assert epub_markdown(html) == "CHAPTER I\n\nTitle\n\n## One\n\nsub"
+    odd = b"<html><body><foo><p>left</p></foo><foo>right</foo></body></html>"
+    assert epub_markdown(odd) == "left\n\nright"
+
+
+def test_malformed_contents_files_fall_back(tmp_path):
+    files = {"a.xhtml": page("<h2>Only</h2><p>alpha</p>")}
+    book = read_epub(build(tmp_path, files=files, ncx="<ncx><navMap><oops></ncx>"))
+    assert [s.title for s in book.sections] == ["Only"]
+    # a nav with no usable links does not hide a good NCX
+    path = make_epub(tmp_path / "n.epub", files=files, nav=nav(""), ncx=ncx(point("From NCX", "a.xhtml")), spine=["a.xhtml"])
+    assert [s.title for s in read_epub(path).sections] == ["From NCX"]
