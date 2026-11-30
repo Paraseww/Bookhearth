@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COVER_PALETTE, COVER_GOLD, COVER_TEXT, chapterPosition, parseLastChapters, recordChapter,
-  shelfNote, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
+  shelfNote, continueLabel, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
   shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, showOrnament, rescueSteps, applyRescue,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
@@ -28,6 +28,44 @@ test('the cover palette has the 24 dark colours, in order, all with gold letteri
   assert.ok(COVER_PALETTE.every((c) => c.text === COVER_TEXT));
   assert.equal(COVER_TEXT, '#EED08A');
   assert.equal(COVER_GOLD, '#D9B45E');
+});
+
+// A book with a Preface and an Introduction before Chapter 1 (like the user's quantum computing book).
+const numbered = [
+  { id: 'fm', kind: 'front', title: 'Front Matter' },
+  { id: 'pre', kind: 'chapter', title: 'Preface' },
+  { id: 'intro', kind: 'chapter', title: 'Introduction' },
+  ...Array.from({ length: 14 }, (_, i) => ({ id: `c${i + 1}`, kind: 'chapter', chapter_number: i + 1, title: `Chapter ${i + 1}` })),
+  { id: 'refs', kind: 'back', title: 'References' },
+];
+
+test('chapterPosition uses the book\'s own chapter numbers when it has them', () => {
+  assert.deepEqual(chapterPosition(numbered, 'c11'), { n: 11, m: 14 });
+  assert.equal(chapterPosition(numbered, 'pre'), null);
+  assert.equal(chapterPosition(numbered, 'fm'), null);
+});
+
+test('opening Chapter 11 after a Preface and Introduction reads "Chapter 11 of 14"', () => {
+  const all = recordChapter({}, 'b', numbered, 'c11', 5);
+  assert.equal(shelfNote(all.b), 'Chapter 11 of 14');
+  assert.equal(continueLabel(all.b), 'Chapter 11');
+});
+
+test('an unnumbered section (Preface) shows its own name; front and back matter keep the last chapter', () => {
+  let all = recordChapter({}, 'b', numbered, 'pre', 1);
+  assert.equal(shelfNote(all.b), 'Preface');
+  assert.equal(continueLabel(all.b), 'Preface');
+  all = recordChapter(all, 'b', numbered, 'c3', 2);
+  all = recordChapter(all, 'b', numbered, 'refs', 3);
+  assert.equal(shelfNote(all.b), 'Chapter 3 of 14');
+  assert.equal(all.b.chapter_id, 'refs');
+});
+
+test('saved titles survive a reload; garbage titles are dropped', () => {
+  const all = recordChapter({}, 'b', numbered, 'intro', 1);
+  const back = parseLastChapters(JSON.stringify(all));
+  assert.equal(shelfNote(back.b), 'Introduction');
+  assert.equal(parseLastChapters(JSON.stringify({ b: { chapter_id: 'x', n: null, m: null, at: 1, title: 7 } })).b.title, null);
 });
 
 test('chapterPosition counts only chapters', () => {

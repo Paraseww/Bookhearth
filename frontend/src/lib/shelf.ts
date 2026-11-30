@@ -168,22 +168,28 @@ export function chunkShelf(ids: string[], perLedge: number): string[][] {
   return ledges;
 }
 
-type Entry = { id: string; kind?: string | null };
+type Entry = { id: string; kind?: string | null; chapter_number?: number | null; title?: string | null };
 
+/**
+ * Where a chapter sits, as "chapter n of m". When the book numbers its chapters, n is the book's own number and m the
+ * highest one (a Preface or Introduction before Chapter 1 is not counted). Unnumbered sections in such a book, and
+ * front or back matter, give null. A book with no numbers at all counts its chapter sections in order.
+ */
 export function chapterPosition(chapters: Entry[], chapterId: string): { n: number; m: number } | null {
-  let m = 0;
-  let found = 0;
-  for (const c of chapters) {
-    if (c.kind != null && c.kind !== 'chapter') continue;
-    m += 1;
-    if (c.id === chapterId) found = m;
+  const narrated = chapters.filter((c) => c.kind == null || c.kind === 'chapter');
+  const numbers = narrated.map((c) => c.chapter_number).filter((x): x is number => typeof x === 'number' && x >= 1);
+  if (numbers.length) {
+    const c = narrated.find((x) => x.id === chapterId);
+    return c && typeof c.chapter_number === 'number' && c.chapter_number >= 1 ? { n: c.chapter_number, m: Math.max(...numbers) } : null;
   }
-  return found ? { n: found, m } : null;
+  const i = narrated.findIndex((c) => c.id === chapterId);
+  return i >= 0 ? { n: i + 1, m: narrated.length } : null;
 }
 
 export const LAST_CHAPTER_KEY = 'echo_last_chapter_v1';
 
-export type LastChapters = Record<string, { chapter_id: string; n: number | null; m: number | null; at: number }>;
+/** Per book: the last opened section, its chapter n of m, or (for an unnumbered section such as a Preface) its title. */
+export type LastChapters = Record<string, { chapter_id: string; n: number | null; m: number | null; title: string | null; at: number }>;
 
 export function parseLastChapters(raw: string | null): LastChapters {
   if (!raw) return {};
@@ -199,6 +205,7 @@ export function parseLastChapters(raw: string | null): LastChapters {
         chapter_id: r.chapter_id,
         n: typeof r.n === 'number' ? r.n : null,
         m: typeof r.m === 'number' ? r.m : null,
+        title: typeof r.title === 'string' && r.title.trim() ? r.title : null,
         at: r.at,
       };
     }
@@ -217,12 +224,17 @@ export function recordChapter(
 ): LastChapters {
   const pos = chapterPosition(chapters, chapterId);
   const prev = all[bookId];
+  const section = chapters.find((c) => c.id === chapterId);
+  const narrated = section != null && (section.kind == null || section.kind === 'chapter');
+  // A numbered chapter saves its number; an unnumbered narrated section (Preface) its title; front/back matter keeps the last.
+  const keep = !pos && !narrated;
   return {
     ...all,
     [bookId]: {
       chapter_id: chapterId,
-      n: pos ? pos.n : prev?.n ?? null,
-      m: pos ? pos.m : prev?.m ?? null,
+      n: pos ? pos.n : keep ? prev?.n ?? null : null,
+      m: pos ? pos.m : keep ? prev?.m ?? null : null,
+      title: pos ? null : keep ? prev?.title ?? null : section?.title?.trim() || null,
       at: now,
     },
   };
@@ -231,8 +243,15 @@ export function recordChapter(
 export function shelfNote(entry: LastChapters[string] | undefined): string {
   if (!entry) return 'New';
   const { n, m } = entry;
-  if (n == null || m == null) return 'New';
-  return Number.isInteger(n) && Number.isInteger(m) && n >= 1 && n <= m ? `Chapter ${n} of ${m}` : 'New';
+  if (n != null && m != null && Number.isInteger(n) && Number.isInteger(m) && n >= 1 && n <= m) return `Chapter ${n} of ${m}`;
+  return entry.title ?? 'New';
+}
+
+/** The continue line's place in the book: "Chapter 11", a section name such as "Preface", or nothing. */
+export function continueLabel(entry: LastChapters[string] | undefined): string {
+  const note = shelfNote(entry);
+  if (note === 'New') return '';
+  return note.startsWith('Chapter ') && entry?.n != null && entry.title == null ? `Chapter ${entry.n}` : note;
 }
 
 export function resumeChapterId(entry: LastChapters[string] | undefined, chapters: Entry[]): string | null {
