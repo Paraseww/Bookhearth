@@ -748,13 +748,23 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             aria-label={marked ? 'Remove this mark' : 'Mark: I stopped here'}
             aria-pressed={marked}
             title={marked ? 'Remove this mark' : 'Mark: I stopped here'}
-            className={`echo-tick-button absolute -left-8 flex h-6 w-8 items-center justify-start pl-1 rounded font-sans text-sm leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
-              marked ? 'text-transparent' : 'text-line opacity-60 hover:opacity-100 hover:text-accent'
+            className={`echo-tick-button absolute flex h-6 items-center font-sans leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+              marked
+                ? 'gap-1 whitespace-nowrap rounded-full border border-line bg-paper px-2 text-xs text-ink hover:border-ink'
+                : '-left-8 w-8 justify-start pl-1 rounded text-line opacity-60 hover:opacity-100 hover:text-accent'
             }`}
-            // marginTop 0: the article's paragraph spacing would push it down.
-            style={{ top: hover.top + 2, marginTop: 0, fontSize: 15 }}
+            // marginTop 0: the article's paragraph spacing would push it down. The Remove pill ends at the text's
+            // edge (no gap), so the pointer never leaves the article on the way to it.
+            style={{ top: hover.top + 2, marginTop: 0, fontSize: marked ? undefined : 15, right: marked ? '100%' : undefined }}
           >
-            ✓
+            {marked ? (
+              <>
+                <span aria-hidden="true">✕</span>
+                <span className="hidden sm:inline">Remove</span>
+              </>
+            ) : (
+              '✓'
+            )}
           </button>
         )}
       </article>
