@@ -1,22 +1,22 @@
 // Pure helpers for the bookshelf: cover colours, reading position, continue line.
 // No React, DOM or localStorage here: callers pass raw strings.
 
-/** Gold of the cover lettering; it reads at 4.5:1 or more on every cover colour. */
-export const COVER_TEXT = '#EED08A';
-/** Gold of the thin rule, the fleurons, the divider and the spine bands (decorative, a little deeper than the lettering). */
+/** Cream of the cover title and author; it reads at 4.5:1 or more on every cover colour. */
+export const COVER_TEXT = '#F3E9D2';
+/** Gold of the bands on the spine side (decorative). */
 export const COVER_GOLD = '#D9B45E';
 
 /**
- * The 24 dark cover colours (user, 2026-11-30: "I like dark colors like red wine, and all the dark colors"). Every one
- * takes the same gold lettering, at 6.6:1 or more.
+ * The 24 muted modern cover colours (user, 2026-12-01: quiet literary covers; red wine kept as their favourite). Every
+ * book on a shelf gets its own one; cream lettering reads at 4.6:1 or more on all of them.
  */
 export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = ([
-  ['red wine', '#5B1A2A'], ['oxblood', '#6E1A24'], ['burgundy', '#4E1424'], ['garnet', '#721C30'],
-  ['claret', '#641E3A'], ['plum', '#4E1F3D'], ['aubergine', '#3E2A4F'], ['deep violet', '#34224F'],
-  ['midnight', '#1B2547'], ['navy', '#1E2E5A'], ['sapphire', '#1E3A6A'], ['petrol', '#1F3F52'],
-  ['deep teal', '#17423F'], ['peacock', '#164A4E'], ['bottle green', '#1F3B2C'], ['forest', '#1E3A24'],
-  ['pine', '#183A30'], ['dark olive', '#39401F'], ['moss', '#2F4426'], ['chocolate', '#4A2C1A'],
-  ['walnut', '#5A3520'], ['rust', '#6A2C18'], ['charcoal', '#2B2B30'], ['slate', '#2C3A48'],
+  ['red wine', '#5B1A2A'], ['dusty teal', '#2F6466'], ['terracotta', '#9A4A35'], ['slate blue', '#44587A'],
+  ['olive', '#5C6233'], ['sage', '#4F6650'], ['plum', '#6A3B5C'], ['rust', '#8E4524'],
+  ['petrol', '#245A66'], ['clay rose', '#8F4F55'], ['deep mustard', '#7E6420'], ['ink blue', '#283F66'],
+  ['warm grey', '#5E5650'], ['moss', '#4D5E34'], ['lavender grey', '#5D5675'], ['pine', '#2E5546'],
+  ['cinnamon', '#87502E'], ['denim', '#3C5A80'], ['mulberry', '#743A4E'], ['bronze', '#6E5A2E'],
+  ['storm', '#4A5862'], ['fig', '#5A3C55'], ['juniper', '#3C5E58'], ['umber', '#6B4A36'],
 ] as const).map(([name, bg]) => ({ name, bg, text: COVER_TEXT }));
 
 function hash(s: string): number {
@@ -38,15 +38,15 @@ function hslHex(h: number, s: number, l: number): string {
   return `#${[0, 8, 4].map((n) => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-/** The k-th extra dark colour for shelves with more books than the palette: hues spread by the golden angle, all dark. */
+/** The k-th extra colour for shelves with more books than the palette: hues spread by the golden angle, all muted. */
 function extraColour(k: number): string {
-  return hslHex((k * 137.508 + 11) % 360, 0.45, 0.18);
+  return hslHex((k * 137.508 + 11) % 360, 0.3, 0.27);
 }
 
 /**
  * Cover colour per book; `bookIds` in shelf order (newest first). Every book on the shelf gets its own colour (user rule):
  * books are coloured oldest first, each taking its hash's palette colour or the next free one, and once the palette is
- * used up, extra dark colours. So a new book never changes the colours of the books already there. Same ids, same colours.
+ * used up, extra muted colours. So a new book never changes the colours of the books already there. Same ids, same colours.
  */
 export function shelfStyles(bookIds: string[]): CoverStyle[] {
   const used = new Set<string>();
@@ -124,40 +124,37 @@ export function displayTitle(raw: string): string {
 }
 
 /**
- * Where the title area sits on a standing cover, as fractions of the face: inside the thin gold rule, right of the
- * darker spine strip (the face's left 13%).
+ * Where the title area sits on a standing cover, as fractions of the face: right of the ribbon, with the thin line and
+ * the author below it.
  */
-export const COVER_TITLE_BOX = { left: 0.24, right: 0.1, top: 0.1, bottom: 0.09 } as const;
+export const COVER_TITLE_BOX = { left: 0.19, right: 0.11, top: 0.115, bottom: 0.076 } as const;
+/** The ribbon's left edge and width, as shares of the book's width. */
+export const RIBBON_LEFT = 0.08;
+export const RIBBON_WIDTH = 0.065;
 /** Line height of the cover title. */
 export const TITLE_LINE_HEIGHT = 1.15;
 /** Smallest title size in px; titles never shrink below it. */
 export const TITLE_MIN_PX = 7;
-/** Height of one fleuron (above the title or below the author): 10px plus 2px margin. */
-export const FLEURON_PX = 12;
-/** Height of the divider between title and author: 6px plus 4px margin each side. */
-export const DIVIDER_PX = 14;
+/** The thin line above the author: 1px plus 8px gap below it. */
+export const RULE_PX = 9;
+/** Least space between the title and the thin line. */
+export const TITLE_GAP_PX = 8;
 /** Height of the author line on the smallest book (9px x 1.2); it scales with the book's width. */
 export const AUTHOR_PX = 10.8;
 
-/** Long titles drop the two fleurons so all their words have room. */
-export function showOrnament(title: string): boolean {
-  return title.length <= 85;
-}
-
-/** The box the title's text gets, in px, for a cover of this size. */
-export function coverTitleBox(width: number, height: number, title: string): { width: number; height: number } {
+/** The box the title's text gets, in px, for a cover of this size (the same layout for every title). */
+export function coverTitleBox(width: number, height: number): { width: number; height: number } {
   const b = COVER_TITLE_BOX;
   return {
     width: width * (1 - b.left - b.right),
-    // The author line grows with the book (the cover scales its 9px size by width / smallest width); the fleurons and divider do not.
-    height: height * (1 - b.top - b.bottom) - (showOrnament(title) ? 2 * FLEURON_PX : 0) - DIVIDER_PX
-      - AUTHOR_PX * (width / bookSize(0).w),
+    // The author line grows with the book (the cover scales its 9px size by width / smallest width); the line and gap do not.
+    height: height * (1 - b.top - b.bottom) - TITLE_GAP_PX - RULE_PX - AUTHOR_PX * (width / bookSize(0).w),
   };
 }
 
 /** True when the whole title fits the title box at `px` (by the greedy word-wrap estimate). */
 export function titleFits(title: string, width: number, height: number, px: number = TITLE_MIN_PX): boolean {
-  const box = coverTitleBox(width, height, title);
+  const box = coverTitleBox(width, height);
   return estimateTitleLines(title, px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
 }
 
@@ -273,10 +270,11 @@ export function coverText(title: string, author: string): { title: string; autho
 /** Cover title size in px: longer titles step down so they fit the design's title area (the cover scales it up with the book). */
 export function titleFontSize(title: string): number {
   const n = title.length;
-  if (n <= 40) return 12;
-  if (n <= 60) return 10.5;
-  if (n <= 85) return 9.5;
-  return 8.5;
+  if (n <= 20) return 17;
+  if (n <= 40) return 14;
+  if (n <= 60) return 12;
+  if (n <= 85) return 10.5;
+  return 9;
 }
 
 /** Width of a character in em for the estimate: capitals (Lora ~0.68em) are wider than lowercase and digits (~0.54em). */
@@ -313,20 +311,16 @@ export function estimateTitleLines(title: string, fontPx: number, boxWidthPx: nu
 
 /** Smallest title size in px of the last resort, when the title still overflows at TITLE_MIN_PX. */
 export const TITLE_RESCUE_MIN_PX = 5.5;
-export type RescueStep = 'ornament' | 'tiny';
+export type RescueStep = 'tiny';
 
-/** What a cover tries, in order, when its title still overflows at the 7px floor: drop the fleurons (if shown), then allow sizes down to TITLE_RESCUE_MIN_PX. */
-export function rescueSteps(title: string): RescueStep[] {
-  return showOrnament(title) ? ['ornament', 'tiny'] : ['tiny'];
+/** What a cover tries when its title still overflows at the 7px floor: allow sizes down to TITLE_RESCUE_MIN_PX. */
+export function rescueSteps(): RescueStep[] {
+  return ['tiny'];
 }
 
-/** Whether the fleurons show, and the smallest title size, after a cover's first `n` rescue steps. */
-export function applyRescue(title: string, n: number): { ornament: boolean; minPx: number } {
-  const applied = rescueSteps(title).slice(0, n);
-  return {
-    ornament: showOrnament(title) && !applied.includes('ornament'),
-    minPx: applied.includes('tiny') ? TITLE_RESCUE_MIN_PX : TITLE_MIN_PX,
-  };
+/** The smallest title size after a cover's first `n` rescue steps. */
+export function applyRescue(n: number): { minPx: number } {
+  return { minPx: rescueSteps().slice(0, n).includes('tiny') ? TITLE_RESCUE_MIN_PX : TITLE_MIN_PX };
 }
 
 export function latestEntry(all: LastChapters, bookIds: string[]): string | null {

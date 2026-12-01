@@ -4,53 +4,28 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
   coverText, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_GOLD, COVER_TITLE_BOX,
-  TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps,
+  TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps, RIBBON_LEFT, RIBBON_WIDTH, TITLE_GAP_PX,
 } from '@/lib/shelf';
 
-/** Id of the shared texture filters rendered once by CoverFilters. */
-export const COVER_GRAIN_ID = 'echo-cover-grain';
+/** Id of the shared hand-drawn-edge filter rendered once by CoverFilters. */
 export const COVER_ROUGH_ID = 'echo-cover-rough';
 
 const INK = '#3A2E24';
-export const COVER_CLIP_ID = 'echo-cover-clip';
 export const PAGE_LINES_ID = 'echo-page-lines';
-/** Shared ornaments, drawn once in CoverFilters (our own drawing): a fleuron of two scrolls and a leaf, and the divider. */
-export const FLEURON_ID = 'echo-cover-fleuron';
-export const DIVIDER_ID = 'echo-cover-divider';
 
 /** Depth of spine and page edges as a share of the book's width. */
 const DEPTH_SHARE = 0.155;
 /** Title and author sizes are set for the smallest book and grow with it. */
 const BASE_W = bookSize(0).w;
 
-/** Hidden SVG defs, rendered once per page: leather grain and slightly hand-drawn edges. */
+/** Hidden SVG defs, rendered once per page: page lines and slightly hand-drawn edges. */
 export const CoverFilters: React.FC = () => (
   <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
     <defs>
-      <clipPath id={COVER_CLIP_ID}>
-        <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" />
-      </clipPath>
       <pattern id={PAGE_LINES_ID} width="18" height="3" patternUnits="userSpaceOnUse">
         <rect width="18" height="3" fill="#F3EAD3" />
         <path d="M0 2.5H18" stroke="#CDBB95" strokeWidth="0.8" />
       </pattern>
-      <filter id={COVER_GRAIN_ID} x="0" y="0" width="100%" height="100%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="n" />
-        <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0" />
-        <feComposite in2="SourceGraphic" operator="in" />
-        <feBlend in="SourceGraphic" mode="multiply" />
-      </filter>
-      <g id={FLEURON_ID} fill="none" stroke={COVER_GOLD} strokeLinecap="round" strokeWidth="0.7">
-        <path d="M-9 0c3-3.5 6-3.5 9 0c3-3.5 6-3.5 9 0" />
-        <path d="M-9 0c-1.8 0-2.6-1.6-1.6-2.6c.9-.8 2.2-.2 1.9.8" />
-        <path d="M9 0c1.8 0 2.6-1.6 1.6-2.6c-.9-.8-2.2-.2-1.9.8" />
-        <path d="M0 0q-1.6 2.4 0 4.6q1.6-2.2 0-4.6z" fill={COVER_GOLD} stroke="none" />
-        <circle cx="0" cy="-3.2" r="0.8" fill={COVER_GOLD} stroke="none" />
-      </g>
-      <g id={DIVIDER_ID} stroke={COVER_GOLD} strokeLinecap="round">
-        <path d="M-14 0H-3M3 0H14" strokeWidth="0.6" />
-        <path d="M0-2L2 0L0 2L-2 0z" fill={COVER_GOLD} stroke="none" />
-      </g>
       <filter id={COVER_ROUGH_ID}>
         <feTurbulence baseFrequency="0.04" numOctaves="2" seed="2" />
         <feDisplacementMap in="SourceGraphic" scale="1.2" />
@@ -184,8 +159,8 @@ interface BookCoverProps {
   onRemove: () => void;
   /** Hover text: where the reader is ("Chapter 2 of 9"). */
   hint?: string;
-  /** The bookmark ribbon's length, 0 to 1 of its range; null for none. */
-  ribbon?: number | null;
+  /** Whether the bookmark ribbon shows (a started, unfinished book). */
+  ribbon?: boolean;
 }
 
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
@@ -238,26 +213,19 @@ export const RemoveConfirm: React.FC<{
 
 const pct = (f: number) => `${f * 100}%`;
 
-/** A fleuron (flipped below the author), 24 x 10 px: the side scrolls reach x = ±11 plus stroke, so the box is ±12. */
-const Fleuron: React.FC<{ flip?: boolean }> = ({ flip }) => (
-  <svg width="24" height="10" viewBox="-12 -5 24 10" className="shrink-0 my-px" style={flip ? { transform: 'scaleY(-1)' } : undefined} focusable="false">
-    <use href={`#${FLEURON_ID}`} />
-  </svg>
-);
-
 /**
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, hint, ribbon = null }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, hint, ribbon = false }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, displayAuthor(book.author));
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
   // Rescue steps taken for this title when it still overflowed at the floor (reset when the title changes).
   const [rescued, setRescued] = useState({ key: text.title, n: 0 });
   const rescueN = rescued.key === text.title ? rescued.n : 0;
-  const { ornament: showOrn, minPx } = applyRescue(text.title, rescueN);
-  const stepCount = rescueSteps(text.title).length;
+  const { minPx } = applyRescue(rescueN);
+  const stepCount = rescueSteps().length;
   const box = COVER_TITLE_BOX;
   const titleBox = useRef<HTMLSpanElement>(null);
   const scale = W / BASE_W;
@@ -266,8 +234,8 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
   const startPx = Math.round(titleFontSize(text.title) * scale * 2) / 2;
   const authorPx = Math.round(9 * scale * 2) / 2;
 
-  // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the fleurons
-  // go, and last the floor drops to 5.5px (one step per re-fit).
+  // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the floor
+  // drops to 5.5px (one re-fit).
   useShrinkToFit(titleBox, `${text.title}|${rescueN}`, startPx, titleOverflows, minPx, () =>
     setRescued((r) => {
       const n = r.key === text.title ? r.n : 0;
@@ -316,34 +284,30 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
           <span className="absolute inset-0 block overflow-hidden">
             <svg viewBox="0 0 74 104" className="absolute inset-0 w-full h-full" focusable="false" preserveAspectRatio="none">
               <g filter={`url(#${COVER_ROUGH_ID})`}>
-                <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={bg} filter={`url(#${COVER_GRAIN_ID})`} stroke={INK} strokeWidth="1.2" />
-                <rect x="0.6" y="0.6" width="9" height="102.8" clipPath={`url(#${COVER_CLIP_ID})`} style={{ fill: spine }} stroke={INK} strokeWidth="1" />
-                {/* The thin gold rule just inside the edge (right of the spine strip). */}
-                <rect x="12.5" y="4" width="58" height="96" rx="1" fill="none" stroke={COVER_GOLD} strokeWidth="0.55" />
+                <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={bg} stroke={INK} strokeWidth="1.2" />
               </g>
             </svg>
-            {/* Fleuron, title, divider, author, fleuron, centred in the title area; the browser wraps the title by words. */}
+            {/* Quiet literary layout: a large light title at the top, then a thin line and the author at the bottom. */}
             <span
-              className="absolute flex flex-col items-center justify-center text-center"
+              className="absolute flex flex-col text-left"
               style={{ left: pct(box.left), right: pct(box.right), top: pct(box.top), bottom: pct(box.bottom) }}
             >
-              {showOrn && <Fleuron />}
               <span
                 ref={titleBox}
-                className="min-h-0 max-h-full w-full flex flex-col justify-center overflow-hidden font-semibold"
+                className="min-h-0 flex-1 w-full overflow-hidden font-cover font-light"
                 style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: 'break-word', hyphens: 'auto' }}
               >
                 <span className="block w-full">{text.title}</span>
               </span>
-              <svg width="34" height="6" viewBox="-17 -3 34 6" className="shrink-0 my-1" focusable="false">
-                <use href={`#${DIVIDER_ID}`} />
-              </svg>
-              <span className="block w-full truncate italic shrink-0" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.02em' }}>
+              <span
+                className="block w-full shrink-0"
+                style={{ height: 1, marginTop: TITLE_GAP_PX, marginBottom: 8, background: `color-mix(in srgb, ${bg} 55%, white)` }}
+              />
+              <span className="block w-full truncate shrink-0 font-cover font-light italic" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.02em' }}>
                 {text.author}
               </span>
-              {showOrn && <Fleuron flip />}
             </span>
-            {ribbon != null && <Ribbon share={ribbon} w={W} h={H} />}
+            {ribbon && <Ribbon w={W} h={H} />}
           </span>
           <span
             className="absolute block box-border"
@@ -370,30 +334,30 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
   );
 };
 
-/** A shelf note under the ledge ("Chapter 2 of 9" or "New"), left-aligned to its book; screen readers hear which book it belongs to (`title` is the display title). */
 /**
- * The gold bookmark ribbon hanging from the top of a started book, just right of the spine strip (left of the title,
- * so it never covers it and the next book never hides it). Longer as more of the book is read.
+ * The ivory silk bookmark ribbon hanging from the top of a started book, near the spine (left of the title, so it never
+ * covers it and the next book never hides it). One length for every book; the note under the shelf says how far.
  */
-const Ribbon: React.FC<{ share: number; w: number; h: number }> = ({ share, w, h }) => {
-  const width = Math.max(6, Math.round(w * 0.065));
-  const length = Math.round(h * (0.16 + 0.42 * Math.min(1, Math.max(0, share))));
+const Ribbon: React.FC<{ w: number; h: number }> = ({ w, h }) => {
+  const width = Math.max(6, Math.round(w * RIBBON_WIDTH));
+  const length = Math.round(h * 0.3);
   return (
     <svg
       className="absolute top-0"
-      style={{ left: Math.round(w * 0.155) }}
+      style={{ left: Math.round(w * RIBBON_LEFT) }}
       width={width}
       height={length}
       viewBox={`0 0 10 ${length}`}
       preserveAspectRatio="none"
       focusable="false"
     >
-      <path d={`M0 0 H10 V${length} L5 ${length - 5} L0 ${length} Z`} fill={COVER_GOLD} stroke={INK} strokeWidth="0.8" />
-      <path d={`M2.2 0 V${length - 4}`} stroke="color-mix(in srgb, black 25%, transparent)" strokeWidth="0.8" />
+      <path d={`M0 0 H10 V${length} L5 ${length - 5} L0 ${length} Z`} fill="#F1E6CC" stroke={INK} strokeWidth="0.8" />
+      <path d={`M2.2 0 V${length - 4}`} stroke="color-mix(in srgb, black 12%, transparent)" strokeWidth="0.8" />
     </svg>
   );
 };
 
+/** A shelf note under the ledge ("45% read" or "New"), left-aligned to its book; screen readers hear which book it belongs to (`title` is the display title). */
 export const BookNote: React.FC<{ title?: string; note: string }> = ({ title, note }) => (
   <p className="text-[11px] italic leading-snug text-muted font-serif text-left">
     {title && <span className="sr-only">{title}: </span>}

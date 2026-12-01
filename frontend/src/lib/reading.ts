@@ -198,8 +198,7 @@ export function progressNote(entry: { best: number } | undefined, opened: boolea
   return `${Math.round(best)}% read`;
 }
 
-/** How far the bookmark ribbon hangs, 0 to 1; null when there is no ribbon (not started or finished). */
-export function ribbonShare(entry: { best: number } | undefined): number | null {
-  if (!entry || entry.best >= FINISHED_PERCENT) return null;
-  return entry.best / 100;
+/** Whether the bookmark ribbon shows: the book is started and not finished (the shelf note says how far). */
+export function showsRibbon(entry: { best: number } | undefined): boolean {
+  return !!entry && entry.best < FINISHED_PERCENT;
 }
