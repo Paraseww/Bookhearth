@@ -15,7 +15,7 @@ import {
   parseSpots,
   progressNote,
   resumeSpot,
-  ribbonShare,
+  showsRibbon,
   snippetOf,
   type Spot,
 } from '../src/lib/reading.ts';
@@ -151,8 +151,8 @@ test('shelf note: New, percent read, finished', () => {
 });
 
 test('ribbon only for started, unfinished books', () => {
-  assert.equal(ribbonShare(undefined), null);
-  assert.equal(ribbonShare({ best: 0 }), 0);
-  assert.equal(ribbonShare({ best: 50 }), 0.5);
-  assert.equal(ribbonShare({ best: 99.6 }), null);
+  assert.equal(showsRibbon(undefined), false);
+  assert.equal(showsRibbon({ best: 0 }), true);
+  assert.equal(showsRibbon({ best: 50 }), true);
+  assert.equal(showsRibbon({ best: 99.6 }), false);
 });

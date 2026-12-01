@@ -11,6 +11,7 @@ const config: Config = {
     extend: {
       fontFamily: {
         serif: ['Lora', 'Georgia', 'Times New Roman', 'serif'],
+        cover: ['Fraunces', 'Lora', 'Georgia', 'serif'],
       },
       colors: {
         page: 'var(--page)',

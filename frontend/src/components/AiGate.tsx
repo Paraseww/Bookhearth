@@ -12,7 +12,7 @@ interface AiGateProps {
 
 /** The first screen: Echo needs a connected Claude account before anything else. */
 export const AiGate: React.FC<AiGateProps> = ({ config, onReady }) => (
-  <main className="min-h-screen flex items-center justify-center px-4 py-10 bg-page text-ink font-serif">
+  <main className="min-h-screen flex items-center justify-center px-4 py-10 text-ink font-serif">
     <div className="w-full max-w-lg">
       <div className="text-center mb-8">
         <h1 className="text-3xl font-semibold tracking-tight">Sign in to Claude</h1>

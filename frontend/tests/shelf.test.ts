@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   COVER_PALETTE, COVER_GOLD, COVER_TEXT, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, continueLabel, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
-  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, showOrnament, rescueSteps, applyRescue,
+  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
+  RIBBON_LEFT, RIBBON_WIDTH, TITLE_RESCUE_MIN_PX, COVER_TITLE_BOX,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -14,19 +15,19 @@ const chapters = [
   { id: 'b', kind: 'back' },
 ];
 
-const DARK = [
-  ['red wine', '#5B1A2A'], ['oxblood', '#6E1A24'], ['burgundy', '#4E1424'], ['garnet', '#721C30'],
-  ['claret', '#641E3A'], ['plum', '#4E1F3D'], ['aubergine', '#3E2A4F'], ['deep violet', '#34224F'],
-  ['midnight', '#1B2547'], ['navy', '#1E2E5A'], ['sapphire', '#1E3A6A'], ['petrol', '#1F3F52'],
-  ['deep teal', '#17423F'], ['peacock', '#164A4E'], ['bottle green', '#1F3B2C'], ['forest', '#1E3A24'],
-  ['pine', '#183A30'], ['dark olive', '#39401F'], ['moss', '#2F4426'], ['chocolate', '#4A2C1A'],
-  ['walnut', '#5A3520'], ['rust', '#6A2C18'], ['charcoal', '#2B2B30'], ['slate', '#2C3A48'],
+const MUTED = [
+  ['red wine', '#5B1A2A'], ['dusty teal', '#2F6466'], ['terracotta', '#9A4A35'], ['slate blue', '#44587A'],
+  ['olive', '#5C6233'], ['sage', '#4F6650'], ['plum', '#6A3B5C'], ['rust', '#8E4524'],
+  ['petrol', '#245A66'], ['clay rose', '#8F4F55'], ['deep mustard', '#7E6420'], ['ink blue', '#283F66'],
+  ['warm grey', '#5E5650'], ['moss', '#4D5E34'], ['lavender grey', '#5D5675'], ['pine', '#2E5546'],
+  ['cinnamon', '#87502E'], ['denim', '#3C5A80'], ['mulberry', '#743A4E'], ['bronze', '#6E5A2E'],
+  ['storm', '#4A5862'], ['fig', '#5A3C55'], ['juniper', '#3C5E58'], ['umber', '#6B4A36'],
 ] as const;
 
-test('the cover palette has the 24 dark colours, in order, all with gold lettering', () => {
-  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), DARK.map(([n, c]) => [n, c]));
+test('the cover palette has the 24 muted colours, in order, all with cream lettering', () => {
+  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), MUTED.map(([n, c]) => [n, c]));
   assert.ok(COVER_PALETTE.every((c) => c.text === COVER_TEXT));
-  assert.equal(COVER_TEXT, '#EED08A');
+  assert.equal(COVER_TEXT, '#F3E9D2');
   assert.equal(COVER_GOLD, '#D9B45E');
 });
 
@@ -119,10 +120,11 @@ test('coverText keeps the full title, caps absurd input and clamps the author', 
 });
 
 test('titleFontSize steps down with title length', () => {
-  assert.equal(titleFontSize('Deep Work'), 12);
-  assert.equal(titleFontSize('x'.repeat(55)), 10.5);
-  assert.equal(titleFontSize('x'.repeat(80)), 9.5);
-  assert.equal(titleFontSize('x'.repeat(120)), 8.5);
+  assert.equal(titleFontSize('x'.repeat(15)), 17);
+  assert.equal(titleFontSize('x'.repeat(35)), 14);
+  assert.equal(titleFontSize('x'.repeat(55)), 12);
+  assert.equal(titleFontSize('x'.repeat(80)), 10.5);
+  assert.equal(titleFontSize('x'.repeat(120)), 9);
 });
 
 test('bookSize: one size per screen width', () => {
@@ -187,7 +189,7 @@ test('shelfNote shows New for impossible positions', () => {
   assert.equal(shelfNote({ chapter_id: 'x', n: 2, m: 5, at }), 'Chapter 2 of 5');
 });
 
-test('the gold lettering is readable on every cover (4.5:1)', () => {
+test('the cream lettering is readable on every cover (4.5:1)', () => {
   for (const c of COVER_PALETTE) {
     const r = contrastRatio(c.text, c.bg);
     assert.ok(r >= 4.5, `${c.name} ${c.text} on ${c.bg} -> ${r.toFixed(2)}`);
@@ -196,31 +198,25 @@ test('the gold lettering is readable on every cover (4.5:1)', () => {
 
 const SMALL = bookSize(375);
 
-test('a 92-char title drops the fleurons and fits at the smallest book size, using the shared geometry', () => {
-  const title = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex';
-  assert.equal(title.length, 92);
-  assert.equal(showOrnament(title), false);
-  const box = coverTitleBox(SMALL.w, SMALL.h, title);
-  let size = titleFontSize(title);
-  while (size >= 7.5 && estimateTitleLines(title, size, box.width) * TITLE_LINE_HEIGHT * size > box.height) size -= 0.5;
-  assert.ok(size >= 7.5, String(size));
+test('the title box starts right of the ribbon at every book size', () => {
+  assert.ok(COVER_TITLE_BOX.left > RIBBON_LEFT + RIBBON_WIDTH);
+  for (const vw of [375, 800, 1280]) {
+    const { w } = bookSize(vw);
+    assert.ok(w * COVER_TITLE_BOX.left >= Math.round(w * RIBBON_LEFT) + Math.max(6, Math.round(w * RIBBON_WIDTH)) + 2, String(w));
+  }
 });
 
-test('an 85-char title keeps both fleurons and still fits at 7px or more at 112x160', () => {
-  const t85 = 'Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding Opposites';
-  assert.ok(t85.length <= 85 && showOrnament(t85));
-  assert.ok(titleFits(t85, SMALL.w, SMALL.h, TITLE_MIN_PX));
-  // The fleurons take room: the same title gets a taller box once they are dropped.
-  const long = `${t85} and more`;
-  assert.ok(coverTitleBox(SMALL.w, SMALL.h, long).height > coverTitleBox(SMALL.w, SMALL.h, t85).height);
+test('a 40-char title fits at its titleFontSize on 112x160', () => {
+  const t40 = 'Men Are from Mars, Women Are from Venus!';
+  assert.equal(t40.length, 40);
+  assert.ok(titleFits(t40, SMALL.w, SMALL.h, titleFontSize(t40)));
 });
 
 const TITLE_200 = ('Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex and Getting '
   + 'What You Want in Your Relationships, With Practical Advice for Every Couple Who Wants to Lasts!');
 
-test('a 200-char title (the cap) fits at 7px or more at 112x160, and needs the shrink to do so', () => {
+test('a 200-char title fits at 7px or more at 112x160 in the quiet layout, and needs the shrink to do so', () => {
   assert.equal(TITLE_200.length, 200);
-  assert.equal(showOrnament(TITLE_200), false);
   assert.ok(titleFits(TITLE_200, SMALL.w, SMALL.h, TITLE_MIN_PX));
   assert.ok(!titleFits(TITLE_200, SMALL.w, SMALL.h, 9));
 });
@@ -236,18 +232,6 @@ function randomIds(n: number, seed: number): string[] {
     return id;
   });
 }
-
-/** Relative luminance of a hex colour (WCAG); every cover colour stays at or below DARK_MAX. */
-function luminance(hex: string): number {
-  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-}
-const DARK_MAX = 0.06;
-
-test('every palette colour is dark', () => {
-  for (const c of COVER_PALETTE) assert.ok(luminance(c.bg) <= DARK_MAX, `${c.name} ${c.bg}`);
-});
 
 test('shelfStyles gives the two colliding books different colours from the palette', () => {
   const [a, b] = shelfStyles(['7319b8d884ed8aec', '5add68d1d96b9819']);
@@ -265,13 +249,12 @@ test('shelfStyles: every book on the shelf has its own colour; deterministic', (
   assert.deepEqual(shelfStyles([]), []);
 });
 
-test('shelfStyles: past the palette, extra colours are made; still unique, dark and readable', () => {
+test('shelfStyles: past the palette, extra colours are made; still unique, muted and readable', () => {
   const ids = randomIds(80, 3);
   const styles = shelfStyles(ids);
   assert.equal(new Set(styles.map((s) => s.bg.toLowerCase())).size, 80);
   for (const s of styles) {
     assert.match(s.bg, /^#[0-9A-Fa-f]{6}$/);
-    assert.ok(luminance(s.bg) <= DARK_MAX, s.bg);
     assert.ok(contrastRatio(s.text, s.bg) >= 4.5, s.bg);
   }
 });
@@ -304,18 +287,11 @@ test('an all-caps 200-char title does not fit by the estimate at 7px, which is w
   assert.ok(!titleFits(TITLE_200.toUpperCase(), SMALL.w, SMALL.h, TITLE_MIN_PX));
 });
 
-test('rescue steps: the fleurons go first (when shown), then the floor drops below 7px', () => {
-  assert.deepEqual(rescueSteps('A short title'), ['ornament', 'tiny']);
-  assert.deepEqual(rescueSteps('x '.repeat(60).trim()), ['tiny']);
-});
-
-test('applyRescue gives the fleurons and floor after n steps', () => {
-  const short = 'A short title';
-  assert.deepEqual(applyRescue(short, 0), { ornament: true, minPx: 7 });
-  assert.deepEqual(applyRescue(short, 1), { ornament: false, minPx: 7 });
-  assert.deepEqual(applyRescue(short, 2), { ornament: false, minPx: 5.5 });
-  assert.deepEqual(applyRescue(short, 9), { ornament: false, minPx: 5.5 });
-  assert.deepEqual(applyRescue('x '.repeat(60).trim(), 0), { ornament: false, minPx: 7 });
+test('rescue: only the floor drops', () => {
+  assert.deepEqual(rescueSteps(), ['tiny']);
+  assert.equal(applyRescue(0).minPx, TITLE_MIN_PX);
+  assert.equal(applyRescue(1).minPx, TITLE_RESCUE_MIN_PX);
+  assert.deepEqual(Object.keys(applyRescue(0)), ['minPx']);
 });
 
 test('displayTitle keeps real names with dots and strips only site endings', () => {
