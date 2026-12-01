@@ -45,6 +45,12 @@ body {
   font-family: 'Lora', Georgia, 'Times New Roman', serif;
 }
 
+/* Soft doodles on the app background, in the page's own tone (tiles made by scripts/make-doodles.mjs).
+   Paper surfaces (reader page, drawers, dialogs, ledge) keep their own plain background. */
+:root[data-theme='cream'] body { background-image: url('/doodles-cream.svg'); }
+:root[data-theme='sepia'] body { background-image: url('/doodles-sepia.svg'); }
+:root[data-theme='dark'] body { background-image: url('/doodles-dark.svg'); }
+
 /* Custom scrollbars that blend invisibly like an e-reader */
 ::-webkit-scrollbar {
   width: 5px;

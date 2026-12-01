@@ -924,15 +924,16 @@ export default function Home() {
   };
 
   // The gate comes first: nothing else shows until a Claude account is connected.
-  if (!authChecked) return <div className="min-h-screen bg-page" />;
+  if (!authChecked) return <div className="min-h-screen" />;
   if (!user) return <SignIn notice={notice} />;
-  if (!configChecked) return <div className="min-h-screen bg-page" />;
+  if (!configChecked) return <div className="min-h-screen" />;
   if (!isAiReady) {
     return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
   }
 
+  // No background on the frame: the body shows the page colour and its soft doodles.
   return (
-    <div className={`min-h-screen flex flex-col transition-colors duration-200 bg-page text-ink`}>
+    <div className={`min-h-screen flex flex-col transition-colors duration-200 text-ink`}>
       {errorMessage && (
         <div
           role="alert"

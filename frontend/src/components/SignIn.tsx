@@ -14,7 +14,7 @@ const NOTICES = {
 
 /** The first screen when nobody is signed in. */
 export const SignIn: React.FC<SignInProps> = ({ notice }) => (
-  <main className="min-h-screen flex items-center justify-center px-4 py-10 bg-page text-ink font-serif">
+  <main className="min-h-screen flex items-center justify-center px-4 py-10 text-ink font-serif">
     <div className="w-full max-w-md text-center">
       <h1 className="text-4xl font-semibold tracking-tight">Echo</h1>
       <p className="text-sm text-muted mt-3 leading-relaxed">Sign in to open your own private bookshelf.</p>
