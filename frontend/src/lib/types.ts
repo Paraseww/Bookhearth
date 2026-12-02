@@ -51,6 +51,8 @@ export interface Chapter {
   fixes?: ChapterFix[];
   /** Much less text than the pages should hold: some text could not be read. */
   too_short?: boolean;
+  /** EPUB books: the chapter's own HTML, cleaned on the server (no book CSS), one entry per block. */
+  html_blocks?: string[] | null;
 }
 
 export interface ChapterIssue {

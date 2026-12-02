@@ -234,3 +234,29 @@ body {
 /* In Cream and Sepia, a figure's white background takes the page colour and its own colours stay (multiply). */
 :root[data-theme='cream'] .echo-figure,
 :root[data-theme='sepia'] .echo-figure { mix-blend-mode: multiply; }
+
+/* EPUB chapters shown as their own HTML (cleaned, never the book's CSS): Echo's reader styles every tag, so the
+   themes and the reader's font settings keep working. */
+.echo-epub em, .echo-epub i, .echo-epub cite { font-style: italic; }
+.echo-epub strong, .echo-epub b { font-weight: 600; }
+.echo-epub u { text-decoration: underline; }
+.echo-epub s { text-decoration: line-through; }
+.echo-epub sub, .echo-epub sup { font-size: 0.75em; line-height: 0; }
+.echo-epub small { font-size: 0.85em; }
+.echo-epub code, .echo-epub pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; }
+.echo-epub pre { white-space: pre-wrap; text-indent: 0; }
+.echo-epub h2 { font-size: 1.45em; font-weight: 600; line-height: 1.3; margin: 1.2em 0 0.3em; text-indent: 0; }
+.echo-epub h3 { font-size: 1.2em; font-weight: 600; line-height: 1.35; margin: 1em 0 0.25em; text-indent: 0; }
+.echo-epub blockquote { margin: 0.4em 0 0.4em 1.25em; padding-left: 1em; border-left: 2px solid var(--hairline); text-indent: 0; }
+.echo-epub blockquote p + p { margin-top: 0.6em; }
+.echo-epub ul, .echo-epub ol { padding-left: 1.6em; text-indent: 0; }
+.echo-epub ul { list-style: disc; }
+.echo-epub ol { list-style: decimal; }
+.echo-epub li + li { margin-top: 0.35em; }
+.echo-epub dt { font-weight: 600; }
+.echo-epub dd { margin-left: 1.5em; }
+.echo-epub table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.9em; text-indent: 0; }
+.echo-epub th, .echo-epub td { border: 1px solid var(--hairline); padding: 0.35em 0.6em; text-align: left; vertical-align: top; }
+.echo-epub th { font-style: italic; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.echo-epub caption { caption-side: top; font-style: italic; padding-bottom: 0.4em; }
+.echo-epub hr { border: 0; border-top: 1px solid var(--hairline); margin: 1.2em auto; width: 40%; }

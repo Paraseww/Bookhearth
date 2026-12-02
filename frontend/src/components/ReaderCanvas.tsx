@@ -7,7 +7,8 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
-import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex } from '@/lib/formulas';
+import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
+import { blockText } from '@/lib/epubHtml';
 import { formulaUrl } from '@/lib/api';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
@@ -651,7 +652,43 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     !/^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+/.test(p) &&
     !(p.endsWith(':') && p.length < 90);
 
-  parasRef.current = fusedParagraphs;
+  // EPUB books: the chapter's own HTML, cleaned on the server (safe tags only, never the book's CSS), one block
+  // each. The clean narration script, when shown, is plain text and takes the usual path.
+  const epubBlocks = !(useCleanScript && chapter.clean_script) && chapter.html_blocks?.length ? chapter.html_blocks : null;
+
+  parasRef.current = epubBlocks ? epubBlocks.map(blockText) : fusedParagraphs;
+
+  /** An equation, figure, table, chart or contents page cut from the page (or an EPUB's own picture). */
+  const renderPicture = (f: Formula | undefined, idx: number): React.ReactNode =>
+    f && book?.book_id ? (
+      <figure key={idx} data-para={idx} className="my-2 flex justify-center">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset */}
+        <img
+          src={formulaUrl(book.book_id, f.name)}
+          alt={formulaAlt(f)}
+          loading="lazy"
+          className={`${blendsLikeText(f) ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
+          style={{ width: 'auto', maxHeight: f.kind ? '85vh' : '60vh' }}
+        />
+      </figure>
+    ) : null;
+
+  const renderEpubBlock = (html: string, idx: number, all: string[]): React.ReactNode => {
+    const picture = extractFormulas(html).formulas[0];
+    if (picture) return renderPicture(picture, idx);
+    // Like a printed book: a paragraph that follows another is indented instead of spaced.
+    const indented = html.startsWith('<p>') && (all[idx - 1] ?? '').startsWith('<p>');
+    return (
+      <div
+        key={idx}
+        data-para={idx}
+        className="echo-epub text-left [text-wrap:pretty]"
+        style={{ lineHeight: settings.lineHeight, textIndent: indented ? '1.5em' : undefined, marginTop: indented ? 0 : undefined }}
+        // Cleaned on the server to a fixed list of tags with no attributes but table spans (epub_markdown.clean_html).
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    );
+  };
 
   const preparingText = chapter.chapter_number ? `Preparing chapter ${chapter.chapter_number}…` : 'Preparing this section…';
 
@@ -725,7 +762,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </span>
           </div>
         ) : (
-          fusedParagraphs.map((para, idx) => {
+          epubBlocks ? epubBlocks.map((html, idx, all) => renderEpubBlock(html, idx, all)) : fusedParagraphs.map((para, idx) => {
           const contentsIndex = contentsTokenIndex(para);
           if (contentsIndex !== null) {
             const entries = contentsBlocks[contentsIndex];
@@ -734,21 +771,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             ) : null;
           }
           const formulaIndex = formulaTokenIndex(para);
-          if (formulaIndex !== null) {
-            const f = formulas[formulaIndex];
-            return f && book?.book_id ? (
-              <figure key={idx} data-para={idx} className="my-2 flex justify-center">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset */}
-                <img
-                  src={formulaUrl(book.book_id, f.name)}
-                  alt={formulaAlt(f)}
-                  loading="lazy"
-                  className={`${blendsLikeText(f) ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
-                  style={{ width: 'auto', maxHeight: f.kind ? '85vh' : '60vh' }}
-                />
-              </figure>
-            ) : null;
-          }
+          if (formulaIndex !== null) return renderPicture(formulas[formulaIndex], idx);
           if (isTable(para)) {
             const cleanTablePara = para.replace(/\|\s*\|\s*/g, '|\n| ');
             const lines = cleanTablePara
