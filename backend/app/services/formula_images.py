@@ -18,7 +18,7 @@ import re
 import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from docling_core.types.doc import ContentLayer
+from docling_core.types.doc import ContentLayer, DocItemLabel
 
 logger = logging.getLogger("echo.formulas")
 
@@ -31,7 +31,11 @@ GAP_PT = 30.0  # sideways, ink within this gap still belongs to the line (word g
 OVERLAP = 0.5  # a piece this much inside an equation already shown is a copy Docling returned twice
 _LABEL = re.compile(r"\((\d+(?:\.\d+)*[^\W\d_]?)\)\s*$")
 _MARKER = re.compile(r"^<!-- echo:formula (\S+\.png)(?: (\S+))? -->$")
-NAME = re.compile(r"^[0-9a-f]{16}_formula_[0-9a-f]{16}\.png$")
+NAME = re.compile(r"^[0-9a-f]{16}_(?:formula|figure)_[0-9a-f]{16}\.png$")
+# Figures, pictures, tables, Echo's charts and contents pages, cut from the page the same way (user, 2026-12-02).
+FIGURE_KINDS = ("picture", "table", "chart", "contents")
+_FIGURE = re.compile(r"^<!-- echo:figure (\S+\.png) (picture|table|chart|contents) -->$")
+TINY_PT = 30.0  # a picture smaller than this both ways is an icon or a bullet, not a figure
 
 
 Box = Tuple[float, float, float, float]  # left, top, right, bottom in points from the page's top left
@@ -53,13 +57,27 @@ def parse_marker(block: str) -> Optional[Tuple[str, str]]:
     return (m.group(1), m.group(2) or "") if m else None
 
 
-def picture_name(book_id: str, png: bytes) -> str:
-    return f"{book_id}_formula_{hashlib.sha256(png).hexdigest()[:16]}.png"
+def picture_name(book_id: str, png: bytes, kind: str = "formula") -> str:
+    prefix = "formula" if kind == "formula" else "figure"
+    return f"{book_id}_{prefix}_{hashlib.sha256(png).hexdigest()[:16]}.png"
+
+
+def figure_marker(name: str, kind: str) -> str:
+    return f"<!-- echo:figure {name} {kind} -->"
+
+
+def parse_figure(block: str) -> Optional[Tuple[str, str]]:
+    """``(picture name, kind)`` of a figure marker block, else None."""
+    m = _FIGURE.match(block.strip())
+    return (m.group(1), m.group(2)) if m else None
 
 
 def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
-                   doc: Any = None) -> Callable[[List[Any]], List[str]]:
-    """``write(items)`` for ``structured_markdown``: a run of consecutive formula items becomes marker blocks.
+                   doc: Any = None) -> Callable[..., List[str]]:
+    """``write(items, kind="formula")`` for ``structured_markdown``: a run of consecutive items becomes marker
+    blocks. ``kind`` is "formula" (equations without text) or one of ``FIGURE_KINDS``. For "chart" and
+    "contents" every piece of the run on a page is one picture (cells in columns never overlap); a "picture"
+    that is tiny or lies inside a table is left out (icons the table's picture already shows).
 
     Docling often cuts one tall equation (a derivation, a matrix) into strips whose boxes overlap, each cut
     off on its own; pieces of the run that overlap on a page are joined and cut as one picture. A piece
@@ -69,6 +87,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
 
     shown: Dict[int, List[Box]] = {}  # page -> top-left boxes (points) of equations already written
     walls: Dict[int, List[Box]] = {}  # page -> boxes of every item Docling found there
+    tables: Dict[int, List[Box]] = {}  # page -> boxes of its tables
     if doc is not None:
         for other, _level in doc.iterate_items(included_content_layers=set(ContentLayer)):
             for prov in getattr(other, "prov", None) or []:
@@ -78,8 +97,10 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
                     wall = None
                 if wall is not None:
                     walls.setdefault(prov.page_no, []).append(wall)
+                    if getattr(other, "label", None) in (DocItemLabel.TABLE, DocItemLabel.DOCUMENT_INDEX):
+                        tables.setdefault(prov.page_no, []).append(wall)
 
-    def write(items: List[Any]) -> List[str]:
+    def write(items: List[Any], kind: str = "formula") -> List[str]:
         groups: List[Tuple[int, Box, str]] = []  # (page, joined box, label), in reading order
         for item in items:
             provs = getattr(item, "prov", None) or []
@@ -93,7 +114,14 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
                 continue
             if box is None or _covered(box, shown.get(page, [])) >= OVERLAP:
                 continue
-            groups.append((page, box, equation_label(getattr(item, "orig", "") or "")))
+            if kind == "picture" and ((box[2] - box[0] < TINY_PT and box[3] - box[1] < TINY_PT)
+                                      or _covered(box, tables.get(page, [])) >= OVERLAP):
+                continue
+            label = equation_label(getattr(item, "orig", "") or "") if kind == "formula" else ""
+            if kind in ("chart", "contents") and groups and groups[-1][0] == page:
+                groups[-1] = (page, _union(groups[-1][1], box), "")  # one picture of the whole chart per page
+                continue
+            groups.append((page, box, label))
         # Join overlapping pieces until no two groups on a page overlap (a joined box can reach a group
         # that started earlier: line 1, line 2, then a piece straddling both).
         joined = True
@@ -122,14 +150,14 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
                 continue
             png, grown = cut
             shown.setdefault(page, []).append(grown)  # the picture's real extent, after growing
-            name = picture_name(book_id, png)
+            name = picture_name(book_id, png, kind)
             path = os.path.join(out_dir, name)
             if not os.path.exists(path):
                 tmp = f"{path}.tmp"
                 with open(tmp, "wb") as f:
                     f.write(png)
                 os.replace(tmp, path)
-            blocks.append(formula_marker(name, label))
+            blocks.append(formula_marker(name, label) if kind == "formula" else figure_marker(name, kind))
         return blocks
 
     return write

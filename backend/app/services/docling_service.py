@@ -68,7 +68,9 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 #     page joins it; charts never take part of an item (pages 81-82 "Women Need To Receive").
 # 13: equations Docling leaves without text come back as pictures cut from the page (formula_images);
 #     fixes made on the v12 text carry over (``_load_fixes``).
-EXPORT_VERSION = 13
+# 14: figures, pictures, tables, Echo's charts and contents pages shown as pictures cut from the page;
+#     text Docling finds inside a picture or table is no longer repeated (user, 2026-12-02).
+EXPORT_VERSION = 14
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -325,10 +327,12 @@ class DoclingService:
 
     def _load_fixes(self, book_id: str, chapter_id: str) -> Dict[str, Any]:
         raw = self._read(self._fixes_path(book_id, chapter_id))
-        if raw is None:
-            # The chapter was extracted again for a new EXPORT_VERSION: fixes made on the previous text are
-            # replayed, and ``_replay`` drops those whose paragraph is no longer there.
-            raw = self._read(os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION - 1}.fixes.json"))
+        # The chapter was extracted again for a new EXPORT_VERSION: fixes made on the newest older text are
+        # replayed, and ``_replay`` drops those whose paragraph is no longer there.
+        for older in range(EXPORT_VERSION - 1, max(0, EXPORT_VERSION - 10), -1):
+            if raw is not None:
+                break
+            raw = self._read(os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{older}.fixes.json"))
         data: Dict[str, Any] = {}
         if raw:
             try:

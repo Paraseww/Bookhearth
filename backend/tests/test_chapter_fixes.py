@@ -211,3 +211,11 @@ def test_fixes_carry_over_from_the_previous_extraction_version(svc):
         f.write(BASE.replace("\n\nSo many", "\n\n<!-- echo:formula b_formula_0123456789abcdef.png 1.1 -->\n\nSo many"))
     text = svc.get_cached_markdown("b", "b_ch_1")
     assert "together. Though" in text and "echo:formula" in text
+
+
+def test_fixes_carry_over_from_an_older_version_when_the_last_one_was_skipped(svc):
+    # A chapter never opened at version N-1 still has its fixes stored under N-2.
+    _apply_free(svc, "missing_space")
+    old = svc._fixes_path("b", "b_ch_1").replace(f".v{EXPORT_VERSION}.", f".v{EXPORT_VERSION - 2}.")
+    os.replace(svc._fixes_path("b", "b_ch_1"), old)
+    assert "together. Though" in svc.get_cached_markdown("b", "b_ch_1")

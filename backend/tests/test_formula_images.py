@@ -122,6 +122,14 @@ def test_formula_picture_is_served_to_its_owner_only(tmp_path, monkeypatch, user
         for bad in ("x.png", "..%2Faccounts.db", f"{book_id}_formula_0123456789abcdef.txt"):
             assert a.get(f"/api/books/{book_id}/formulas/{bad}").status_code == 404
         assert a.get(f"/api/books/{book_id}/formulas/{book_id}_formula_ffffffffffffffff.png").status_code == 404
+        figure = f"{book_id}_figure_0123456789abcdef.png"  # tables and figures use the same route
+        with open(os.path.join(fi_cache(), figure), "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\nfake")
+        try:
+            assert a.get(f"/api/books/{book_id}/formulas/{figure}").status_code == 200
+            assert b.get(f"/api/books/{book_id}/formulas/{figure}").status_code == 404
+        finally:
+            os.remove(os.path.join(fi_cache(), figure))
     finally:
         os.remove(path)
 

@@ -532,8 +532,8 @@ def get_chapter_spots(book_id: str, chapter_id: str):
 
 @router.get("/api/books/{book_id}/formulas/{name}")
 def formula_picture(book_id: str, name: str):
-    """An equation of the book, cut from its page (see ``formula_images``). Owner only (router check)."""
-    if not formula_images.NAME.match(name) or not name.startswith(f"{book_id}_formula_"):
+    """An equation, figure or table of the book, cut from its page (see ``formula_images``). Owner only."""
+    if not formula_images.NAME.match(name) or not name.startswith(f"{book_id}_"):
         raise HTTPException(status_code=404, detail="Not found")
     path = os.path.join(docling_service.cache_dir, name)
     if not os.path.isfile(path):

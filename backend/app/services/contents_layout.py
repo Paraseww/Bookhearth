@@ -34,7 +34,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-from docling_core.types.doc import CoordOrigin, DocItemLabel, DoclingDocument
+from docling_core.types.doc import BoundingBox, CoordOrigin, DocItemLabel, DoclingDocument, ProvenanceItem
 
 CONTENTS_START = "<!-- echo:contents -->"
 CONTENTS_END = "<!-- /echo:contents -->"
@@ -128,6 +128,7 @@ def parse_contents_markdown(md: str) -> List[ContentsEntry]:
 
 
 _BLOCK = re.compile(re.escape(CONTENTS_START) + r".*?" + re.escape(CONTENTS_END), re.S)
+_CONTENTS_PICTURE = re.compile(r"<!-- echo:figure \S+\.png contents -->")
 
 
 def contents_only(md: str) -> Optional[str]:
@@ -136,7 +137,8 @@ def contents_only(md: str) -> Optional[str]:
     Used for front-matter sections: the cover, scanner credits and repeated titles
     around a contents page add nothing to read or listen to.
     """
-    blocks = _BLOCK.findall(md)
+    # A contents page shown as its picture (formula_images, user 2026-12-02), else the rebuilt grid.
+    blocks = _CONTENTS_PICTURE.findall(md) or _BLOCK.findall(md)
     if not blocks:
         return None
     return "## Contents\n\n" + "\n\n".join(blocks)
@@ -160,10 +162,28 @@ def rebuild_contents(doc: DoclingDocument) -> Dict[str, str]:
             continue
         entries, consumed = found
         marker = f"ECHOCONTENTSBLOCK{len(blocks)}"
-        doc.insert_text(sibling=item, label=DocItemLabel.TEXT, text=marker, after=True)
+        # The placeholder keeps the area of the block and the loose numbers it took in, so the contents
+        # page can be cut from the page as a picture.
+        doc.insert_text(sibling=item, label=DocItemLabel.TEXT, text=marker, after=True, prov=_area(doc, item, consumed))
         doc.delete_items(node_items=[item, *consumed])
         blocks[marker] = contents_markdown(entries)
     return blocks
+
+
+def _area(doc: DoclingDocument, index_item, consumed) -> Optional[ProvenanceItem]:
+    """One provenance (top-left box) covering the contents block and the pieces it took in on its page."""
+    if not index_item.prov:
+        return None
+    prov = index_item.prov[0]
+    page = doc.pages.get(prov.page_no)
+    height = page.size.height if page is not None else None
+    boxes = [prov.bbox] + [c.prov[0].bbox for c in consumed if c.prov and c.prov[0].page_no == prov.page_no]
+    if height is None and any(b.coord_origin != CoordOrigin.TOPLEFT for b in boxes):
+        return None
+    edges = [_top_left(b, height) for b in boxes]
+    box = BoundingBox(l=min(e[0] for e in edges), t=min(e[1] for e in edges), r=max(e[2] for e in edges),
+                      b=max(e[3] for e in edges), coord_origin=CoordOrigin.TOPLEFT)
+    return ProvenanceItem(page_no=prov.page_no, bbox=box, charspan=(0, 0))
 
 
 def _top_left(bbox, page_height: float) -> Tuple[float, float, float, float]:
