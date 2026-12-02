@@ -40,6 +40,8 @@ interface ReaderCanvasProps {
   words?: Word[] | null;
   /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
   onSpokenBlock?: (block: number) => void;
+  /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` value (see lib/epubHtml.linkedChapter). */
+  onOpenLink?: (value: string | null) => void;
 }
 
 type PageWord = { node: Text; start: number; end: number; block: number };
@@ -85,6 +87,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   onGlowDone,
   words = null,
   onSpokenBlock,
+  onOpenLink,
 }) => {
   const articleRef = React.useRef<HTMLElement>(null);
   const parasRef = React.useRef<string[]>([]);
@@ -108,6 +111,22 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     sentRef.current = key;
     onParagraphs?.(chapterId, parasRef.current);
   });
+
+  // EPUB contents links have no address (only the chapter they open): make them reachable and announced as links.
+  React.useEffect(() => {
+    for (const a of articleRef.current?.querySelectorAll<HTMLElement>('a[data-echo-chapter]') ?? []) {
+      a.setAttribute('role', 'link');
+      a.tabIndex = 0;
+    }
+  });
+
+  const openLink = (e: React.SyntheticEvent) => {
+    const link = (e.target as HTMLElement).closest?.('a[data-echo-chapter]');
+    if (!link) return false;
+    e.preventDefault();
+    onOpenLink?.(link.getAttribute('data-echo-chapter'));
+    return true;
+  };
 
   // Marks live on the blocks themselves (CSS draws the gold bar and tick), so they follow the text when it reflows.
   React.useEffect(() => {
@@ -741,6 +760,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
         onPointerDown={pointAt}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        onClick={openLink}
+        onKeyDown={(e) => e.key === 'Enter' && openLink(e)}
         className={`relative ${paragraphSpacing} ${fontClass}`}
         style={{
           fontSize: `${settings.fontSize}px`,

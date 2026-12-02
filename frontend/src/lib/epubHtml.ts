@@ -19,3 +19,10 @@ function decode(text: string): string {
 export function blockText(html: string): string {
   return decode(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').replace(/\s+([,.;:!?)])/g, '$1').trim();
 }
+
+/** The chapter a contents link opens: its `data-echo-chapter` value is the chapter's place in the list (1-based). */
+export function linkedChapter<T extends { index: number }>(value: string | null, chapters: T[]): T | null {
+  if (!value || !/^\d+$/.test(value)) return null;
+  const n = Number(value);
+  return chapters.find((c) => c.index === n) ?? null;
+}

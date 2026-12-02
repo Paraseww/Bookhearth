@@ -35,6 +35,7 @@ import {
 import type { Word } from '@/lib/readalong';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
+import { linkedChapter } from '@/lib/epubHtml';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
@@ -999,6 +1000,10 @@ export default function Home() {
                 : null
             }
             onSpokenBlock={handleSpokenBlock}
+            onOpenLink={(value) => {
+              const target = linkedChapter(value, chapters);
+              if (target) handleSelectChapter(target);
+            }}
           />
 
           {/* Floating Immersion Audio Ribbon */}
