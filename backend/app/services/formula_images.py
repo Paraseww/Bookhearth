@@ -15,13 +15,14 @@ import io
 import logging
 import os
 import re
+import unicodedata
 from typing import Any, Callable, Optional, Tuple
 
 logger = logging.getLogger("echo.formulas")
 
 SCALE = 3.0  # render scale (216 dpi): sharp on high-density screens
 PAD_PT = 3.0
-_LABEL = re.compile(r"\((\d+(?:\.\d+)*[a-z]?)\)\s*$")
+_LABEL = re.compile(r"\((\d+(?:\.\d+)*[^\W\d_]?)\)\s*$")
 _MARKER = re.compile(r"^<!-- echo:formula (\S+\.png)(?: (\S+))? -->$")
 NAME = re.compile(r"^[0-9a-f]{16}_formula_[0-9a-f]{16}\.png$")
 
@@ -29,7 +30,7 @@ NAME = re.compile(r"^[0-9a-f]{16}_formula_[0-9a-f]{16}\.png$")
 def equation_label(orig: str) -> str:
     """The equation number printed at the end of a formula (``(11.2)`` -> ``11.2``), or ``""``."""
     m = _LABEL.search(orig or "")
-    return m.group(1) if m else ""
+    return unicodedata.normalize("NFKC", m.group(1)) if m else ""  # "11.16𝑎" -> "11.16a"
 
 
 def formula_marker(name: str, label: str) -> str:

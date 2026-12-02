@@ -15,6 +15,7 @@ from app.services.docling_export import structured_markdown
     ("|q⟩= U |q⟩ (11.2)", "11.2"),
     ("x = y (3)", "3"),
     ("a + b (4.1a)", "4.1a"),
+    ("|B00⟩ = (|00⟩ + |11⟩) (11.16𝑎)", "11.16a"),  # a maths-italic letter, read as a plain one
     ("a = b", ""),
     ("f(x) = (x + 1)", ""),
     ("", ""),
