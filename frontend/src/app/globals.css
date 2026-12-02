@@ -267,6 +267,13 @@ body {
 .echo-epub a[data-echo-chapter]:hover, .echo-epub a[data-echo-chapter]:focus-visible { text-decoration-color: var(--accent); }
 .echo-epub a[data-echo-chapter]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 .echo-epub ul:has(> li > a[data-echo-chapter]), .echo-epub ol:has(> li > a[data-echo-chapter]) {
-  list-style: none; padding-left: 0; columns: 2 15rem; column-gap: 2.5rem;
+  list-style: none; padding-left: 0; line-height: 1.55;
 }
-.echo-epub li:has(> a[data-echo-chapter]) { break-inside: avoid; margin: 0 0 0.35em; }
+.echo-epub li:has(> a[data-echo-chapter]) { margin: 0; }
+.echo-epub li:has(> a[data-echo-chapter]) + li { margin-top: 0.2em; }
+
+/* The book's own alignment and line sizes (title pages), read from its styles; never its colours or fonts. */
+.echo-epub [data-align='center'] { text-align: center; }
+.echo-epub [data-align='right'] { text-align: right; }
+.echo-epub [data-size='lg'] { font-size: 1.4em; line-height: 1.35; }
+.echo-epub [data-size='sm'] { font-size: 0.8em; letter-spacing: 0.04em; }

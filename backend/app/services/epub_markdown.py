@@ -136,6 +136,96 @@ def drop_hidden(soup: BeautifulSoup, classes: set) -> None:
             tag.decompose()
 
 
+# The book's layout kept (never its colours or fonts): which lines are centred or right-aligned, and which lines
+# are set bigger or smaller (title pages). Read from its styles; written as data-align / data-size.
+_RULE = re.compile(r"([^{}]+)\{([^}]*)\}")
+_SIZE_WORDS = {"large": "lg", "x-large": "lg", "xx-large": "lg", "xxx-large": "lg", "larger": "lg",
+               "small": "sm", "x-small": "sm", "xx-small": "sm", "smaller": "sm"}
+ALIGNS, SIZES = ("center", "right"), ("lg", "sm")
+
+
+def _size_of(value: str) -> Optional[str]:
+    value = value.strip().lower().replace("!important", "").strip()
+    if value in _SIZE_WORDS:
+        return _SIZE_WORDS[value]
+    m = re.fullmatch(r"([0-9]*\.?[0-9]+)\s*(em|rem|%)", value)
+    if not m:
+        return None
+    ratio = float(m.group(1)) / (100.0 if m.group(2) == "%" else 1.0)
+    return "lg" if ratio >= 1.15 else "sm" if ratio <= 0.9 else None
+
+
+def _layout_of(declarations: str) -> dict:
+    out = {}
+    align = re.search(r"text-align\s*:\s*([a-z-]+)", declarations, re.I)
+    if align:
+        value = align.group(1).lower()
+        out["align"] = value if value in ALIGNS else "none"  # left / justify / start: back to normal
+    size = re.search(r"(?<![-\w])font-size\s*:\s*([^;]+)", declarations, re.I)
+    if size and _size_of(size.group(1)):
+        out["size"] = _size_of(size.group(1))
+    return out
+
+
+def style_hints(css: str) -> dict:
+    """Class name -> {"align", "size"} from a stylesheet's rules (the last part of each selector)."""
+    hints: dict = {}
+    for match in _RULE.finditer(re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
+        layout = _layout_of(match.group(2))
+        if not layout:
+            continue
+        for selector in match.group(1).split(","):
+            last = selector.strip().split()[-1] if selector.strip() else ""
+            if re.fullmatch(r"[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-]+", last):
+                hints.setdefault(last.split(".", 1)[1], {}).update(layout)
+    return hints
+
+
+def mark_layout(soup: BeautifulSoup, class_hints: dict) -> None:
+    """Marks each element with the alignment and size the book gives it (``data-echo-align`` / ``-size``).
+    Values the book itself put in those attributes are removed first: only Echo's reading counts."""
+    for tag in soup.find_all(True):
+        for key in ("data-echo-align", "data-echo-size"):
+            if tag.has_attr(key):
+                del tag[key]
+        layout: dict = {}
+        for name in tag.get("class") or []:
+            layout.update(class_hints.get(name, {}))
+        layout.update(_layout_of(tag.get("style") or ""))
+        if layout.get("align"):
+            tag["data-echo-align"] = layout["align"]
+        if layout.get("size"):
+            tag["data-echo-size"] = layout["size"]
+
+
+def _plain(node) -> str:
+    return re.sub(r"\s+", " ", _text(node, " ").replace(BREAK, " ")).strip()
+
+
+def block_attrs(block: Optional[Tag]) -> str:
+    """`` data-align=".."`` (inherited, as browsers do) and `` data-size=".."`` (when one size covers the whole
+    line) for a block of the page."""
+    if block is None:
+        return ""
+    out = ""
+    node = block
+    while isinstance(node, Tag) and node.name not in ("body", "html", "[document]"):
+        align = node.get("data-echo-align")
+        if align:
+            if align in ALIGNS:
+                out += f' data-align="{align}"'
+            break
+        node = node.parent
+    whole = _plain(block)
+    if whole:
+        for candidate in [block, *block.find_all(True)]:
+            size = candidate.get("data-echo-size")
+            if size in SIZES and _plain(candidate) == whole:
+                out += f' data-size="{size}"'
+                break
+    return out
+
+
 def _stands_alone(img: Tag) -> bool:
     """A picture with no words around it in its block (or in a figure): a figure, not an icon in a sentence."""
     for parent in img.parents:
@@ -207,6 +297,7 @@ class _Converter:
         self.start = start
         self.stop = stop
         self.html = html  # write cleaned HTML blocks instead of Echo markdown
+        self.block: Optional[Tag] = None  # the block element whose words are being collected
         self.base = base  # the page's zip name: pictures are kept (as placeholders) only when it is known
         self.started = start is None
         self.blocks: List[str] = []
@@ -223,7 +314,7 @@ class _Converter:
                 warnings.simplefilter("ignore")  # a short paragraph can look like a file name to the parser
                 para = BeautifulSoup(f"<p>{raw}</p>", "lxml").find("p")
             text = clean_html(para, self.base) if para is not None else ""
-            text = text if _has_words(text) else ""
+            text = ("<p" + block_attrs(self.block) + text[2:]) if _has_words(text) else ""
         else:
             text = _tidy(raw)
         if text and self.started:
@@ -273,7 +364,7 @@ class _Converter:
             if self.html:
                 level = "h2" if name in ("h1", "h2") else "h3"
                 inner = _squash("".join(_clean(child, self.base) for child in tag.children))
-                self.emit(f"<{level}>{inner}</{level}>" if _has_words(inner) else "")
+                self.emit(f"<{level}{block_attrs(tag)}>{inner}</{level}>" if _has_words(inner) else "")
             else:
                 text = _tidy(_text(tag, " ")).replace("\n", " ")
                 self.emit(HEADING_PREFIX[name] + text if text else "")
@@ -304,8 +395,10 @@ class _Converter:
             self.flush()
         elif name in BLOCKS or _has_block_child(tag):
             self.flush()
+            outer, self.block = self.block, tag
             self.walk(tag)
             self.flush()
+            self.block = outer
         elif self.html and name == "a" and link_target(self.base, tag.get("href", "")):
             self.buf.append(f'<a data-echo-href="{link_target(self.base, tag.get("href", ""))}">')
             self.walk(tag)

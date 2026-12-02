@@ -82,3 +82,28 @@ def test_the_html_is_stored_next_to_the_text_with_pictures_in_place(tmp_path):
 def test_no_html_for_a_chapter_that_has_none(tmp_path):
     from app import deps
     assert epub_ingest.read_html(deps.docling_service, "0123456789abcdef", "0123456789abcdef_ch_9") is None
+
+
+TITLE_PAGE = (
+    "<html><head><style>.wst-center { text-align: center; margin: 0 auto } .tiny { font-size: 0.7em }</style></head>"
+    '<body><div class="wst-center">'
+    '<p><span style="font-size:144%;"><b>PRIDE</b></span></p>'
+    '<p><span style="font-size:69%;">AND</span></p>'
+    '<p><span class="tiny">BY THE</span> AUTHOR</p>'
+    "</div>"
+    '<p style="text-align: right">London, 1817.</p>'
+    '<p data-echo-align="javascript" data-echo-size="huge">A plain paragraph of the story.</p>'
+    "</body></html>"
+)
+
+
+def test_the_book_s_alignment_and_line_sizes_are_kept_but_nothing_else(tmp_path):
+    path = make_epub(tmp_path / "title.epub", files={"t.xhtml": TITLE_PAGE}, spine=["t.xhtml"])
+    blocks = read_epub(path).sections[0].html.split(HTML_BLOCK_SEP)
+    assert blocks == [
+        '<p data-align="center" data-size="lg"><b>PRIDE</b></p>',
+        '<p data-align="center" data-size="sm">AND</p>',
+        '<p data-align="center">BY THE AUTHOR</p>',  # a size on part of the line only: no size for the line
+        '<p data-align="right">London, 1817.</p>',
+        "<p>A plain paragraph of the story.</p>",  # the book's own data-echo-* values are never trusted
+    ]

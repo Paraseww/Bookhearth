@@ -19,7 +19,8 @@ from bs4 import BeautifulSoup
 
 from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, classify_title, named_heading_kind
 from app.services.epub_markdown import (
-    HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, drop_hidden, hidden_classes, markdown_from_soup, parse,
+    HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, drop_hidden, hidden_classes, mark_layout,
+    markdown_from_soup, parse, style_hints,
 )
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
 
@@ -30,7 +31,8 @@ logger = logging.getLogger("echo.epub")
 # 3: the book's own pictures are shown where they stand (epub_ingest.write_texts), user 2026-12-02.
 # 4: each chapter also keeps its own HTML, cleaned (no book CSS), for the reader (user, 2026-12-02).
 # 5: contents pages found by their links are front matter and link to their chapters; text the book hides is dropped.
-EPUB_VERSION = 5
+# 6: the book's alignment and line sizes (title pages) are kept as data-align / data-size.
+EPUB_VERSION = 6
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -347,7 +349,7 @@ class _Pages:
         self.package = package
         self.types = {item.href: item.media_type for item in package.manifest.values()}
         self._soups: Dict[str, Optional[BeautifulSoup]] = {}
-        self._css: Dict[str, set] = {}  # stylesheet -> the class names it hides
+        self._css: Dict[str, str] = {}  # stylesheet zip name -> its text
         self._orders: Dict[str, dict] = {}
 
     def soup(self, name: str) -> Optional[BeautifulSoup]:
@@ -358,15 +360,15 @@ class _Pages:
             except EpubError:
                 self._soups[name] = None  # too large or damaged: this file is skipped
             if self._soups[name] is not None:
-                drop_hidden(self._soups[name], self._hidden(name, self._soups[name]))
+                css = self._css_of(name, self._soups[name])
+                drop_hidden(self._soups[name], hidden_classes(css))
+                mark_layout(self._soups[name], style_hints(css))
         return self._soups[name]
 
-    def _hidden(self, name: str, soup: BeautifulSoup) -> set:
-        """Class names the page's own styles hide (its <style> blocks and linked stylesheets). The book's CSS
-        is read only for this: what the author hides from readers is never shown or read aloud."""
-        classes = set()
-        for style in soup.find_all("style"):
-            classes |= hidden_classes(style.get_text())
+    def _css_of(self, name: str, soup: BeautifulSoup) -> str:
+        """The page's own styles (its <style> blocks and linked stylesheets). They are read only for what the
+        author hides from readers and for which lines are centred or set bigger; they never style Echo."""
+        parts = [style.get_text() for style in soup.find_all("style")]
         for link in soup.find_all("link"):
             href = link.get("href") or ""
             if "stylesheet" not in " ".join(link.get("rel") or []) or "://" in href:
@@ -374,11 +376,11 @@ class _Pages:
             sheet = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(href.split("#", 1)[0])))
             if sheet not in self._css:
                 try:
-                    self._css[sheet] = hidden_classes(self.package.read(sheet).decode("utf-8", "ignore")) if self.package.has(sheet) else set()
+                    self._css[sheet] = self.package.read(sheet).decode("utf-8", "ignore") if self.package.has(sheet) else ""
                 except EpubError:
-                    self._css[sheet] = set()
-            classes |= self._css[sheet]
-        return classes
+                    self._css[sheet] = ""
+            parts.append(self._css[sheet])
+        return "\n".join(parts)
 
     def text(self, name: str, start: Optional[str] = None, stop: Optional[str] = None) -> str:
         soup = self.soup(name)

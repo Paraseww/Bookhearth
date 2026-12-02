@@ -695,14 +695,21 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const renderEpubBlock = (html: string, idx: number, all: string[]): React.ReactNode => {
     const picture = extractFormulas(html).formulas[0];
     if (picture) return renderPicture(picture, idx);
-    // Like a printed book: a paragraph that follows another is indented instead of spaced.
+    // Like a printed book: a paragraph that follows another is indented instead of spaced. Lines the book
+    // centres or sets right (a title page) follow each other closely, without an indent.
     const indented = html.startsWith('<p>') && (all[idx - 1] ?? '').startsWith('<p>');
+    const align = /^<(?:p|h2|h3) data-align="(center|right)"/.exec(html)?.[1];
+    const sameAlignAbove = !!align && new RegExp(`^<(?:p|h2|h3) data-align="${align}"`).test(all[idx - 1] ?? '');
     return (
       <div
         key={idx}
         data-para={idx}
         className="echo-epub text-left [text-wrap:pretty]"
-        style={{ lineHeight: settings.lineHeight, textIndent: indented ? '1.5em' : undefined, marginTop: indented ? 0 : undefined }}
+        style={{
+          lineHeight: settings.lineHeight,
+          textIndent: indented ? '1.5em' : undefined,
+          marginTop: indented ? 0 : sameAlignAbove ? '0.35em' : undefined,
+        }}
         // Cleaned on the server to a fixed list of tags with no attributes but table spans (epub_markdown.clean_html).
         dangerouslySetInnerHTML={{ __html: html }}
       />
