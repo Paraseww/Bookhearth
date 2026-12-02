@@ -22,3 +22,20 @@ test('the picture has a readable name for screen readers', () => {
   assert.equal(formulaAlt({ name: NAME, label: '11.2' }), 'Equation 11.2');
   assert.equal(formulaAlt({ name: NAME, label: '' }), 'Equation');
 });
+
+const FIG = '0123456789abcdef_figure_fedcba9876543210.png';
+
+test('figures, tables, charts and contents pages become picture tokens too', () => {
+  const text = `Intro.\n\n<!-- echo:figure ${FIG} table -->\n\n*Table 1 Steps.*\n\n<!-- echo:figure ${FIG} picture -->`;
+  const { text: out, formulas } = extractFormulas(text);
+  const paras = out.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  assert.deepEqual(paras.map(formulaTokenIndex), [null, 0, null, 1]);
+  assert.deepEqual(formulas, [
+    { name: FIG, label: '', kind: 'table' },
+    { name: FIG, label: '', kind: 'picture' },
+  ]);
+  assert.equal(formulaAlt(formulas[0]), 'Table');
+  assert.equal(formulaAlt(formulas[1]), 'Figure');
+  assert.equal(formulaAlt({ name: FIG, label: '', kind: 'contents' }), 'Contents page');
+  assert.equal(formulaAlt({ name: FIG, label: '', kind: 'chart' }), 'Chart');
+});

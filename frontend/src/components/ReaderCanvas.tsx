@@ -366,7 +366,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
   // Rebuilt contents pages become one token paragraph each, so the clean-up below leaves them whole.
   const { text: withoutContents, blocks: contentsBlocks } = extractContentsBlocks(rawContent);
-  // Equations cut from the page as pictures: one token paragraph each, drawn as the picture below.
+  // Equations, figures, tables, charts and contents pages cut from the page as pictures: one token paragraph
+  // each, drawn as the picture below.
   const { text: contentWithoutContents, formulas } = extractFormulas(withoutContents);
 
   // Split content into clean paragraphs and normalize duplicated / modifier quotes and spaces
@@ -742,8 +743,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                   src={formulaUrl(book.book_id, f.name)}
                   alt={formulaAlt(f)}
                   loading="lazy"
-                  className="echo-formula h-auto max-w-full"
-                  style={{ width: 'auto', maxHeight: '60vh' }}
+                  className={`${f.kind ? 'echo-figure' : 'echo-formula'} h-auto max-w-full`}
+                  style={{ width: 'auto', maxHeight: f.kind ? '85vh' : '60vh' }}
                 />
               </figure>
             ) : null;

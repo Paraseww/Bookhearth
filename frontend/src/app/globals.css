@@ -229,3 +229,5 @@ body {
 
 /* Equations are pictures cut from the page: black ink on a transparent background. Night turns the ink light. */
 :root[data-theme='dark'] .echo-formula { filter: invert(1); }
+/* Figures and tables keep their own colours (photos, shaded cells): in Night they sit on a white card. */
+:root[data-theme='dark'] .echo-figure { background: #fff; padding: 8px; border-radius: 4px; }
