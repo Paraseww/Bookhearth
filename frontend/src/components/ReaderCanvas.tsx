@@ -7,6 +7,8 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
+import { extractFormulas, formulaAlt, formulaTokenIndex } from '@/lib/formulas';
+import { formulaUrl } from '@/lib/api';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
@@ -14,7 +16,7 @@ import { onTime } from '@/lib/playbackClock';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
-  book?: { format?: string | null } | null;
+  book?: { format?: string | null; book_id?: string | null } | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
   onShowPageText?: () => void;
@@ -363,7 +365,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       : chapter.text || chapter.preview_text || '';
 
   // Rebuilt contents pages become one token paragraph each, so the clean-up below leaves them whole.
-  const { text: contentWithoutContents, blocks: contentsBlocks } = extractContentsBlocks(rawContent);
+  const { text: withoutContents, blocks: contentsBlocks } = extractContentsBlocks(rawContent);
+  // Equations cut from the page as pictures: one token paragraph each, drawn as the picture below.
+  const { text: contentWithoutContents, formulas } = extractFormulas(withoutContents);
 
   // Split content into clean paragraphs and normalize duplicated / modifier quotes and spaces
   let preprocessedContent = contentWithoutContents
@@ -548,7 +552,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     }
 
     const prev = fusedParagraphs[fusedParagraphs.length - 1];
-    if (contentsTokenIndex(prev) !== null || contentsTokenIndex(para) !== null) {
+    if (contentsTokenIndex(prev) !== null || contentsTokenIndex(para) !== null
+        || formulaTokenIndex(prev) !== null || formulaTokenIndex(para) !== null) {
       fusedParagraphs.push(para);
       continue;
     }
@@ -638,6 +643,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const isProse = (p: string | undefined): boolean =>
     p !== undefined &&
     contentsTokenIndex(p) === null &&
+    formulaTokenIndex(p) === null &&
     !isTable(p) &&
     !isSubheading(p) &&
     !(p.startsWith('[') && p.endsWith(']')) &&
@@ -724,6 +730,22 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             const entries = contentsBlocks[contentsIndex];
             return entries && entries.length > 0 ? (
               <ContentsGrid key={idx} entries={entries} />
+            ) : null;
+          }
+          const formulaIndex = formulaTokenIndex(para);
+          if (formulaIndex !== null) {
+            const f = formulas[formulaIndex];
+            return f && book?.book_id ? (
+              <figure key={idx} data-para={idx} className="my-2 flex justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset */}
+                <img
+                  src={formulaUrl(book.book_id, f.name)}
+                  alt={formulaAlt(f)}
+                  loading="lazy"
+                  className="echo-formula h-auto max-w-full"
+                  style={{ width: 'auto', maxHeight: '60vh' }}
+                />
+              </figure>
             ) : null;
           }
           if (isTable(para)) {

@@ -137,6 +137,11 @@ function bookPath(bookId: string, chapterId?: string): string {
   return chapterId ? `${base}/chapters/${encodeURIComponent(chapterId)}` : base;
 }
 
+/** An equation picture of a book (see lib/formulas.ts); the browser sends the session cookie. */
+export function formulaUrl(bookId: string, name: string): string {
+  return apiUrl(`${bookPath(bookId)}/formulas/${encodeURIComponent(name)}`);
+}
+
 export async function uploadPdf(file: File): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
