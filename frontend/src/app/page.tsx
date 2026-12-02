@@ -62,7 +62,6 @@ import {
   VoiceInfo,
   ModelConfigResponse,
   StudySummary,
-  ChapterFix,
   ChapterFixResponse,
 } from '@/lib/types';
 import {
@@ -80,7 +79,6 @@ import {
   focusAgent,
   getAgentState,
   getBookStatus,
-  undoFix,
   extractAgain,
   setAiRequiredHandler,
   setSignedOutHandler,
@@ -167,7 +165,7 @@ export default function Home() {
   const [isLoadingScriptDoctor, setIsLoadingScriptDoctor] = useState(false);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
-  // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:undo:${fixId}`, `${chapterId}:all`.
+  // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:all`.
   const [fixingKeys, setFixingKeys] = useState<Set<string>>(new Set());
 
   // Inline error banner shown instead of browser alert dialogs
@@ -793,13 +791,6 @@ export default function Home() {
     void runFixRef.current(chapterId, 'extract', () => extractAgain(b, chapterId));
   }, [bookId, activeChapterId, missingText]);
 
-  const handleUndoFix = (fix: ChapterFix) => {
-    if (!bookId || !activeChapter) return;
-    const b = bookId;
-    const chapterId = activeChapter.id;
-    runFix(chapterId, `undo:${fix.id}`, () => undoFix(b, chapterId, fix.id));
-  };
-
   const handleCleanScriptChange = (on: boolean) => {
     setUseCleanScript(on);
     // The current track was rendered from the other script.
@@ -996,7 +987,6 @@ export default function Home() {
             isEnhancingLayout={isEnhancingLayout}
             isAiConfigured
             fixingKeys={fixingKeys}
-            onUndoFix={handleUndoFix}
             onParagraphs={handleParagraphs}
             markParas={markParas}
             newestMark={chapterMarks.newest}

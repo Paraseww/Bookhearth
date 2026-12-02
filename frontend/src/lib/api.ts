@@ -322,11 +322,6 @@ export function applyFixes(
   });
 }
 
-export function undoFix(bookId: string, chapterId: string, fixId: string): Promise<ChapterFixResponse> {
-  return request<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/fixes/${encodeURIComponent(fixId)}`, {
-    method: 'DELETE',
-  });
-}
 
 /** Asks AI for the chapter's fixes ahead of time (kept, not applied). */
 export function prepareFixes(bookId: string, chapterId: string): Promise<ChapterFixResponse> {

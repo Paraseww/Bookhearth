@@ -2,7 +2,7 @@
 
 import { fusesPageBreaks, showsPages } from '@/lib/books';
 import React from 'react';
-import { Chapter, ChapterFix } from '@/lib/types';
+import { Chapter } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
@@ -20,9 +20,8 @@ interface ReaderCanvasProps {
   onShowPageText?: () => void;
   isEnhancingLayout?: boolean;
   isAiConfigured?: boolean;
-  /** Keys `${chapterId}:undo:${fixId}` and `${chapterId}:extract` being worked on. */
+  /** Keys `${chapterId}:extract` being worked on. */
   fixingKeys?: Set<string>;
-  onUndoFix?: (fix: ChapterFix) => void;
   /** The blocks as shown (one per `data-para` index), reported when they change. */
   onParagraphs?: (chapterId: string, paras: string[]) => void;
   /** Blocks the reader marked in this chapter, and the book's newest mark when it is in this chapter. */
@@ -75,7 +74,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   onShowPageText,
   isEnhancingLayout = false,
   fixingKeys,
-  onUndoFix,
   onParagraphs,
   markParas = NO_MARKS,
   newestMark = null,
@@ -602,7 +600,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     fusedParagraphs.push(para);
   }
 
-  // Fixes Echo applied by itself (green, with Undo), placed by the text they cover. Problems are
+  // Fixes Echo applied by itself (green), placed by the text they cover. Problems are
   // fixed automatically, so they are never shown. Only on the extracted text: the AI speech script
   // is a different text.
   const showsExtractedText = !(useCleanScript && chapter.clean_script) && Boolean(chapter.enhanced_layout_text);
@@ -621,13 +619,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       const fix = fixByKey.get(part.key);
       if (!fix) return <React.Fragment key={i}>{part.text}</React.Fragment>;
       return (
-        <IssueMark
-          key={part.key}
-          text={part.text}
-          fix={fix}
-          isBusy={isFixing(`undo:${fix.id}`)}
-          onUndo={onUndoFix}
-        />
+        <IssueMark key={part.key} text={part.text} fix={fix} />
       );
     });
   };
