@@ -7,7 +7,7 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
-import { extractFormulas, formulaAlt, formulaTokenIndex } from '@/lib/formulas';
+import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex } from '@/lib/formulas';
 import { formulaUrl } from '@/lib/api';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
@@ -743,7 +743,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                   src={formulaUrl(book.book_id, f.name)}
                   alt={formulaAlt(f)}
                   loading="lazy"
-                  className={`${f.kind ? 'echo-figure' : 'echo-formula'} h-auto max-w-full`}
+                  className={`${blendsLikeText(f) ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
                   style={{ width: 'auto', maxHeight: f.kind ? '85vh' : '60vh' }}
                 />
               </figure>

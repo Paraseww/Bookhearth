@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractFormulas, formulaTokenIndex, formulaAlt } from '../src/lib/formulas.ts';
+import { blendsLikeText, extractFormulas, formulaTokenIndex, formulaAlt } from '../src/lib/formulas.ts';
 
 const NAME = '0123456789abcdef_formula_fedcba9876543210.png';
 
@@ -38,4 +38,12 @@ test('figures, tables, charts and contents pages become picture tokens too', () 
   assert.equal(formulaAlt(formulas[1]), 'Figure');
   assert.equal(formulaAlt({ name: FIG, label: '', kind: 'contents' }), 'Contents page');
   assert.equal(formulaAlt({ name: FIG, label: '', kind: 'chart' }), 'Chart');
+});
+
+test('contents pages and charts blend in like equations; figures and tables keep their colours', () => {
+  assert.equal(blendsLikeText({ name: FIG, label: '11.2' }), true);
+  assert.equal(blendsLikeText({ name: FIG, label: '', kind: 'contents' }), true);
+  assert.equal(blendsLikeText({ name: FIG, label: '', kind: 'chart' }), true);
+  assert.equal(blendsLikeText({ name: FIG, label: '', kind: 'picture' }), false);
+  assert.equal(blendsLikeText({ name: FIG, label: '', kind: 'table' }), false);
 });

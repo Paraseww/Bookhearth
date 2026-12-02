@@ -53,3 +53,11 @@ export function formulaAlt(f: Formula): string {
   if (f.kind) return KIND_ALT[f.kind];
   return f.label ? `Equation ${f.label}` : 'Equation';
 }
+
+/**
+ * Pictures that are only ink on the page (equations, contents pages, Echo's charts) blend in like text:
+ * see-through, with light ink in Night. Figures and tables have their own colours and sit on a white card.
+ */
+export function blendsLikeText(f: Formula): boolean {
+  return !f.kind || f.kind === 'contents' || f.kind === 'chart';
+}
