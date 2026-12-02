@@ -72,6 +72,7 @@ def test_writer_cuts_the_equation_and_names_it_for_the_book(tmp_path):
     assert image.getpixel((0, 0))[3] == 0  # transparent paper, so the reader's page colour shows
     assert min(p[3] for p in image.getdata()) == 0 and max(p[3] for p in image.getdata()) > 0  # ink is there
     # Same picture, same name: extracting again writes nothing new.
+    write = fi.formula_writer("bk", _pdf(tmp_path), page_offset=0, out_dir=str(out))  # a new extraction
     again = structured_markdown(_formula_doc("E = m c� (1.1)", EQ_BOX), formula=write)
     assert again == md and os.listdir(out) == [name]
 
@@ -137,3 +138,31 @@ def test_narration_says_the_equation_number():
     assert "Equation 11.2." in spoken and "formula" not in spoken and ".png" not in spoken
     unnumbered = TTSService.strip_markdown("<!-- echo:formula bk_formula_0123456789abcdef.png -->")
     assert unnumbered.strip() == ""
+
+
+def test_a_formula_piece_inside_one_already_shown_is_left_out(tmp_path):
+    # Docling sometimes returns overlapping copies of an equation (a sliver, or the right half again).
+    write = fi.formula_writer("bk", _pdf(tmp_path), page_offset=0, out_dir=str(tmp_path))
+    doc = _formula_doc("E = m c� (1.1)", EQ_BOX)
+    inside = BoundingBox(l=300, t=512, r=420, b=496, coord_origin=CoordOrigin.BOTTOMLEFT)
+    doc.add_text(label=DocItemLabel.FORMULA, text="", orig="c� (1.1)",
+                 prov=ProvenanceItem(page_no=1, bbox=inside, charspan=(0, 3)))
+    md = structured_markdown(doc, formula=write)
+    assert md.count("echo:formula") == 1
+
+
+def test_a_piece_straddling_two_shown_equations_is_left_out(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((200, 300), "a = b + c      (1.1)", fontsize=14)
+    page.insert_text((200, 340), "d = e + f      (1.2)", fontsize=14)
+    path = tmp_path / "two.pdf"
+    doc.save(str(path))
+    write = fi.formula_writer("bk", str(path), page_offset=0, out_dir=str(tmp_path))
+    d = DoclingDocument(name="t")
+    for orig, box in (("a = b + c (1.1)", BoundingBox(l=195, t=516, r=420, b=494, coord_origin=CoordOrigin.BOTTOMLEFT)),
+                      ("d = e + f (1.2)", BoundingBox(l=195, t=476, r=420, b=454, coord_origin=CoordOrigin.BOTTOMLEFT)),
+                      # the lower half of the first line and the upper half of the second
+                      ("b c e f", BoundingBox(l=230, t=503, r=400, b=466, coord_origin=CoordOrigin.BOTTOMLEFT))):
+        d.add_text(label=DocItemLabel.FORMULA, text="", orig=orig, prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, 1)))
+    assert structured_markdown(d, formula=write).count("echo:formula") == 2

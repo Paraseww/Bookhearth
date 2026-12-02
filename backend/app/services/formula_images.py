@@ -22,6 +22,7 @@ logger = logging.getLogger("echo.formulas")
 
 SCALE = 3.0  # render scale (216 dpi): sharp on high-density screens
 PAD_PT = 3.0
+OVERLAP = 0.5  # a piece this much inside an equation already shown is a copy Docling returned twice
 _LABEL = re.compile(r"\((\d+(?:\.\d+)*[^\W\d_]?)\)\s*$")
 _MARKER = re.compile(r"^<!-- echo:formula (\S+\.png)(?: (\S+))? -->$")
 NAME = re.compile(r"^[0-9a-f]{16}_formula_[0-9a-f]{16}\.png$")
@@ -52,11 +53,15 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str) 
     returns its marker block, or None when it has no usable box. ``page_offset`` maps Docling's page
     numbers to the PDF's (see ``DoclingService._docling_markdown``)."""
 
+    shown: dict = {}  # page -> boxes (Docling coordinates) of equations already written
+
     def write(item: Any) -> Optional[str]:
         provs = getattr(item, "prov", None) or []
         if not provs:
             return None
         prov = provs[0]
+        if _covered(prov.bbox, shown.get(prov.page_no, [])) >= OVERLAP:
+            return None
         try:
             png = _cut(pdf_path, prov.page_no + page_offset, prov.bbox)
         except Exception as e:  # a broken page: leave the equation out, as before
@@ -64,6 +69,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str) 
             return None
         if png is None:
             return None
+        shown.setdefault(prov.page_no, []).append(prov.bbox)
         name = picture_name(book_id, png)
         path = os.path.join(out_dir, name)
         if not os.path.exists(path):
@@ -74,6 +80,23 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str) 
         return formula_marker(name, equation_label(getattr(item, "orig", "") or ""))
 
     return write
+
+
+def _covered(box: Any, others: list, steps: int = 20) -> float:
+    """Share of ``box`` covered by the union of ``others`` (Docling boxes of one page), on a sample grid."""
+    if not others:
+        return 0.0
+    a = box.to_top_left_origin(page_height=1e6)
+    rects = [o.to_top_left_origin(page_height=1e6) for o in others]
+    if a.r <= a.l or a.b <= a.t:
+        return 0.0
+    hits = 0
+    for i in range(steps):
+        x = a.l + (i + 0.5) * (a.r - a.l) / steps
+        for j in range(steps):
+            y = a.t + (j + 0.5) * (a.b - a.t) / steps
+            hits += any(r.l <= x <= r.r and r.t <= y <= r.b for r in rects)
+    return hits / (steps * steps)
 
 
 def _cut(pdf_path: str, page_number: int, bbox: Any) -> Optional[bytes]:
