@@ -153,7 +153,9 @@ def _same(page_word: str, chapter_word: str) -> bool:
     matches the PDF's own ``v8``, ``lam\ufffdp`` matches ``lamp`` or ``lam8p``."""
     if chapter_word.endswith(UNREADABLE):
         stem = chapter_word[:-1]
-        if not stem or not page_word.startswith(stem[0]):
+        if not stem:
+            return True  # a spot with no letters at all ("\ufffd\ufffd"): its neighbours place it
+        if not page_word.startswith(stem[0]):
             return False
         rest = iter(page_word)
         return all(c in rest for c in stem)  # a subsequence
@@ -164,6 +166,21 @@ def _hits(words: List[str], i: int, before: List[str], after: List[str], length:
     """How many of the words around a run starting at ``i`` (``length`` long) match."""
     score = sum(1 for k, w in enumerate(reversed(before)) if i - 1 - k >= 0 and _same(words[i - 1 - k], w))
     return score + sum(1 for k, w in enumerate(after) if i + length + k < len(words) and _same(words[i + length + k], w))
+
+
+def _place_letterless(words: List[str], before: List[str], after: List[str]) -> Tuple[Optional[int], int]:
+    """The page word standing for a spot with no letters, and its score: the words before it plus the best
+    of the words after it. The PDF may have lost or added a word right after the spot; that slack costs a point,
+    so a page whose words line up exactly wins."""
+    best, best_score = None, 0
+    for i in range(len(words)):
+        score = _hits(words, i, before, [], 1)
+        score += max(sum(1 for k, w in enumerate(after) if 0 <= i + 1 + skip + k < len(words)
+                         and _same(words[i + 1 + skip + k], w)) - (1 if skip else 0)
+                     for skip in (-1, 0, 1))
+        if score > best_score:
+            best, best_score = i, score
+    return best, best_score
 
 
 def _find_run(words: List[str], run: List[str], before: List[str], after: List[str]) -> Optional[int]:
@@ -223,7 +240,16 @@ def _pdf_boxes(spot, text, pdf_path, pages) -> Dict[int, List[Box]]:
     # A word whose token holds U+FFFD keeps a mark, so it can match the PDF's own (mis-mapped) word.
     norms = [w.norm + (UNREADABLE if UNREADABLE in re.match(r"\S*", text[w.start:]).group() else "")
              for w in chapter]
-    if we > ws:
+    if we == ws and UNREADABLE in text[spot["start"]:spot["end"]]:
+        # Nothing readable in the spot: one page word of any spelling, placed by the words around it.
+        head, tail = [UNREADABLE], None
+        letterless = True
+        around_before, around_after = norms[max(0, ws - CONTEXT_WORDS):ws], norms[ws:ws + CONTEXT_WORDS]
+    else:
+        letterless = False
+    if letterless:
+        pass
+    elif we > ws:
         run = norms[ws:we]
         head = run[:ANCHOR_WORDS]
         tail = run[-ANCHOR_WORDS:] if len(run) > ANCHOR_WORDS else None
@@ -247,6 +273,13 @@ def _pdf_boxes(spot, text, pdf_path, pages) -> Dict[int, List[Box]]:
                 if not words:
                     continue
                 plain = [n for n, _ in words]
+                if letterless:
+                    i, score = _place_letterless(plain, around_before, around_after)
+                    if i is None:
+                        continue
+                    if found is None or score > found[0]:
+                        found = (score, number, words, i)
+                    continue
                 i = _find_run(plain, head, around_before, around_after if tail is None else [])
                 if i is None:
                     continue

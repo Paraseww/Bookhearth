@@ -10,6 +10,7 @@ at once: what is decided so far is applied and logged, the rest is "skipped", th
 import json
 import logging
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.services.finding.chapter import text_hash
@@ -64,6 +65,25 @@ def around(text: str, start: int, end: int) -> str:
     before = text[max(0, start - 200):start].split()[-AROUND_WORDS:]
     after = text[end:end + 200].split()[:AROUND_WORDS]
     return " ".join(before + [">>"] + words + ["<<"] + after)
+
+
+UNREADABLE = "\ufffd"
+REACH = 40  # how far past an unreadable spot Claude's quoted wrong text may reach
+
+
+def _answer_span(text: str, spot: Dict[str, Any], wrong: str) -> Tuple[int, int]:
+    """Where to apply ``wrong``: the spot itself, or, for an unreadable spot whose quoted wrong text reaches a
+    little past it ("𝑚 = 2\ufffd" for "2\ufffd"), the one place near the spot where that text covers it."""
+    start, end = spot["start"], spot["end"]
+    if not wrong or text[start:end].count(wrong) == 1 or UNREADABLE not in text[start:end]:
+        return start, end
+    lo = max(0, start - REACH)
+    window = text[lo:end + REACH]
+    hits = [lo + m.start() for m in re.finditer(re.escape(wrong), window)]
+    covering = [h for h in hits if h <= start and end <= h + len(wrong)] or [h for h in hits if h < end and start < h + len(wrong)]
+    if len(hits) == 1 and covering:
+        return covering[0], covering[0] + len(wrong)
+    return start, end
 
 
 def _clip(s: str, n: int, tail: bool = False) -> str:
@@ -301,13 +321,24 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
                 settle(i, "unsure", "2", "no picture of the page could be cut for this spot")
             else:
                 pieces[str(i)] = piece
-        for batch in batching.plan_pages(pieces, pdf_path):
-            items = [{"id": sid, "text": around(text, spots[int(sid)]["start"], spots[int(sid)]["end"])}
-                     for sid in batch["ids"]]
-            replies, used = llm.from_picture_batch(items, batch["images"], guide)
-            add_usage(usage, used)
-            for sid in batch["ids"]:
-                answers_by_spot.setdefault(int(sid), []).append(replies.get(sid) or {"unclear": True})
+        def ask(asked: Dict[str, Dict[str, Any]]) -> None:
+            for batch in batching.plan_pages(asked, pdf_path):
+                items = [{"id": sid, "text": around(text, spots[int(sid)]["start"], spots[int(sid)]["end"])}
+                         for sid in batch["ids"]]
+                replies, used = llm.from_picture_batch(items, batch["images"], guide)
+                add_usage(usage, used)
+                for sid in batch["ids"]:
+                    answers_by_spot.setdefault(int(sid), []).append(replies.get(sid) or {"unclear": True})
+
+        ask(pieces)
+        # Claude is sometimes unsure of a clear picture on the first try; an unreadable character has no
+        # other way to be read, so it is asked once more.
+        again = {sid: piece for sid, piece in pieces.items()
+                 if UNREADABLE in text[spots[int(sid)]["start"]:spots[int(sid)]["end"]]
+                 and not any(decide.picture_outcome(r) == decide.APPLY or r.get("blocked")
+                             for r in answers_by_spot.get(int(sid), []))}
+        if again:
+            ask(again)
         for i, replies in answers_by_spot.items():
             good = next((r for r in replies if decide.picture_outcome(r) == decide.APPLY), None)
             if good is not None:
@@ -327,7 +358,8 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
     stored_failed = False
     for i in sorted(todo, key=lambda n: (spots[n]["start"], spots[n]["end"]), reverse=True):
         try:
-            done = apply(spots[i]["start"], spots[i]["end"], recs[i]["wrong"], recs[i]["right"])
+            start, end = _answer_span(text, spots[i], recs[i]["wrong"])
+            done = apply(start, end, recs[i]["wrong"], recs[i]["right"])
         except Exception as e:  # the fix store failed: log what was done, then raise
             error = error or e
             stored_failed = True

@@ -682,3 +682,26 @@ def test_unreadable_character_goes_straight_to_the_picture(make, claude):
     assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH"]
     assert "The lamp stood" in current()
     assert (log()["spots"][0]["layer"], log()["spots"][0]["status"]) == ("2", "fixed")
+
+
+def test_unreadable_answer_reaching_past_the_spot_is_applied(make, claude):
+    # Claude quotes a little more than the marked spot ("The lam�p" for "lam�p"): still one place.
+    text, _ = make([["lam�p"]])
+    claude.picture = {"lam�p": {"wrong": "The lam�p", "right": "The lamp", "sure": True, "unclear": False}}
+    deps._fix_step("bk", "bk_ch_1")
+    assert "The lamp stood" in current()
+    assert log()["spots"][0]["status"] == "fixed"
+
+
+def test_unsure_unreadable_spot_is_asked_once_more(make, claude):
+    text, _ = make([["lam�p"]])
+    answers = iter([{"wrong": "", "right": "", "sure": False, "unclear": True},
+                    {"wrong": "lam�p", "right": "lamp", "sure": True, "unclear": False}])
+
+    class Next(dict):
+        def items(self):
+            return [("lam�p", next(answers))]
+    claude.picture = Next()
+    deps._fix_step("bk", "bk_ch_1")
+    assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH", "PICTURE_BATCH"]
+    assert "The lamp stood" in current()

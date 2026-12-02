@@ -283,3 +283,25 @@ def test_unreadable_character_matches_the_pdf_word_it_stands_for(tmp_path):
     start = text.index("v�")
     spot = {"start": start, "end": start + 2, "kind": "word", "detector": "text_rules", "reason": "unreadable"}
     assert piece_for(spot, text, path, [1, 2])["page"] == 2
+
+
+def test_unreadable_spot_without_letters_is_found_by_its_neighbours(tmp_path):
+    # "phi = ��": the spot has no letters, the PDF holds some made-up word there ("88").
+    path = _text_pdf(tmp_path, [["the gate with phi in the basis today"],
+                                ["the gate with phi = 88 in the basis"]])
+    text = "the gate with phi in the basis today\n\nthe gate with phi = �� in the basis"
+    start = text.index("��")
+    spot = {"start": start, "end": start + 2, "kind": "word", "detector": "text_rules", "reason": "unreadable"}
+    piece = piece_for(spot, text, path, [1, 2])
+    assert piece is not None and piece["page"] == 2
+
+
+def test_unreadable_spot_without_letters_uses_both_sides_with_some_slack(tmp_path):
+    # Page 1 only shares the words after the spot; page 2 shares the words before it, and its PDF
+    # text lost a word after the spot ("s the basis" for "�� in the basis").
+    path = _text_pdf(tmp_path, [["we find the form of q in the basis now"],
+                                ["the quantum gate with phi s the basis here"]])
+    text = "we find the form of q in the basis now\n\nthe quantum gate with phi = �� in the basis here"
+    start = text.index("��")
+    spot = {"start": start, "end": start + 2, "kind": "word", "detector": "text_rules", "reason": "unreadable"}
+    assert piece_for(spot, text, path, [1, 2])["page"] == 2

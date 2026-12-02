@@ -31,7 +31,7 @@ from app.services.finding.spots import LAYOUT, Spot
 NAME = "jumbled_page"
 
 # Bump when the spots or the jumbled rule change: stored sidecars are then made again.
-FIND_VERSION = 4  # 3: unreadable characters (U+FFFD) are spots; 4: their pictures come from the right page
+FIND_VERSION = 5  # 3: unreadable characters (U+FFFD) are spots; 4: their pictures come from the right page; 5: asked twice, placed without letters
 
 # Share of a page's Tesseract words that find no place in the chapter text, in order. On the eval
 # scans (not jumbled) the share stays under about 10% (a few misread words per page); a page read
