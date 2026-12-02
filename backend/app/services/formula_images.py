@@ -16,16 +16,25 @@ import logging
 import os
 import re
 import unicodedata
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from docling_core.types.doc import ContentLayer
 
 logger = logging.getLogger("echo.formulas")
 
 SCALE = 3.0  # render scale (216 dpi): sharp on high-density screens
 PAD_PT = 3.0
+GROW_STEP_PT = 2.0  # a box whose ink runs into an edge grows this much at a time...
+GROW_MAX_PT = 40.0  # ...up to this far up or down, until that edge is blank
+NEAR_PT = 6.0  # sideways, ink this close outside the box means the line goes on
+GAP_PT = 30.0  # sideways, ink within this gap still belongs to the line (word gaps, the equation number)
 OVERLAP = 0.5  # a piece this much inside an equation already shown is a copy Docling returned twice
 _LABEL = re.compile(r"\((\d+(?:\.\d+)*[^\W\d_]?)\)\s*$")
 _MARKER = re.compile(r"^<!-- echo:formula (\S+\.png)(?: (\S+))? -->$")
 NAME = re.compile(r"^[0-9a-f]{16}_formula_[0-9a-f]{16}\.png$")
+
+
+Box = Tuple[float, float, float, float]  # left, top, right, bottom in points from the page's top left
 
 
 def equation_label(orig: str) -> str:
@@ -48,59 +57,190 @@ def picture_name(book_id: str, png: bytes) -> str:
     return f"{book_id}_formula_{hashlib.sha256(png).hexdigest()[:16]}.png"
 
 
-def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str) -> Callable[[Any], Optional[str]]:
-    """``write(item)`` for ``structured_markdown``: cuts a formula item's box from the PDF page, saves it and
-    returns its marker block, or None when it has no usable box. ``page_offset`` maps Docling's page
-    numbers to the PDF's (see ``DoclingService._docling_markdown``)."""
+def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
+                   doc: Any = None) -> Callable[[List[Any]], List[str]]:
+    """``write(items)`` for ``structured_markdown``: a run of consecutive formula items becomes marker blocks.
 
-    shown: dict = {}  # page -> boxes (Docling coordinates) of equations already written
+    Docling often cuts one tall equation (a derivation, a matrix) into strips whose boxes overlap, each cut
+    off on its own; pieces of the run that overlap on a page are joined and cut as one picture. A piece
+    mostly covered by equations already shown on its page is a copy and is left out. ``page_offset`` maps
+    Docling's page numbers to the PDF's (see ``DoclingService._docling_markdown``). ``doc`` gives the boxes
+    of everything else on each page, which a picture whose box was too tight never grows into."""
 
-    def write(item: Any) -> Optional[str]:
-        provs = getattr(item, "prov", None) or []
-        if not provs:
-            return None
-        prov = provs[0]
-        if _covered(prov.bbox, shown.get(prov.page_no, [])) >= OVERLAP:
-            return None
-        try:
-            png = _cut(pdf_path, prov.page_no + page_offset, prov.bbox)
-        except Exception as e:  # a broken page: leave the equation out, as before
-            logger.warning(f"Could not cut an equation from page {prov.page_no + page_offset}: {e}")
-            return None
-        if png is None:
-            return None
-        shown.setdefault(prov.page_no, []).append(prov.bbox)
-        name = picture_name(book_id, png)
-        path = os.path.join(out_dir, name)
-        if not os.path.exists(path):
-            tmp = f"{path}.tmp"
-            with open(tmp, "wb") as f:
-                f.write(png)
-            os.replace(tmp, path)
-        return formula_marker(name, equation_label(getattr(item, "orig", "") or ""))
+    shown: Dict[int, List[Box]] = {}  # page -> top-left boxes (points) of equations already written
+    walls: Dict[int, List[Box]] = {}  # page -> boxes of every item Docling found there
+    if doc is not None:
+        for other, _level in doc.iterate_items(included_content_layers=set(ContentLayer)):
+            for prov in getattr(other, "prov", None) or []:
+                try:
+                    wall = _top_left(pdf_path, prov.page_no + page_offset, prov.bbox)
+                except Exception:
+                    wall = None
+                if wall is not None:
+                    walls.setdefault(prov.page_no, []).append(wall)
+
+    def write(items: List[Any]) -> List[str]:
+        groups: List[Tuple[int, Box, str]] = []  # (page, joined box, label), in reading order
+        for item in items:
+            provs = getattr(item, "prov", None) or []
+            if not provs:
+                continue
+            page = provs[0].page_no
+            try:
+                box = _top_left(pdf_path, page + page_offset, provs[0].bbox)
+            except Exception as e:  # a broken page: leave the equation out, as before
+                logger.warning(f"Could not read page {page + page_offset} for an equation: {e}")
+                continue
+            if box is None or _covered(box, shown.get(page, [])) >= OVERLAP:
+                continue
+            groups.append((page, box, equation_label(getattr(item, "orig", "") or "")))
+        # Join overlapping pieces until no two groups on a page overlap (a joined box can reach a group
+        # that started earlier: line 1, line 2, then a piece straddling both).
+        joined = True
+        while joined:
+            joined = False
+            for k in range(len(groups)):
+                for m in range(k + 1, len(groups)):
+                    (p1, b1, l1), (p2, b2, l2) = groups[k], groups[m]
+                    if p1 == p2 and _overlap(b1, b2):
+                        groups[k] = (p1, _union(b1, b2), l2 or l1)
+                        del groups[m]
+                        joined = True
+                        break
+                if joined:
+                    break
+        blocks = []
+        for page, box, label in groups:
+            # Its own pieces overlap it; everything else on the page is a wall.
+            page_walls = [w for w in walls.get(page, []) if not _overlap(w, box)]
+            try:
+                cut = _cut(pdf_path, page + page_offset, box, page_walls)
+            except Exception as e:
+                logger.warning(f"Could not cut an equation from page {page + page_offset}: {e}")
+                continue
+            if cut is None:
+                continue
+            png, grown = cut
+            shown.setdefault(page, []).append(grown)  # the picture's real extent, after growing
+            name = picture_name(book_id, png)
+            path = os.path.join(out_dir, name)
+            if not os.path.exists(path):
+                tmp = f"{path}.tmp"
+                with open(tmp, "wb") as f:
+                    f.write(png)
+                os.replace(tmp, path)
+            blocks.append(formula_marker(name, label))
+        return blocks
 
     return write
 
 
-def _covered(box: Any, others: list, steps: int = 20) -> float:
-    """Share of ``box`` covered by the union of ``others`` (Docling boxes of one page), on a sample grid."""
-    if not others:
-        return 0.0
-    a = box.to_top_left_origin(page_height=1e6)
-    rects = [o.to_top_left_origin(page_height=1e6) for o in others]
-    if a.r <= a.l or a.b <= a.t:
+def _top_left(pdf_path: str, page_number: int, bbox: Any) -> Optional[Box]:
+    """A Docling box as (left, top, right, bottom) points from the top left of the PDF page, or None
+    when the page does not exist."""
+    import pypdfium2
+
+    from app.services.finding.page_pictures import _pdfium_lock
+
+    with _pdfium_lock:
+        pdf = pypdfium2.PdfDocument(pdf_path)
+        try:
+            if not 1 <= page_number <= len(pdf):
+                return None
+            page = pdf[page_number - 1]
+            try:
+                height = page.get_height()
+            finally:
+                page.close()
+        finally:
+            pdf.close()
+    b = bbox.to_top_left_origin(page_height=height)
+    return (b.l, b.t, b.r, b.b)
+
+
+def _overlap(a: Box, b: Box) -> bool:
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
+def _union(a: Box, b: Box) -> Box:
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def _inked(alpha: Any, box: Tuple[int, int, int, int]) -> bool:
+    return alpha.crop(box).getbbox() is not None
+
+
+def _continues(alpha: Any, x0: int, x1: int, edge: int, beyond: int) -> bool:
+    """Whether ink on the box's edge row ``edge`` goes on into the rows towards ``beyond`` in the same
+    columns: a glyph the box cuts through, not the next line starting after a gap."""
+    inside = alpha.crop((x0, edge - 2, x1, edge) if beyond < edge else (x0, edge, x1, edge + 2))
+    outside = alpha.crop((x0, min(edge, beyond), x1, max(edge, beyond)))
+    if inside.width == 0 or inside.height == 0 or outside.height == 0:
+        return False
+    # Per column: any ink at all (the column's average is above zero).
+    ink_in = inside.reduce((1, inside.height)).tobytes()
+    ink_out = outside.reduce((1, outside.height)).tobytes()
+    return any(a and b for a, b in zip(ink_in, ink_out, strict=False))
+
+
+def _grow(alpha: Any, x0: int, y0: int, x1: int, y1: int, walls: Optional[List[Tuple[int, ...]]] = None
+          ) -> Tuple[int, int, int, int]:
+    """Pixel box widened where ink lies just outside it (Docling's box was too tight). Sideways it takes in
+    ink within ``GAP_PT`` (word gaps, the equation number) once ink lies within ``NEAR_PT`` of the edge; up
+    and down it grows ``GROW_STEP_PT`` at a time while the strip just outside has ink, at most
+    ``GROW_MAX_PT``, so a paragraph after a blank line is never taken in. It never grows into a ``wall``
+    (another item on the page: a text line, the next equation). A grown side keeps ``PAD_PT``."""
+    walls = walls or []
+
+    def free(x_a: int, y_a: int, x_b: int, y_b: int) -> bool:
+        return not any(min(x_b, w[2]) > max(x_a, w[0]) and min(y_b, w[3]) > max(y_a, w[1]) for w in walls)
+
+    step, limit = max(1, round(GROW_STEP_PT * SCALE)), round(GROW_MAX_PT * SCALE)
+    near, gap, pad = round(NEAR_PT * SCALE), round(GAP_PT * SCALE), round(PAD_PT * SCALE)
+    width, height = alpha.size
+    box = [x0, y0, x1, y1]
+    if _inked(alpha, (x1, y0, min(width, x1 + near), y1)):  # cut off on the right: take in the rest of the line
+        while box[2] < width and (found := alpha.crop((box[2], y0, min(width, box[2] + gap), y1)).getbbox()) \
+                and free(box[2], y0, box[2] + found[2], y1):
+            box[2] += found[2]
+        box[2] = min(width, box[2] + pad)
+    if _inked(alpha, (max(0, x0 - near), y0, x0, y1)):
+        while box[0] > 0 and (found := alpha.crop((max(0, box[0] - gap), y0, box[0], y1)).getbbox()) \
+                and free(max(0, box[0] - gap) + found[0], y0, box[0], y1):
+            box[0] = max(0, box[0] - gap) + found[0]
+        box[0] = max(0, box[0] - pad)
+    grew = False
+    while box[1] > 0 and y0 - box[1] < limit and _continues(alpha, box[0], box[2], box[1], max(0, box[1] - step)) \
+            and free(box[0], max(0, box[1] - step), box[2], box[1]):
+        box[1], grew = max(0, box[1] - step), True
+    if grew:
+        box[1] = max(0, box[1] - pad)
+    grew = False
+    while box[3] < height and box[3] - y1 < limit and _continues(alpha, box[0], box[2], box[3], min(height, box[3] + step)) \
+            and free(box[0], box[3], box[2], min(height, box[3] + step)):
+        box[3], grew = min(height, box[3] + step), True
+    if grew:
+        box[3] = min(height, box[3] + pad)
+    return box[0], box[1], box[2], box[3]
+
+
+def _covered(box: Box, others: List[Box], steps: int = 20) -> float:
+    """Share of ``box`` covered by the union of ``others`` (boxes of one page), on a sample grid."""
+    left, top, right, bottom = box
+    if not others or right <= left or bottom <= top:
         return 0.0
     hits = 0
     for i in range(steps):
-        x = a.l + (i + 0.5) * (a.r - a.l) / steps
+        x = left + (i + 0.5) * (right - left) / steps
         for j in range(steps):
-            y = a.t + (j + 0.5) * (a.b - a.t) / steps
-            hits += any(r.l <= x <= r.r and r.t <= y <= r.b for r in rects)
+            y = top + (j + 0.5) * (bottom - top) / steps
+            hits += any(o[0] <= x <= o[2] and o[1] <= y <= o[3] for o in others)
     return hits / (steps * steps)
 
 
-def _cut(pdf_path: str, page_number: int, bbox: Any) -> Optional[bytes]:
-    """The box (Docling coordinates) of a PDF page (1-based) as a PNG with a transparent background."""
+def _cut(pdf_path: str, page_number: int, box: Box, walls: Optional[List[Box]] = None) -> Optional[Tuple[bytes, Box]]:
+    """The box (points from the top left) of a PDF page (1-based) as a PNG with a transparent background, and
+    the box actually cut (grown where Docling's was too tight). The margin never reaches into a ``wall``."""
     import pypdfium2
 
     from app.services.finding.page_pictures import _pdfium_lock
@@ -113,9 +253,14 @@ def _cut(pdf_path: str, page_number: int, bbox: Any) -> Optional[bytes]:
             page = pdf[page_number - 1]
             try:
                 width, height = page.get_size()
-                box = bbox.to_top_left_origin(page_height=height)
-                left, top = max(0.0, box.l - PAD_PT), max(0.0, box.t - PAD_PT)
-                right, bottom = min(width, box.r + PAD_PT), min(height, box.b + PAD_PT)
+                left, top = max(0.0, box[0] - PAD_PT), max(0.0, box[1] - PAD_PT)
+                right, bottom = min(width, box[2] + PAD_PT), min(height, box[3] + PAD_PT)
+                for w in walls or []:  # the margin stops at a neighbour (the next equation's top)
+                    if min(right, w[2]) > max(left, w[0]):
+                        if w[1] >= box[3]:
+                            bottom = min(bottom, w[1])
+                        elif w[3] <= box[1]:
+                            top = max(top, w[3])
                 if right - left < 2 or bottom - top < 2:
                     return None
                 image = page.render(scale=SCALE, fill_color=(255, 255, 255, 0)).to_pil()
@@ -123,9 +268,13 @@ def _cut(pdf_path: str, page_number: int, bbox: Any) -> Optional[bytes]:
                 page.close()
         finally:
             pdf.close()
-    crop = image.convert("RGBA").crop(tuple(round(v * SCALE) for v in (left, top, right, bottom)))
-    if crop.getchannel("A").getbbox() is None:
+    alpha = image.convert("RGBA").getchannel("A")
+    px = tuple(round(v * SCALE) for v in (left, top, right, bottom))
+    if alpha.crop(px).getbbox() is None:
         return None  # nothing drawn there
+    walls_px = [tuple(round(v * SCALE) for v in w) for w in walls or []]
+    grown = _grow(alpha, *px, walls=walls_px)
+    crop = image.convert("RGBA").crop(grown)
     buffer = io.BytesIO()
     crop.save(buffer, format="PNG", optimize=True)
-    return buffer.getvalue()
+    return buffer.getvalue(), tuple(v / SCALE for v in grown)

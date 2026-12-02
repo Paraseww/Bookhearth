@@ -583,7 +583,7 @@ class DoclingService:
             contents_blocks = {}
         # Docling numbers pages as in the PDF; map them back if it ever starts at 1.
         offset = p_from - min(doc.pages) if doc.pages else 0
-        formula = formula_writer(book_id, pdf_path, offset, self.cache_dir) if book_id else None
+        formula = formula_writer(book_id, pdf_path, offset, self.cache_dir, doc=doc) if book_id else None
         md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset),
                                  formula=formula)
         for marker, block in contents_blocks.items():

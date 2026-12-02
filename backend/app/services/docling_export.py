@@ -115,13 +115,14 @@ class _Paragraph:
 
 
 def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None,
-                        text_in: Optional[TextIn] = None, formula: Optional[Callable[[Any], Optional[str]]] = None) -> str:
+                        text_in: Optional[TextIn] = None, formula: Optional[Callable[[List[Any]], List[str]]] = None) -> str:
     """Returns the document as markdown, one blank line between blocks.
 
     ``labels`` maps an item's reference to a corrected label (see
     ``heading_check.label_fixes``); other items keep Docling's label. ``text_in(page, box)``
-    gives the PDF's own text in a box (see ``side_by_side.chart_tables``). ``formula(item)`` gives the
-    block for an equation Docling left without text (a picture marker, see ``formula_images``).
+    gives the PDF's own text in a box (see ``side_by_side.chart_tables``). ``formula(items)`` gives the
+    blocks for a run of consecutive equations Docling left without text (picture markers, see
+    ``formula_images``; overlapping pieces of one equation become one picture).
     """
     labels = labels or {}
     cols = _columns(doc)
@@ -153,8 +154,22 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         if block.strip():
             blocks.append(block)
 
+    pending_formulas: List[Any] = []  # consecutive equations without text, written together
+
+    def flush_formulas() -> None:
+        if pending_formulas and formula:
+            for block in formula(list(pending_formulas)):
+                add(block)
+        pending_formulas.clear()
+
     for item, _level in doc.iterate_items(included_content_layers=set(ContentLayer)):
         ref = getattr(item, "self_ref", "")
+        if (formula and labels.get(ref, getattr(item, "label", None)) == DocItemLabel.FORMULA
+                and not (getattr(item, "text", "") or "").strip()
+                and not (getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels)):
+            pending_formulas.append(item)
+            continue
+        flush_formulas()
         # Running headers and page numbers live outside the body ("furniture");
         # only those the heading check kept as real text come back in.
         if getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels:
@@ -254,12 +269,13 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         elif label == DocItemLabel.CAPTION:
             add(f"*{text}*" if text else "")
         elif label == DocItemLabel.FORMULA:
-            add(f"$${text}$$" if text else ((formula(item) or "") if formula else ""))
+            add(f"$${text}$$" if text else "")
         elif label == DocItemLabel.CODE:
             add(f"```\n{text}\n```" if text else "")
         else:
             add(text)  # any other labelled text: keep the words as a plain paragraph
 
+    flush_formulas()
     flush_list()
     md = "\n\n".join(blocks)
     if notes:
