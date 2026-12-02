@@ -272,3 +272,14 @@ def test_crop_at_300_dpi_rendered_page(tmp_path, monkeypatch):
 
 def test_cache_has_lock_and_separate_dpi_dict():
     assert hasattr(pieces, "_cache_lock") and isinstance(pieces._dpi_cache, dict)
+
+
+def test_unreadable_character_matches_the_pdf_word_it_stands_for(tmp_path):
+    # The chapter has "v�" where the PDF's broken letter map says "v8" (a math subscript). Page 1 has a
+    # bare "v" in similar words; the spot is on page 2, where the PDF word only starts with "v".
+    path = _text_pdf(tmp_path, [["Take the basis v and the vector w today"],
+                                ["from the basis v8 to the basis u8 obtaining the form"]])
+    text = "Take the basis v and the vector w today\n\nfrom the basis v� to the basis u� obtaining the form"
+    start = text.index("v�")
+    spot = {"start": start, "end": start + 2, "kind": "word", "detector": "text_rules", "reason": "unreadable"}
+    assert piece_for(spot, text, path, [1, 2])["page"] == 2
