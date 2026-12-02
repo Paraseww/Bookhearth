@@ -47,3 +47,10 @@ test('contents pages and charts blend in like equations; figures and tables keep
   assert.equal(blendsLikeText({ name: FIG, label: '', kind: 'picture' }), false);
   assert.equal(blendsLikeText({ name: FIG, label: '', kind: 'table' }), false);
 });
+
+test('figures and tables blend into the page in Cream and Sepia, and keep their white card in Night', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+  assert.match(css, /:root\[data-theme='cream'\] \.echo-figure,\s*:root\[data-theme='sepia'\] \.echo-figure\s*\{\s*mix-blend-mode: multiply;/);
+  assert.match(css, /:root\[data-theme='dark'\] \.echo-figure \{ background: #fff;/);
+});
