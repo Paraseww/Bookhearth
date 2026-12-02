@@ -26,3 +26,17 @@ export function linkedChapter<T extends { index: number }>(value: string | null,
   const n = Number(value);
   return chapters.find((c) => c.index === n) ?? null;
 }
+
+/**
+ * Whether the reader still has to load this chapter's text: it has none yet, or it is an EPUB chapter whose own
+ * HTML was not asked for (the book listing carries every chapter's text, with `html_blocks: null`). After asking,
+ * the reader keeps a list: an empty one means the chapter has no HTML.
+ */
+export function needsChapterText(
+  chapter: { enhanced_layout_text?: string | null; html_blocks?: string[] | null } | null | undefined,
+  book: { format?: string | null } | null | undefined,
+): boolean {
+  if (!chapter) return false;
+  if (!chapter.enhanced_layout_text) return true;
+  return book?.format === 'epub' && !Array.isArray(chapter.html_blocks);
+}

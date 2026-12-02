@@ -231,6 +231,8 @@ export interface EnhancedLayoutResponse {
   issues?: ChapterIssue[];
   fixes?: ChapterFix[];
   too_short?: boolean;
+  /** EPUB books: the chapter's own HTML, cleaned on the server, one entry per block. */
+  html_blocks?: string[] | null;
 }
 
 export interface SynthesizeResponse {

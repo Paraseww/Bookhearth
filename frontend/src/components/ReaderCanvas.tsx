@@ -8,7 +8,7 @@ import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
-import { blockText } from '@/lib/epubHtml';
+import { blockText, needsChapterText } from '@/lib/epubHtml';
 import { formulaUrl } from '@/lib/api';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
@@ -775,7 +775,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           lineHeight: settings.lineHeight,
         }}
       >
-        {(isEnhancingLayout || chapter.extraction_status === 'extracting') && !chapter.enhanced_layout_text ? (
+        {(isEnhancingLayout || chapter.extraction_status === 'extracting') && needsChapterText(chapter, book) ? (
           <div className="py-6 text-center font-serif" role="status">
             <p className="text-sm text-ink">{preparingText}</p>
             <p className="mx-auto mt-1.5 max-w-md text-xs text-muted">

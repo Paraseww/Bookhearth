@@ -194,7 +194,8 @@ def enhance_chapter_layout(book_id: str, chapter_id: str):
         chapter.extraction_status = "ready"
         _fill_quality(book_id, chapter)
         return EnhancedLayoutResponse(chapter_id=chapter.id, enhanced_layout_text=text, cached=True,
-                                      engine="EPUB", issues=[], fixes=[], too_short=False)
+                                      engine="EPUB", issues=[], fixes=[], too_short=False,
+                                      html_blocks=epub_ingest.read_html(docling_service, book_id, chapter.id))
 
     pdf_path = entry.get("file_path")
     if not pdf_path or not os.path.exists(pdf_path):

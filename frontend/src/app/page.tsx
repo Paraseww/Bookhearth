@@ -35,7 +35,7 @@ import {
 import type { Word } from '@/lib/readalong';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
-import { linkedChapter } from '@/lib/epubHtml';
+import { linkedChapter, needsChapterText } from '@/lib/epubHtml';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
@@ -448,7 +448,8 @@ export default function Home() {
   }, [currentView, bookId]);
 
   // Fetch the Docling layout for the active chapter once, de-duplicated across re-renders.
-  const needsEnhancement = Boolean(activeChapter && !activeChapter.enhanced_layout_text);
+  // EPUB chapters are also loaded once for their own HTML (the book listing carries only their text).
+  const needsEnhancement = needsChapterText(activeChapter, activeBook);
   useEffect(() => {
     if (!bookId || !activeChapterId || !needsEnhancement) {
       setIsEnhancingLayout(false);
@@ -468,6 +469,7 @@ export default function Home() {
             ? {
                 ...c,
                 enhanced_layout_text: res.enhanced_layout_text,
+                html_blocks: res.html_blocks ?? [],
                 extraction_status: 'ready',
                 issues: res.issues ?? [],
                 fixes: res.fixes ?? [],
@@ -516,7 +518,7 @@ export default function Home() {
           if (!changed) return;
           const patch = (c: Chapter): Chapter =>
             c.id === activeChapterId
-              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, issues: res.issues ?? [], fixes: res.fixes ?? [] }
+              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, html_blocks: res.html_blocks ?? [], issues: res.issues ?? [], fixes: res.fixes ?? [] }
               : c;
           setChapters((prev) => prev.map(patch));
           setActiveChapter((curr) => (curr ? patch(curr) : curr));
