@@ -61,6 +61,7 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes"),
     ("DELETE", "/api/books/{book_id}/chapters/{chapter_id}/fixes/{fix_id}"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes/prepare"),
+    ("GET", "/api/books/{book_id}/formulas/{name}"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/extract-again"),
 }
 

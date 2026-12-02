@@ -199,3 +199,15 @@ def test_fix_all_free_only(client, book):
 def test_fix_unknown_issue_is_404(client, book):
     r = client.post(f"/api/books/{BOOK_ID}/chapters/{CH}/fixes", json={"issue_ids": ["nope"]})
     assert r.status_code == 404
+
+
+def test_fixes_carry_over_from_the_previous_extraction_version(svc):
+    # A new EXPORT_VERSION extracts the chapter again; fixes made on the old text replay where they
+    # still match (equations added as their own blocks change no other paragraph).
+    _apply_free(svc, "missing_space")
+    old = svc._fixes_path("b", "b_ch_1").replace(f".v{EXPORT_VERSION}.", f".v{EXPORT_VERSION - 1}.")
+    os.replace(svc._fixes_path("b", "b_ch_1"), old)
+    with open(svc._cache_path("b", "b_ch_1"), "w", encoding="utf-8") as f:
+        f.write(BASE.replace("\n\nSo many", "\n\n<!-- echo:formula b_formula_0123456789abcdef.png 1.1 -->\n\nSo many"))
+    text = svc.get_cached_markdown("b", "b_ch_1")
+    assert "together. Though" in text and "echo:formula" in text

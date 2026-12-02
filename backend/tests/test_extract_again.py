@@ -27,7 +27,7 @@ def _fake(svc, monkeypatch, plain=PLAIN, ocr=OCR):
         calls.append("plain")
         return plain
 
-    def fake_docling(pdf_path, p_from, p_to, force_ocr=False):
+    def fake_docling(pdf_path, p_from, p_to, force_ocr=False, book_id=None):
         calls.append("ocr" if force_ocr else "docling")
         return ocr, ocr
 

@@ -71,6 +71,7 @@ SUPPORTED_VOICE_IDS = frozenset(v["id"] for v in SUPPORTED_VOICES)
 DEFAULT_TTS_CONCURRENCY = 4
 
 # Markdown / HTML artefacts emitted by Docling that must never be read aloud.
+_MD_FORMULA_RE = re.compile(r"<!-- echo:formula \S+\.png(?: (\S+))? -->")
 _MD_HTML_COMMENT_RE = re.compile(r'<!--.*?-->', re.S)
 _MD_IMAGE_RE = re.compile(r'!\[[^\]]*\]\([^)]*\)')
 _MD_LINK_RE = re.compile(r'\[([^\]\n]+)\]\((?:https?://|/|#|\.)[^)\s]*\)')
@@ -230,7 +231,9 @@ class TTSService:
     @staticmethod
     def strip_markdown(text: str) -> str:
         """Removes Docling markdown artefacts (comments, images, heading markers, emphasis, link targets)."""
-        t = _MD_HTML_COMMENT_RE.sub('', text)
+        # An equation shown as a picture (formula_images) is read as its number only.
+        t = _MD_FORMULA_RE.sub(lambda m: f"Equation {m.group(1)}." if m.group(1) else '', text)
+        t = _MD_HTML_COMMENT_RE.sub('', t)
         t = _MD_CONTENTS_TAG_RE.sub('', t)
         t = _MD_IMAGE_RE.sub('', t)
         t = _MD_LINK_RE.sub(r'\1', t)

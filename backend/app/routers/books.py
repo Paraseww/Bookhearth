@@ -7,6 +7,7 @@ import uuid
 from typing import Annotated, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from app import config
@@ -15,7 +16,7 @@ from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import ai_for_user, book_agent, book_details, docling_service, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
-from app.services import epub_ingest
+from app.services import epub_ingest, formula_images
 from app.services.epub_book import EpubError
 from app.services.finding import chapter as finding_chapter
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
@@ -528,3 +529,13 @@ def get_chapter_spots(book_id: str, chapter_id: str):
     text = docling_service.get_cached_markdown(book_id, chapter.id)
     stale = text is None or data.get("text_hash") != finding_chapter.text_hash(text)
     return {**data, "stale": stale}
+
+@router.get("/api/books/{book_id}/formulas/{name}")
+def formula_picture(book_id: str, name: str):
+    """An equation of the book, cut from its page (see ``formula_images``). Owner only (router check)."""
+    if not formula_images.NAME.match(name) or not name.startswith(f"{book_id}_formula_"):
+        raise HTTPException(status_code=404, detail="Not found")
+    path = os.path.join(docling_service.cache_dir, name)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})

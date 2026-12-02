@@ -13,7 +13,7 @@ items and writes each kind on purpose:
 - headings, lists, tables, captions, formulas and code keep their markdown form.
 """
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
 
@@ -115,12 +115,13 @@ class _Paragraph:
 
 
 def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None,
-                        text_in: Optional[TextIn] = None) -> str:
+                        text_in: Optional[TextIn] = None, formula: Optional[Callable[[Any], Optional[str]]] = None) -> str:
     """Returns the document as markdown, one blank line between blocks.
 
     ``labels`` maps an item's reference to a corrected label (see
     ``heading_check.label_fixes``); other items keep Docling's label. ``text_in(page, box)``
-    gives the PDF's own text in a box (see ``side_by_side.chart_tables``).
+    gives the PDF's own text in a box (see ``side_by_side.chart_tables``). ``formula(item)`` gives the
+    block for an equation Docling left without text (a picture marker, see ``formula_images``).
     """
     labels = labels or {}
     cols = _columns(doc)
@@ -253,7 +254,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         elif label == DocItemLabel.CAPTION:
             add(f"*{text}*" if text else "")
         elif label == DocItemLabel.FORMULA:
-            add(f"$${text}$$" if text else "")
+            add(f"$${text}$$" if text else ((formula(item) or "") if formula else ""))
         elif label == DocItemLabel.CODE:
             add(f"```\n{text}\n```" if text else "")
         else:
