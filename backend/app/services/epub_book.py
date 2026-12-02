@@ -25,7 +25,8 @@ logger = logging.getLogger("echo.epub")
 
 # Bump when the reader's output changes: stored EPUB books are read again once (texts and chapter details).
 # 2: chapters nested under a short title page become the sections; front/back matter marks; "Chapter XI" titles.
-EPUB_VERSION = 2
+# 3: the book's own pictures are shown where they stand (epub_ingest.write_texts), user 2026-12-02.
+EPUB_VERSION = 3
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -94,6 +95,8 @@ class _Package:
         self.manifest: Dict[str, ManifestItem] = {}
         self.spine: List[str] = []
         self.toc_id: Optional[str] = None
+        self.cover_id: Optional[str] = None  # EPUB 2 <meta name="cover" content="id">
+        self.cover: Optional[str] = None  # the cover picture's zip name
 
     def resolve(self, href: str) -> str:
         """Turns an href found in the OPF (or in a document at the OPF folder) into a zip member name."""
@@ -211,15 +214,24 @@ def _read_opf(package: _Package, root: ET.Element) -> None:
                 media_type=node.get("media-type", ""),
                 properties=node.get("properties", ""),
             )
+        elif name == "meta" and node.get("name") == "cover" and node.get("content"):
+            package.cover_id = node.get("content")
         elif name == "spine":
             package.toc_id = node.get("toc") or None
             idrefs = [ref.get("idref", "") for ref in node if _local(ref.tag) == "itemref"]
     package.spine = [package.manifest[i].href for i in idrefs if i in package.manifest]
     package.author = ", ".join(creators)
+    cover = next((i for i in package.manifest.values() if "cover-image" in i.properties.split()), None) \
+        or package.manifest.get(package.cover_id or "")
+    package.cover = cover.href if cover else None
 
 
 def _words(text: str) -> int:
-    return len(text.split())
+    """Words of the text; picture placeholders are not words (a page holding only the cover stays empty)."""
+    return len(_MARKERS.sub(" ", text).split())
+
+
+_MARKERS = re.compile(r"<!--.*?-->", re.S)
 
 
 def _collapse(text: str) -> str:
@@ -343,7 +355,7 @@ class _Pages:
         soup = self.soup(name)
         if soup is None:
             return ""
-        return markdown_from_soup(soup, anchor_matcher(start), anchor_matcher(stop))
+        return markdown_from_soup(soup, anchor_matcher(start), anchor_matcher(stop), base=name)
 
     def anchors(self, name: str) -> dict:
         if name not in self._orders:
@@ -516,7 +528,7 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
         soup = pages.soup(name)
         if soup is None:
             continue
-        text = markdown_from_soup(soup)
+        text = markdown_from_soup(soup, base=name)
         if _words(text) < 1:
             continue
         points = _split_points(soup) if _words(text) > SPLIT_WORDS else []
@@ -525,7 +537,7 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
                 start = None if number == 0 else (lambda tag, h=heading: tag is h)
                 stop = None if number + 1 == len(points) else (lambda tag, h=points[number + 1]: tag is h)
                 section = _make_section(
-                    _collapse(heading.get_text(" ")), markdown_from_soup(soup, start, stop), len(sections) + 1
+                    _collapse(heading.get_text(" ")), markdown_from_soup(soup, start, stop, base=name), len(sections) + 1
                 )
                 if section:
                     sections.append(section)

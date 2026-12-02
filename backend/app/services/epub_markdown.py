@@ -5,9 +5,11 @@ become plain words. Footnotes are moved to the same Notes block the PDF export
 writes. BeautifulSoup's lenient "lxml" parser copes with HTML, XHTML and any
 encoding.
 """
+import posixpath
 import re
 import warnings
 from typing import Callable, List, Optional
+from urllib.parse import quote, unquote
 
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from bs4.element import NavigableString, PreformattedString, Tag
@@ -68,10 +70,34 @@ def _is_note(tag: Tag) -> bool:
     return bool(_tokens(tag) & NOTE_TYPES)
 
 
+IMAGE_MARK = "<!-- echo:epubimage {} -->"  # a picture by its zip member name (quoted); see epub_ingest.write_texts
+IMAGE_MARK_RE = re.compile(r"<!-- echo:epubimage (\S+) -->")
+
+
+def _picture_name(base: str, src: str) -> Optional[str]:
+    """The zip member a picture's ``src`` points at, from the page ``base``; None for outside links."""
+    src = (src or "").strip()
+    if not src or "://" in src or src.startswith(("data:", "/", "#")):
+        return None
+    name = posixpath.normpath(posixpath.join(posixpath.dirname(base), unquote(src.split("#", 1)[0])))
+    return None if name.startswith("..") else name
+
+
+def _stands_alone(img: Tag) -> bool:
+    """A picture with no words around it in its block (or in a figure): a figure, not an icon in a sentence."""
+    for parent in img.parents:
+        if parent.name == "figure":
+            return True
+        if parent.name in BLOCKS or parent.name in ("body", "li", "td", "th"):
+            return not _text(parent, " ").strip()
+    return True
+
+
 class _Converter:
-    def __init__(self, start: Optional[Matcher], stop: Optional[Matcher]):
+    def __init__(self, start: Optional[Matcher], stop: Optional[Matcher], base: Optional[str] = None):
         self.start = start
         self.stop = stop
+        self.base = base  # the page's zip name: pictures are kept (as placeholders) only when it is known
         self.started = start is None
         self.blocks: List[str] = []
         self.notes: List[str] = []
@@ -107,6 +133,12 @@ class _Converter:
         elif self.started and self.stop is not None and _hit(tag, self.stop, whole):
             self.flush()
             raise _Stop()
+        if tag.name == "img" and self.base is not None:
+            name = _picture_name(self.base, tag.get("src", ""))
+            if name and _stands_alone(tag):
+                self.flush()
+                self.emit(IMAGE_MARK.format(quote(name)))
+            return
         if _is_dropped(tag):
             return
         name = tag.name
@@ -257,9 +289,12 @@ def anchor_matcher(anchor_id: Optional[str]) -> Optional[Matcher]:
     return None if anchor_id is None else (lambda tag: _is_anchor(tag, anchor_id))
 
 
-def markdown_from_soup(soup: BeautifulSoup, start: Optional[Matcher] = None, stop: Optional[Matcher] = None) -> str:
+def markdown_from_soup(soup: BeautifulSoup, start: Optional[Matcher] = None, stop: Optional[Matcher] = None,
+                       base: Optional[str] = None) -> str:
+    """Echo markdown for a page. With ``base`` (the page's zip name), pictures standing on their own become
+    ``IMAGE_MARK`` placeholders where they are; without it, pictures are left out."""
     body = soup.body or soup
-    converter = _Converter(start, stop)
+    converter = _Converter(start, stop, base)
     try:
         converter.walk(body)
         converter.flush()

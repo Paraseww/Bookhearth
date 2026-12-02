@@ -3,15 +3,26 @@
 Unlike a PDF there is nothing to extract later: each section's markdown is written
 straight into the chapter-text cache, where the reader and the agent steps find it.
 """
+import hashlib
+import io
+import logging
 import os
-from typing import List, Tuple
+import re
+from typing import Dict, List, Optional, Tuple
+from urllib.parse import unquote
 
 from app.models import BookMetadata, Chapter
 from app.services.chapter_detector import KIND_CHAPTER
-from app.services.epub_book import read_epub
+from app.services.epub_book import EpubError, open_epub, read_epub
+from app.services.epub_markdown import IMAGE_MARK_RE
+from app.services.formula_images import figure_marker
 from app.services.pdf_service import WORDS_PER_MINUTE
 
 PREVIEW_CHARS = 250
+TINY_PX = 40  # a picture smaller than this both ways is a spacer, bullet or ornament, not a figure
+PICTURE_TYPES = {".png": "png", ".jpg": "jpg", ".jpeg": "jpg", ".gif": "gif", ".webp": "webp", ".svg": "svg"}
+_COMMENTS = re.compile(r"<!--.*?-->", re.S)
+logger = logging.getLogger("echo.epub")
 
 
 def _title(book_title: str, display_name: str) -> str:
@@ -29,12 +40,12 @@ def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata
     texts: List[str] = []
     number = 0
     for n, section in enumerate(book.sections, start=1):
-        words = len(section.markdown.split())
+        words = len(_COMMENTS.sub(" ", section.markdown).split())  # picture placeholders are not words
         chapter_number = None
         if section.kind == KIND_CHAPTER:
             number += 1
             chapter_number = number
-        body = " ".join(section.markdown.split())
+        body = " ".join(_COMMENTS.sub(" ", section.markdown).split())
         preview = body[:PREVIEW_CHARS].strip() + ("..." if len(body) > PREVIEW_CHARS else "")
         chapters.append(Chapter(
             id=f"{book_id}_ch_{n}",
@@ -65,14 +76,65 @@ def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata
     return meta, chapters, texts
 
 
-def write_texts(docling_service, book_id: str, chapters: List[Chapter], texts: List[str]) -> None:
-    """Writes each chapter's text into the cache and drops its fixes (they belonged to the old text)."""
+def write_texts(docling_service, book_id: str, chapters: List[Chapter], texts: List[str],
+                epub_path: Optional[str] = None) -> None:
+    """Writes each chapter's text into the cache and drops its fixes (they belonged to the old text).
+
+    With ``epub_path``, each picture placeholder becomes the book's own picture: copied out of the EPUB
+    into the cache (``<book>_figure_<sha16>.<ext>``, deleted with the book) and shown where it stands.
+    The cover picture, tiny pictures (spacers, ornaments) and pictures missing from the file are left out;
+    without ``epub_path`` every placeholder is left out."""
+    pictures = _picture_writer(docling_service.cache_dir, book_id, epub_path)
     for chapter, text in zip(chapters, texts, strict=True):
+        text = IMAGE_MARK_RE.sub(lambda m: pictures(unquote(m.group(1))), text)
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
         docling_service._write(docling_service._cache_path(book_id, chapter.id), text)
         try:
             os.remove(docling_service._fixes_path(book_id, chapter.id))
         except OSError:
             pass
+
+
+def _picture_writer(out_dir: str, book_id: str, epub_path: Optional[str]):
+    """``write(zip name) -> marker block or ""`` for one book; each picture is read and saved once."""
+    done: Dict[str, str] = {}
+    package = None
+    if epub_path:
+        try:
+            package = open_epub(epub_path)
+        except EpubError as e:
+            logger.warning(f"Could not open {epub_path} for its pictures: {e}")
+
+    def write(name: str) -> str:
+        if name in done:
+            return done[name]
+        done[name] = ""
+        ext = PICTURE_TYPES.get(os.path.splitext(name)[1].lower())
+        if package is None or ext is None or name == package.cover or not package.has(name):
+            return ""
+        try:
+            data = package.read(name)
+        except EpubError:
+            return ""
+        if ext != "svg":
+            try:
+                from PIL import Image
+                with Image.open(io.BytesIO(data)) as image:
+                    if image.width < TINY_PX and image.height < TINY_PX:
+                        return ""
+            except Exception:
+                return ""  # not a picture a browser can show
+        file_name = f"{book_id}_figure_{hashlib.sha256(data).hexdigest()[:16]}.{ext}"
+        path = os.path.join(out_dir, file_name)
+        if not os.path.exists(path):
+            tmp = f"{path}.tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        done[name] = figure_marker(file_name, "picture")
+        return done[name]
+
+    return write
 
 
 def cover_text(path: str, max_words: int = 1500) -> str:

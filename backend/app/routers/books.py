@@ -78,7 +78,7 @@ def _ingest(saved_path: str, display_name: str, book_id: str, owner_id: str):
 def _ingest_epub(saved_path: str, display_name: str, book_id: str, owner_id: str):
     """Blocking part of an EPUB upload: read it, write every chapter's text, register the book."""
     book_meta, chapters, texts = epub_ingest.build_book(saved_path, book_id, display_name)
-    epub_ingest.write_texts(docling_service, book_id, chapters, texts)
+    epub_ingest.write_texts(docling_service, book_id, chapters, texts, epub_path=saved_path)
     store.put(book_meta.book_id, {
         "metadata": book_meta,
         "chapters": {ch.id: ch for ch in chapters},
@@ -538,4 +538,11 @@ def formula_picture(book_id: str, name: str):
     path = os.path.join(docling_service.cache_dir, name)
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Not found")
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+    ext = name.rsplit(".", 1)[-1]
+    headers = {"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"}
+    if ext == "svg":  # an EPUB's own drawing: opened on its own, nothing in it may run or load
+        headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+    return FileResponse(path, media_type=_PICTURE_TYPES[ext], headers=headers)
+
+
+_PICTURE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "svg": "image/svg+xml"}

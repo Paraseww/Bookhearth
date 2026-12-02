@@ -16,7 +16,7 @@ export interface Formula {
   kind?: FigureKind;
 }
 
-const MARKER_RE = /<!-- echo:formula (\S+\.png)(?: (\S+))? -->|<!-- echo:figure (\S+\.png) (picture|table|chart|contents) -->/g;
+const MARKER_RE = /<!-- echo:formula (\S+\.png)(?: (\S+))? -->|<!-- echo:figure (\S+\.(?:png|jpg|gif|webp|svg)) (picture|table|chart|contents) -->/g;
 const TOKEN_RE = /^@@ECHOFORMULA(\d+)@@$/;
 
 export function formulaToken(index: number): string {
