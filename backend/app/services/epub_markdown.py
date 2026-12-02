@@ -8,6 +8,7 @@ encoding.
 import posixpath
 import re
 import warnings
+from html import escape
 from typing import Callable, List, Optional
 from urllib.parse import quote, unquote
 
@@ -27,6 +28,20 @@ HEADING_PREFIX = {"h1": "## ", "h2": "## ", "h3": "### ", "h4": "### ", "h5": "#
 NOTE_TYPES = {"footnote", "endnote", "doc-footnote", "doc-endnote"}
 PAGEBREAKS = {"pagebreak", "doc-pagebreak"}
 NOTES_HEADER = "\n\n---\n\n**Notes**\n\n"
+
+# The reader shows an EPUB's own HTML, cleaned: these tags only, never the book's CSS, classes or links
+# (user, 2026-12-02). Other tags are unwrapped (their words kept) or, when unsafe, dropped with their content.
+HTML_BLOCK_SEP = "\n<!-- echo:block -->\n"
+KEEP_TAGS = {
+    "p", "br", "hr", "em", "i", "strong", "b", "u", "s", "sub", "sup", "small", "blockquote", "q", "cite",
+    "abbr", "code", "pre", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "th",
+    "td", "caption", "h2", "h3",
+}
+INLINE_TAGS = {"em", "i", "strong", "b", "u", "s", "sub", "sup", "small", "q", "cite", "abbr", "code"}
+UNSAFE_TAGS = {"iframe", "frame", "form", "input", "button", "select", "textarea", "embed", "link", "meta",
+               "base", "template", "dialog", "applet", "portal"}
+VOID_TAGS = {"br", "hr"}
+MAX_SPAN = 50
 
 
 class _Stop(Exception):
@@ -93,10 +108,61 @@ def _stands_alone(img: Tag) -> bool:
     return True
 
 
+def _safe_attrs(tag: Tag) -> str:
+    """The few attributes kept: table spans (1-50) and an ordered list's start / reversed."""
+    out = []
+    if tag.name in ("td", "th"):
+        for key in ("colspan", "rowspan"):
+            value = str(tag.get(key) or "").strip()
+            if value.isdigit() and 1 < int(value) <= MAX_SPAN:
+                out.append(f' {key}="{int(value)}"')
+    elif tag.name == "ol":
+        start = str(tag.get("start") or "").strip()
+        if start.lstrip("-").isdigit():
+            out.append(f' start="{int(start)}"')
+        if tag.has_attr("reversed"):
+            out.append(" reversed")
+    return "".join(out)
+
+
+def _squash(html: str) -> str:
+    return re.sub(r"\s+", " ", html.replace("\xad", "")).strip()
+
+
+def _clean(node) -> str:
+    if isinstance(node, PreformattedString):
+        return ""  # comments, CDATA, doctype
+    if isinstance(node, NavigableString):
+        return escape(str(node), quote=False)
+    if not isinstance(node, Tag) or _is_dropped(node) or node.name in UNSAFE_TAGS or _is_note(node):
+        return ""
+    if node.name == "br":
+        return "<br/>"
+    inner = "".join(_clean(child) for child in node.children)
+    name = {"h1": "h2", "h4": "h3", "h5": "h3", "h6": "h3"}.get(node.name, node.name)
+    if name not in KEEP_TAGS:
+        return inner  # div, span, a, font, figcaption...: the words stay, the tag goes
+    if name in VOID_TAGS:
+        return f"<{name}/>"
+    return f"<{name}{_safe_attrs(node)}>{inner}</{name}>"
+
+
+def clean_html(node) -> str:
+    """Safe HTML for one element of a book page: ``KEEP_TAGS`` only, no classes, styles, links or scripts."""
+    html = _clean(node)
+    return html.strip() if isinstance(node, Tag) and node.name == "pre" else _squash(html)
+
+
+def _has_words(html: str) -> bool:
+    return bool(re.sub(r"<[^>]*>", "", html).strip())
+
+
 class _Converter:
-    def __init__(self, start: Optional[Matcher], stop: Optional[Matcher], base: Optional[str] = None):
+    def __init__(self, start: Optional[Matcher], stop: Optional[Matcher], base: Optional[str] = None,
+                 html: bool = False):
         self.start = start
         self.stop = stop
+        self.html = html  # write cleaned HTML blocks instead of Echo markdown
         self.base = base  # the page's zip name: pictures are kept (as placeholders) only when it is known
         self.started = start is None
         self.blocks: List[str] = []
@@ -105,8 +171,15 @@ class _Converter:
 
     # --- output -------------------------------------------------------
     def flush(self) -> None:
-        text = _tidy("".join(self.buf))
+        raw = "".join(self.buf)
         self.buf = []
+        if self.html:
+            # Re-read the paragraph so tags a cut left open are closed, then clean it again.
+            para = BeautifulSoup(f"<p>{raw}</p>", "lxml").find("p")
+            text = clean_html(para) if para is not None else ""
+            text = text if _has_words(text) else ""
+        else:
+            text = _tidy(raw)
         if text and self.started:
             self.blocks.append(text)
 
@@ -121,7 +194,7 @@ class _Converter:
                 self.tag(child)
             elif isinstance(child, NavigableString) and not isinstance(child, PreformattedString):
                 if self.started:
-                    self.buf.append(str(child))
+                    self.buf.append(escape(str(child), quote=False) if self.html else str(child))
 
     def tag(self, tag: Tag) -> None:
         # Tags written out whole (headings, lists, tables, notes) are never walked into,
@@ -143,7 +216,7 @@ class _Converter:
             return
         name = tag.name
         if name == "br":
-            self.buf.append(BREAK)
+            self.buf.append("<br/>" if self.html else BREAK)
         elif _is_note(tag):
             self.flush()
             note = _tidy(_text(tag, " "))
@@ -151,20 +224,46 @@ class _Converter:
                 self.notes.append(note.replace("\n", " "))
         elif name in HEADING_PREFIX:
             self.flush()
-            text = _tidy(_text(tag, " ")).replace("\n", " ")
-            self.emit(HEADING_PREFIX[name] + text if text else "")
+            if self.html:
+                level = "h2" if name in ("h1", "h2") else "h3"
+                inner = _squash("".join(_clean(child) for child in tag.children))
+                self.emit(f"<{level}>{inner}</{level}>" if _has_words(inner) else "")
+            else:
+                text = _tidy(_text(tag, " ")).replace("\n", " ")
+                self.emit(HEADING_PREFIX[name] + text if text else "")
         elif name in ("ul", "ol"):
             self.flush()
-            self.emit("\n".join(self.list_lines(tag, 0)))
+            if self.html:
+                for li in tag.find_all("li"):
+                    if _is_note(li) and self.started:
+                        note = _tidy(_text(li, " ")).replace("\n", " ")
+                        if note:
+                            self.notes.append(note)
+                block = clean_html(tag)
+                self.emit(block if _has_words(block) else "")
+            else:
+                self.emit("\n".join(self.list_lines(tag, 0)))
         elif name == "table":
             self.flush()
-            self.emit(self.table(tag))
+            if self.html:
+                block = clean_html(tag)
+                self.emit(block if _has_words(block) else "")
+            else:
+                self.emit(self.table(tag))
+        elif self.html and name in ("blockquote", "pre"):
+            self.flush()
+            block = clean_html(tag)
+            self.emit(block if _has_words(block) else "")
         elif name == "hr":
             self.flush()
         elif name in BLOCKS or _has_block_child(tag):
             self.flush()
             self.walk(tag)
             self.flush()
+        elif self.html and name in INLINE_TAGS:
+            self.buf.append(f"<{name}>")
+            self.walk(tag)
+            self.buf.append(f"</{name}>")
         else:
             self.walk(tag)  # inline: plain words
 
@@ -290,16 +389,20 @@ def anchor_matcher(anchor_id: Optional[str]) -> Optional[Matcher]:
 
 
 def markdown_from_soup(soup: BeautifulSoup, start: Optional[Matcher] = None, stop: Optional[Matcher] = None,
-                       base: Optional[str] = None) -> str:
+                       base: Optional[str] = None, html: bool = False) -> str:
     """Echo markdown for a page. With ``base`` (the page's zip name), pictures standing on their own become
-    ``IMAGE_MARK`` placeholders where they are; without it, pictures are left out."""
+    ``IMAGE_MARK`` placeholders where they are; without it, pictures are left out. With ``html``, the page's
+    own HTML instead, cleaned (``clean_html``), as blocks joined by ``HTML_BLOCK_SEP``; notes come last."""
     body = soup.body or soup
-    converter = _Converter(start, stop, base)
+    converter = _Converter(start, stop, base, html)
     try:
         converter.walk(body)
         converter.flush()
     except _Stop:
         pass
+    if html:
+        notes = ["<h3>Notes</h3>"] + [f"<p>{escape(n, quote=False)}</p>" for n in converter.notes] if converter.notes else []
+        return HTML_BLOCK_SEP.join(converter.blocks + notes)
     text = "\n\n".join(converter.blocks)
     if converter.notes:
         text += NOTES_HEADER + "\n".join(converter.notes)

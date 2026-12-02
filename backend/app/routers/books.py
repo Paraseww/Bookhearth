@@ -310,6 +310,8 @@ def get_chapter(book_id: str, chapter_id: str):
             chapter.enhanced_layout_text = cached
     chapter.extraction_status = docling_service.get_chapter_status(book_id, chapter.id)
     _fill_quality(book_id, chapter)
+    if is_epub(entry):
+        chapter.html_blocks = epub_ingest.read_html(docling_service, book_id, chapter.id)
     return chapter
 
 

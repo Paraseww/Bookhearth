@@ -18,7 +18,7 @@ from xml.etree import ElementTree as ET
 from bs4 import BeautifulSoup
 
 from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, classify_title, named_heading_kind
-from app.services.epub_markdown import NOTES_HEADER, anchor_matcher, anchor_order, markdown_from_soup, parse
+from app.services.epub_markdown import HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, markdown_from_soup, parse
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
 
 logger = logging.getLogger("echo.epub")
@@ -26,7 +26,8 @@ logger = logging.getLogger("echo.epub")
 # Bump when the reader's output changes: stored EPUB books are read again once (texts and chapter details).
 # 2: chapters nested under a short title page become the sections; front/back matter marks; "Chapter XI" titles.
 # 3: the book's own pictures are shown where they stand (epub_ingest.write_texts), user 2026-12-02.
-EPUB_VERSION = 3
+# 4: each chapter also keeps its own HTML, cleaned (no book CSS), for the reader (user, 2026-12-02).
+EPUB_VERSION = 4
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -65,6 +66,7 @@ class EpubSection:
     title: str
     kind: str
     markdown: str
+    html: str = ""  # the section's own HTML, cleaned (epub_markdown.clean_html), blocks joined by HTML_BLOCK_SEP
 
 
 @dataclass
@@ -357,6 +359,14 @@ class _Pages:
             return ""
         return markdown_from_soup(soup, anchor_matcher(start), anchor_matcher(stop), base=name)
 
+    def part(self, name: str, start: Optional[str] = None, stop: Optional[str] = None) -> Tuple[str, str]:
+        """(markdown, cleaned HTML blocks) of a page, cut the same way."""
+        soup = self.soup(name)
+        if soup is None:
+            return "", ""
+        return (markdown_from_soup(soup, anchor_matcher(start), anchor_matcher(stop), base=name),
+                markdown_from_soup(soup, anchor_matcher(start), anchor_matcher(stop), base=name, html=True))
+
     def anchors(self, name: str) -> dict:
         if name not in self._orders:
             soup = self.soup(name)
@@ -398,8 +408,13 @@ def _join(parts: List[str]) -> str:
     return text + NOTES_HEADER + "\n".join(notes) if notes else text
 
 
+def _join_parts(parts: List[Tuple[str, str]]) -> Tuple[str, str]:
+    """(markdown, HTML) of several page parts: markdown as ``_join``, HTML blocks one after another."""
+    return _join([p[0] for p in parts]), HTML_BLOCK_SEP.join(p[1] for p in parts if p[1])
+
+
 def _make_section(title: str, markdown: str, ordinal: int, kind: Optional[str] = None,
-                  matter: Optional[str] = None) -> Optional[EpubSection]:
+                  matter: Optional[str] = None, html: str = "") -> Optional[EpubSection]:
     """A section, or None when it has no words. A bare number title reads "Chapter XI". The kind comes from the title
     rules; an unknown title they leave as a chapter takes the file's own front/back matter mark (Imprint, Colophon...)."""
     if _words(markdown) < 1:
@@ -412,7 +427,7 @@ def _make_section(title: str, markdown: str, ordinal: int, kind: Optional[str] =
         # A name the title rules know (Preface, Introduction, Epilogue...) keeps its kind; others follow the file's mark.
         if kind == KIND_CHAPTER and matter in (KIND_FRONT, KIND_BACK) and named_heading_kind(title) is None:
             kind = matter
-    return EpubSection(title=title, kind=kind, markdown=markdown)
+    return EpubSection(title=title, kind=kind, markdown=markdown, html=html)
 
 
 def _own_words(pages: "_Pages", spine_index: Dict[str, int], spine: List[str], parent: Node, child: Node) -> int:
@@ -490,25 +505,27 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
 
     sections: List[EpubSection] = []
     first_pos, first_name, first_fragment = merged[0][:3]
-    lead = [pages.text(name) for name in spine[:first_pos]]
+    lead = [pages.part(name) for name in spine[:first_pos]]
     if first_fragment is not None:
-        lead.append(pages.text(first_name, stop=first_fragment))
-    front = _make_section(FRONT_MATTER, _join(lead), 1, KIND_FRONT)
+        lead.append(pages.part(first_name, stop=first_fragment))
+    lead_md, lead_html = _join_parts(lead)
+    front = _make_section(FRONT_MATTER, lead_md, 1, KIND_FRONT, html=lead_html)
     if front:
         sections.append(front)
 
     for number, (position, name, fragment, title, _, kind_file) in enumerate(merged):
         nxt = merged[number + 1] if number + 1 < len(merged) else None
-        parts: List[str] = []
+        parts: List[Tuple[str, str]] = []
         if nxt and nxt[0] == position:
-            parts.append(pages.text(name, fragment, nxt[2]))
+            parts.append(pages.part(name, fragment, nxt[2]))
         else:
-            parts.append(pages.text(name, fragment))
+            parts.append(pages.part(name, fragment))
             end = nxt[0] if nxt else len(spine)
-            parts.extend(pages.text(spine[p]) for p in range(position + 1, end))
+            parts.extend(pages.part(spine[p]) for p in range(position + 1, end))
             if nxt and nxt[2] is not None:
-                parts.append(pages.text(nxt[1], stop=nxt[2]))
-        section = _make_section(title, _join(parts), len(sections) + 1, matter=pages.matter(kind_file))
+                parts.append(pages.part(nxt[1], stop=nxt[2]))
+        md, html = _join_parts(parts)
+        section = _make_section(title, md, len(sections) + 1, matter=pages.matter(kind_file), html=html)
         if section:
             sections.append(section)
     return sections
@@ -537,7 +554,8 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
                 start = None if number == 0 else (lambda tag, h=heading: tag is h)
                 stop = None if number + 1 == len(points) else (lambda tag, h=points[number + 1]: tag is h)
                 section = _make_section(
-                    _collapse(heading.get_text(" ")), markdown_from_soup(soup, start, stop, base=name), len(sections) + 1
+                    _collapse(heading.get_text(" ")), markdown_from_soup(soup, start, stop, base=name), len(sections) + 1,
+                    html=markdown_from_soup(soup, start, stop, base=name, html=True),
                 )
                 if section:
                     sections.append(section)
@@ -549,7 +567,8 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
             title = _collapse(heading.get_text(" "))
         if not title and soup.title is not None:
             title = _collapse(soup.title.get_text(" "))
-        section = _make_section(title, text, len(sections) + 1, matter=pages.matter(name))
+        section = _make_section(title, text, len(sections) + 1, matter=pages.matter(name),
+                                html=markdown_from_soup(soup, base=name, html=True))
         if section:
             sections.append(section)
         pages.drop(name)

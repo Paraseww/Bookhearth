@@ -61,6 +61,7 @@ def test_upload_epub_end_to_end(user_client, tmp_path, started, cleanup):
     assert [ch["extraction_status"] for ch in body["chapters"]] == ["ready", "ready"]
     got = c.get(f"/api/books/{book['book_id']}/chapters/{ids[0]}").json()
     assert got["enhanced_layout_text"] == "## One\n\nalpha beta gamma"
+    assert got["html_blocks"] == ["<h2>One</h2>", "<p>alpha beta gamma</p>"]  # the book's own HTML, cleaned
     assert got["extraction_status"] == "ready" and got["start_page"] == got["end_page"] == 1
     assert os.path.isfile(os.path.join(UPLOAD_DIR, f"{book['book_id']}.epub"))
     started.assert_not_called()

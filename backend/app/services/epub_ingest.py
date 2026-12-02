@@ -14,7 +14,7 @@ from urllib.parse import unquote
 from app.models import BookMetadata, Chapter
 from app.services.chapter_detector import KIND_CHAPTER
 from app.services.epub_book import EpubError, open_epub, read_epub
-from app.services.epub_markdown import IMAGE_MARK_RE
+from app.services.epub_markdown import HTML_BLOCK_SEP, IMAGE_MARK_RE
 from app.services.formula_images import figure_marker
 from app.services.pdf_service import WORDS_PER_MINUTE
 
@@ -23,6 +23,17 @@ TINY_PX = 40  # a picture smaller than this both ways is a spacer, bullet or orn
 PICTURE_TYPES = {".png": "png", ".jpg": "jpg", ".jpeg": "jpg", ".gif": "gif", ".webp": "webp", ".svg": "svg"}
 _COMMENTS = re.compile(r"<!--.*?-->", re.S)
 logger = logging.getLogger("echo.epub")
+
+
+class ChapterText(str):
+    """A chapter's markdown (narration, guide, word counts) that also carries its cleaned HTML for the reader."""
+
+    html: str = ""
+
+    def __new__(cls, markdown: str, html: str = "") -> "ChapterText":
+        obj = super().__new__(cls, markdown)
+        obj.html = html
+        return obj
 
 
 def _title(book_title: str, display_name: str) -> str:
@@ -61,7 +72,7 @@ def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata
             text=preview,
             extraction_status="ready",
         ))
-        texts.append(section.markdown)
+        texts.append(ChapterText(section.markdown, section.html))
     meta = BookMetadata(
         book_id=book_id,
         filename=display_name,
@@ -86,13 +97,44 @@ def write_texts(docling_service, book_id: str, chapters: List[Chapter], texts: L
     without ``epub_path`` every placeholder is left out."""
     pictures = _picture_writer(docling_service.cache_dir, book_id, epub_path)
     for chapter, text in zip(chapters, texts, strict=True):
+        html = getattr(text, "html", "")
         text = IMAGE_MARK_RE.sub(lambda m: pictures(unquote(m.group(1))), text)
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        _write_html(docling_service, book_id, chapter.id, html, pictures)
         docling_service._write(docling_service._cache_path(book_id, chapter.id), text)
         try:
             os.remove(docling_service._fixes_path(book_id, chapter.id))
         except OSError:
             pass
+
+
+def _html_path(docling_service, book_id: str, chapter_id: str) -> str:
+    return re.sub(r"\.md$", ".html", docling_service._cache_path(book_id, chapter_id))
+
+
+def _write_html(docling_service, book_id: str, chapter_id: str, html: str, pictures) -> None:
+    """The chapter's cleaned HTML next to its text, pictures in place; no file when there is none."""
+    path = _html_path(docling_service, book_id, chapter_id)
+    blocks = [IMAGE_MARK_RE.sub(lambda m: pictures(unquote(m.group(1))), b).strip() for b in html.split(HTML_BLOCK_SEP)]
+    blocks = [b for b in blocks if b]
+    if not blocks:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return
+    docling_service._write(path, HTML_BLOCK_SEP.join(blocks))
+
+
+def read_html(docling_service, book_id: str, chapter_id: str) -> Optional[List[str]]:
+    """The chapter's cleaned HTML blocks for the reader, or None when it has none (a PDF, or not made yet)."""
+    try:
+        with open(_html_path(docling_service, book_id, chapter_id), encoding="utf-8") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    blocks = [b for b in raw.split(HTML_BLOCK_SEP) if b.strip()]
+    return blocks or None
 
 
 def _picture_writer(out_dir: str, book_id: str, epub_path: Optional[str]):
