@@ -672,3 +672,13 @@ def test_layout_step_applies_the_free_fixes_by_itself(layout_case, claude, monke
     assert {f["by"] for f in applied} == {"free"}
     deps._layout_step("bk", "bk_ch_1")  # once per extraction
     assert deps.docling_service.get_cached_markdown("bk", "bk_ch_1") == fixed
+
+
+def test_unreadable_character_goes_straight_to_the_picture(make, claude):
+    # A U+FFFD has no letter the text could hint at (a math subscript): never guessed from words around it.
+    text, _ = make([["lam�p"]])
+    claude.picture = {"lam�p": {"wrong": "lam�p", "right": "lamp", "sure": True, "unclear": False}}
+    deps._fix_step("bk", "bk_ch_1")
+    assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH"]
+    assert "The lamp stood" in current()
+    assert (log()["spots"][0]["layer"], log()["spots"][0]["status"]) == ("2", "fixed")

@@ -279,3 +279,21 @@ def test_focus_while_worker_exits_is_not_lost(tmp_path, rules_file):
 
     assert hooked == ["b1"]
     assert calls == [("c1", "extract"), ("c2", "extract")]
+
+
+def test_new_finder_version_reruns_find_and_later_steps(tmp_path, rules_file, monkeypatch):
+    from app.services.finding import chapter as finding_chapter
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path))
+    _run(agent, "b1", ["c1"])
+    assert agent.state("b1", "c1")["finder_version"] == finding_chapter.FIND_VERSION
+    calls.clear()
+
+    # A new finder rule: chapters already checked are checked again, and fixed again from the new spots.
+    monkeypatch.setattr(finding_chapter, "FIND_VERSION", finding_chapter.FIND_VERSION + 1)
+    _run(agent, "b1", ["c1"])
+    assert calls == [("c1", n) for n in ("find", "fix", "script", "voices")]
+
+    calls.clear()
+    _run(agent, "b1", ["c1"])  # once only
+    assert calls == []

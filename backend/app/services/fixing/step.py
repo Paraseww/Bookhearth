@@ -257,8 +257,11 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
             if i not in settled and i not in layout_set and any(a <= s["start"] and s["end"] <= b for a, b, _ in reordered):
                 held.append(i)
         done_early = set(held) | {i for i, r in enumerate(recs) if r["status"] is not None}
-        ordinary = [i for i, s in enumerate(spots) if s.get("page") is None and i not in settled and i not in layout_set and i not in done_early]
-        picture = [i for i, s in enumerate(spots) if s.get("page") is not None and i not in settled and i not in layout_set and i not in done_early]
+        # A spot holding U+FFFD (a glyph the PDF has no letter for) can only be read from the page itself.
+        def needs_page(s: Dict[str, Any]) -> bool:
+            return s.get("page") is not None or "\ufffd" in text[s["start"]:s["end"]]
+        ordinary = [i for i, s in enumerate(spots) if not needs_page(s) and i not in settled and i not in layout_set and i not in done_early]
+        picture = [i for i, s in enumerate(spots) if needs_page(s) and i not in settled and i not in layout_set and i not in done_early]
         # ---- layer 1
         known = {i: prior[i]["proposal"] for i in ordinary if prior and prior[i].get("proposal")}
         for i, prop in known.items():  # asked in an earlier run: decided again from the logged answer
