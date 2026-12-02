@@ -705,3 +705,11 @@ def test_unsure_unreadable_spot_is_asked_once_more(make, claude):
     deps._fix_step("bk", "bk_ch_1")
     assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH", "PICTURE_BATCH"]
     assert "The lamp stood" in current()
+
+
+def test_picture_answer_quoting_the_spot_markers_is_applied(make, claude):
+    # Claude sometimes copies the ">> ... <<" that marks the spot into its "wrong" text.
+    text, _ = make([["lam�p"]])
+    claude.picture = {"lam�p": {"wrong": ">> lam�p <<", "right": "lamp", "sure": True, "unclear": False}}
+    deps._fix_step("bk", "bk_ch_1")
+    assert "The lamp stood" in current()
