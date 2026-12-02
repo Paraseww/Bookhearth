@@ -98,6 +98,44 @@ def _picture_name(base: str, src: str) -> Optional[str]:
     return None if name.startswith("..") else name
 
 
+def link_target(base: Optional[str], href: str) -> Optional[str]:
+    """``zip name#fragment`` (quoted) of a link to another page of the book; None for outside links, links
+    within the same page (note marks) and when the page is unknown."""
+    href = (href or "").strip()
+    if base is None or not href or "://" in href or href.startswith(("mailto:", "javascript:", "data:", "#", "/")):
+        return None
+    path, _, fragment = href.partition("#")
+    name = posixpath.normpath(posixpath.join(posixpath.dirname(base), unquote(path)))
+    if name.startswith("..") or name == base:
+        return None
+    return quote(name) + (f"#{quote(unquote(fragment))}" if fragment else "")
+
+
+_SAFE_TARGET = re.compile(r"[A-Za-z0-9%._~/-]+(?:#[A-Za-z0-9%._~-]+)?")
+HIDDEN_RULE = re.compile(r"([^{}]+)\{[^}]*\bdisplay\s*:\s*none[^}]*\}", re.I)
+
+
+def hidden_classes(css: str) -> set:
+    """Class names a stylesheet hides (``display: none``), from the last part of each selector (``.a .b`` -> b)."""
+    found = set()
+    for match in HIDDEN_RULE.finditer(re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
+        for selector in match.group(1).split(","):
+            last = selector.strip().split()[-1] if selector.strip() else ""
+            if re.fullmatch(r"[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-]+", last):
+                found.add(last.split(".", 1)[1])
+    return found
+
+
+def drop_hidden(soup: BeautifulSoup, classes: set) -> None:
+    """Removes what the book hides from its readers: ``hidden``, inline ``display: none`` and hidden classes."""
+    for tag in soup.find_all(True):
+        if tag.decomposed:
+            continue
+        style = (tag.get("style") or "").replace(" ", "").lower()
+        if tag.has_attr("hidden") or "display:none" in style or set(tag.get("class") or []) & classes:
+            tag.decompose()
+
+
 def _stands_alone(img: Tag) -> bool:
     """A picture with no words around it in its block (or in a figure): a figure, not an icon in a sentence."""
     for parent in img.parents:
@@ -110,7 +148,7 @@ def _stands_alone(img: Tag) -> bool:
 
 def _safe_attrs(tag: Tag) -> str:
     """The few attributes kept: table spans (1-50) and an ordered list's start / reversed."""
-    out = []
+    out: List[str] = []
     if tag.name in ("td", "th"):
         for key in ("colspan", "rowspan"):
             value = str(tag.get(key) or "").strip()
@@ -129,7 +167,7 @@ def _squash(html: str) -> str:
     return re.sub(r"\s+", " ", html.replace("\xad", "")).strip()
 
 
-def _clean(node) -> str:
+def _clean(node, base: Optional[str] = None) -> str:
     if isinstance(node, PreformattedString):
         return ""  # comments, CDATA, doctype
     if isinstance(node, NavigableString):
@@ -138,7 +176,11 @@ def _clean(node) -> str:
         return ""
     if node.name == "br":
         return "<br/>"
-    inner = "".join(_clean(child) for child in node.children)
+    inner = "".join(_clean(child, base) for child in node.children)
+    if node.name == "a":
+        kept = node.get("data-echo-href") or ""  # set by this converter on a paragraph being cleaned again
+        target = kept if _SAFE_TARGET.fullmatch(kept) else link_target(base, node.get("href", ""))
+        return f'<a data-echo-href="{target}">{inner}</a>' if target and inner.strip() else inner
     name = {"h1": "h2", "h4": "h3", "h5": "h3", "h6": "h3"}.get(node.name, node.name)
     if name not in KEEP_TAGS:
         return inner  # div, span, a, font, figcaption...: the words stay, the tag goes
@@ -147,9 +189,11 @@ def _clean(node) -> str:
     return f"<{name}{_safe_attrs(node)}>{inner}</{name}>"
 
 
-def clean_html(node) -> str:
-    """Safe HTML for one element of a book page: ``KEEP_TAGS`` only, no classes, styles, links or scripts."""
-    html = _clean(node)
+def clean_html(node, base: Optional[str] = None) -> str:
+    """Safe HTML for one element of a book page: ``KEEP_TAGS`` only, no classes, styles or scripts; a link to
+    another page of the book (``base`` is this page's zip name) keeps only its target, as ``data-echo-href``,
+    for ``link_chapters`` to turn into a chapter number; other links become plain text."""
+    html = _clean(node, base)
     return html.strip() if isinstance(node, Tag) and node.name == "pre" else _squash(html)
 
 
@@ -175,8 +219,10 @@ class _Converter:
         self.buf = []
         if self.html:
             # Re-read the paragraph so tags a cut left open are closed, then clean it again.
-            para = BeautifulSoup(f"<p>{raw}</p>", "lxml").find("p")
-            text = clean_html(para) if para is not None else ""
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # a short paragraph can look like a file name to the parser
+                para = BeautifulSoup(f"<p>{raw}</p>", "lxml").find("p")
+            text = clean_html(para, self.base) if para is not None else ""
             text = text if _has_words(text) else ""
         else:
             text = _tidy(raw)
@@ -226,7 +272,7 @@ class _Converter:
             self.flush()
             if self.html:
                 level = "h2" if name in ("h1", "h2") else "h3"
-                inner = _squash("".join(_clean(child) for child in tag.children))
+                inner = _squash("".join(_clean(child, self.base) for child in tag.children))
                 self.emit(f"<{level}>{inner}</{level}>" if _has_words(inner) else "")
             else:
                 text = _tidy(_text(tag, " ")).replace("\n", " ")
@@ -239,20 +285,20 @@ class _Converter:
                         note = _tidy(_text(li, " ")).replace("\n", " ")
                         if note:
                             self.notes.append(note)
-                block = clean_html(tag)
+                block = clean_html(tag, self.base)
                 self.emit(block if _has_words(block) else "")
             else:
                 self.emit("\n".join(self.list_lines(tag, 0)))
         elif name == "table":
             self.flush()
             if self.html:
-                block = clean_html(tag)
+                block = clean_html(tag, self.base)
                 self.emit(block if _has_words(block) else "")
             else:
                 self.emit(self.table(tag))
         elif self.html and name in ("blockquote", "pre"):
             self.flush()
-            block = clean_html(tag)
+            block = clean_html(tag, self.base)
             self.emit(block if _has_words(block) else "")
         elif name == "hr":
             self.flush()
@@ -260,6 +306,10 @@ class _Converter:
             self.flush()
             self.walk(tag)
             self.flush()
+        elif self.html and name == "a" and link_target(self.base, tag.get("href", "")):
+            self.buf.append(f'<a data-echo-href="{link_target(self.base, tag.get("href", ""))}">')
+            self.walk(tag)
+            self.buf.append("</a>")
         elif self.html and name in INLINE_TAGS:
             self.buf.append(f"<{name}>")
             self.walk(tag)

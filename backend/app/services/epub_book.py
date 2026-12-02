@@ -18,7 +18,9 @@ from xml.etree import ElementTree as ET
 from bs4 import BeautifulSoup
 
 from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, classify_title, named_heading_kind
-from app.services.epub_markdown import HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, markdown_from_soup, parse
+from app.services.epub_markdown import (
+    HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, drop_hidden, hidden_classes, markdown_from_soup, parse,
+)
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
 
 logger = logging.getLogger("echo.epub")
@@ -27,7 +29,8 @@ logger = logging.getLogger("echo.epub")
 # 2: chapters nested under a short title page become the sections; front/back matter marks; "Chapter XI" titles.
 # 3: the book's own pictures are shown where they stand (epub_ingest.write_texts), user 2026-12-02.
 # 4: each chapter also keeps its own HTML, cleaned (no book CSS), for the reader (user, 2026-12-02).
-EPUB_VERSION = 4
+# 5: contents pages found by their links are front matter and link to their chapters; text the book hides is dropped.
+EPUB_VERSION = 5
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -67,6 +70,8 @@ class EpubSection:
     kind: str
     markdown: str
     html: str = ""  # the section's own HTML, cleaned (epub_markdown.clean_html), blocks joined by HTML_BLOCK_SEP
+    start: Tuple[str, Optional[str]] = ("", None)  # (zip name, fragment) where the section starts
+    files: Tuple[str, ...] = ()  # the pages it covers, in reading order
 
 
 @dataclass
@@ -342,6 +347,7 @@ class _Pages:
         self.package = package
         self.types = {item.href: item.media_type for item in package.manifest.values()}
         self._soups: Dict[str, Optional[BeautifulSoup]] = {}
+        self._css: Dict[str, set] = {}  # stylesheet -> the class names it hides
         self._orders: Dict[str, dict] = {}
 
     def soup(self, name: str) -> Optional[BeautifulSoup]:
@@ -351,7 +357,28 @@ class _Pages:
                 self._soups[name] = parse(self.package.read(name)) if readable else None
             except EpubError:
                 self._soups[name] = None  # too large or damaged: this file is skipped
+            if self._soups[name] is not None:
+                drop_hidden(self._soups[name], self._hidden(name, self._soups[name]))
         return self._soups[name]
+
+    def _hidden(self, name: str, soup: BeautifulSoup) -> set:
+        """Class names the page's own styles hide (its <style> blocks and linked stylesheets). The book's CSS
+        is read only for this: what the author hides from readers is never shown or read aloud."""
+        classes = set()
+        for style in soup.find_all("style"):
+            classes |= hidden_classes(style.get_text())
+        for link in soup.find_all("link"):
+            href = link.get("href") or ""
+            if "stylesheet" not in " ".join(link.get("rel") or []) or "://" in href:
+                continue
+            sheet = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(href.split("#", 1)[0])))
+            if sheet not in self._css:
+                try:
+                    self._css[sheet] = hidden_classes(self.package.read(sheet).decode("utf-8", "ignore")) if self.package.has(sheet) else set()
+                except EpubError:
+                    self._css[sheet] = set()
+            classes |= self._css[sheet]
+        return classes
 
     def text(self, name: str, start: Optional[str] = None, stop: Optional[str] = None) -> str:
         soup = self.soup(name)
@@ -413,8 +440,47 @@ def _join_parts(parts: List[Tuple[str, str]]) -> Tuple[str, str]:
     return _join([p[0] for p in parts]), HTML_BLOCK_SEP.join(p[1] for p in parts if p[1])
 
 
+CONTENTS_SHARE = 0.5  # a section this much made of links to the book's own pages is a contents page...
+CONTENTS_LINKS = 3  # ...with at least this many such links
+_LINK = re.compile(r'<a data-echo-href="([^"]+)">(.*?)</a>', re.S)
+_TAGS = re.compile(r"<[^>]*>")
+
+
+CONTENTS_OTHER_WORDS = 200  # ...or a list of such links with no more than this many other words around it
+_LIST = re.compile(r"<(ul|ol)\b[^>]*>.*?</\1>", re.S)
+_ITEM = re.compile(r"<li>(.*?)</li>", re.S)
+
+
+def _words_in(html: str) -> int:
+    return len(_TAGS.sub(" ", _MARKERS.sub(" ", html)).split())
+
+
+def _is_contents(html: str) -> bool:
+    """A contents page, whatever it is called (any book, any language): mostly links to the book's own pages,
+    or a list whose items are nearly all such links with only a title page's worth of other words around it."""
+    links = _LINK.findall(html)
+    if len(links) < CONTENTS_LINKS:
+        return False
+    total = _words_in(html)
+    linked = sum(len(_TAGS.sub(" ", text).split()) for _, text in links)
+    if total and linked / total >= CONTENTS_SHARE:
+        return True
+    lists = [m.group(0) for m in _LIST.finditer(html)]
+    linked_lists = []
+    for block in lists:
+        items = _ITEM.findall(block)
+        # An item that starts with a link to the book ("Chapter 34 (also Volume 2: Chapter 1)") is a contents line.
+        whole = [i for i in items if re.match(r'\s*<a data-echo-href="[^"]+">', i)]
+        if len(whole) >= CONTENTS_LINKS and len(whole) >= 0.8 * len(items):
+            linked_lists.append(block)
+    if not linked_lists:
+        return False
+    return total - sum(_words_in(b) for b in linked_lists) <= CONTENTS_OTHER_WORDS
+
+
 def _make_section(title: str, markdown: str, ordinal: int, kind: Optional[str] = None,
-                  matter: Optional[str] = None, html: str = "") -> Optional[EpubSection]:
+                  matter: Optional[str] = None, html: str = "", start: Tuple[str, Optional[str]] = ("", None),
+                  files: Tuple[str, ...] = ()) -> Optional[EpubSection]:
     """A section, or None when it has no words. A bare number title reads "Chapter XI". The kind comes from the title
     rules; an unknown title they leave as a chapter takes the file's own front/back matter mark (Imprint, Colophon...)."""
     if _words(markdown) < 1:
@@ -427,7 +493,9 @@ def _make_section(title: str, markdown: str, ordinal: int, kind: Optional[str] =
         # A name the title rules know (Preface, Introduction, Epilogue...) keeps its kind; others follow the file's mark.
         if kind == KIND_CHAPTER and matter in (KIND_FRONT, KIND_BACK) and named_heading_kind(title) is None:
             kind = matter
-    return EpubSection(title=title, kind=kind, markdown=markdown, html=html)
+        if kind == KIND_CHAPTER and _is_contents(html):
+            kind = KIND_FRONT  # a contents page is never "Chapter 1"
+    return EpubSection(title=title, kind=kind, markdown=markdown, html=html, start=start, files=files)
 
 
 def _own_words(pages: "_Pages", spine_index: Dict[str, int], spine: List[str], parent: Node, child: Node) -> int:
@@ -509,7 +577,9 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
     if first_fragment is not None:
         lead.append(pages.part(first_name, stop=first_fragment))
     lead_md, lead_html = _join_parts(lead)
-    front = _make_section(FRONT_MATTER, lead_md, 1, KIND_FRONT, html=lead_html)
+    lead_files = tuple(spine[:first_pos]) + ((first_name,) if first_fragment is not None else ())
+    front = _make_section(FRONT_MATTER, lead_md, 1, KIND_FRONT, html=lead_html,
+                          start=(lead_files[0] if lead_files else first_name, None), files=lead_files)
     if front:
         sections.append(front)
 
@@ -525,7 +595,13 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
             if nxt and nxt[2] is not None:
                 parts.append(pages.part(nxt[1], stop=nxt[2]))
         md, html = _join_parts(parts)
-        section = _make_section(title, md, len(sections) + 1, matter=pages.matter(kind_file), html=html)
+        if nxt and nxt[0] == position:
+            files: Tuple[str, ...] = (name,)  # the next section starts further down the same page
+        else:
+            end = nxt[0] if nxt else len(spine)
+            files = (name,) + tuple(spine[position + 1:end]) + ((nxt[1],) if nxt and nxt[2] is not None else ())
+        section = _make_section(title, md, len(sections) + 1, matter=pages.matter(kind_file), html=html,
+                                start=(name, fragment), files=files)
         if section:
             sections.append(section)
     return sections
@@ -556,6 +632,7 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
                 section = _make_section(
                     _collapse(heading.get_text(" ")), markdown_from_soup(soup, start, stop, base=name), len(sections) + 1,
                     html=markdown_from_soup(soup, start, stop, base=name, html=True),
+                    start=(name, None), files=(name,),
                 )
                 if section:
                     sections.append(section)
@@ -568,11 +645,41 @@ def _sections_from_spine(package: _Package, pages: _Pages) -> List[EpubSection]:
         if not title and soup.title is not None:
             title = _collapse(soup.title.get_text(" "))
         section = _make_section(title, text, len(sections) + 1, matter=pages.matter(name),
-                                html=markdown_from_soup(soup, base=name, html=True))
+                                html=markdown_from_soup(soup, base=name, html=True), start=(name, None), files=(name,))
         if section:
             sections.append(section)
         pages.drop(name)
     return sections
+
+
+def _link_chapters(sections: List[EpubSection], pages: "_Pages") -> None:
+    """Turns each link to a page of the book into the number of the chapter holding it (1-based, the chapter's
+    place in the list: ids are ``<book>_ch_<n>``). A link nothing holds becomes plain text."""
+
+    def chapter_for(target: str) -> Optional[int]:
+        path, _, fragment = unquote(target).partition("#")
+        holders = [n for n, s in enumerate(sections, start=1) if path in s.files]
+        if not holders:
+            return None
+        if len(holders) == 1 or not fragment:
+            exact = [n for n in holders if sections[n - 1].start == (path, None)]
+            return (exact or holders)[0]
+        order = pages.anchors(path)
+        where = order.get(fragment, -1)
+        best = holders[0]
+        for n in holders:  # the last section starting at or before the linked spot
+            start_path, start_fragment = sections[n - 1].start
+            start_at = order.get(start_fragment, -1) if start_path == path and start_fragment else -1
+            if start_path == path and start_at <= where:
+                best = n
+        return best
+
+    def replace(match: "re.Match") -> str:
+        number = chapter_for(match.group(1))
+        return f'<a data-echo-chapter="{number}">{match.group(2)}</a>' if number else match.group(2)
+
+    for section in sections:
+        section.html = _LINK.sub(replace, section.html)
 
 
 def read_epub(path) -> EpubBook:
@@ -592,6 +699,7 @@ def _read_epub(path) -> EpubBook:
         sections = _sections_from_entries(package, _flatten(_contents(package), package, pages), pages) or _sections_from_spine(package, pages)
         if not sections:
             raise EpubError(NO_TEXT)
+        _link_chapters(sections, pages)
         return EpubBook(
             title=package.title, author=package.author, language=package.language, sections=sections
         )
