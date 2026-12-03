@@ -70,7 +70,9 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 #     fixes made on the v12 text carry over (``_load_fixes``).
 # 14: figures, pictures, tables, Echo's charts and contents pages shown as pictures cut from the page;
 #     text Docling finds inside a picture or table is no longer repeated (user, 2026-12-02).
-EXPORT_VERSION = 14
+# 15: a heading printed at the top of a page but listed after its text by Docling goes back to the top, so
+#     the chapter cut no longer drops that page (Karafyllidis ch 1, page 19; user, 2026-12-03).
+EXPORT_VERSION = 15
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -324,6 +326,25 @@ class DoclingService:
     # ------------------------------------------------------------------
     def _fixes_path(self, book_id: str, chapter_id: str) -> str:
         return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.fixes.json")
+
+    def retitle_cached(self, book_id: str, chapter_id: str, old: str, new: str) -> None:
+        """A renamed chapter: its cached texts (every version, plain ones too) that open with ``# old`` open with
+        ``# new``. Nothing else in them changes, so fixes made on them still apply."""
+        prefix = f"{book_id}_{chapter_id}.v"
+        try:
+            names = os.listdir(self.cache_dir)
+        except OSError:
+            return
+        for name in names:
+            if not (name.startswith(prefix) and name.endswith(".md")):
+                continue
+            path = os.path.join(self.cache_dir, name)
+            text = self._read(path)
+            if text is None:
+                continue
+            first, sep, rest = text.partition("\n")
+            if first.strip() == f"# {old}":
+                self._write(path, f"# {new}{sep}{rest}")
 
     def _load_fixes(self, book_id: str, chapter_id: str) -> Dict[str, Any]:
         raw = self._read(self._fixes_path(book_id, chapter_id))

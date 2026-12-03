@@ -91,7 +91,7 @@ def test_front_matter_before_first_entry(tmp_path):
         "c1.xhtml": page("<p>chapter text</p>"),
     }
     book = read_epub(build(tmp_path, files=files, nav=nav(link("One", "c1.xhtml"))))
-    assert summary(book) == [("Front matter", KIND_FRONT), ("One", KIND_CHAPTER)]
+    assert summary(book) == [("Title page", KIND_FRONT), ("One", KIND_CHAPTER)]
     assert book.sections[0].markdown == "My Book by Me"
 
 
@@ -330,7 +330,7 @@ def test_entries_out_of_document_order_do_not_duplicate_text(tmp_path):
     items = link("B", "a.xhtml#b") + link("A", "a.xhtml#a")
     book = read_epub(build(tmp_path, files={"a.xhtml": page(body)}, nav=nav(items)))
     assert sorted(all_words(book)) == sorted(["zero", "A", "one", "B", "two"])
-    assert [s.title for s in book.sections] == ["Front matter", "A", "B"]
+    assert [s.title for s in book.sections] == ["Title page", "A", "B"]
 
 
 def test_unlisted_block_tags_do_not_glue_words():
@@ -502,3 +502,27 @@ def test_nested_layouts_keep_every_word_exactly_once(tmp_path, layout):
     path = build(tmp_path, files=files, nav=nav(items))
     book = read_epub(path)
     assert sorted(" ".join(s.markdown for s in book.sections).split()) == _spine_words(path)
+
+
+HALF_TITLE = ('<section epub:type="halftitlepage"><hgroup><h2 epub:type="title">The Prince and the Pauper</h2>'
+              '<p epub:type="subtitle">A Tale for Young People of All Ages</p></hgroup></section>')
+
+
+def test_half_title_page_does_not_open_the_first_chapter(tmp_path):
+    # Standard Ebooks: the book's half-title page (its name again) with the chapters nested under it.
+    files = {"h.xhtml": matter("frontmatter", HALF_TITLE), "c1.xhtml": matter("bodymatter", "<h2>I</h2><p>London</p>"),
+             "c2.xhtml": matter("bodymatter", "<h2>II</h2><p>Offal Court</p>")}
+    inner = "<ol>" + link("I", "c1.xhtml") + link("II", "c2.xhtml") + "</ol>"
+    book = read_epub(build(tmp_path, files=files, nav=nav(link("The Prince and the Pauper", "h.xhtml", inner))))
+    assert [s.title for s in book.sections] == ["Chapter I", "Chapter II"]
+    assert "Prince" not in book.sections[0].markdown and "Young People" not in book.sections[0].html
+    assert "London" in book.sections[0].markdown
+
+
+def test_half_title_page_listed_on_its_own_is_left_out(tmp_path):
+    files = {"p.xhtml": page("<h2>Preface</h2><p>why</p>"), "h.xhtml": matter("frontmatter", HALF_TITLE),
+             "c1.xhtml": page("<h2>I</h2><p>London</p>")}
+    items = link("Preface", "p.xhtml") + link("The Prince and the Pauper", "h.xhtml") + link("I", "c1.xhtml")
+    book = read_epub(build(tmp_path, files=files, nav=nav(items)))
+    assert [s.title for s in book.sections] == ["Preface", "Chapter I"]
+    assert "Young People" not in book.sections[0].markdown

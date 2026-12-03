@@ -17,7 +17,9 @@ from xml.etree import ElementTree as ET
 
 from bs4 import BeautifulSoup
 
-from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, classify_title, named_heading_kind
+from app.services.chapter_detector import (
+    CONTENTS_TITLE, KIND_BACK, KIND_CHAPTER, KIND_FRONT, TITLE_PAGE_TITLE, classify_title, named_heading_kind,
+)
 from app.services.epub_markdown import (
     HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, drop_hidden, hidden_classes, mark_layout,
     markdown_from_soup, parse, style_hints,
@@ -33,14 +35,14 @@ logger = logging.getLogger("echo.epub")
 # 5: contents pages found by their links are front matter and link to their chapters; text the book hides is dropped.
 # 6: the book's alignment and line sizes (title pages) are kept as data-align / data-size.
 # 7: contents links to a section inside a chapter carry the block to scroll to (data-echo-block).
-EPUB_VERSION = 7
+# 8: half-title pages (the book's name again) are left out instead of opening the first chapter (user, 2026-12-03).
+EPUB_VERSION = 8
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
 NO_TEXT = "This EPUB has no text Echo can read."
 
 SPLIT_WORDS = 15000  # a contents-less file longer than this is split at its headings
-FRONT_MATTER = "Front matter"
 # A contents entry whose chapters are nested under it in other files gives way to them when it looks like a title page:
 # fewer than TITLE_PAGE_WORDS words of its own, or a page the book marks as a part/title page with fewer than
 # PARENT_MAX_WORDS (a part page may carry an epigraph). Its words then open its first chapter. A real chapter with a
@@ -343,6 +345,16 @@ def _first_heading(markdown: str) -> str:
     return ""
 
 
+def _drop_half_title(soup: BeautifulSoup) -> None:
+    """A half-title page only repeats the book's name (and subtitle) before the first chapter: it is left out, so it
+    neither opens that chapter nor makes a section of its own."""
+    for tag in soup.find_all(lambda t: "halftitlepage" in (t.get("epub:type") or "").split()):
+        if tag.name == "body":
+            tag.clear()
+        else:
+            tag.decompose()
+
+
 class _Pages:
     """Spine files, parsed once each (only those a cut needs)."""
 
@@ -361,6 +373,7 @@ class _Pages:
             except EpubError:
                 self._soups[name] = None  # too large or damaged: this file is skipped
             if self._soups[name] is not None:
+                _drop_half_title(self._soups[name])
                 css = self._css_of(name, self._soups[name])
                 drop_hidden(self._soups[name], hidden_classes(css))
                 mark_layout(self._soups[name], style_hints(css))
@@ -583,7 +596,8 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
         lead.append(pages.part(first_name, stop=first_fragment))
     lead_md, lead_html = _join_parts(lead)
     lead_files = tuple(spine[:first_pos]) + ((first_name,) if first_fragment is not None else ())
-    front = _make_section(FRONT_MATTER, lead_md, 1, KIND_FRONT, html=lead_html,
+    lead_title = CONTENTS_TITLE if _is_contents(lead_html) else TITLE_PAGE_TITLE
+    front = _make_section(lead_title, lead_md, 1, KIND_FRONT, html=lead_html,
                           start=(lead_files[0] if lead_files else first_name, None), files=lead_files)
     if front:
         sections.append(front)

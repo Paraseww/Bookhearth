@@ -15,7 +15,7 @@ items and writes each kind on purpose:
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
+from docling_core.types.doc import ContentLayer, CoordOrigin, DocItemLabel, DoclingDocument, GroupLabel
 
 from app.services.side_by_side import TextIn, chart_tables, continue_table
 
@@ -131,6 +131,60 @@ def _inside_figure(item: Any, doc: DoclingDocument) -> bool:
     return False
 
 
+_FURNITURE = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER}
+_HEADINGS = {DocItemLabel.SECTION_HEADER, DocItemLabel.TITLE}
+
+
+def _page_box(item: Any) -> Optional[Tuple[int, float, float]]:
+    """(page, top, bottom) of an item's first box, measured down from the top of the page (a smaller number is
+    higher on the page), whichever corner Docling measured it from; None without a box."""
+    prov = getattr(item, "prov", None)
+    if not prov:
+        return None
+    box = prov[0].bbox
+    if box.coord_origin == CoordOrigin.BOTTOMLEFT:
+        return prov[0].page_no, -box.t, -box.b
+    return prov[0].page_no, box.t, box.b
+
+
+def _page_top_headings_first(items: List[Any], labels: Dict[str, DocItemLabel]) -> List[Any]:
+    """Docling sometimes lists a heading printed at the very top of a page after that page's text (a chapter
+    title above its "Summary"); the chapter cut then dropped everything listed before it. Such a heading (wholly
+    above every other piece of the page, running headers aside) goes back to the start of its page."""
+    def label(it: Any) -> Any:
+        return labels.get(getattr(it, "self_ref", ""), getattr(it, "label", None))
+
+    boxes = {id(it): _page_box(it) for it in items}
+    by_page: Dict[int, List[Any]] = {}
+    for it in items:
+        box = boxes[id(it)]
+        if box is not None and label(it) not in _FURNITURE:
+            by_page.setdefault(box[0], []).append(it)
+    moved: Dict[int, List[Any]] = {}
+    for page, page_items in by_page.items():
+        for pos, it in enumerate(page_items):
+            if pos == 0 or label(it) not in _HEADINGS:
+                continue
+            bottom = boxes[id(it)][2]
+            if all(bottom <= boxes[id(other)][1] for other in page_items if other is not it):
+                moved.setdefault(page, []).append(it)
+    if not moved:
+        return items
+    out: List[Any] = []
+    lifted = {id(it) for heads in moved.values() for it in heads}
+    started = set()
+    for it in items:
+        if id(it) in lifted:
+            continue
+        box = boxes[id(it)]
+        page = box[0] if box is not None and label(it) not in _FURNITURE else None
+        if page in moved and page not in started:
+            started.add(page)
+            out.extend(moved[page])
+        out.append(it)
+    return out
+
+
 def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None,
                         text_in: Optional[TextIn] = None, formula: Optional[Callable[..., List[str]]] = None) -> str:
     """Returns the document as markdown, one blank line between blocks.
@@ -208,7 +262,8 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         pending_kind = kind
         pending.append(item)
 
-    for item, _level in doc.iterate_items(included_content_layers=set(ContentLayer), traverse_pictures=True):
+    walk = [item for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer), traverse_pictures=True)]
+    for item in _page_top_headings_first(walk, labels):
         ref = getattr(item, "self_ref", "")
         item_label = labels.get(ref, getattr(item, "label", None))
         if item_label != DocItemLabel.CAPTION and _inside_figure(item, doc):
