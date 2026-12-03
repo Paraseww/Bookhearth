@@ -40,3 +40,14 @@ export function needsChapterText(
   if (!chapter.enhanced_layout_text) return true;
   return book?.format === 'epub' && !Array.isArray(chapter.html_blocks);
 }
+
+/** Where a contents link goes: its chapter, and the block of that chapter to scroll to (null: the top). */
+export function linkTarget<T extends { index: number }>(
+  chapterValue: string | null,
+  blockValue: string | null,
+  chapters: T[],
+): { chapter: T; block: number | null } | null {
+  const chapter = linkedChapter(chapterValue, chapters);
+  if (!chapter) return null;
+  return { chapter, block: blockValue && /^\d+$/.test(blockValue) ? Number(blockValue) : null };
+}

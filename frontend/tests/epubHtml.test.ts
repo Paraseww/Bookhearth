@@ -30,3 +30,12 @@ test("an EPUB chapter is loaded once more for its own HTML, even when its text c
   assert.equal(needsChapterText({ enhanced_layout_text: '' }, { format: 'pdf' }), true);
   assert.equal(needsChapterText(null, epub), false);
 });
+
+test('a contents link to a section names the block to scroll to', async () => {
+  const { linkTarget } = await import('../src/lib/epubHtml.ts');
+  const chapters = [{ id: 'b_ch_1', index: 1 }, { id: 'b_ch_8', index: 8 }];
+  assert.deepEqual(linkTarget('8', '20', chapters), { chapter: { id: 'b_ch_8', index: 8 }, block: 20 });
+  assert.deepEqual(linkTarget('8', null, chapters), { chapter: { id: 'b_ch_8', index: 8 }, block: null });
+  assert.deepEqual(linkTarget('8', 'x', chapters), { chapter: { id: 'b_ch_8', index: 8 }, block: null });
+  assert.equal(linkTarget('9', '3', chapters), null);
+});

@@ -40,8 +40,9 @@ interface ReaderCanvasProps {
   words?: Word[] | null;
   /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
   onSpokenBlock?: (block: number) => void;
-  /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` value (see lib/epubHtml.linkedChapter). */
-  onOpenLink?: (value: string | null) => void;
+  /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
+   * (see lib/epubHtml.linkTarget). */
+  onOpenLink?: (chapter: string | null, block: string | null) => void;
 }
 
 type PageWord = { node: Text; start: number; end: number; block: number };
@@ -124,7 +125,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const link = (e.target as HTMLElement).closest?.('a[data-echo-chapter]');
     if (!link) return false;
     e.preventDefault();
-    onOpenLink?.(link.getAttribute('data-echo-chapter'));
+    onOpenLink?.(link.getAttribute('data-echo-chapter'), link.getAttribute('data-echo-block'));
     return true;
   };
 

@@ -298,6 +298,8 @@ class _Converter:
         self.stop = stop
         self.html = html  # write cleaned HTML blocks instead of Echo markdown
         self.block: Optional[Tag] = None  # the block element whose words are being collected
+        # Anchors waiting for the next block: the page's own start (a link to the page, no #id), then page#id.
+        self.ids: List[str] = [quote(base)] if html and base and start is None else []
         self.base = base  # the page's zip name: pictures are kept (as placeholders) only when it is known
         self.started = start is None
         self.blocks: List[str] = []
@@ -318,11 +320,27 @@ class _Converter:
         else:
             text = _tidy(raw)
         if text and self.started:
-            self.blocks.append(text)
+            self.blocks.append(self._with_ids(text))
 
     def emit(self, block: str) -> None:
         if block and self.started:
-            self.blocks.append(block)
+            self.blocks.append(self._with_ids(block))
+
+    def _with_ids(self, block: str) -> str:
+        """HTML mode: the anchors met since the last block (``page#id``) go on this block as ``data-ids``, so a link
+        to a section can name the block to scroll to (``epub_book._link_chapters``, which removes them again)."""
+        if not self.html or not self.ids or block.startswith("<!--"):
+            return block
+        ids, self.ids = " ".join(self.ids), []
+        return re.sub(r"^<([a-z0-9]+)", lambda m: f'<{m.group(1)} data-ids="{ids}"', block, count=1)
+
+    def _note_ids(self, tag: Tag) -> None:
+        if not (self.html and self.started and self.base):
+            return
+        for node in [tag, *(tag.find_all(True) if _is_whole(tag) else [])]:
+            for value in (node.get("id"), node.get("name") if node.name == "a" else None):
+                if value:
+                    self.ids.append(f"{quote(self.base)}#{quote(str(value))}")
 
     # --- walking ------------------------------------------------------
     def walk(self, tag: Tag) -> None:
@@ -351,6 +369,7 @@ class _Converter:
             return
         if _is_dropped(tag):
             return
+        self._note_ids(tag)
         name = tag.name
         if name == "br":
             self.buf.append("<br/>" if self.html else BREAK)

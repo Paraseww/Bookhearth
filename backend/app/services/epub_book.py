@@ -32,7 +32,8 @@ logger = logging.getLogger("echo.epub")
 # 4: each chapter also keeps its own HTML, cleaned (no book CSS), for the reader (user, 2026-12-02).
 # 5: contents pages found by their links are front matter and link to their chapters; text the book hides is dropped.
 # 6: the book's alignment and line sizes (title pages) are kept as data-align / data-size.
-EPUB_VERSION = 6
+# 7: contents links to a section inside a chapter carry the block to scroll to (data-echo-block).
+EPUB_VERSION = 7
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -446,6 +447,8 @@ CONTENTS_SHARE = 0.5  # a section this much made of links to the book's own page
 CONTENTS_LINKS = 3  # ...with at least this many such links
 _LINK = re.compile(r'<a data-echo-href="([^"]+)">(.*?)</a>', re.S)
 _TAGS = re.compile(r"<[^>]*>")
+_IDS = re.compile(r'^<[a-z0-9]+ data-ids="([^"]*)"')
+_IDS_ATTR = re.compile(r' data-ids="[^"]*"')
 
 
 CONTENTS_OTHER_WORDS = 200  # ...or a list of such links with no more than this many other words around it
@@ -676,12 +679,25 @@ def _link_chapters(sections: List[EpubSection], pages: "_Pages") -> None:
                 best = n
         return best
 
+    # Where each anchor sits: (chapter number, block index), from the data-ids notes on the blocks.
+    blocks_of: Dict[str, Tuple[int, int]] = {}
+    for number, section in enumerate(sections, start=1):
+        for index, block in enumerate(section.html.split(HTML_BLOCK_SEP)):
+            found = _IDS.match(block)
+            for anchor in found.group(1).split() if found else []:
+                blocks_of.setdefault(anchor, (number, index))
+
     def replace(match: "re.Match") -> str:
-        number = chapter_for(match.group(1))
-        return f'<a data-echo-chapter="{number}">{match.group(2)}</a>' if number else match.group(2)
+        target = match.group(1)
+        number = chapter_for(target)
+        if not number:
+            return match.group(2)
+        where = blocks_of.get(target)  # a page#id, or a page (its first block)
+        block = f' data-echo-block="{where[1]}"' if where and where[0] == number and where[1] > 0 else ""
+        return f'<a data-echo-chapter="{number}"{block}>{match.group(2)}</a>'
 
     for section in sections:
-        section.html = _LINK.sub(replace, section.html)
+        section.html = _IDS_ATTR.sub("", _LINK.sub(replace, section.html))
 
 
 def read_epub(path) -> EpubBook:
