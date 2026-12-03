@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
+import { othersLine, splitParts, startsOpen } from '@/lib/parts';
 
 interface ReaderTocDrawerProps {
   isOpen: boolean;
@@ -24,11 +25,20 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   onSelectChapter,
 }) => {
   const [query, setQuery] = useState('');
+  // null: follow the default (open when the open part or a search result is among the other parts)
+  const [othersToggled, setOthersToggled] = useState<boolean | null>(null);
   useEscapeKey(isOpen, onClose);
+  useEffect(() => {
+    if (!isOpen) setOthersToggled(null);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const filtered = chapters.filter((c) => c.title.toLowerCase().includes(query.toLowerCase()));
+  const matches = (c: Chapter) => c.title.toLowerCase().includes(query.trim().toLowerCase());
+  const { main, others } = splitParts(chapters);
+  const othersOpen = othersToggled ?? startsOpen(others, activeChapterId, query);
+  const shownMain = main.filter(matches);
+  const shownOthers = others.filter(matches);
   const readyCount = chapters.filter((c) => c.extraction_status === 'ready' || Boolean(c.enhanced_layout_text)).length;
   const progressPct = chapters.length ? Math.round((readyCount / chapters.length) * 100) : 0;
 
@@ -88,46 +98,83 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
         )}
 
         <div className="flex-1 overflow-y-auto">
-          {filtered.map((chapter, position) => {
-            const isActive = chapter.id === activeChapterId;
-            const minutes = Math.max(1, Math.round((chapter.word_count || 1000) / 150));
-            const status = chapter.extraction_status || (chapter.enhanced_layout_text ? 'ready' : 'queued');
-            const kind = chapter.kind ?? 'chapter';
-            const previousKind = position > 0 ? filtered[position - 1].kind ?? 'chapter' : null;
-            const groupLabel =
-              kind !== previousKind ? (kind === 'front' ? 'Front matter' : kind === 'back' ? 'Back matter' : 'Chapters') : null;
+          {shownMain.map((chapter) => (
+            <PartRow
+              key={chapter.id}
+              chapter={chapter}
+              isActive={chapter.id === activeChapterId}
+              showPages={showPages}
+              onSelect={() => {
+                onSelectChapter(chapter);
+                onClose();
+              }}
+            />
+          ))}
 
-            return (
-              <React.Fragment key={chapter.id}>
-                {groupLabel && (
-                  <div className="px-3 pb-1 pt-4 text-[11px] uppercase tracking-[0.18em] text-muted">{groupLabel}</div>
-                )}
-                <button
-                  type="button"
-                  aria-current={isActive ? 'true' : undefined}
-                  onClick={() => {
-                    onSelectChapter(chapter);
-                    onClose();
-                  }}
-                  className={`flex w-full items-start justify-between gap-3 border-l-2 px-3 py-2.5 text-left text-sm hover:bg-page ${
-                    isActive ? 'border-accent font-semibold' : 'border-transparent'
-                  }`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{chapter.title}</span>
-                    <span className="mt-0.5 block text-xs font-normal text-muted">
-                      ~{minutes} min{showPages ? ` · p. ${chapter.start_page}` : ''}
-                      {showPages && chapter.end_page !== chapter.start_page ? `-${chapter.end_page}` : ''}
-                    </span>
-                  </span>
-                  {status === 'extracting' && <span className="shrink-0 pt-0.5 text-xs text-muted">Preparing…</span>}
-                  {status === 'queued' && <span className="shrink-0 pt-0.5 text-xs text-muted">Waiting</span>}
-                </button>
-              </React.Fragment>
-            );
-          })}
+          {others.length > 0 && (
+            <div className="mt-3 border-t border-hairline pt-2">
+              <button
+                type="button"
+                aria-expanded={othersOpen}
+                aria-controls="toc-other-parts"
+                onClick={() => setOthersToggled(!othersOpen)}
+                className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs italic text-muted hover:bg-page outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+              >
+                <span className="min-w-0 flex-1">{othersLine(others)}</span>
+                <span aria-hidden="true" className="shrink-0 not-italic">
+                  {othersOpen ? '▾' : '▸'}
+                </span>
+              </button>
+              {othersOpen && (
+                <div id="toc-other-parts">
+                  {shownOthers.map((chapter) => (
+                    <PartRow
+                      key={chapter.id}
+                      chapter={chapter}
+                      isActive={chapter.id === activeChapterId}
+                      showPages={showPages}
+                      onSelect={() => {
+                        onSelectChapter(chapter);
+                        onClose();
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
+  );
+};
+
+const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; showPages: boolean; onSelect: () => void }> = ({
+  chapter,
+  isActive,
+  showPages,
+  onSelect,
+}) => {
+  const minutes = Math.max(1, Math.round((chapter.word_count || 1000) / 150));
+  const status = chapter.extraction_status || (chapter.enhanced_layout_text ? 'ready' : 'queued');
+  return (
+    <button
+      type="button"
+      aria-current={isActive ? 'true' : undefined}
+      onClick={onSelect}
+      className={`flex w-full items-start justify-between gap-3 border-l-2 px-3 py-2.5 text-left text-sm hover:bg-page ${
+        isActive ? 'border-accent font-semibold' : 'border-transparent'
+      }`}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{chapter.title}</span>
+        <span className="mt-0.5 block text-xs font-normal text-muted">
+          ~{minutes} min{showPages ? ` · p. ${chapter.start_page}` : ''}
+          {showPages && chapter.end_page !== chapter.start_page ? `-${chapter.end_page}` : ''}
+        </span>
+      </span>
+      {status === 'extracting' && <span className="shrink-0 pt-0.5 text-xs text-muted">Preparing…</span>}
+      {status === 'queued' && <span className="shrink-0 pt-0.5 text-xs text-muted">Waiting</span>}
+    </button>
   );
 };

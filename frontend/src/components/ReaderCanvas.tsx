@@ -324,12 +324,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const parseHeaderInfo = () => {
     const raw = (chapter.title || '').trim();
 
-    // Cover, contents, index and similar sections are not chapters.
+    // Contents, title page, notes, index and similar parts carry only their own name, as in a book.
     if (chapter.kind === 'front' || chapter.kind === 'back') {
-      return {
-        eyebrow: chapter.kind === 'front' ? 'FRONT MATTER' : 'BACK MATTER',
-        mainTitle: raw,
-      };
+      return { eyebrow: '', mainTitle: raw };
     }
 
     // Explicit chapter_number available
@@ -445,6 +442,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       chLabelNorm,
       chFullNorm,
       eyebrowMainNorm,
+      // Texts made before parts had book names may still open with Echo's old label.
+      'frontmatter',
+      'backmatter',
     ].filter(Boolean)
   );
 
@@ -726,9 +726,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         style={{ maxWidth: `${settings.maxWidth || 720}px` }}
       >
       <header className="mb-10 text-center">
-        <p className="mb-3 font-serif text-sm tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
-          {eyebrow.toLowerCase()}
-        </p>
+        {eyebrow && (
+          <p className="mb-3 font-serif text-sm tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
+            {eyebrow.toLowerCase()}
+          </p>
+        )}
         <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
         <p className="font-serif text-xs text-muted sm:text-[13px]">
           {showsPages(book) &&
@@ -1027,7 +1029,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
       <footer className="mt-16 border-t border-hairline pt-8 text-center">
         <span className="font-serif text-xs tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
-          end of {eyebrow.toLowerCase()}
+          end of {(eyebrow || mainTitle).toLowerCase()}
         </span>
       </footer>
       </div>
