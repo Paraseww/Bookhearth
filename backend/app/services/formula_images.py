@@ -31,10 +31,10 @@ GAP_PT = 30.0  # sideways, ink within this gap still belongs to the line (word g
 OVERLAP = 0.5  # a piece this much inside an equation already shown is a copy Docling returned twice
 _LABEL = re.compile(r"\((\d+(?:\.\d+)*[^\W\d_]?)\)\s*$")
 _MARKER = re.compile(r"^<!-- echo:formula (\S+\.png)(?: (\S+))? -->$")
-NAME = re.compile(r"^[0-9a-f]{16}_(?:formula|figure)_[0-9a-f]{16}\.png$")
+NAME = re.compile(r"^[0-9a-f]{16}_(?:formula_[0-9a-f]{16}\.png|figure_[0-9a-f]{16}\.(?:png|jpg|gif|webp|svg))$")
 # Figures, pictures, tables, Echo's charts and contents pages, cut from the page the same way (user, 2026-12-02).
 FIGURE_KINDS = ("picture", "table", "chart", "contents")
-_FIGURE = re.compile(r"^<!-- echo:figure (\S+\.png) (picture|table|chart|contents) -->$")
+_FIGURE = re.compile(r"^<!-- echo:figure (\S+\.(?:png|jpg|gif|webp|svg)) (picture|table|chart|contents) -->$")
 TINY_PT = 30.0  # a picture smaller than this both ways is an icon or a bullet, not a figure
 
 

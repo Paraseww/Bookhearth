@@ -147,6 +147,8 @@ def test_enhance_layout_returns_epub_text(epub_book, monkeypatch):
     body = r.json()
     assert body["enhanced_layout_text"] == "## One\n\nalpha beta gamma"
     assert body["issues"] == [] and body["too_short"] is False
+    # The reader loads chapter text from this route: the book's own HTML must come with it.
+    assert body["html_blocks"] == ["<h2>One</h2>", "<p>alpha beta gamma</p>"]
 
 
 def test_deleted_book_gets_no_cache_files_from_a_rebuild(epub_book, monkeypatch):

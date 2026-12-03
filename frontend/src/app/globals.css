@@ -234,3 +234,46 @@ body {
 /* In Cream and Sepia, a figure's white background takes the page colour and its own colours stay (multiply). */
 :root[data-theme='cream'] .echo-figure,
 :root[data-theme='sepia'] .echo-figure { mix-blend-mode: multiply; }
+
+/* EPUB chapters shown as their own HTML (cleaned, never the book's CSS): Echo's reader styles every tag, so the
+   themes and the reader's font settings keep working. */
+.echo-epub em, .echo-epub i, .echo-epub cite { font-style: italic; }
+.echo-epub strong, .echo-epub b { font-weight: 600; }
+.echo-epub u { text-decoration: underline; }
+.echo-epub s { text-decoration: line-through; }
+.echo-epub sub, .echo-epub sup { font-size: 0.75em; line-height: 0; }
+.echo-epub small { font-size: 0.85em; }
+.echo-epub code, .echo-epub pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; }
+.echo-epub pre { white-space: pre-wrap; text-indent: 0; }
+.echo-epub h2 { font-size: 1.45em; font-weight: 600; line-height: 1.3; margin: 1.2em 0 0.3em; text-indent: 0; }
+.echo-epub h3 { font-size: 1.2em; font-weight: 600; line-height: 1.35; margin: 1em 0 0.25em; text-indent: 0; }
+.echo-epub blockquote { margin: 0.4em 0 0.4em 1.25em; padding-left: 1em; border-left: 2px solid var(--hairline); text-indent: 0; }
+.echo-epub blockquote p + p { margin-top: 0.6em; }
+.echo-epub ul, .echo-epub ol { padding-left: 1.6em; text-indent: 0; }
+.echo-epub ul { list-style: disc; }
+.echo-epub ol { list-style: decimal; }
+.echo-epub li + li { margin-top: 0.35em; }
+.echo-epub dt { font-weight: 600; }
+.echo-epub dd { margin-left: 1.5em; }
+.echo-epub table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.9em; text-indent: 0; }
+.echo-epub th, .echo-epub td { border: 1px solid var(--hairline); padding: 0.35em 0.6em; text-align: left; vertical-align: top; }
+.echo-epub th { font-style: italic; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.echo-epub caption { caption-side: top; font-style: italic; padding-bottom: 0.4em; }
+.echo-epub hr { border: 0; border-top: 1px solid var(--hairline); margin: 1.2em auto; width: 40%; }
+
+/* EPUB contents links open their chapter (any book): quiet ink links, and a list of them reads like a printed
+   contents page: no bullets, two columns on wide screens, each line kept whole. */
+.echo-epub a[data-echo-chapter] { color: inherit; text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 3px; cursor: pointer; }
+.echo-epub a[data-echo-chapter]:hover, .echo-epub a[data-echo-chapter]:focus-visible { text-decoration-color: var(--accent); }
+.echo-epub a[data-echo-chapter]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.echo-epub ul:has(> li > a[data-echo-chapter]), .echo-epub ol:has(> li > a[data-echo-chapter]) {
+  list-style: none; padding-left: 0; line-height: 1.55;
+}
+.echo-epub li:has(> a[data-echo-chapter]) { margin: 0; }
+.echo-epub li:has(> a[data-echo-chapter]) + li { margin-top: 0.2em; }
+
+/* The book's own alignment and line sizes (title pages), read from its styles; never its colours or fonts. */
+.echo-epub [data-align='center'] { text-align: center; }
+.echo-epub [data-align='right'] { text-align: right; }
+.echo-epub [data-size='lg'] { font-size: 1.4em; line-height: 1.35; }
+.echo-epub [data-size='sm'] { font-size: 0.8em; letter-spacing: 0.04em; }

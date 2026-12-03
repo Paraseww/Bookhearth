@@ -27,6 +27,8 @@ class Chapter(BaseModel):
     issues: List[Dict[str, Any]] = Field(default_factory=list)
     fixes: List[Dict[str, Any]] = Field(default_factory=list)
     too_short: bool = False
+    # EPUB books: the chapter's own HTML, cleaned (no book CSS), one entry per block, for the reader.
+    html_blocks: Optional[List[str]] = None
 
 class BookMetadata(BaseModel):
     book_id: str
@@ -86,6 +88,8 @@ class EnhancedLayoutResponse(BaseModel):
     issues: List[Dict[str, Any]] = Field(default_factory=list)
     fixes: List[Dict[str, Any]] = Field(default_factory=list)
     too_short: bool = False
+    # EPUB books: the chapter's own HTML, cleaned (no book CSS), one entry per block, for the reader.
+    html_blocks: Optional[List[str]] = None
 
 class AgentStepState(BaseModel):
     status: str  # "waiting", "running", "done" or "failed"

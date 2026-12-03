@@ -7,7 +7,8 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
-import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex } from '@/lib/formulas';
+import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
+import { blockText, needsChapterText } from '@/lib/epubHtml';
 import { formulaUrl } from '@/lib/api';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
@@ -39,6 +40,9 @@ interface ReaderCanvasProps {
   words?: Word[] | null;
   /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
   onSpokenBlock?: (block: number) => void;
+  /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
+   * (see lib/epubHtml.linkTarget). */
+  onOpenLink?: (chapter: string | null, block: string | null) => void;
 }
 
 type PageWord = { node: Text; start: number; end: number; block: number };
@@ -84,6 +88,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   onGlowDone,
   words = null,
   onSpokenBlock,
+  onOpenLink,
 }) => {
   const articleRef = React.useRef<HTMLElement>(null);
   const parasRef = React.useRef<string[]>([]);
@@ -107,6 +112,22 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     sentRef.current = key;
     onParagraphs?.(chapterId, parasRef.current);
   });
+
+  // EPUB contents links have no address (only the chapter they open): make them reachable and announced as links.
+  React.useEffect(() => {
+    for (const a of articleRef.current?.querySelectorAll<HTMLElement>('a[data-echo-chapter]') ?? []) {
+      a.setAttribute('role', 'link');
+      a.tabIndex = 0;
+    }
+  });
+
+  const openLink = (e: React.SyntheticEvent) => {
+    const link = (e.target as HTMLElement).closest?.('a[data-echo-chapter]');
+    if (!link) return false;
+    e.preventDefault();
+    onOpenLink?.(link.getAttribute('data-echo-chapter'), link.getAttribute('data-echo-block'));
+    return true;
+  };
 
   // Marks live on the blocks themselves (CSS draws the gold bar and tick), so they follow the text when it reflows.
   React.useEffect(() => {
@@ -651,7 +672,50 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     !/^\s*(?:\d{1,3}[\.)]|[a-zA-Z][\.)]|•|\*|-)\s+/.test(p) &&
     !(p.endsWith(':') && p.length < 90);
 
-  parasRef.current = fusedParagraphs;
+  // EPUB books: the chapter's own HTML, cleaned on the server (safe tags only, never the book's CSS), one block
+  // each. The clean narration script, when shown, is plain text and takes the usual path.
+  const epubBlocks = !(useCleanScript && chapter.clean_script) && chapter.html_blocks?.length ? chapter.html_blocks : null;
+
+  parasRef.current = epubBlocks ? epubBlocks.map(blockText) : fusedParagraphs;
+
+  /** An equation, figure, table, chart or contents page cut from the page (or an EPUB's own picture). */
+  const renderPicture = (f: Formula | undefined, idx: number): React.ReactNode =>
+    f && book?.book_id ? (
+      <figure key={idx} data-para={idx} className="my-2 flex justify-center">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset */}
+        <img
+          src={formulaUrl(book.book_id, f.name)}
+          alt={formulaAlt(f)}
+          loading="lazy"
+          className={`${blendsLikeText(f) ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
+          style={{ width: 'auto', maxHeight: f.kind ? '85vh' : '60vh' }}
+        />
+      </figure>
+    ) : null;
+
+  const renderEpubBlock = (html: string, idx: number, all: string[]): React.ReactNode => {
+    const picture = extractFormulas(html).formulas[0];
+    if (picture) return renderPicture(picture, idx);
+    // Like a printed book: a paragraph that follows another is indented instead of spaced. Lines the book
+    // centres or sets right (a title page) follow each other closely, without an indent.
+    const indented = html.startsWith('<p>') && (all[idx - 1] ?? '').startsWith('<p>');
+    const align = /^<(?:p|h2|h3) data-align="(center|right)"/.exec(html)?.[1];
+    const sameAlignAbove = !!align && new RegExp(`^<(?:p|h2|h3) data-align="${align}"`).test(all[idx - 1] ?? '');
+    return (
+      <div
+        key={idx}
+        data-para={idx}
+        className="echo-epub text-left [text-wrap:pretty]"
+        style={{
+          lineHeight: settings.lineHeight,
+          textIndent: indented ? '1.5em' : undefined,
+          marginTop: indented ? 0 : sameAlignAbove ? '0.35em' : undefined,
+        }}
+        // Cleaned on the server to a fixed list of tags with no attributes but table spans (epub_markdown.clean_html).
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    );
+  };
 
   const preparingText = chapter.chapter_number ? `Preparing chapter ${chapter.chapter_number}…` : 'Preparing this section…';
 
@@ -704,13 +768,15 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
         onPointerDown={pointAt}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        onClick={openLink}
+        onKeyDown={(e) => e.key === 'Enter' && openLink(e)}
         className={`relative ${paragraphSpacing} ${fontClass}`}
         style={{
           fontSize: `${settings.fontSize}px`,
           lineHeight: settings.lineHeight,
         }}
       >
-        {(isEnhancingLayout || chapter.extraction_status === 'extracting') && !chapter.enhanced_layout_text ? (
+        {(isEnhancingLayout || chapter.extraction_status === 'extracting') && needsChapterText(chapter, book) ? (
           <div className="py-6 text-center font-serif" role="status">
             <p className="text-sm text-ink">{preparingText}</p>
             <p className="mx-auto mt-1.5 max-w-md text-xs text-muted">
@@ -725,7 +791,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </span>
           </div>
         ) : (
-          fusedParagraphs.map((para, idx) => {
+          epubBlocks ? epubBlocks.map((html, idx, all) => renderEpubBlock(html, idx, all)) : fusedParagraphs.map((para, idx) => {
           const contentsIndex = contentsTokenIndex(para);
           if (contentsIndex !== null) {
             const entries = contentsBlocks[contentsIndex];
@@ -734,21 +800,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             ) : null;
           }
           const formulaIndex = formulaTokenIndex(para);
-          if (formulaIndex !== null) {
-            const f = formulas[formulaIndex];
-            return f && book?.book_id ? (
-              <figure key={idx} data-para={idx} className="my-2 flex justify-center">
-                {/* eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset */}
-                <img
-                  src={formulaUrl(book.book_id, f.name)}
-                  alt={formulaAlt(f)}
-                  loading="lazy"
-                  className={`${blendsLikeText(f) ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
-                  style={{ width: 'auto', maxHeight: f.kind ? '85vh' : '60vh' }}
-                />
-              </figure>
-            ) : null;
-          }
+          if (formulaIndex !== null) return renderPicture(formulas[formulaIndex], idx);
           if (isTable(para)) {
             const cleanTablePara = para.replace(/\|\s*\|\s*/g, '|\n| ');
             const lines = cleanTablePara

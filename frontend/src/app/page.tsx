@@ -35,6 +35,7 @@ import {
 import type { Word } from '@/lib/readalong';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
+import { linkTarget, needsChapterText } from '@/lib/epubHtml';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
@@ -108,7 +109,8 @@ export default function Home() {
   // The open chapter's blocks as the reader shows them.
   const [shownParas, setShownParas] = useState<{ chapterId: string; paras: string[] } | null>(null);
   // Continue: the spot to scroll to (and glow), and the second to start that chapter's audio at.
-  const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number } | null>(null);
+  // `html`: a block of the chapter's own EPUB HTML (a contents link), so wait for that HTML before scrolling.
+  const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number; html?: boolean } | null>(null);
   const [audioStart, setAudioStart] = useState<{ chapterId: string; seconds: number } | null>(null);
   const goToKey = useRef(0);
   // Read-along: the word timings of the loaded narration, and the block whose sentence is being spoken.
@@ -447,7 +449,8 @@ export default function Home() {
   }, [currentView, bookId]);
 
   // Fetch the Docling layout for the active chapter once, de-duplicated across re-renders.
-  const needsEnhancement = Boolean(activeChapter && !activeChapter.enhanced_layout_text);
+  // EPUB chapters are also loaded once for their own HTML (the book listing carries only their text).
+  const needsEnhancement = needsChapterText(activeChapter, activeBook);
   useEffect(() => {
     if (!bookId || !activeChapterId || !needsEnhancement) {
       setIsEnhancingLayout(false);
@@ -467,6 +470,7 @@ export default function Home() {
             ? {
                 ...c,
                 enhanced_layout_text: res.enhanced_layout_text,
+                html_blocks: res.html_blocks ?? [],
                 extraction_status: 'ready',
                 issues: res.issues ?? [],
                 fixes: res.fixes ?? [],
@@ -515,7 +519,7 @@ export default function Home() {
           if (!changed) return;
           const patch = (c: Chapter): Chapter =>
             c.id === activeChapterId
-              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, issues: res.issues ?? [], fixes: res.fixes ?? [] }
+              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, html_blocks: res.html_blocks ?? [], issues: res.issues ?? [], fixes: res.fixes ?? [] }
               : c;
           setChapters((prev) => prev.map(patch));
           setActiveChapter((curr) => (curr ? patch(curr) : curr));
@@ -656,9 +660,10 @@ export default function Home() {
 
   const glow = useMemo(() => {
     if (!goTo || !paras || goTo.chapterId !== activeChapterId) return null;
+    if (goTo.html && !activeChapter?.html_blocks?.length) return null;
     const para = findPara(paras, goTo);
     return para == null ? null : { para, key: goTo.key };
-  }, [goTo, paras, activeChapterId]);
+  }, [goTo, paras, activeChapterId, activeChapter?.html_blocks]);
 
   const handleOpenBook = async (book: BookMetadata, atChapter?: string) => {
     if (book.id === activeBook?.id && chapters.length > 0) {
@@ -999,6 +1004,15 @@ export default function Home() {
                 : null
             }
             onSpokenBlock={handleSpokenBlock}
+            onOpenLink={(chapterValue, blockValue) => {
+              const target = linkTarget(chapterValue, blockValue, chapters);
+              if (!target) return;
+              handleSelectChapter(target.chapter);
+              // A section inside the chapter: scroll there once the chapter's own HTML is on screen.
+              if (target.block !== null) {
+                setGoTo({ chapterId: target.chapter.id, para: target.block, snippet: '', key: ++goToKey.current, html: true });
+              }
+            }}
           />
 
           {/* Floating Immersion Audio Ribbon */}

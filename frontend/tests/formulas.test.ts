@@ -54,3 +54,11 @@ test('figures and tables blend into the page in Cream and Sepia, and keep their 
   assert.match(css, /:root\[data-theme='cream'\] \.echo-figure,\s*:root\[data-theme='sepia'\] \.echo-figure\s*\{\s*mix-blend-mode: multiply;/);
   assert.match(css, /:root\[data-theme='dark'\] \.echo-figure \{ background: #fff;/);
 });
+
+test("an EPUB's own pictures (jpg, gif, webp, svg) are read too", () => {
+  for (const ext of ['jpg', 'gif', 'webp', 'svg']) {
+    const name = `0123456789abcdef_figure_fedcba9876543210.${ext}`;
+    const { formulas } = extractFormulas(`Text.\n\n<!-- echo:figure ${name} picture -->`);
+    assert.deepEqual(formulas, [{ name, label: '', kind: 'picture' }]);
+  }
+});
