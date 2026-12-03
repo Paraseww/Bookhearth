@@ -26,6 +26,11 @@ KIND_FRONT = "front"
 KIND_CHAPTER = "chapter"
 KIND_BACK = "back"
 
+# A book's opening part is named the way books name it; "Front Matter" was Echo's old name for it.
+CONTENTS_TITLE = "Contents"
+TITLE_PAGE_TITLE = "Title page"
+OLD_FRONT_TITLES = ("Front Matter", "Front matter")
+
 MAX_HEADING_CHARS = 90
 MAX_TITLE_LINE_CHARS = 70
 TOP_OF_PAGE_CHARS = 120  # at most this much text above a heading that still "opens" the page
@@ -292,6 +297,14 @@ def _toc_entry(line: str) -> Optional[Tuple[str, str]]:
 
 def _is_contents_title(line: str) -> bool:
     return norm_key(line.rstrip(":")) in ("contents", "tableofcontents")
+
+
+def opening_title(pages: Sequence[PageLines]) -> str:
+    """Name of a book's opening block: "Contents" when one of its pages is a contents page, else "Title page"."""
+    for _, lines in prepare_pages(pages):
+        if is_toc_page(lines):
+            return CONTENTS_TITLE
+    return TITLE_PAGE_TITLE
 
 
 def is_toc_page(lines: Sequence[str]) -> bool:

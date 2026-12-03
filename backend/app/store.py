@@ -19,7 +19,8 @@ from typing import Any, Dict, List, Optional
 
 from app.models import BookMetadata, Chapter
 from app.services import epub_ingest
-from app.services.epub_book import EPUB_VERSION
+from app.services.chapter_detector import KIND_FRONT, OLD_FRONT_TITLES
+from app.services.epub_book import EPUB_VERSION, read_epub
 from app.services.pdf_service import STRUCTURE_VERSION
 
 logger = logging.getLogger("echo.store")
@@ -201,11 +202,33 @@ class BookStore:
                 entry = self._rebuild_epub(book_id, entry)
         elif entry["structure_version"] < STRUCTURE_VERSION:
             entry = self._redetect(book_id, entry)
+        self._rename_opening(book_id, entry)
         # setdefault: a concurrent request may have rebuilt it first
         stored = self.books.setdefault(book_id, entry)
         if stored is entry and entry.pop("_needs_save", False):
             self.save()
         return stored
+
+    def _rename_opening(self, book_id: str, entry: BookEntry) -> None:
+        """A book stored before parts got book names: its opening block "Front Matter" becomes "Contents" or
+        "Title page". Only the name changes (and the title line of its cached text): no re-cutting, fixes kept."""
+        for chapter in entry["chapters"].values():
+            if chapter.kind != KIND_FRONT or chapter.title not in OLD_FRONT_TITLES:
+                continue
+            try:
+                if entry["metadata"].format == "epub":
+                    sections = read_epub(entry["file_path"]).sections
+                    if not sections or sections[0].kind != KIND_FRONT:
+                        continue
+                    new = sections[0].title
+                else:
+                    new = self.pdf_service.opening_title_for(entry["file_path"], chapter.start_page, chapter.end_page)
+            except Exception as e:
+                logger.warning(f"Could not rename the opening part of {book_id}: {e}")
+                continue
+            self.docling_service.retitle_cached(book_id, chapter.id, chapter.title, new)
+            chapter.title = new
+            entry["_needs_save"] = True
 
     def _rebuild_epub(self, book_id: str, old: BookEntry) -> BookEntry:
         """Reads an EPUB stored by an older reader again: new texts, and new chapters when they changed."""

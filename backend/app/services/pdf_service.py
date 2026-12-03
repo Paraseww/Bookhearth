@@ -350,6 +350,11 @@ class PDFService:
                 out.append({"page": p_num, "sample": sample})
         return out
 
+    def opening_title_for(self, file_path: str, start_page: int, end_page: int) -> str:
+        """"Contents" or "Title page" for a stored book's opening block (pages ``start_page``..``end_page``)."""
+        pages = [pg for pg in self._read_page_lines(Path(file_path)) if start_page <= pg[0] <= end_page]
+        return chapter_detector.opening_title(pages)
+
     def _build_chapters(
         self,
         book_id: str,
@@ -366,6 +371,8 @@ class PDFService:
             start_p = max(1, min(int(sec["start_page"]), total_pages))
             end_p = max(start_p, min(int(sec["end_page"]), total_pages))
             title = chapter_detector.clean_line(str(sec["title"])) or f"Section {idx + 1}"
+            if sec.get("kind") == chapter_detector.KIND_FRONT and title in chapter_detector.OLD_FRONT_TITLES:
+                title = chapter_detector.opening_title([pg for pg in pages if start_p <= pg[0] <= end_p])
 
             ch_num = sec.get("chapter_number")
             if ch_num is None:

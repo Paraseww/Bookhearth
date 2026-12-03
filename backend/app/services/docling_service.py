@@ -325,6 +325,25 @@ class DoclingService:
     def _fixes_path(self, book_id: str, chapter_id: str) -> str:
         return os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{EXPORT_VERSION}.fixes.json")
 
+    def retitle_cached(self, book_id: str, chapter_id: str, old: str, new: str) -> None:
+        """A renamed chapter: its cached texts (every version, plain ones too) that open with ``# old`` open with
+        ``# new``. Nothing else in them changes, so fixes made on them still apply."""
+        prefix = f"{book_id}_{chapter_id}.v"
+        try:
+            names = os.listdir(self.cache_dir)
+        except OSError:
+            return
+        for name in names:
+            if not (name.startswith(prefix) and name.endswith(".md")):
+                continue
+            path = os.path.join(self.cache_dir, name)
+            text = self._read(path)
+            if text is None:
+                continue
+            first, sep, rest = text.partition("\n")
+            if first.strip() == f"# {old}":
+                self._write(path, f"# {new}{sep}{rest}")
+
     def _load_fixes(self, book_id: str, chapter_id: str) -> Dict[str, Any]:
         raw = self._read(self._fixes_path(book_id, chapter_id))
         # The chapter was extracted again for a new EXPORT_VERSION: fixes made on the newest older text are

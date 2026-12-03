@@ -17,7 +17,9 @@ from xml.etree import ElementTree as ET
 
 from bs4 import BeautifulSoup
 
-from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, classify_title, named_heading_kind
+from app.services.chapter_detector import (
+    CONTENTS_TITLE, KIND_BACK, KIND_CHAPTER, KIND_FRONT, TITLE_PAGE_TITLE, classify_title, named_heading_kind,
+)
 from app.services.epub_markdown import (
     HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, drop_hidden, hidden_classes, mark_layout,
     markdown_from_soup, parse, style_hints,
@@ -40,7 +42,6 @@ DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
 NO_TEXT = "This EPUB has no text Echo can read."
 
 SPLIT_WORDS = 15000  # a contents-less file longer than this is split at its headings
-FRONT_MATTER = "Front matter"
 # A contents entry whose chapters are nested under it in other files gives way to them when it looks like a title page:
 # fewer than TITLE_PAGE_WORDS words of its own, or a page the book marks as a part/title page with fewer than
 # PARENT_MAX_WORDS (a part page may carry an epigraph). Its words then open its first chapter. A real chapter with a
@@ -583,7 +584,8 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
         lead.append(pages.part(first_name, stop=first_fragment))
     lead_md, lead_html = _join_parts(lead)
     lead_files = tuple(spine[:first_pos]) + ((first_name,) if first_fragment is not None else ())
-    front = _make_section(FRONT_MATTER, lead_md, 1, KIND_FRONT, html=lead_html,
+    lead_title = CONTENTS_TITLE if _is_contents(lead_html) else TITLE_PAGE_TITLE
+    front = _make_section(lead_title, lead_md, 1, KIND_FRONT, html=lead_html,
                           start=(lead_files[0] if lead_files else first_name, None), files=lead_files)
     if front:
         sections.append(front)

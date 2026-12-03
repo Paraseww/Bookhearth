@@ -91,7 +91,7 @@ def test_front_matter_before_first_entry(tmp_path):
         "c1.xhtml": page("<p>chapter text</p>"),
     }
     book = read_epub(build(tmp_path, files=files, nav=nav(link("One", "c1.xhtml"))))
-    assert summary(book) == [("Front matter", KIND_FRONT), ("One", KIND_CHAPTER)]
+    assert summary(book) == [("Title page", KIND_FRONT), ("One", KIND_CHAPTER)]
     assert book.sections[0].markdown == "My Book by Me"
 
 
@@ -330,7 +330,7 @@ def test_entries_out_of_document_order_do_not_duplicate_text(tmp_path):
     items = link("B", "a.xhtml#b") + link("A", "a.xhtml#a")
     book = read_epub(build(tmp_path, files={"a.xhtml": page(body)}, nav=nav(items)))
     assert sorted(all_words(book)) == sorted(["zero", "A", "one", "B", "two"])
-    assert [s.title for s in book.sections] == ["Front matter", "A", "B"]
+    assert [s.title for s in book.sections] == ["Title page", "A", "B"]
 
 
 def test_unlisted_block_tags_do_not_glue_words():
