@@ -35,7 +35,8 @@ logger = logging.getLogger("echo.epub")
 # 5: contents pages found by their links are front matter and link to their chapters; text the book hides is dropped.
 # 6: the book's alignment and line sizes (title pages) are kept as data-align / data-size.
 # 7: contents links to a section inside a chapter carry the block to scroll to (data-echo-block).
-EPUB_VERSION = 7
+# 8: half-title pages (the book's name again) are left out instead of opening the first chapter (user, 2026-12-03).
+EPUB_VERSION = 8
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -344,6 +345,16 @@ def _first_heading(markdown: str) -> str:
     return ""
 
 
+def _drop_half_title(soup: BeautifulSoup) -> None:
+    """A half-title page only repeats the book's name (and subtitle) before the first chapter: it is left out, so it
+    neither opens that chapter nor makes a section of its own."""
+    for tag in soup.find_all(lambda t: "halftitlepage" in (t.get("epub:type") or "").split()):
+        if tag.name == "body":
+            tag.clear()
+        else:
+            tag.decompose()
+
+
 class _Pages:
     """Spine files, parsed once each (only those a cut needs)."""
 
@@ -362,6 +373,7 @@ class _Pages:
             except EpubError:
                 self._soups[name] = None  # too large or damaged: this file is skipped
             if self._soups[name] is not None:
+                _drop_half_title(self._soups[name])
                 css = self._css_of(name, self._soups[name])
                 drop_hidden(self._soups[name], hidden_classes(css))
                 mark_layout(self._soups[name], style_hints(css))

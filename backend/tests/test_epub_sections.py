@@ -502,3 +502,27 @@ def test_nested_layouts_keep_every_word_exactly_once(tmp_path, layout):
     path = build(tmp_path, files=files, nav=nav(items))
     book = read_epub(path)
     assert sorted(" ".join(s.markdown for s in book.sections).split()) == _spine_words(path)
+
+
+HALF_TITLE = ('<section epub:type="halftitlepage"><hgroup><h2 epub:type="title">The Prince and the Pauper</h2>'
+              '<p epub:type="subtitle">A Tale for Young People of All Ages</p></hgroup></section>')
+
+
+def test_half_title_page_does_not_open_the_first_chapter(tmp_path):
+    # Standard Ebooks: the book's half-title page (its name again) with the chapters nested under it.
+    files = {"h.xhtml": matter("frontmatter", HALF_TITLE), "c1.xhtml": matter("bodymatter", "<h2>I</h2><p>London</p>"),
+             "c2.xhtml": matter("bodymatter", "<h2>II</h2><p>Offal Court</p>")}
+    inner = "<ol>" + link("I", "c1.xhtml") + link("II", "c2.xhtml") + "</ol>"
+    book = read_epub(build(tmp_path, files=files, nav=nav(link("The Prince and the Pauper", "h.xhtml", inner))))
+    assert [s.title for s in book.sections] == ["Chapter I", "Chapter II"]
+    assert "Prince" not in book.sections[0].markdown and "Young People" not in book.sections[0].html
+    assert "London" in book.sections[0].markdown
+
+
+def test_half_title_page_listed_on_its_own_is_left_out(tmp_path):
+    files = {"p.xhtml": page("<h2>Preface</h2><p>why</p>"), "h.xhtml": matter("frontmatter", HALF_TITLE),
+             "c1.xhtml": page("<h2>I</h2><p>London</p>")}
+    items = link("Preface", "p.xhtml") + link("The Prince and the Pauper", "h.xhtml") + link("I", "c1.xhtml")
+    book = read_epub(build(tmp_path, files=files, nav=nav(items)))
+    assert [s.title for s in book.sections] == ["Preface", "Chapter I"]
+    assert "Young People" not in book.sections[0].markdown

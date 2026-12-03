@@ -9,6 +9,7 @@ import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
 import { blockText, needsChapterText } from '@/lib/epubHtml';
+import { leadingTitleBlocks } from '@/lib/titleLines';
 import { formulaUrl } from '@/lib/api';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
@@ -674,7 +675,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
   // EPUB books: the chapter's own HTML, cleaned on the server (safe tags only, never the book's CSS), one block
   // each. The clean narration script, when shown, is plain text and takes the usual path.
-  const epubBlocks = !(useCleanScript && chapter.clean_script) && chapter.html_blocks?.length ? chapter.html_blocks : null;
+  const bookBlocks = !(useCleanScript && chapter.clean_script) && chapter.html_blocks?.length ? chapter.html_blocks : null;
+  // The chapter's own title lines are already shown above the text.
+  const epubBlocks = bookBlocks ? bookBlocks.slice(leadingTitleBlocks(bookBlocks.map(blockText), chapter.title || '')) : null;
 
   parasRef.current = epubBlocks ? epubBlocks.map(blockText) : fusedParagraphs;
 
