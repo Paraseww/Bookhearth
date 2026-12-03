@@ -19,7 +19,8 @@
 - ``repeated_text`` (word): a heading, or a short line with a number, whose letters are the same text
   twice (``## Garden Walk Garden Walk``, ``1.Rest 1. Rest``): a line read twice.
 - ``stray_number``: a page number left in the text: a block that is only a number, the same number
-  twice in a row (``3 3``), or a number between a sentence end and a capitalised word.
+  twice in a row (``3 3``), or a number between a sentence end and a capitalised word. A pair with a
+  symbol or number beside it is maths, not a page number (``| 0 0 ⟩``, ``( 1 1 )``, ``1 0 1 1``).
 """
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -204,7 +205,9 @@ def _stray_numbers(blocks: List[Tuple[int, int, str]]) -> List[Spot]:
                 continue
             prev = words[i - 1].group()
             nxt = words[i + 1].group() if i + 1 < len(words) else ""
-            repeated = prev == m.group()
+            outer = [words[i - 2].group() if i >= 2 else "", words[i + 1].group() if i + 1 < len(words) else ""]
+            maths = any(w and not re.search(r"[^\W\d_]", w) for w in outer)  # a neighbour without letters
+            repeated = prev == m.group() and not maths
             page_like = _SENTENCE_END.search(prev) and (not nxt or nxt[:1].isupper())
             if repeated or page_like:
                 spots.append(spot(start + m.start(), start + m.end(), WORD, NAME,

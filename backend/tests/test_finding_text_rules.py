@@ -197,3 +197,18 @@ def test_one_after_a_capitalised_label_long_or_verb_phrase_is_kept(text):
 )
 def test_one_after_a_number_neighbour_noun_in_an_opening_phrase_is_kept(text):
     assert find(text, {}) == []
+
+
+@pytest.mark.parametrize(
+    "text, flagged",
+    [
+        ("the basis ∣ 𝑣�⟩ to the basis", ["𝑣�⟩"]),
+        ("a quantum gate 𝐺� from the start", ["𝐺�"]),
+        ("the states { | 𝛣�� ⟩, | 𝛣�� ⟩ } here", ["𝛣��", "𝛣��"]),
+        ("a lone � mark", ["�"]),
+    ],
+)
+def test_unreadable_character_is_flagged(text, flagged):
+    # U+FFFD means the PDF had no letter for a glyph (math subscripts in a font with a broken map).
+    assert _flagged(text) == flagged
+    assert set(_reasons(text)) == {"unreadable"}

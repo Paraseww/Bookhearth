@@ -1232,7 +1232,7 @@ class UniversalAIGateway:
         for it in items:
             d = (data or {}).get(str(it["id"]))
             out[str(it["id"])] = {
-                "wrong": str((d or {}).get("wrong") or ""), "right": str((d or {}).get("right") or ""),
+                "wrong": _unmark((d or {}).get("wrong")), "right": _unmark((d or {}).get("right")),
                 "sure": bool(d and d.get("sure") is True), "unclear": bool(d is None or d.get("unclear") is True),
                 **({"blocked": True} if blocked else {}),
             }
@@ -1631,3 +1631,11 @@ Return valid JSON:
             "model": routed_model,
             "error": errors[-1] if errors else None
         }
+
+
+def _unmark(value: Any) -> str:
+    """A picture answer's text without the ``>> ... <<`` that marks the spot, which Claude sometimes copies."""
+    text = str(value or "").strip()
+    if text.startswith(">>") and text.endswith("<<"):
+        text = text[2:-2].strip()
+    return text

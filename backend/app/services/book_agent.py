@@ -26,6 +26,7 @@ logger = logging.getLogger("echo.agent")
 
 ORDER = ("extract", "layout", "guide", "find", "fix", "script", "voices")  # layout: free, before any Claude step
 AI_STEPS = ("guide", "find", "fix", "script", "voices")
+FINDER_STEPS = ("find", "fix", "script", "voices")  # redone when the finder's rules change (FIND_VERSION)
 
 Step = Callable[[str, str], None]
 
@@ -38,10 +39,16 @@ def _current_rules() -> Optional[str]:
         return None
 
 
+def _current_finder() -> int:
+    from app.services.finding import chapter as finding_chapter  # read at call time, so a bump is seen
+    return finding_chapter.FIND_VERSION
+
+
 def _blank_state() -> Dict:
     return {
         "steps": {name: {"status": "waiting", "error": None} for name in ORDER},
         "rules_version": _current_rules() or "",
+        "finder_version": _current_finder(),
     }
 
 
@@ -82,6 +89,7 @@ class BookAgent:
                     status = "waiting"
                 state["steps"][name] = {"status": status, "error": step.get("error") if status == "failed" else None}
             state["rules_version"] = str(stored.get("rules_version") or "")
+            state["finder_version"] = stored.get("finder_version")  # missing: made before finder versions
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError) as e:
@@ -185,6 +193,12 @@ class BookAgent:
                         for name in AI_STEPS:
                             state["steps"][name] = {"status": "waiting", "error": None}
                         state["rules_version"] = current
+                        self._save(book_id, chapter_id, state)
+                    finder = _current_finder()
+                    if state.get("finder_version") != finder:
+                        for name in FINDER_STEPS:
+                            state["steps"][name] = {"status": "waiting", "error": None}
+                        state["finder_version"] = finder
                         self._save(book_id, chapter_id, state)
                 if not self._run_chapter(book_id, chapter_id, token, gen):
                     return

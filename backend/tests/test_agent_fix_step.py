@@ -672,3 +672,44 @@ def test_layout_step_applies_the_free_fixes_by_itself(layout_case, claude, monke
     assert {f["by"] for f in applied} == {"free"}
     deps._layout_step("bk", "bk_ch_1")  # once per extraction
     assert deps.docling_service.get_cached_markdown("bk", "bk_ch_1") == fixed
+
+
+def test_unreadable_character_goes_straight_to_the_picture(make, claude):
+    # A U+FFFD has no letter the text could hint at (a math subscript): never guessed from words around it.
+    text, _ = make([["lam�p"]])
+    claude.picture = {"lam�p": {"wrong": "lam�p", "right": "lamp", "sure": True, "unclear": False}}
+    deps._fix_step("bk", "bk_ch_1")
+    assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH"]
+    assert "The lamp stood" in current()
+    assert (log()["spots"][0]["layer"], log()["spots"][0]["status"]) == ("2", "fixed")
+
+
+def test_unreadable_answer_reaching_past_the_spot_is_applied(make, claude):
+    # Claude quotes a little more than the marked spot ("The lam�p" for "lam�p"): still one place.
+    text, _ = make([["lam�p"]])
+    claude.picture = {"lam�p": {"wrong": "The lam�p", "right": "The lamp", "sure": True, "unclear": False}}
+    deps._fix_step("bk", "bk_ch_1")
+    assert "The lamp stood" in current()
+    assert log()["spots"][0]["status"] == "fixed"
+
+
+def test_unsure_unreadable_spot_is_asked_once_more(make, claude):
+    text, _ = make([["lam�p"]])
+    answers = iter([{"wrong": "", "right": "", "sure": False, "unclear": True},
+                    {"wrong": "lam�p", "right": "lamp", "sure": True, "unclear": False}])
+
+    class Next(dict):
+        def items(self):
+            return [("lam�p", next(answers))]
+    claude.picture = Next()
+    deps._fix_step("bk", "bk_ch_1")
+    assert [c["kind"] for c in claude.calls] == ["PICTURE_BATCH", "PICTURE_BATCH"]
+    assert "The lamp stood" in current()
+
+
+def test_picture_answer_quoting_the_spot_markers_is_applied(make, claude):
+    # Claude sometimes copies the ">> ... <<" that marks the spot into its "wrong" text.
+    text, _ = make([["lam�p"]])
+    claude.picture = {"lam�p": {"wrong": ">> lam�p <<", "right": "lamp", "sure": True, "unclear": False}}
+    deps._fix_step("bk", "bk_ch_1")
+    assert "The lamp stood" in current()

@@ -13,7 +13,7 @@ items and writes each kind on purpose:
 - headings, lists, tables, captions, formulas and code keep their markdown form.
 """
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument, GroupLabel
 
@@ -21,6 +21,7 @@ from app.services.side_by_side import TextIn, chart_tables, continue_table
 
 _DROPPED = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER, DocItemLabel.PICTURE}
 _PARAGRAPH = {DocItemLabel.TEXT, DocItemLabel.PARAGRAPH, DocItemLabel.REFERENCE}
+_CONTENTS_PLACEHOLDER = re.compile(r"^ECHOCONTENTSBLOCK\d+$")  # see contents_layout.rebuild_contents
 _TABLES = {DocItemLabel.TABLE, DocItemLabel.DOCUMENT_INDEX}
 
 # A paragraph that stops mid-sentence at the bottom of a page, and its continuation.
@@ -114,13 +115,33 @@ class _Paragraph:
         return _continues(self.text, self.last_page, self.full, text, first_page)
 
 
+def _inside_figure(item: Any, doc: DoclingDocument) -> bool:
+    """Whether a picture or table holds the item (directly or through groups)."""
+    parent = getattr(item, "parent", None)
+    for _ in range(20):  # nesting is shallow; a bound guards against odd documents
+        if parent is None:
+            return False
+        try:
+            node = parent.resolve(doc)
+        except Exception:
+            return False
+        if getattr(node, "label", None) in (DocItemLabel.PICTURE, DocItemLabel.TABLE):
+            return True
+        parent = getattr(node, "parent", None)
+    return False
+
+
 def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None,
-                        text_in: Optional[TextIn] = None) -> str:
+                        text_in: Optional[TextIn] = None, formula: Optional[Callable[..., List[str]]] = None) -> str:
     """Returns the document as markdown, one blank line between blocks.
 
     ``labels`` maps an item's reference to a corrected label (see
     ``heading_check.label_fixes``); other items keep Docling's label. ``text_in(page, box)``
-    gives the PDF's own text in a box (see ``side_by_side.chart_tables``).
+    gives the PDF's own text in a box (see ``side_by_side.chart_tables``). ``formula(items)`` gives the
+    blocks for a run of consecutive equations Docling left without text, and ``formula(items, kind)`` those
+    for pictures and tables (``kind`` "picture" / "table"): picture markers cut from the page, see
+    ``formula_images``. With it, Docling's tables are shown as pictures, not rebuilt as text (user,
+    2026-12-02). Text Docling finds inside a picture or table is never written: the picture shows it.
     """
     labels = labels or {}
     cols = _columns(doc)
@@ -152,8 +173,67 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         if block.strip():
             blocks.append(block)
 
-    for item, _level in doc.iterate_items(included_content_layers=set(ContentLayer)):
+    pending: List[Any] = []  # consecutive equations without text (or pictures, or tables), written together
+    pending_kind = ""
+    chart_picture = False  # the chart being walked through is shown as a picture
+
+    def flush_formulas() -> None:
+        nonlocal pending_kind
+        if pending and formula:
+            made = formula(list(pending)) if pending_kind == "formula" else formula(list(pending), kind=pending_kind)
+            if not made and pending_kind != "formula":
+                made = _as_text(pending, pending_kind)  # the page could not be cut: keep the words, as before
+            for block in made:
+                add(block)
+        pending.clear()
+        pending_kind = ""
+
+    def _as_text(items: List[Any], kind: str) -> List[str]:
+        out: List[str] = []
+        for it in items:
+            it_ref = getattr(it, "self_ref", "")
+            if kind == "chart":
+                if isinstance(charts.get(it_ref), str):
+                    out.append(charts[it_ref])
+            elif kind in ("table", "contents") and getattr(it, "label", None) in _TABLES:
+                out.append(it.export_to_markdown(doc=doc).strip())
+            elif kind == "contents":
+                out.append((getattr(it, "text", "") or "").strip())  # the placeholder: swapped for the grid later
+        return [o for o in out if o]
+
+    def queue(item: Any, kind: str) -> None:
+        nonlocal pending_kind
+        if pending_kind != kind:
+            flush_formulas()
+        pending_kind = kind
+        pending.append(item)
+
+    for item, _level in doc.iterate_items(included_content_layers=set(ContentLayer), traverse_pictures=True):
         ref = getattr(item, "self_ref", "")
+        item_label = labels.get(ref, getattr(item, "label", None))
+        if item_label != DocItemLabel.CAPTION and _inside_figure(item, doc):
+            continue  # a label or cell inside a picture or table: the picture shows it
+        furniture = getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels
+        if formula and not furniture and item_label == DocItemLabel.FORMULA and not (getattr(item, "text", "") or "").strip():
+            queue(item, "formula")
+            continue
+        if formula and not furniture and item_label == DocItemLabel.PICTURE:
+            queue(item, "picture")
+            continue
+        if formula and not furniture and item_label == DocItemLabel.TABLE and ref not in chart_members:
+            queue(item, "table")
+            continue
+        if formula and not furniture and (item_label == DocItemLabel.DOCUMENT_INDEX
+                                          or _CONTENTS_PLACEHOLDER.match((getattr(item, "text", "") or "").strip())):
+            queue(item, "contents")  # a contents page (rebuilt or not) shown as printed
+            continue
+        if formula and ref in chart_members:
+            if ref in charts:
+                chart_picture = not isinstance(charts[ref], list)  # a two-column list stays text
+            if chart_picture:
+                queue(item, "chart")
+                continue
+        flush_formulas()
         # Running headers and page numbers live outside the body ("furniture");
         # only those the heading check kept as real text come back in.
         if getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels:
@@ -259,6 +339,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         else:
             add(text)  # any other labelled text: keep the words as a plain paragraph
 
+    flush_formulas()
     flush_list()
     md = "\n\n".join(blocks)
     if notes:

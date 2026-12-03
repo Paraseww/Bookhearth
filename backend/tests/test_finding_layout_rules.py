@@ -77,6 +77,17 @@ def test_stray_repeated_number():
     assert spot["start"] == text.index("7 7") + 2
 
 
+@pytest.mark.parametrize("text", [
+    "The computational basis is { | 0 0 ⟩, | 0 1 ⟩ , | 1 1 ⟩ } here.",
+    "The initial state | 0 0 ⟩ is shown.",
+    "The matrix rows are ( 1 1 ) and [ 0 0 ] in this case.",
+    "The bits read 1 0 1 1 0 0 from left to right.",
+])
+def test_repeated_digit_inside_maths_is_not_a_page_number(text):
+    # Qubit states and matrices set digits apart; a doubled page number stands between words.
+    assert find(text, {}) == []
+
+
 def test_lone_page_number_block_and_number_after_sentence():
     text = "He left.\n\n47\n\nShe stayed. 48 Then she went home."
     assert _spots(text) == [("word", "47"), ("word", "48")]

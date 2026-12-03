@@ -23,6 +23,8 @@ General rules only (no book-specific wording):
   whole token is not a known word (``YouTube``, ``iPhone`` and ``McDonald`` are left alone).
 - ``apostrophe``: a lost apostrophe (``dont``, ``Im``, ``theyre``): the form with an apostrophe
   before a final ``m``/``t``/``s``/``d``/``ll``/``re``/``ve`` is over 10x more common.
+- ``unreadable``: a token holding U+FFFD, a glyph the PDF has no letter for (math subscripts set in a font
+  with a broken letter map: ``𝑞�``, ``𝛣��``). Only the page picture can say what it is.
 """
 import re
 from collections import Counter
@@ -317,6 +319,9 @@ def _check(word: str, next_word: str, seen: int) -> Optional[str]:
     return None
 
 
+_UNREADABLE = re.compile(r"[^\s\ufffd]*\ufffd[^\s]*")
+
+
 def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     """Word-level suspects in ``text`` (chapter markdown). ``context`` is unused."""
     words = list(_words(text))
@@ -324,6 +329,8 @@ def find(text: str, context: Dict[str, Any]) -> List[Spot]:
     runs = _garbled_runs(text)
     labels = _number_labels(words)
     spots = [spot(s, e, WORD, NAME, f"garbled_run: letter fragments '{text[s:e]}'") for s, e in runs]
+    spots += [spot(m.start(), m.end(), WORD, NAME, f"unreadable: '{m.group()}' holds a character the PDF could not name")
+              for m in _UNREADABLE.finditer(text)]
     for i, (start, end, word) in enumerate(words):
         if any(s <= start and end <= e for s, e in runs):
             continue  # one spot for the whole run

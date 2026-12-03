@@ -77,7 +77,7 @@ def test_every_book_route_hides_others_books(shelf, user_client, sample_pdf):
             continue
         for method in sorted(m.upper() for m in operations if m.upper() not in ("HEAD", "OPTIONS")):
             url = path.replace("{book_id}", book_id).replace("{chapter_id}", chapter_id)
-            url = url.replace("{fix_id}", "x").replace("{filename}", "x")
+            url = url.replace("{fix_id}", "x").replace("{filename}", "x").replace("{name}", "x")
             assert "{" not in url, url
             res = b.request(method, url, json={})
             assert res.status_code == 404, f"{method} {path}: {res.status_code} {res.text}"

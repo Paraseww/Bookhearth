@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
+from app.services.formula_images import formula_writer
 from app.services.heading_check import label_fixes
 from app.services.ocr_patch import PieceReader, patch_scrambled
 from app.services.finding.spots import blocks_with_spans
@@ -65,7 +66,11 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 #     Docling glued together cut apart with the PDF text; a chart continued by a Docling table joins it.
 # 12: an item with one box per part becomes a piece per box; a chart continued as a list on the next
 #     page joins it; charts never take part of an item (pages 81-82 "Women Need To Receive").
-EXPORT_VERSION = 12
+# 13: equations Docling leaves without text come back as pictures cut from the page (formula_images);
+#     fixes made on the v12 text carry over (``_load_fixes``).
+# 14: figures, pictures, tables, Echo's charts and contents pages shown as pictures cut from the page;
+#     text Docling finds inside a picture or table is no longer repeated (user, 2026-12-02).
+EXPORT_VERSION = 14
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -322,6 +327,12 @@ class DoclingService:
 
     def _load_fixes(self, book_id: str, chapter_id: str) -> Dict[str, Any]:
         raw = self._read(self._fixes_path(book_id, chapter_id))
+        # The chapter was extracted again for a new EXPORT_VERSION: fixes made on the newest older text are
+        # replayed, and ``_replay`` drops those whose paragraph is no longer there.
+        for older in range(EXPORT_VERSION - 1, max(0, EXPORT_VERSION - 10), -1):
+            if raw is not None:
+                break
+            raw = self._read(os.path.join(self.cache_dir, f"{book_id}_{chapter_id}.v{older}.fixes.json"))
         data: Dict[str, Any] = {}
         if raw:
             try:
@@ -537,7 +548,8 @@ class DoclingService:
                     logger.info(f"Docling DocumentConverter ready (do_ocr={ocr}).")
         return getattr(self, attr)
 
-    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int, force_ocr: bool = False) -> Tuple[str, str]:
+    def _docling_markdown(self, pdf_path: str, p_from: int, p_to: int, force_ocr: bool = False,
+                          book_id: Optional[str] = None) -> Tuple[str, str]:
         """Runs the Docling layout conversion. Caller holds ``self._lock``.
 
         Returns ``(raw, cleaned)``: the exporter's own output, and the same text
@@ -575,7 +587,9 @@ class DoclingService:
             contents_blocks = {}
         # Docling numbers pages as in the PDF; map them back if it ever starts at 1.
         offset = p_from - min(doc.pages) if doc.pages else 0
-        md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset))
+        formula = formula_writer(book_id, pdf_path, offset, self.cache_dir, doc=doc) if book_id else None
+        md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset),
+                                 formula=formula)
         for marker, block in contents_blocks.items():
             md = md.replace(marker, block)
         return md, post_process_docling_markdown(md)
@@ -655,7 +669,7 @@ class DoclingService:
                         cached = self._read(self._cache_path(book_id, chapter_id))
                         if cached:
                             return self._result(chapter_id, cached, True, "Docling AI (Cached)")
-                        _raw, docling_md = self._docling_markdown(pdf_path, p_from, p_to)
+                        _raw, docling_md = self._docling_markdown(pdf_path, p_from, p_to, book_id=book_id)
                         if kind == "front":
                             docling_md = contents_only(docling_md) or docling_md
                         markdown_text = finish_chapter_text(docling_md, title, start_marker, end_marker)
@@ -716,7 +730,7 @@ class DoclingService:
 
         def _ocr() -> str:
             with self._lock:
-                text = self._docling_markdown(pdf_path, p_from, p_to, force_ocr=True)[1]
+                text = self._docling_markdown(pdf_path, p_from, p_to, force_ocr=True, book_id=book_id)[1]
             return (contents_only(text) or text) if kind == "front" else text
 
         for engine, run in (("plain", _plain), ("ocr", _ocr)):
