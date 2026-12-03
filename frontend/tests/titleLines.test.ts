@@ -34,3 +34,18 @@ test('only the first few blocks are looked at', () => {
   assert.equal(leadingTitleBlocks(['A', 'B', 'C', 'D', 'E', body], 'A B C D E'), 0);
   assert.equal(leadingTitleBlocks(['A', 'B', 'C', body], 'A B C'), 3);
 });
+
+test('a chapter number printed before a title that does not carry it is counted too', () => {
+  assert.equal(leadingTitleBlocks(['I', 'The Science of Psychology', body], 'The Science of Psychology'), 2);
+  assert.equal(leadingTitleBlocks(['12', 'Descriptive Statistics', body], 'Descriptive Statistics'), 2);
+  assert.equal(leadingTitleBlocks(['Chapter 3', 'The Storm', body], 'The Storm'), 2);
+});
+
+test('a lone number is never removed without the title after it', () => {
+  assert.equal(leadingTitleBlocks(['I', body], 'The Science of Psychology'), 0);
+  assert.equal(leadingTitleBlocks(['I', 'Puddleby'], 'The Science of Psychology'), 0);
+});
+
+test('"Contents" is the title of a part called "Table of Contents"', () => {
+  assert.equal(leadingTitleBlocks(['Contents', 'Acknowledgements'], 'Table Of Contents'), 1);
+});
