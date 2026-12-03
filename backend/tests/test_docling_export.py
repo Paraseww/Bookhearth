@@ -253,3 +253,51 @@ def test_text_starting_with_a_bullet_sign_is_a_list_item():
         "Sharing your letters is important for the following reasons:",
         "- It gives your partner an opportunity to support you.\n- It allows you to get the understanding you need.",
     ]
+
+
+# --- a page-top heading Docling lists after the page's text ----------------------------------------------
+# Real Docling output (Karafyllidis, page 19): "Chapter 1 Elements of Quantum Mechanics" is printed at the top
+# of the page but comes last in reading order; the chapter cut then dropped the whole page before it.
+
+from docling_core.types.doc import CoordOrigin  # noqa: E402
+
+
+def _at(doc: DoclingDocument, text: str, page: int, top: float, bottom: float,
+        label: DocItemLabel = DocItemLabel.TEXT) -> None:
+    box = BoundingBox(l=54, t=top, r=542, b=bottom, coord_origin=CoordOrigin.BOTTOMLEFT)
+    doc.add_text(label=label, text=text, prov=ProvenanceItem(page_no=page, bbox=box, charspan=(0, len(text))))
+
+
+def test_page_top_heading_listed_last_moves_to_the_top_of_its_page():
+    doc = DoclingDocument(name="t")
+    _at(doc, "Quantum Computing 19", 19, 770, 760, DocItemLabel.PAGE_HEADER)
+    _at(doc, "Summary", 19, 676, 667, DocItemLabel.SECTION_HEADER)
+    _at(doc, "This chapter presents two-state quantum systems.", 19, 661, 606)
+    _at(doc, "A classical coin and a quantum coin fall onto the table.", 19, 143, 104)
+    _at(doc, "Chapter 1 Elements of Quantum Mechanics", 19, 729, 716, DocItemLabel.SECTION_HEADER)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "## Chapter 1 Elements of Quantum Mechanics", "## Summary",
+        "This chapter presents two-state quantum systems.", "A classical coin and a quantum coin fall onto the table.",
+    ]
+
+
+def test_heading_moves_only_within_its_own_page():
+    doc = DoclingDocument(name="t")
+    _at(doc, "End of the introduction.", 18, 400, 380)
+    _at(doc, "First text of the chapter.", 19, 661, 606)
+    _at(doc, "Chapter 1", 19, 729, 716, DocItemLabel.SECTION_HEADER)
+    assert _paragraphs(structured_markdown(doc)) == ["End of the introduction.", "## Chapter 1", "First text of the chapter."]
+
+
+def test_heading_printed_lower_on_the_page_stays_where_it_is():
+    doc = DoclingDocument(name="t")
+    _at(doc, "The end of section one.", 19, 661, 606)
+    _at(doc, "1.2 The next section", 19, 300, 290, DocItemLabel.SECTION_HEADER)
+    assert _paragraphs(structured_markdown(doc)) == ["The end of section one.", "## 1.2 The next section"]
+
+
+def test_heading_beside_text_at_the_same_height_stays_where_it_is():
+    doc = DoclingDocument(name="t")
+    _at(doc, "Left column text that starts at the top.", 19, 729, 600)
+    _at(doc, "Side heading", 19, 729, 716, DocItemLabel.SECTION_HEADER)
+    assert _paragraphs(structured_markdown(doc)) == ["Left column text that starts at the top.", "## Side heading"]
