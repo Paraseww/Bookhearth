@@ -305,3 +305,35 @@ def test_record_counts_text_read_differently_as_not_lost():
     record = guard(text, [], own, [], [])[1]
     assert record["coverage"] < 0.7  # matched word for word
     assert record["not_lost"] == 1.0  # but nothing is missing: the passage is there, read differently
+
+
+def test_chapter_own_running_header_is_not_a_gap():
+    # Think Python: every other page of a chapter carries "2 Chapter 1. The way of the program" on top.
+    pages = []
+    for p in range(1, 9):
+        top = [f"{p} Chapter 1. The way of the program"] if p % 2 == 0 else []
+        pages.append((p, top + [f"Body text of page {p} goes on and on about programs here."]))
+    _, own, _, _ = source_words(pages, running_lines(pages, min_count=2))
+    text = "\n\n".join(f"Body text of page {p} goes on and on about programs here." for p in range(1, 9))
+    assert find_gaps(own, text) == []
+
+
+def test_header_docling_labelled_with_its_number_apart_is_not_a_gap():
+    pages = [(5, ["24 A Long Running Header Line Of This Book", "Body words of the page go on and on and on here."])]
+    _, own, _, _ = source_words(pages, {"a long running header line of this book"})
+    assert find_gaps(own, "Body words of the page go on and on and on here.") == []
+
+
+def test_headers_with_roman_page_numbers_are_not_gaps():
+    pages = []
+    for p, top in ((12, "xii Preface"), (13, "Preface xiii"), (14, "xiv Preface"), (15, "Preface xv")):
+        pages.append((p, [top, f"Body of page {p} keeps telling the reader about the book here."]))
+    _, own, _, _ = source_words(pages, running_lines(pages, min_count=2))
+    text = "\n\n".join(f"Body of page {p} keeps telling the reader about the book here." for p in range(12, 16))
+    assert find_gaps(own, text) == []
+
+
+def test_chapter_heading_ending_in_a_number_is_not_a_page_header():
+    pages = [(11, ["11", "Chapter\xa01", "Men Are from Mars", "The story starts on this very page with many words."])]
+    before, own, after, notes = source_words(pages, set(), start_marker="Chapter 1")
+    assert notes == [] and own[0].text == "Chapter"

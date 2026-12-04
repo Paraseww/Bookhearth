@@ -45,7 +45,7 @@ def test_words_inside_a_picture_region_are_not_source(tmp_path):
 
 def test_book_running_lines(tmp_path):
     pdf = _pdf(tmp_path / "a.pdf", [[f"Quantum Computing {n}", f"Body {n} text goes here."] for n in range(1, 7)])
-    assert "quantum computing #" in page_words.book_running_lines(pdf)
+    assert "quantum computing" in page_words.book_running_lines(pdf)
 
 
 def _service(tmp_path, monkeypatch, markdown):
@@ -233,3 +233,14 @@ def test_frame_around_text_is_not_a_picture(tmp_path, monkeypatch):
     doc.save(str(tmp_path / "f.pdf"))
     doc.close()
     assert page_words.unshown_pictures(str(tmp_path / "f.pdf"), 1, []) == []
+
+
+def test_invisible_box_behind_text_is_not_a_picture(tmp_path):
+    doc = fitz.open()
+    page = doc.new_page()
+    page.draw_rect(fitz.Rect(50, 150, 545, 400), color=None, fill=(1, 1, 1))  # a white box, nothing to see
+    page.insert_textbox(fitz.Rect(50, 72, 545, 130), LOST, fontsize=11)
+    page.insert_textbox(fitz.Rect(60, 160, 535, 200), "You should write one function for each letter.", fontsize=11)
+    doc.save(str(tmp_path / "w.pdf"))
+    doc.close()
+    assert page_words.unshown_pictures(str(tmp_path / "w.pdf"), 1, []) == []

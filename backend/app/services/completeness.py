@@ -83,18 +83,34 @@ class _ChapterWord:
 # The file's words
 # ---------------------------------------------------------------------------
 
-def running_lines(pages: Sequence[PageLines]) -> Set[str]:
-    """Digit-masked lines found at the top or bottom of many pages: running headers and footers."""
+def running_lines(pages: Sequence[PageLines], min_count: Optional[int] = None) -> Set[str]:
+    """Digit-masked lines found at the top or bottom of many pages: running headers and footers. Book-wide
+    (default): on 20% of the pages. Within one chapter (``min_count=2``): a book may print each chapter's
+    own name on every other page ("2 Chapter 1. The way of the program")."""
     counts: Counter = Counter()
     for _, lines in pages:
         cleaned = [cl for cl in (clean_line(ln) for ln in lines) if cl]
-        counts.update({_digits_masked(ln) for ln in cleaned[:2] + cleaned[-2:]})
-    threshold = max(3, math.ceil(0.2 * len(pages)))
+        counts.update({_edge_key(ln) for ln in cleaned[:2] + cleaned[-2:]})
+    threshold = min_count or max(3, math.ceil(0.2 * len(pages)))
     return {key for key, count in counts.items() if count >= threshold and key.strip("# -")}
 
 
+_EDGE_NUMBER = re.compile(r"^(?:\d{1,4}|[ivxlcdm]{1,7})\s+|\s+(?:\d{1,4}|[ivxlcdm]{1,7})$", re.I)
+
+
+def _edge_key(line: str) -> str:
+    """A page-edge line without the page number printed beside it (arabic or roman), digits masked."""
+    bare = _EDGE_NUMBER.sub("", line)
+    return _digits_masked(bare if bare.strip() else line)
+
+
+def header_key(line: str) -> str:
+    """A header line as ``running`` holds it; Docling's labelled headers go in the same way."""
+    return _edge_key(clean_line(line))
+
+
 def _is_edge_line(line: str, running: Set[str]) -> bool:
-    if is_page_number(line) or _digits_masked(line) in running:
+    if is_page_number(line) or _digits_masked(line) in running or _edge_key(line) in running:
         return True
     words = line.split()
     # A short line opening or ending with a page number, with no sentence in it ("20 Ioannis Karafyllidis").
@@ -102,13 +118,21 @@ def _is_edge_line(line: str, running: Set[str]) -> bool:
             and bool(re.fullmatch(r"\d{1,4}", words[0]) or re.fullmatch(r"\d{1,4}", words[-1])))
 
 
-def _page_words(page: int, lines: List[str], running: Set[str], ocr: bool) -> List[SourceWord]:
+def _page_words(page: int, lines: List[str], running: Set[str], ocr: bool,
+                markers: Sequence[str] = ()) -> List[SourceWord]:
     lines = [cl for cl in (clean_line(ln) for ln in lines) if cl]
+    # The chapter's own heading lines are never headers, however short ("Chapter 1" ends in a number too).
+    marker_words = {n for m in markers for n in (norm(w) for w in _WORD.findall(m)) if n}
+
+    def edge(line: str) -> bool:
+        words = {n for n in (norm(w) for w in _WORD.findall(line)) if n}
+        return _is_edge_line(line, running) and not (words and words <= marker_words)
+
     for _ in range(2):  # a page number and a running header can both sit on top (or at the bottom)
-        if lines and _is_edge_line(lines[0], running):
+        if lines and edge(lines[0]):
             lines.pop(0)
     for _ in range(2):
-        if lines and _is_edge_line(lines[-1], running):
+        if lines and edge(lines[-1]):
             lines.pop()
     # "exam-" at a line's end + "ple" on the next: one word, as the chapter text has it.
     for k in range(len(lines) - 1):
@@ -150,7 +174,8 @@ def source_words(pages: Sequence[PageLines], running: Set[str], start_marker: st
     """(the neighbour's words before the start marker, this chapter's words, the neighbour's words from the
     end marker on, notes). A marker is searched on the first / last page only."""
     pages = sorted(pages, key=lambda p: p[0])
-    per_page = [_page_words(p, lines, running, p in ocr_pages) for p, lines in pages]
+    markers = [m for m in (start_marker, end_marker) if m]
+    per_page = [_page_words(p, lines, running, p in ocr_pages, markers) for p, lines in pages]
     notes: List[str] = []
     if not per_page:
         return [], [], [], notes

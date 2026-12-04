@@ -254,6 +254,7 @@ class DoclingService:
         self._ocr_converter = None  # created only when a scanned page is met
         self._lock = threading.RLock()  # serialises Docling conversions
         self._last_regions: List[Any] = []  # picture regions of the last _docling_markdown run (under _lock)
+        self._last_furniture: List[str] = []  # its running headers and footers
         self._state_lock = threading.Lock()  # guards the bookkeeping sets below
         self._active_extractions: set = set()
         self._prefetching: set = set()
@@ -614,6 +615,12 @@ class DoclingService:
         md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset),
                                  formula=formula)
         self._last_regions = list(getattr(formula, "regions", []) or [])
+        # Running headers and footers Docling recognised: the completeness guard never counts them as lost.
+        from docling_core.types.doc import ContentLayer, DocItemLabel
+
+        self._last_furniture = [getattr(item, "text", "") or "" for item, _ in doc.iterate_items(
+            included_content_layers=set(ContentLayer)) if getattr(item, "label", None) in (
+            DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER)]
         for marker, block in contents_blocks.items():
             md = md.replace(marker, block)
         return md, post_process_docling_markdown(md)
@@ -693,15 +700,16 @@ class DoclingService:
                         cached = self._read(self._cache_path(book_id, chapter_id))
                         if cached:
                             return self._result(chapter_id, cached, True, "Docling AI (Cached)")
-                        self._last_regions = []
+                        self._last_regions, self._last_furniture = [], []
                         _raw, docling_md = self._docling_markdown(pdf_path, p_from, p_to, book_id=book_id)
                         regions = list(self._last_regions)
+                        furniture = list(self._last_furniture)
                         contents = contents_only(docling_md) if kind == "front" else None
                         if contents:
                             docling_md = contents
                         markdown_text = finish_chapter_text(docling_md, title, start_marker, end_marker)
                         markdown_text = self._guard(book_id, chapter_id, pdf_path, p_from, p_to, markdown_text,
-                                                    start_marker, end_marker, regions, bool(contents))
+                                                    start_marker, end_marker, regions, bool(contents), furniture)
                     if markdown_text.strip():
                         self._write(self._cache_path(book_id, chapter_id), markdown_text)
                         return self._result(chapter_id, markdown_text, False, "Docling Layout Engine")
@@ -733,7 +741,8 @@ class DoclingService:
         return f"{base}.complete.json", f"{base}.regions.json"
 
     def _guard(self, book_id: str, chapter_id: str, pdf_path: str, p_from: int, p_to: int, text: str,
-               start_marker: Optional[str], end_marker: Optional[str], regions: List[Any], contents: bool) -> str:
+               start_marker: Optional[str], end_marker: Optional[str], regions: List[Any], contents: bool,
+               furniture: Optional[List[str]] = None) -> str:
         """The completeness guard (``completeness``): the chapter compared with the PDF's own words, lost
         text put back. Writes its record beside the cache. Never loses text: on any error the text is kept."""
         from app.services import completeness, page_words
@@ -754,9 +763,12 @@ class DoclingService:
                     replaced = dict(read)
                     pages = [(p, replaced[p]) if p in replaced else (p, lines) for p, lines in pages
                              if p in replaced or p not in ocr]
+                running = set(page_words.book_running_lines(pdf_path))
+                if len(pages) >= 3:
+                    running |= completeness.running_lines(pages, min_count=2)  # this chapter's own headers
+                running |= {completeness.header_key(t) for t in furniture or [] if t.strip()}
                 before, own, after, notes = completeness.source_words(
-                    pages, page_words.book_running_lines(pdf_path), start_marker or "", end_marker or "",
-                    ocr_pages=frozenset(ocr))
+                    pages, running, start_marker or "", end_marker or "", ocr_pages=frozenset(ocr))
                 text, record = completeness.guard(text, before, own, after, ocr_notes + notes)
                 text, added, picture_notes = self._guard_pictures(book_id, pdf_path, p_from, p_to, text, regions,
                                                                   set(ocr), bool(start_marker))

@@ -122,6 +122,7 @@ def main() -> int:
     parser.add_argument("--fetch", action="store_true", help="download books missing from the library first")
     parser.add_argument("--only", help="check only books whose name contains this")
     parser.add_argument("--max-chapters", type=int, default=10_000)
+    parser.add_argument("--keep", help="keep each book's extracted texts and records in this folder")
     args = parser.parse_args()
 
     with open(os.path.join(LIBRARY, "library.json"), encoding="utf-8") as f:
@@ -136,7 +137,9 @@ def main() -> int:
         if not os.path.exists(path):
             print(f"\n{entry['name']}: file missing ({entry['file']}); run with --fetch")
             continue
-        storage = tempfile.mkdtemp(prefix="echo-library-")
+        storage = os.path.join(args.keep, re.sub(r"\W+", "-", entry["name"])) if args.keep else \
+            tempfile.mkdtemp(prefix="echo-library-")
+        os.makedirs(storage, exist_ok=True)
         started = time.time()
         try:
             rows = _check_epub(path) if path.lower().endswith(".epub") else _check_pdf(path, storage, args.max_chapters)
@@ -145,7 +148,8 @@ def main() -> int:
             failed += 1
             continue
         finally:
-            shutil.rmtree(storage, ignore_errors=True)
+            if not args.keep:
+                shutil.rmtree(storage, ignore_errors=True)
         print(f"\n{entry['name']}  ({entry.get('covers', '')}; {len(rows)} sections, {time.time() - started:.0f} s)")
         for row in rows:
             r = row["record"]

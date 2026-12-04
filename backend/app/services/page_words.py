@@ -240,6 +240,7 @@ def unshown_pictures(pdf_path: str, page: int, regions: Optional[Sequence[Region
             candidates = [b for b in images] + [c for c in _clusters(drawings)
                                                   if (c[2] - c[0]) * (c[3] - c[1]) >= MIN_DRAWING_SHARE * width * height]
             textpage = pg.get_textpage()
+            ink = None
             try:
                 found: List[Box] = []
                 for box in _clusters(candidates):
@@ -252,6 +253,10 @@ def unshown_pictures(pdf_path: str, page: int, regions: Optional[Sequence[Region
                                                        top=height - box[1])
                     if len(inside.split()) >= TEXT_BOX_WORDS:
                         continue
+                    if ink is None:
+                        ink = _ink_without_text(pg, textpage)
+                    if _ink_share(ink, box) < MIN_PICTURE_INK:
+                        continue  # nothing to see but text: a white or clipping box behind the text
                     found.append(box)
             finally:
                 textpage.close()
@@ -259,6 +264,33 @@ def unshown_pictures(pdf_path: str, page: int, regions: Optional[Sequence[Region
         finally:
             pdf.close()
     return found
+
+
+INK_DPI = 50
+MIN_PICTURE_INK = 0.01  # a picture has at least this share of its area inked by something other than text
+
+
+def _ink_without_text(pg, textpage):
+    """The page drawn small in grey, with every letter's box painted white: what remains is pictures and lines."""
+    from PIL import ImageDraw
+
+    scale = INK_DPI / 72.0
+    image = pg.render(scale=scale).to_pil().convert("L")
+    draw = ImageDraw.Draw(image)
+    height = pg.get_height()
+    for i in range(textpage.count_chars()):
+        left, bottom, right, top = textpage.get_charbox(i)
+        if right > left and top > bottom:
+            draw.rectangle([left * scale - 1, (height - top) * scale - 1, right * scale + 1, (height - bottom) * scale + 1],
+                           fill=255)
+    return image, scale
+
+
+def _ink_share(ink, box: Box) -> float:
+    image, scale = ink
+    crop = image.crop((int(box[0] * scale), int(box[1] * scale), int(box[2] * scale) + 1, int(box[3] * scale) + 1))
+    pixels = list(crop.getdata())
+    return sum(p < 200 for p in pixels) / len(pixels) if pixels else 0.0
 
 
 def line_above(pdf_path: str, page: int, box: Box) -> str:
