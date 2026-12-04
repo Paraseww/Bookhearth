@@ -361,3 +361,26 @@ def test_equation_runs_left_out_do_not_count_as_text_left_behind():
     _, own, _, _ = source_words(pages, set())
     text = "We start the chapter with some ordinary words here.\n\nAnd the chapter carries on with more ordinary words."
     assert guard(text, [], own, [], [])[1]["not_lost"] == 1.0
+
+
+def test_short_line_the_chapter_has_between_two_lost_passages_is_not_shown_twice():
+    lost_a = "The first lost paragraph tells how the ship left the harbour in a storm at night."
+    caption = "Figure 2.1 The old harbour."
+    lost_b = "The second lost paragraph tells how the crew reached the island after many weeks."
+    kept_a = "We start this chapter on the quiet shore where the story begins for everyone."
+    kept_b = "The chapter goes on after the lost part with the crew walking up to the village."
+    pages = [(5, [kept_a, lost_a, caption, lost_b, kept_b])]
+    _, own, _, _ = _own(pages)
+    text = "\n\n".join([kept_a, caption, kept_b])
+    fixed, _ = guard(text, [], own, [], [])
+    assert fixed.count("Figure 2.1 The old harbour") == 1
+    assert lost_a in fixed and lost_b in fixed
+
+
+def test_put_back_as_blocks_never_joins_a_paragraph():
+    pages = [(5, ["The quick brown fox jumps over the lazy dog and then", "it runs far away into the deep dark",
+                  "forest where nobody can ever find it again."])]
+    _, own, _, _ = _own(pages)
+    text = "The quick brown fox jumps over the lazy dog and then forest where nobody can ever find it again."
+    fixed = put_back(text, find_gaps(own, text), inline=False)
+    assert fixed.split("\n\n")[1] == "it runs far away into the deep dark"

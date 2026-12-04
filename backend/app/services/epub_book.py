@@ -810,6 +810,14 @@ def guard_sections(sections: List[EpubSection], spine: List[Tuple[str, str]]) ->
             section.record = {"version": 1, "error": str(e)}
 
 
+_BLOCK_TAGS = re.compile(r"<(?:br|/?(?:p|div|li|td|th|tr|h[1-6]|dd|dt|blockquote|figcaption))\b[^>]*>", re.I)
+
+
+def _html_plain(block: str) -> str:
+    """An HTML block's words: block-level tags (cells, line breaks) part words, inline tags (em, span) do not."""
+    return _TAGS.sub("", _BLOCK_TAGS.sub(" ", block))
+
+
 def _put_back_section(section: EpubSection, gaps: List) -> None:
     """Lost text written back into a section: its markdown, and its HTML after the block holding the anchor."""
     from app.services import completeness as cm
@@ -824,12 +832,12 @@ def _put_back_section(section: EpubSection, gaps: List) -> None:
             tail = [w.norm for w in words[max(0, gap.after - 3):gap.after + 1]]
             at = len(html_blocks)
             for h, block in enumerate(html_blocks):
-                norms = [w.norm for w in cm._chapter_words(_TAGS.sub(" ", block))]
+                norms = [w.norm for w in cm._chapter_words(_html_plain(block))]
                 if any(norms[i:i + len(tail)] == tail for i in range(len(norms) - len(tail) + 1)):
                     at = h + 1
                     break
         html_blocks[at:at] = new_blocks
-    section.markdown = cm.put_back(section.markdown, gaps)
+    section.markdown = cm.put_back(section.markdown, gaps, inline=False)  # blocks only: HTML stays in step
     section.html = HTML_BLOCK_SEP.join(html_blocks)
 
 
@@ -859,7 +867,7 @@ def _drop_duplicates(sections: List[EpubSection], own) -> Dict[int, int]:
                 if seen[key] > printed and _count(every, key) > printed:
                     removed[k] = removed.get(k, 0) + 1
                     for h, hb in enumerate(html_blocks):
-                        if [w.norm for w in cm._chapter_words(_TAGS.sub(" ", hb))] == norms:
+                        if [w.norm for w in cm._chapter_words(_html_plain(hb))] == norms:
                             del html_blocks[h]
                             break
                     continue

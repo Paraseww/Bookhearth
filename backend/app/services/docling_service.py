@@ -764,14 +764,14 @@ class DoclingService:
                     pages = [(p, replaced[p]) if p in replaced else (p, lines) for p, lines in pages
                              if p in replaced or p not in ocr]
                 running = set(page_words.book_running_lines(pdf_path))
-                if len(pages) >= 3:
+                if len(pages) >= 2:
                     running |= completeness.running_lines(pages, min_count=2)  # this chapter's own headers
                 running |= {completeness.header_key(t) for t in furniture or [] if t.strip()}
                 before, own, after, notes = completeness.source_words(
                     pages, running, start_marker or "", end_marker or "", ocr_pages=frozenset(ocr))
                 text, record = completeness.guard(text, before, own, after, ocr_notes + notes)
                 text, added, picture_notes = self._guard_pictures(book_id, pdf_path, p_from, p_to, text, regions,
-                                                                  set(ocr), bool(start_marker))
+                                                                  set(ocr), start_marker, end_marker)
                 record["pictures_added"] = added
                 record["ocr_pages"] = len(ocr)
                 record["notes"] = record.get("notes", []) + picture_notes
@@ -789,7 +789,7 @@ class DoclingService:
         return text
 
     def _guard_pictures(self, book_id: str, pdf_path: str, p_from: int, p_to: int, text: str, regions: List[Any],
-                        ocr_pages: set, has_start_marker: bool) -> Tuple[str, int, List[str]]:
+                        ocr_pages: set, start_marker: Optional[str], end_marker: Optional[str]) -> Tuple[str, int, List[str]]:
         """Pictures of the chapter's pages the text does not show: ones cut but lost with their text (their
         marker comes back), and images or drawn charts Docling never found (cut from the page now). Each goes
         after the line printed just above it. Scanned pages are left alone: the whole page is a picture there."""
@@ -800,10 +800,12 @@ class DoclingService:
 
         def place(page: int, box: Any, marker: str) -> None:
             nonlocal text, added
-            line = page_words.line_above(pdf_path, page, box)
-            placed = completeness.insert_picture(text, line, marker, at_start=page != p_from or not has_start_marker)
+            earlier = page_words.lines_above(pdf_path, page - 1) if page > p_from else []
+            placed, why = completeness.place_picture(
+                text, page_words.lines_above(pdf_path, page, box), earlier, marker, start_marker or "",
+                end_marker or "", first_page=page == p_from, last_page=page == p_to)
             if placed is None:
-                notes.append(f"picture on page {page} not placed: the line above it is not in this chapter")
+                notes.append(f"picture on page {page} not placed: {why}")
             else:
                 text, added = placed, added + 1
 

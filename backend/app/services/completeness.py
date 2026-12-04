@@ -29,6 +29,7 @@ VERSION = 1
 N = 4  # words per n-gram
 MIN_GAP = 4  # a run this long missing from the chapter is lost text (text pages)
 MIN_GAP_OCR = 8  # pages read by OCR: shorter runs are reading noise
+LANDMARK_WORDS = 3  # a run the chapter has in place, inside a lost passage, splits it (a caption between two)
 ISLAND = 8  # a matched run shorter than this inside missing text is a coincidence (a common phrase)
 MOVED_LINE_WORDS = 8  # shorter lines (headings, labels) are judged with the lines around them
 MOVED_SHARE = 0.8  # a source line the chapter has (this share of it, unbroken) elsewhere was moved, not lost
@@ -209,7 +210,7 @@ def unsure_pages(notes: List[str]) -> Set[int]:
 # The chapter's words
 # ---------------------------------------------------------------------------
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=64)
 def _chapter_words(text: str) -> Tuple[_ChapterWord, ...]:
     """Every word of the chapter text with its span and block, table cells and notes included; Echo's
     ``<!-- -->`` markers and markdown signs are left out."""
@@ -235,19 +236,19 @@ def _grams(norms: List[str], n: int = N) -> Dict[Tuple[str, ...], int]:
     return out
 
 
-def _aligned(own: List[SourceWord], chapter: List[_ChapterWord]) -> List[Optional[int]]:
+def _aligned_raw(own: List[SourceWord], chapter: Sequence[_ChapterWord]) -> List[Optional[int]]:
     """For each source word, the chapter word it lines up with, in order (difflib), or None."""
     src, chap = [w.norm for w in own], [w.norm for w in chapter]
     at = _find_sublist(src, chap)
     if at is not None:  # the usual case: the chapter has the page's words unchanged, in one piece
-        return [at + i for i in range(len(src))]
+        return [at + i for i in range(len(src))]  # type: ignore[misc]
     sm = difflib.SequenceMatcher(None, [w.norm for w in own], [w.norm for w in chapter], autojunk=False)
     match: List[Optional[int]] = [None] * len(own)
     for tag, i1, i2, j1, _j2 in sm.get_opcodes():
         if tag == "equal":
             for k in range(i2 - i1):
                 match[i1 + k] = j1 + k
-    return _drop_islands(match)
+    return match
 
 
 def _find_sublist(needle: List[str], hay: List[str]) -> Optional[int]:
@@ -278,7 +279,7 @@ def _drop_islands(match: List[Optional[int]]) -> List[Optional[int]]:
     return out
 
 
-def _moved(run: List[SourceWord], chapter_norms: List[str], words: Set[str]) -> List[bool]:
+def _moved(run: List[SourceWord], matcher: difflib.SequenceMatcher, chapter_len: int, words: Set[str]) -> List[bool]:
     """For each word of an unmatched run, whether the chapter has it somewhere else (text Docling read in
     another order: a second column, a side box, a footnote). Judged line by line, so lines of two columns read
     across each other still count: a line of ``MOVED_LINE_WORDS``+ words is present when at least ``MOVED_SHARE`` of it appears
@@ -295,8 +296,8 @@ def _moved(run: List[SourceWord], chapter_norms: List[str], words: Set[str]) -> 
         long_lines = [ln for ln in lines if len(ln) >= N]
     for ln in long_lines:
         norms = [run[k].norm for k in ln]
-        sm = difflib.SequenceMatcher(None, norms, chapter_norms, autojunk=False)
-        longest = sm.find_longest_match(0, len(norms), 0, len(chapter_norms)).size
+        matcher.set_seq1(norms)  # the chapter's word index is built once, in _status
+        longest = matcher.find_longest_match(0, len(norms), 0, chapter_len).size
         present[id(ln)] = longest >= MOVED_SHARE * len(norms)
     all_long_present = bool(long_lines) and all(present[id(ln)] for ln in long_lines)
     out = [False] * len(run)
@@ -310,12 +311,15 @@ def _moved(run: List[SourceWord], chapter_norms: List[str], words: Set[str]) -> 
     return out
 
 
-def _status(own: List[SourceWord], text: str) -> Tuple[List[_ChapterWord], List[Optional[int]], List[bool]]:
-    """(chapter words, each source word's place in the chapter or None, whether an unplaced word was moved)."""
+def _status(own: List[SourceWord], text: str):
+    """(chapter words, each source word's place in the chapter or None, whether an unplaced word was moved,
+    the place before short coincidental runs were dropped)."""
     chapter = _chapter_words(text)
-    match = _aligned(own, chapter)
+    raw = _aligned_raw(own, chapter)
+    match = _drop_islands(raw)
     norms = [w.norm for w in chapter]
     words = set(norms)
+    matcher = difflib.SequenceMatcher(None, [], norms, autojunk=False)
     moved = [False] * len(own)
     i = 0
     while i < len(own):
@@ -325,20 +329,20 @@ def _status(own: List[SourceWord], text: str) -> Tuple[List[_ChapterWord], List[
         j = i
         while j < len(own) and match[j] is None:
             j += 1
-        moved[i:j] = _moved(own[i:j], norms, words)
+        moved[i:j] = _moved(own[i:j], matcher, len(norms), words)
         i = j
-    return chapter, match, moved
+    return chapter, match, moved, raw
 
 
-def coverage(own: List[SourceWord], text: str) -> float:
+def coverage(own: List[SourceWord], text: str, status=None) -> float:
     """Share of the file's real words (equation symbols aside: pictures show them) the chapter has."""
-    _, match, moved = _status(own, text)
+    _, match, moved, _ = status or _status(own, text)
     counted = [m is not None or mv for w, m, mv in zip(own, match, moved, strict=True) if _is_prose_word(w.text)]
     return sum(counted) / len(counted) if counted else 1.0
 
 
-def find_gaps(own: List[SourceWord], text: str) -> List[Gap]:
-    chapter, match, moved = _status(own, text)
+def find_gaps(own: List[SourceWord], text: str, status=None) -> List[Gap]:
+    chapter, match, moved, raw = status or _status(own, text)
     gaps: List[Gap] = []
     i = 0
     while i < len(own):
@@ -348,14 +352,40 @@ def find_gaps(own: List[SourceWord], text: str) -> List[Gap]:
         j = i
         while j < len(own) and match[j] is None:
             j += 1
-        lost = [own[k] for k in range(i, j) if not moved[k]]
-        need = MIN_GAP_OCR if any(w.ocr for w in lost) else MIN_GAP
-        if len(lost) >= need:
-            after = match[i - 1] if i > 0 else None
-            before = match[j] if j < len(own) else None
-            lo = after + 1 if after is not None else 0
-            hi = before if before is not None else len(chapter)
-            gaps.append(Gap(lost, after, before, max(0, hi - lo)))
+        outer_after = match[i - 1] if i > 0 else None
+        outer_before = match[j] if j < len(own) else None
+        lo = -1 if outer_after is None else outer_after
+        hi = len(chapter) if outer_before is None else outer_before
+        # A short run the chapter has right here, between the passage's outer anchors (a caption between two
+        # lost paragraphs), is not lost: it splits the passage and anchors the pieces on either side of it.
+        here = [raw[k] is not None and lo < raw[k] < hi for k in range(i, j)]
+        landmark = [False] * (j - i)
+        a = 0
+        while a < len(here):
+            b = a
+            while b < len(here) and here[b]:
+                b += 1
+            if b - a >= LANDMARK_WORDS:
+                landmark[a:b] = [True] * (b - a)
+            a = max(b, a + 1)
+        pieces: List[Tuple[List[int], Optional[int], Optional[int]]] = []
+        current: List[int] = []
+        after = outer_after
+        for k in range(i, j):
+            if landmark[k - i]:
+                if current:
+                    pieces.append((current, after, raw[k]))
+                current, after = [], raw[k]
+            else:
+                current.append(k)
+        pieces.append((current, after, outer_before))
+        for ks, p_after, p_before in pieces:
+            lost = [own[k] for k in ks if not moved[k]]
+            need = MIN_GAP_OCR if any(w.ocr for w in lost) else MIN_GAP
+            if len(lost) >= need:
+                p_lo = p_after + 1 if p_after is not None else 0
+                p_hi = p_before if p_before is not None else len(chapter)
+                gaps.append(Gap(lost, p_after, p_before, max(0, p_hi - p_lo)))
         i = j
     return gaps
 
@@ -405,14 +435,17 @@ def _gap_blocks(words: List[SourceWord]) -> List[str]:
     return blocks
 
 
-def put_back(text: str, gaps: List[Gap]) -> str:
+def put_back(text: str, gaps: List[Gap], inline: bool = True) -> str:
+    """The text with each gap written back where the file has it. ``inline``: a gap whose neighbours share a
+    paragraph joins that paragraph; without it every gap becomes blocks of its own (an EPUB, whose HTML
+    blocks must stay in step with the markdown)."""
     chapter = _chapter_words(text)
     blocks = list(blocks_with_spans(text))
     inserts: List[Tuple[int, str]] = []  # (position in text, what goes there)
     for gap in gaps:
         a = chapter[gap.after] if gap.after is not None else None
         b = chapter[gap.before] if gap.before is not None else None
-        if a is not None and b is not None and a.block == b.block and not blocks[a.block][2].startswith("#"):
+        if inline and a is not None and b is not None and a.block == b.block and not blocks[a.block][2].startswith("#"):
             inserts.append((a.end, " " + _joined(gap.words)))  # inside its paragraph
             continue
         body = "\n\n".join(_gap_blocks(gap.words))
@@ -471,8 +504,9 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
     kept = {b for _, _, b in blocks_with_spans(trimmed_text)}
     trimmed = [" ".join(w.norm for w in _chapter_words(b)[:4]) for _, _, b in blocks_with_spans(text) if b not in kept]
     text = trimmed_text
-    first = coverage(own, text)
-    gaps = find_gaps(own, text)
+    status = _status(own, text)
+    first = coverage(own, text, status)
+    gaps = find_gaps(own, text, status)
     unsure = unsure_pages(notes)
     # A passage the chapter has in its place in other words was read differently (OCR, a broken font): the
     # find/fix steps handle it; adding the file's version would show it twice.
@@ -483,18 +517,20 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
                and reads_as_text(g.words)]
     unrepaired = [" ".join(w.text for w in g.words[:8]) for g in gaps if g not in fixable and g not in differs]
     repaired_text, repaired = text, 0
+    final_status = status
     if fixable:
         candidate = put_back(text, fixable)
-        if coverage(own, candidate) > first:
-            repaired_text, repaired = candidate, len(fixable)
+        candidate_status = _status(own, candidate)
+        if coverage(own, candidate, candidate_status) > first:
+            repaired_text, repaired, final_status = candidate, len(fixable), candidate_status
         else:
             unrepaired += [" ".join(w.text for w in g.words[:8]) for g in fixable]
-    final = coverage(own, repaired_text)
+    final = coverage(own, repaired_text, final_status)
     prose = sum(_is_prose_word(w.text) for w in own)
     # What is really left behind: real words still in a lost passage (4+ words) after the repair. Short
     # scraps that do not line up word for word (inline maths, a hyphenation) and text read differently are
     # in the chapter in some form.
-    left = sum(_is_prose_word(w.text) for g in find_gaps(own, repaired_text)
+    left = sum(_is_prose_word(w.text) for g in find_gaps(own, repaired_text, final_status)
                if g.in_place <= IN_PLACE_SHARE * len(g.words) and reads_as_text(g.words) for w in g.words)
     record = {
         "version": VERSION,
@@ -545,3 +581,35 @@ def text_already_shown(inside: str, text: str) -> bool:
         return False
     have = {w.norm for w in _chapter_words(text)}
     return sum(w in have for w in words) >= TEXT_BOX_SHOWN * len(words)
+
+
+def has_words(text: str, phrase: str) -> bool:
+    """Whether ``phrase``'s words stand together, in order, in ``text`` (case and punctuation aside)."""
+    target = [n for n in (norm(w) for w in _WORD.findall(phrase)) if n]
+    words = [n for n in (norm(w) for w in _WORD.findall(text)) if n]
+    return bool(target) and _find_sublist(target, words) is not None
+
+
+ANCHOR_MIN_WORDS = 3  # a line used to place a picture must have this many words (not "is:" or a lone number)
+
+
+def place_picture(text: str, above: List[str], earlier: List[str], marker: str, start_marker: str,
+                  end_marker: str, first_page: bool, last_page: bool) -> Tuple[Optional[str], str]:
+    """(the text with a picture's marker placed after the nearest line above it that is in the chapter, or
+    None; why not). ``above``: the picture's page lines above it; ``earlier``: the previous page's lines (a
+    picture at the top of a page follows them). A picture under the next chapter's heading belongs to that
+    chapter; on the first page, one above this chapter's heading belongs to the chapter before."""
+    above_text = " ".join(above)
+    if last_page and end_marker and has_words(above_text, end_marker):
+        return None, "after the end of this chapter"
+    if first_page and start_marker and not has_words(above_text, start_marker):
+        return None, "before the start of this chapter"
+    for line in list(reversed(above)) + ([] if first_page else list(reversed(earlier))):
+        if len([w for w in _WORD.findall(line) if norm(w)]) < ANCHOR_MIN_WORDS:
+            continue
+        placed = insert_picture(text, line, marker, at_start=False)
+        if placed is not None:
+            return placed, ""
+    if first_page and not start_marker:
+        return insert_picture(text, "", marker, at_start=True), ""
+    return None, "no line above it is in this chapter"

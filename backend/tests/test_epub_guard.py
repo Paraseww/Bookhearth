@@ -1,5 +1,6 @@
 """The completeness guard for EPUB books: every word of the book's own pages lands in exactly one section."""
 import json
+import re
 import os
 
 from app.services.epub_book import EpubSection, guard_sections, read_epub
@@ -87,3 +88,25 @@ def test_epub_record_written(tmp_path):
     write_texts(svc, "bk", [chapter], [text])
     path = svc._cache_path("bk", "bk_ch_1").replace(".md", ".complete.json")
     assert os.path.exists(path) and json.load(open(path))["not_lost"] == 1.0
+
+
+def test_restored_text_keeps_markdown_and_html_in_step():
+    # The lost words sat in the middle of a paragraph: they become a block of their own in both.
+    full = "The captain said that the old ship would sail at dawn and that every man must be ready by then."
+    cut = "The captain said that the old ship would be ready by then."
+    sections = [_section("One", [P1, cut, P2])]
+    guard_sections(sections, [("a", "\n\n".join([P1, full, P2]))])
+    md_blocks = sections[0].markdown.split("\n\n")
+    html_blocks = sections[0].html.split(HTML_BLOCK_SEP)
+    assert len(md_blocks) == len(html_blocks)
+    assert [re.sub(r"<[^>]+>", "", h) for h in html_blocks] == md_blocks
+
+
+def test_duplicate_with_inline_tags_is_removed_from_html_too():
+    styled = "<p>Nobody in the town had <em>ever</em> seen a sh<span>ip</span> as large as the one that came that day.</p>"
+    one = _section("One", [P1, P2])
+    two = EpubSection(title="Two", kind="chapter", markdown="\n\n".join([P2, P3, P4]),
+                      html=HTML_BLOCK_SEP.join([styled, f"<p>{P3}</p>", f"<p>{P4}</p>"]), files=("a", "b"))
+    guard_sections([one, two], [("a", "\n\n".join([P1, P2])), ("b", "\n\n".join([P3, P4]))])
+    assert two.markdown == "\n\n".join([P3, P4])
+    assert two.html.split(HTML_BLOCK_SEP) == [f"<p>{P3}</p>", f"<p>{P4}</p>"]

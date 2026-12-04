@@ -175,6 +175,7 @@ MIN_DRAWING_SHARE = 0.02  # drawn lines and shapes covering at least this share 
 MAX_PICTURE_SHARE = 0.85  # bigger: a page background, a scanned page or a frame around the page
 TEXT_BOX_WORDS = 40  # a drawn box holding this many words is a frame around text, not a picture
 CLUSTER_GAP_PT = 8.0
+MAX_DRAWINGS = 5000
 
 
 def _near(a: Box, b: Box, gap: float) -> bool:
@@ -197,20 +198,38 @@ def _covered_share(box: Box, others: Sequence[Box]) -> float:
 
 
 def _clusters(boxes: List[Box]) -> List[Box]:
-    merged = list(boxes)
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(merged)):
-            for j in range(i + 1, len(merged)):
-                if _near(merged[i], merged[j], CLUSTER_GAP_PT):
-                    merged[i] = _union(merged[i], merged[j])
-                    del merged[j]
-                    changed = True
-                    break
-            if changed:
-                break
-    return merged
+    """Boxes within ``CLUSTER_GAP_PT`` of each other joined into groups (union-find over a grid of cells, so a
+    page of thousands of tiny strokes takes milliseconds). Repeated until no grown group touches another."""
+    current = list(boxes)
+    while True:
+        cell = 64.0
+        grid: Dict[Tuple[int, int], List[int]] = {}
+        for i, b in enumerate(current):
+            for gx in range(int((b[0] - CLUSTER_GAP_PT) // cell), int((b[2] + CLUSTER_GAP_PT) // cell) + 1):
+                for gy in range(int((b[1] - CLUSTER_GAP_PT) // cell), int((b[3] + CLUSTER_GAP_PT) // cell) + 1):
+                    grid.setdefault((gx, gy), []).append(i)
+        parent = list(range(len(current)))
+
+        def find(i: int, parent: List[int] = parent) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for members in grid.values():
+            for a in range(len(members)):
+                for b in range(a + 1, len(members)):
+                    i, j = members[a], members[b]
+                    if find(i) != find(j) and _near(current[i], current[j], CLUSTER_GAP_PT):
+                        parent[find(i)] = find(j)
+        groups: Dict[int, Box] = {}
+        for i, b in enumerate(current):
+            root = find(i)
+            groups[root] = _union(groups[root], b) if root in groups else b
+        merged = list(groups.values())
+        if len(merged) == len(current):
+            return merged
+        current = merged
 
 
 def unshown_pictures(pdf_path: str, page: int, regions: Optional[Sequence[Region]]) -> List[Box]:
@@ -237,6 +256,8 @@ def unshown_pictures(pdf_path: str, page: int, regions: Optional[Sequence[Region
                 left, bottom, right, top = obj.get_bounds()
                 box = (left, height - top, right, height - bottom)
                 (images if kind == pdfium_c.FPDF_PAGEOBJ_IMAGE else drawings).append(box)
+            if len(drawings) > MAX_DRAWINGS:
+                drawings = []  # a page of countless strokes (a detailed map): drawn charts are not searched
             candidates = [b for b in images] + [c for c in _clusters(drawings)
                                                   if (c[2] - c[0]) * (c[3] - c[1]) >= MIN_DRAWING_SHARE * width * height]
             textpage = pg.get_textpage()
@@ -312,6 +333,12 @@ def text_in_box(pdf_path: str, page: int, box: Box) -> str:
                 pg.close()
         finally:
             pdf.close()
+
+
+def lines_above(pdf_path: str, page: int, box: Optional[Box] = None) -> List[str]:
+    """The text lines printed above a box on its page, top to bottom (the whole page without a box)."""
+    text = text_in_box(pdf_path, page, (0.0, 0.0, 1e6, box[1] - 1 if box else 1e6))
+    return [ln.strip() for ln in text.replace("\r", "").split("\n") if ln.strip()]
 
 
 def line_above(pdf_path: str, page: int, box: Box) -> str:

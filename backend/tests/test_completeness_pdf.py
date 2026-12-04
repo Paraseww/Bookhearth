@@ -257,3 +257,90 @@ def test_shaded_text_box_already_in_the_text_is_not_added(tmp_path, monkeypatch)
     svc = _service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST + "\n\n" + DEFINITION + "\n\n" + KEPT)
     text = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")["enhanced_layout_text"]
     assert "echo:figure" not in text
+
+
+def test_many_drawn_shapes_do_not_hang(tmp_path):
+    import time
+    doc = fitz.open()
+    page = doc.new_page()
+    for i in range(3000):  # a detailed map or chart: thousands of tiny strokes
+        x, y = 50 + (i % 60) * 8, 100 + (i // 60) * 8
+        page.draw_line((x, y), (x + 3, y + 3))
+    doc.save(str(tmp_path / "m.pdf"))
+    doc.close()
+    started = time.time()
+    page_words.unshown_pictures(str(tmp_path / "m.pdf"), 1, [])
+    assert time.time() - started < 10
+
+
+def test_alternating_headers_on_left_and_right_pages_are_running():
+    pages = []
+    for p in range(1, 21):
+        top = "Echo and the Long Book Title" if p % 2 == 0 else "Chapter Three On Odd Pages Here"
+        pages.append((p, [top, f"Body text of page {p} goes here."]))
+    from app.services.completeness import running_lines
+    found = running_lines(pages)
+    assert "echo and the long book title" in found and "chapter three on odd pages here" in found
+
+
+def _two_page_picture_pdf(path, picture_top_of_page2=True):
+    from PIL import Image
+    doc = fitz.open()
+    p1 = doc.new_page()
+    p1.insert_textbox(fitz.Rect(50, 72, 545, 130), LOST, fontsize=11)
+    p2 = doc.new_page()
+    p2.insert_textbox(fitz.Rect(50, 30, 545, 50), "Running Header Of This Long Book", fontsize=9)
+    png = str(path) + ".png"
+    Image.new("RGB", (200, 120), (200, 30, 30)).save(png)
+    p2.insert_image(fitz.Rect(150, 60, 450, 240), filename=png)
+    p2.insert_textbox(fitz.Rect(50, 260, 545, 320), KEPT, fontsize=11)
+    doc.save(str(path))
+    doc.close()
+    return str(path)
+
+
+def test_picture_at_the_top_of_a_later_page_follows_the_previous_page(tmp_path, monkeypatch):
+    pdf = _two_page_picture_pdf(tmp_path / "t.pdf")
+    md = "# Chapter 1\n\n" + LOST + "\n\n" + KEPT
+    svc = _service(tmp_path, monkeypatch, md)
+
+    def docling(*a, **k):  # Docling labels the page header, as it does on real pages
+        svc._last_furniture = ["Running Header Of This Long Book"]
+        return md, md
+    monkeypatch.setattr(svc, "_docling_markdown", docling)
+    text = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 2, title="Chapter 1")["enhanced_layout_text"]
+    blocks = text.split("\n\n")
+    assert blocks[1] == LOST and blocks[2].startswith("<!-- echo:figure") and blocks[3] == KEPT
+
+
+def test_picture_after_the_end_marker_belongs_to_the_next_chapter(tmp_path, monkeypatch):
+    from PIL import Image
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_textbox(fitz.Rect(50, 72, 545, 130), LOST, fontsize=11)
+    page.insert_textbox(fitz.Rect(50, 140, 545, 175), "Chapter 2 The Next One", fontsize=12)
+    png = str(tmp_path / "x.png")
+    Image.new("RGB", (200, 120), (200, 30, 30)).save(png)
+    page.insert_image(fitz.Rect(150, 180, 450, 360), filename=png)
+    doc.save(str(tmp_path / "e.pdf"))
+    doc.close()
+    svc = _service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST)
+    text = svc.enhance_chapter("bk", "bk_ch_1", str(tmp_path / "e.pdf"), 1, 1, title="Chapter 1",
+                               end_marker="Chapter 2 The Next One")["enhanced_layout_text"]
+    assert "echo:figure" not in text
+
+
+def test_grouping_many_shapes_is_fast_and_right():
+    import time
+    iso = [(x * 20.0, y * 20.0, x * 20 + 2.0, y * 20 + 2.0) for x in range(40) for y in range(40)]
+    pairs = [(2000.0 + i * 20, 0.0, 2002.0 + i * 20, 2.0) for i in range(300)] + \
+            [(2001.0 + i * 20, 1.0, 2003.0 + i * 20, 3.0) for i in range(300)]
+    started = time.time()
+    groups = page_words._clusters(iso + pairs)
+    assert time.time() - started < 3
+    assert len(groups) == 1900  # the 1600 lone shapes stay apart, the 300 pairs join
+
+
+def test_grouping_joins_chains_that_grow_into_each_other():
+    boxes = [(0.0, 0.0, 10.0, 10.0), (100.0, 0.0, 110.0, 10.0), (15.0, 0.0, 95.0, 10.0)]
+    assert page_words._clusters(boxes) == [(0.0, 0.0, 110.0, 10.0)]
