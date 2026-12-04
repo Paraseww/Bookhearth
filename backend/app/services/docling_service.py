@@ -814,6 +814,8 @@ class DoclingService:
             if page in ocr_pages:
                 continue
             for box in page_words.unshown_pictures(pdf_path, page, regions):
+                if completeness.text_already_shown(page_words.text_in_box(pdf_path, page, box), text):
+                    continue  # a shaded box around text the chapter shows (a definition, a note): not a picture
                 cut = _cut(pdf_path, page, box, [])
                 if cut is None:
                     continue

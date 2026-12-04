@@ -491,13 +491,16 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
             unrepaired += [" ".join(w.text for w in g.words[:8]) for g in fixable]
     final = coverage(own, repaired_text)
     prose = sum(_is_prose_word(w.text) for w in own)
-    in_place = sum(_is_prose_word(w.text) for g in differs for w in g.words)
+    # What is really left behind: real words still in a lost passage (4+ words) after the repair. Short
+    # scraps that do not line up word for word (inline maths, a hyphenation) and text read differently are
+    # in the chapter in some form.
+    left = sum(_is_prose_word(w.text) for g in find_gaps(own, repaired_text)
+               if g.in_place <= IN_PLACE_SHARE * len(g.words) and reads_as_text(g.words) for w in g.words)
     record = {
         "version": VERSION,
         "coverage_before": round(first, 4),
         "coverage": round(final, 4),  # the file's words the chapter has word for word
-        # ... plus passages it has in other words (read differently): what is really missing is 1 - not_lost
-        "not_lost": round(min(1.0, final + (in_place / prose if prose else 0.0)), 4),
+        "not_lost": round(1.0 - (left / prose if prose else 0.0), 4),  # share of real words not left behind
         "source_words": len(own),
         "gaps_found": len(gaps),
         "gaps_repaired": repaired,
@@ -528,3 +531,17 @@ def insert_picture(text: str, line_above: str, marker: str, at_start: bool) -> O
             end = blocks[chapter[i + len(target) - 1].block][1]
             return text[:end] + "\n\n" + marker + text[end:]
     return None
+
+
+TEXT_BOX_MIN_WORDS = 8
+TEXT_BOX_SHOWN = 0.8
+
+
+def text_already_shown(inside: str, text: str) -> bool:
+    """Whether a box's own stored text (8+ words) is mostly in the chapter text already: then the box is a
+    frame around text (a definition, a note), not a picture to show."""
+    words = [n for n in (norm(w) for w in _WORD.findall(inside)) if n]
+    if len(words) < TEXT_BOX_MIN_WORDS:
+        return False
+    have = {w.norm for w in _chapter_words(text)}
+    return sum(w in have for w in words) >= TEXT_BOX_SHOWN * len(words)

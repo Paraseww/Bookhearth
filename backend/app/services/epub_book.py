@@ -745,7 +745,7 @@ def guard_sections(sections: List[EpubSection], spine: List[Tuple[str, str]]) ->
     found = [0] * len(sections)
     repaired = [0] * len(sections)
     removed = [0] * len(sections)
-    totals = {"prose": 0, "before": 0.0, "after": 0.0, "differs": 0}
+    totals = {"prose": 0, "before": 0.0, "after": 0.0, "left": 0}
     try:
         for number, (name, text) in enumerate(spine, start=1):
             covering = [k for k, sec in enumerate(sections) if name in sec.files]
@@ -780,7 +780,6 @@ def guard_sections(sections: List[EpubSection], spine: List[Tuple[str, str]]) ->
                 i = owner(anchor) if anchor is not None else len(covering) - 1
                 found[covering[i]] += 1
                 if gap.in_place > cm.IN_PLACE_SHARE * len(gap.words):
-                    totals["differs"] += sum(cm._is_prose_word(w.text) for w in gap.words)
                     continue
                 if not cm.reads_as_text(gap.words):
                     continue
@@ -794,9 +793,12 @@ def guard_sections(sections: List[EpubSection], spine: List[Tuple[str, str]]) ->
                 repaired[covering[i]] += len(local)
             joined = "\n\n".join(sections[k].markdown for k in covering)
             totals["after"] += cm.coverage(own, joined) * prose
+            totals["left"] += sum(cm._is_prose_word(w.text) for g in cm.find_gaps(own, joined)
+                                  if g.in_place <= cm.IN_PLACE_SHARE * len(g.words) and cm.reads_as_text(g.words)
+                                  for w in g.words)
         prose = totals["prose"] or 1
         first, final = totals["before"] / prose, totals["after"] / prose
-        not_lost = min(1.0, final + totals["differs"] / prose)
+        not_lost = 1.0 - totals["left"] / prose  # real words still in a lost passage
         for k, section in enumerate(sections):
             section.record = {"version": cm.VERSION, "book_coverage_before": round(first, 4),
                               "coverage": round(final, 4), "not_lost": round(not_lost, 4), "gaps_found": found[k],

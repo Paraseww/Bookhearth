@@ -293,6 +293,27 @@ def _ink_share(ink, box: Box) -> float:
     return sum(p < 200 for p in pixels) / len(pixels) if pixels else 0.0
 
 
+def text_in_box(pdf_path: str, page: int, box: Box) -> str:
+    """The page's stored text inside a box (points from the top left)."""
+    import pypdfium2
+
+    from app.services.finding.page_pictures import _pdfium_lock
+
+    with _pdfium_lock:
+        pdf = pypdfium2.PdfDocument(pdf_path)
+        try:
+            pg = pdf[page - 1]
+            textpage = pg.get_textpage()
+            try:
+                height = pg.get_height()
+                return textpage.get_text_bounded(left=box[0], bottom=height - box[3], right=box[2], top=height - box[1])
+            finally:
+                textpage.close()
+                pg.close()
+        finally:
+            pdf.close()
+
+
 def line_above(pdf_path: str, page: int, box: Box) -> str:
     """The text line printed just above a box on its page ("" when nothing is above it)."""
     import pypdfium2

@@ -244,3 +244,16 @@ def test_invisible_box_behind_text_is_not_a_picture(tmp_path):
     doc.save(str(tmp_path / "w.pdf"))
     doc.close()
     assert page_words.unshown_pictures(str(tmp_path / "w.pdf"), 1, []) == []
+
+
+DEFINITION = "Definition: Two quantum systems are entangled when their joint state is no tensor product."
+
+
+def test_shaded_text_box_already_in_the_text_is_not_added(tmp_path, monkeypatch):
+    def box(page):
+        page.draw_rect(fitz.Rect(50, 150, 545, 220), color=(0, 0, 0), fill=(0.6, 0.8, 1.0), width=2)
+        page.insert_textbox(fitz.Rect(58, 158, 537, 215), DEFINITION, fontsize=11)
+    pdf = _picture_pdf(tmp_path / "d.pdf", draw=box, image=False)
+    svc = _service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST + "\n\n" + DEFINITION + "\n\n" + KEPT)
+    text = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")["enhanced_layout_text"]
+    assert "echo:figure" not in text

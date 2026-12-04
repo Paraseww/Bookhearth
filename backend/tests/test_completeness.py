@@ -337,3 +337,27 @@ def test_chapter_heading_ending_in_a_number_is_not_a_page_header():
     pages = [(11, ["11", "Chapter\xa01", "Men Are from Mars", "The story starts on this very page with many words."])]
     before, own, after, notes = source_words(pages, set(), start_marker="Chapter 1")
     assert notes == [] and own[0].text == "Chapter"
+
+
+def test_scattered_scraps_around_equations_are_not_lost_passages():
+    # Inline maths: "from the basis |v> to the basis |u>" is shown as an equation picture; three-word scraps
+    # of it do not line up word for word, but nothing is left behind.
+    lines = []
+    for k in range(6):
+        lines += [f"Paragraph {k} explains the next step of the long derivation in plain words here.", "we obtain:"]
+    pages = [(5, lines)]
+    _, own, _, _ = source_words(pages, set())
+    text = "\n\n".join(f"Paragraph {k} explains the next step of the long derivation in plain words here."
+                       for k in range(6))
+    record = guard(text, [], own, [], [])[1]
+    assert record["coverage"] < 0.9
+    assert record["not_lost"] == 1.0
+
+
+def test_equation_runs_left_out_do_not_count_as_text_left_behind():
+    pages = [(5, ["We start the chapter with some ordinary words here.",
+                  "𝐶𝑁𝑂𝑇 0 0 0 0 1 0 0 0 0 1 0 1 0 z form in the basis 𝛣00 𝛣0' 𝛣'0 is: 𝑈P 𝐶𝑁𝑂𝑇 𝑈P 1 x 1",
+                  "And the chapter carries on with more ordinary words."])]
+    _, own, _, _ = source_words(pages, set())
+    text = "We start the chapter with some ordinary words here.\n\nAnd the chapter carries on with more ordinary words."
+    assert guard(text, [], own, [], [])[1]["not_lost"] == 1.0
