@@ -114,3 +114,36 @@ export class SyncQueue {
     );
   }
 }
+
+const newer = <T extends { at: number }>(a: T | undefined, b: T | undefined): T | undefined =>
+  !a ? b : !b ? a : b.at > a.at ? b : a;
+
+/**
+ * Two copies of one book's reading place as one, with the same rules as the account (backend
+ * `reading_merge.merge`): every mark kept (newest copy per block) unless a newer removal of it exists, the newer
+ * listening spot and last chapter, the furthest share. Used when the account's answer arrives, so a change made
+ * while it was on its way is kept (and sent again) instead of being overwritten.
+ */
+export function mergeReading(a: BookReading, b: BookReading): BookReading {
+  const key = (x: { chapter_id: string; para: number }) => `${x.chapter_id}\u0000${x.para}`;
+  const removed = new Map<string, Tombstone>();
+  for (const t of [...(a.removed ?? []), ...(b.removed ?? [])]) removed.set(key(t), newer(removed.get(key(t)), t)!);
+  const marks = new Map<string, Spot>();
+  for (const s of [...(a.marks ?? []), ...(b.marks ?? [])]) marks.set(key(s), newer(marks.get(key(s)), s)!);
+  const kept = [...marks.values()]
+    .filter((s) => {
+      const t = removed.get(key(s));
+      return !t || s.at > t.at;
+    })
+    .sort((x, y) => x.at - y.at);
+  const out: BookReading = {
+    marks: kept,
+    best: Math.max(a.best ?? 0, b.best ?? 0),
+    removed: [...removed.values()].sort((x, y) => x.at - y.at).slice(-200),
+  };
+  const audio = newer(a.audio, b.audio);
+  if (audio) out.audio = audio;
+  const last = newer(a.last_chapter, b.last_chapter);
+  if (last) out.last_chapter = last;
+  return out;
+}

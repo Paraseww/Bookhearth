@@ -33,7 +33,7 @@ import {
   type Spots,
 } from '@/lib/reading';
 import type { Word } from '@/lib/readalong';
-import { fromServer, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
+import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { linkTarget, needsChapterText } from '@/lib/epubHtml';
@@ -129,10 +129,17 @@ export default function Home() {
   const sentReading = useRef<Record<string, string>>({});
   const [readingSynced, setReadingSynced] = useState(false);
   const applyReading = useCallback((books: Record<string, BookReading>) => {
-    const merged = fromServer(books, spotsRef.current, lastChaptersRef.current);
-    for (const id of Object.keys(books)) {
-      sentReading.current[id] = JSON.stringify(toServer(merged.spots, merged.lastChapters, id));
+    // The account's copy is merged with the browser's current one, not put in its place: a tick placed while the
+    // answer was on its way is kept. What the account holds is remembered as sent, so such a change is sent again.
+    const combined: Record<string, BookReading> = {};
+    for (const [id, server] of Object.entries(books)) {
+      combined[id] = mergeReading(server, toServer(spotsRef.current, lastChaptersRef.current, id));
+      const held = fromServer({ [id]: server }, {}, {});
+      sentReading.current[id] = JSON.stringify(toServer(held.spots, held.lastChapters, id));
     }
+    const merged = fromServer(combined, spotsRef.current, lastChaptersRef.current);
+    spotsRef.current = merged.spots;
+    lastChaptersRef.current = merged.lastChapters;
     setSpots(merged.spots);
     setLastChapters(merged.lastChapters);
     try {
@@ -359,6 +366,10 @@ export default function Home() {
       })
       .catch((e) => console.warn('Could not load voices:', e));
 
+    // A new session (another account, or signed in again): nothing is sent until its own first sync.
+    sentReading.current = {};
+    setReadingSynced(false);
+    readingQueue.current = new SyncQueue(putReading, (id, data) => applyReading({ [id]: data }));
     listBooks()
       .then((books) => {
         setLibraryBooks((prev) => {
@@ -386,15 +397,17 @@ export default function Home() {
   // Every change of where the reader stopped is saved on the account, per book (after the first sync).
   useEffect(() => {
     if (!signedInId || !readingSynced) return;
+    const mine = new Set(libraryBooks.map((b) => b.id)); // never another account's or a deleted book
     const ids = new Set([...Object.keys(spots), ...Object.keys(lastChapters)]);
     for (const id of ids) {
+      if (!mine.has(id)) continue;
       const data = toServer(spots, lastChapters, id);
       const json = JSON.stringify(data);
       if (sentReading.current[id] === json) continue;
       sentReading.current[id] = json;
       readingQueue.current?.push(id, data);
     }
-  }, [spots, lastChapters, signedInId, readingSynced]);
+  }, [spots, lastChapters, signedInId, readingSynced, libraryBooks]);
 
   // Changes made offline are sent when the connection comes back.
   useEffect(() => {
@@ -712,6 +725,8 @@ export default function Home() {
   // Continue: open the book at the newest tick or listening spot (when there is one), else at the last chapter's top.
   const handleContinue = (book: BookMetadata) => {
     const target = resumeSpot(spots[book.id], lastChapters[book.id]);
+    // Open first: switching chapters in the book already open clears the scroll target, which is set after it.
+    void handleOpenBook(book, target?.spot.chapter_id);
     if (target) {
       const { spot, kind } = target;
       setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current });
@@ -720,7 +735,6 @@ export default function Home() {
       setGoTo(null);
       setAudioStart(null);
     }
-    void handleOpenBook(book, target?.spot.chapter_id);
   };
 
   const glow = useMemo(() => {

@@ -110,3 +110,13 @@ def test_signed_out_cannot_sync():
     from app.main import app
     with TestClient(app) as anon:
         assert anon.post("/api/reading/sync", json={"books": {}}).status_code == 401
+
+
+def test_absurd_data_is_cleaned_quickly_not_a_crash():
+    import time
+    huge = {"marks": [_spot(para=10 ** 400, at=1)] + [_spot(para=i, at=i) for i in range(50_000)],
+            "removed": [{"chapter_id": "c", "para": i, "at": i} for i in range(50_000)], "best": 10 ** 400}
+    started = time.time()
+    data = clean(huge)
+    assert time.time() - started < 2
+    assert data["best"] == 0.0 and len(data["removed"]) <= MAX_TOMBSTONES

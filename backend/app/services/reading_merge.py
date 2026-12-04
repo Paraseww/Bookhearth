@@ -14,8 +14,16 @@ MAX_TOMBSTONES = 200
 MAX_SNIPPET = 200
 
 
+MAX_MARKS = 2000  # far more than anyone places; the size cap below trims further
+
+
 def _num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v) and abs(v) < 1e15  # a number too big for a float is not a real value
+    except OverflowError:
+        return False
 
 
 def _spot(v: Any) -> Optional[Dict[str, Any]]:
@@ -51,9 +59,11 @@ def _last_chapter(v: Any) -> Optional[Dict[str, Any]]:
 def clean(data: Any) -> Dict[str, Any]:
     """Valid fields only, within the size limits: the oldest tombstones and then the oldest marks go first."""
     data = data if isinstance(data, dict) else {}
-    marks = [s for s in (_spot(v) for v in data.get("marks") or []) if s] if isinstance(data.get("marks"), list) else []
-    removed = [t for t in (_tombstone(v) for v in data.get("removed") or []) if t] \
-        if isinstance(data.get("removed"), list) else []
+    raw_marks = data.get("marks")[-MAX_MARKS * 2:] if isinstance(data.get("marks"), list) else []
+    marks = [s for s in (_spot(v) for v in raw_marks) if s]
+    marks = sorted(marks, key=lambda s: s["at"])[-MAX_MARKS:]
+    raw_removed = data.get("removed")[-MAX_TOMBSTONES * 2:] if isinstance(data.get("removed"), list) else []
+    removed = [t for t in (_tombstone(v) for v in raw_removed) if t]
     removed = sorted(removed, key=lambda t: t["at"])[-MAX_TOMBSTONES:]
     out: Dict[str, Any] = {"marks": sorted(marks, key=lambda s: s["at"]),
                            "best": min(100.0, max(0.0, float(data["best"]))) if _num(data.get("best")) else 0.0,
@@ -64,8 +74,10 @@ def clean(data: Any) -> Dict[str, Any]:
     last = _last_chapter(data.get("last_chapter"))
     if last:
         out["last_chapter"] = last
-    while len(json.dumps(out)) > MAX_BYTES and (out["removed"] or out["marks"]):
-        (out["removed"] if out["removed"] else out["marks"]).pop(0)
+    size = len(json.dumps(out))
+    while size > MAX_BYTES and (out["removed"] or out["marks"]):
+        dropped = (out["removed"] if out["removed"] else out["marks"]).pop(0)
+        size -= len(json.dumps(dropped)) + 2  # the item and its separator
     return out
 
 

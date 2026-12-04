@@ -88,3 +88,30 @@ test('queue keeps a failed change and sends it on the next flush; it never throw
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(sent, [7, 7]);
 });
+
+test('mergeReading: a tick placed while the save was on its way survives the older answer', async () => {
+  const { mergeReading } = await import('../src/lib/readingSync.ts');
+  const server: BookReading = { marks: [spot(1, 10)], best: 10, removed: [], audio: spot(5, 50, { audio_s: 9 }) };
+  const local: BookReading = { marks: [spot(1, 10), spot(7, 60)], best: 12, removed: [], audio: spot(5, 40, { audio_s: 4 }) };
+  const m = mergeReading(server, local);
+  assert.deepEqual(m.marks.map((s) => s.para), [1, 7]);
+  assert.equal(m.best, 12);
+  assert.equal(m.audio?.audio_s, 9); // the newer listening spot
+});
+
+test('mergeReading: a newer removal beats a mark, a newer mark beats a removal', async () => {
+  const { mergeReading } = await import('../src/lib/readingSync.ts');
+  const withMark: BookReading = { marks: [spot(3, 100)], best: 0, removed: [] };
+  const removedLater: BookReading = { marks: [], best: 0, removed: [{ chapter_id: 'c1', para: 3, at: 200 }] };
+  assert.deepEqual(mergeReading(withMark, removedLater).marks, []);
+  const placedAgain: BookReading = { marks: [spot(3, 300)], best: 0, removed: [] };
+  assert.equal(mergeReading(removedLater, placedAgain).marks.length, 1);
+});
+
+test('mergeReading: the newer last chapter wins', async () => {
+  const { mergeReading } = await import('../src/lib/readingSync.ts');
+  const a: BookReading = { marks: [], best: 0, removed: [], last_chapter: { chapter_id: 'c1', n: 1, m: 9, title: null, at: 10 } };
+  const b: BookReading = { marks: [], best: 0, removed: [], last_chapter: { chapter_id: 'c4', n: 4, m: 9, title: null, at: 20 } };
+  assert.equal(mergeReading(a, b).last_chapter?.chapter_id, 'c4');
+  assert.equal(mergeReading(b, a).last_chapter?.chapter_id, 'c4');
+});
