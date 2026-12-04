@@ -92,6 +92,55 @@ body {
   .echo-progress-bar { animation: none; left: 0; width: 100%; }
 }
 
+/* Chapter loading: a page read line by line by a soft scan line (ChapterLoading). */
+.echo-loading-page {
+  position: relative;
+  width: 70px;
+  height: 92px;
+  overflow: hidden;
+  border: 1.6px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper);
+}
+.echo-loading-page i {
+  position: absolute;
+  left: 9px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--hairline);
+  animation: echo-ink 2.6s linear infinite;
+}
+.echo-loading-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 10px;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-bottom: 1.5px solid var(--accent);
+  animation: echo-scan 2.6s linear infinite;
+}
+.echo-loading-line {
+  animation: echo-line-in 0.6s ease-out both;
+}
+@keyframes echo-scan {
+  from { top: -10px; }
+  to { top: 92px; }
+}
+@keyframes echo-ink {
+  0% { background: var(--hairline); }
+  50%, 90% { background: var(--ink); }
+  100% { background: var(--hairline); }
+}
+@keyframes echo-line-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-loading-beam { display: none; }
+  .echo-loading-page i { animation: none; background: var(--ink); }
+  .echo-loading-line { animation: none; }
+}
+
 /* Audio bar: the range input is an invisible slider over a drawn line. */
 .echo-seek {
   -webkit-appearance: none;
