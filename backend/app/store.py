@@ -202,6 +202,8 @@ class BookStore:
                 entry = self._rebuild_epub(book_id, entry)
         elif entry["structure_version"] < STRUCTURE_VERSION:
             entry = self._redetect(book_id, entry)
+        elif entry["metadata"].structure_method == "ai":
+            entry = self._retry_rules(book_id, entry)
         self._rename_opening(book_id, entry)
         # setdefault: a concurrent request may have rebuilt it first
         stored = self.books.setdefault(book_id, entry)
@@ -257,6 +259,32 @@ class BookStore:
         old["epub_version"] = EPUB_VERSION
         old["_needs_save"] = True
         return old
+
+    def _retry_rules(self, book_id: str, old: BookEntry) -> BookEntry:
+        """A book whose chapters came from Claude (the fallback when Echo's own rules found none at upload, e.g.
+        a page read that failed) gets the rules once more: when they find the chapters (bookmarks or headings),
+        the book is cut again with them, like a re-detection; otherwise Claude's chapters stay and are marked
+        checked, so this runs once."""
+        try:
+            meta, chapters = self.pdf_service.extract_book(old["file_path"], old["metadata"].filename, book_id=book_id,
+                                                           llm=None)
+        except Exception as e:
+            logger.warning(f"Could not retry chapter rules for {book_id}: {e}")
+            meta, chapters = None, []
+        if meta is None or meta.structure_method not in ("bookmarks", "headings", "contents") or len(chapters) < 2:
+            old["metadata"] = old["metadata"].model_copy(update={"structure_method": "ai-checked"})
+            old["_needs_save"] = True
+            return old
+        old_meta: BookMetadata = old["metadata"]
+        meta = meta.model_copy(update={
+            "title": old_meta.title, "subtitle": old_meta.subtitle, "author": old_meta.author,
+            "genre": old_meta.genre, "description": old_meta.description, "details_checked": old_meta.details_checked,
+        })
+        removed = self.docling_service.purge_book(book_id)
+        logger.info(f"Re-cut {book_id} with the chapter rules ({meta.structure_method}): {len(chapters)} sections, "
+                    f"{removed} cached files cleared.")
+        return {**old, "metadata": meta, "chapters": {ch.id: ch for ch in chapters}, "cast_cache": {},
+                "_needs_save": True}
 
     def _redetect(self, book_id: str, old: BookEntry) -> BookEntry:
         """Rebuilds the chapter list of a book stored by an older version.

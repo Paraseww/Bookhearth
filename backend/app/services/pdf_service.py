@@ -11,7 +11,6 @@ from app.services import chapter_detector
 from app.services.chapter_detector import KIND_CHAPTER, PageLines
 from app.services.docling_service import pdfium_page_texts
 from app.services.scanned_layout import ocr_section_lines
-from app.services.structure_agent import DocumentStructureAgent
 from app.services.text_layer import pages_needing_ocr
 
 logger = logging.getLogger(__name__)
@@ -80,13 +79,22 @@ class _PdfiumPageSource:
     def __init__(self, path: Path):
         import pypdfium2 as pdfium
 
+        from app.services.finding.page_pictures import _pdfium_lock
+
+        self._lock = _pdfium_lock  # pdfium is not thread-safe
         self._path = str(path)
-        self._pdf = pdfium.PdfDocument(self._path)
+        with self._lock:
+            self._pdf = pdfium.PdfDocument(self._path)
 
     def page_count(self) -> int:
-        return len(self._pdf)
+        with self._lock:
+            return len(self._pdf)
 
     def outline(self) -> list:
+        with self._lock:
+            return self._outline()
+
+    def _outline(self) -> list:
         items = []
         for bm in self._pdf.get_toc():
             dest = bm.get_dest()
@@ -108,7 +116,8 @@ class _PdfiumPageSource:
             yield p_num, clean, heading
 
     def close(self) -> None:
-        self._pdf.close()
+        with self._lock:
+            self._pdf.close()
 
 
 class PDFService:
@@ -308,22 +317,15 @@ class PDFService:
         if detected:
             return detected, "headings"
 
-        # Tier 3: AI structure agent
-        agent = DocumentStructureAgent(llm)
-        if agent.is_available():
-            try:
-                agent_sections = agent.inspect_and_extract_chapters(
-                    front_pages=self._front_pages(pages),
-                    page_samples=self._page_samples(pages),
-                    total_pages=total_pages,
-                    filename=filename,
-                )
-                if agent_sections:
-                    refined = chapter_detector.refine_sections(agent_sections, pages, total_pages)
-                    if len(refined) >= 2:
-                        return refined, "ai"
-            except Exception as agent_err:
-                logger.warning(f"Document Structure Agent processing error: {agent_err}")
+        # Tier 3: the book's own contents page (titles and printed page numbers). Claude is not asked to guess
+        # the chapter list: its page numbers were often off and nothing could check them (user, 2026-12-04).
+        try:
+            from_contents = chapter_detector.toc_sections(pages, total_pages)
+        except Exception as e:  # a detector bug must never block an upload
+            logger.exception(f"Contents-page detection failed: {e}")
+            from_contents = []
+        if len(from_contents) >= 2:
+            return from_contents, "contents"
 
         # Tier 4: fixed-size page blocks
         chunks = self._fallback_page_chunks(total_pages, chunk_size=15)
@@ -371,8 +373,12 @@ class PDFService:
             start_p = max(1, min(int(sec["start_page"]), total_pages))
             end_p = max(start_p, min(int(sec["end_page"]), total_pages))
             title = chapter_detector.clean_line(str(sec["title"])) or f"Section {idx + 1}"
-            if sec.get("kind") == chapter_detector.KIND_FRONT and title in chapter_detector.OLD_FRONT_TITLES:
-                title = chapter_detector.opening_title([pg for pg in pages if start_p <= pg[0] <= end_p])
+            if sec.get("kind") == chapter_detector.KIND_FRONT and chapter_detector.is_generic_opener(title):
+                # "Front Matter" (Echo's old name) or a generic name Claude gave the opening pages ("Title page"):
+                # called "Contents" when they hold the contents page, so it heads the chapter list.
+                named = chapter_detector.opening_title([pg for pg in pages if start_p <= pg[0] <= end_p])
+                if title in chapter_detector.OLD_FRONT_TITLES or named == chapter_detector.CONTENTS_TITLE:
+                    title = named
 
             ch_num = sec.get("chapter_number")
             if ch_num is None:

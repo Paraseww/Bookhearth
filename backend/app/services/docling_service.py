@@ -84,25 +84,30 @@ def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[in
     """
     import pypdfium2 as pdfium
 
-    pdf = pdfium.PdfDocument(pdf_path)
-    try:
-        total = len(pdf)
-        last = total if last_page is None else min(last_page, total)
-        out: List[Tuple[int, str]] = []
-        for p_num in range(max(1, first_page), last + 1):
-            page = pdf[p_num - 1]
-            try:
-                textpage = page.get_textpage()
+    from app.services.finding.page_pictures import _pdfium_lock
+
+    # pdfium is not thread-safe: reading a book's pages while a background extraction uses it could fail,
+    # and chapter detection then fell back to a cruder reader (and to asking Claude).
+    with _pdfium_lock:
+        pdf = pdfium.PdfDocument(pdf_path)
+        try:
+            total = len(pdf)
+            last = total if last_page is None else min(last_page, total)
+            out: List[Tuple[int, str]] = []
+            for p_num in range(max(1, first_page), last + 1):
+                page = pdf[p_num - 1]
                 try:
-                    text = textpage.get_text_range() or ""
+                    textpage = page.get_textpage()
+                    try:
+                        text = textpage.get_text_range() or ""
+                    finally:
+                        textpage.close()
                 finally:
-                    textpage.close()
-            finally:
-                page.close()
-            out.append((p_num, text.replace("\r\n", "\n").replace("\r", "\n")))
-        return out
-    finally:
-        pdf.close()
+                    page.close()
+                out.append((p_num, text.replace("\r\n", "\n").replace("\r", "\n")))
+            return out
+        finally:
+            pdf.close()
 
 
 def reflow_plain_text(text: str) -> str:
