@@ -158,3 +158,123 @@ def test_hyphen_at_line_end_is_one_word():
     pages = [(5, ["We give an exam-", "ple of a long sentence that keeps going."])]
     _, own, _, _ = _own(pages)
     assert find_gaps(own, "We give an example of a long sentence that keeps going.") == []
+
+
+def test_common_phrase_inside_a_lost_passage_does_not_split_it():
+    lost = ("The equation is an expression of the principle of conservation of energy in every closed system "
+            "and it holds for every particle we can find.")
+    kept_a = "We start with the first idea of this chapter and keep reading on."
+    kept_b = "Later we return to the principle of conservation of energy once more here."
+    pages = [(5, [kept_a, lost]), (6, [kept_b])]
+    _, own, _, _ = _own(pages)
+    text = kept_a + "\n\n" + kept_b
+    gaps = find_gaps(own, text)
+    assert len(gaps) == 1 and " ".join(w.text for w in gaps[0].words) == lost
+    assert put_back(text, gaps) == "\n\n".join([kept_a, lost, kept_b])
+
+
+def test_repeated_phrases_elsewhere_do_not_hide_a_lost_passage():
+    # Karafyllidis page 19: the lost text says what other paragraphs of the chapter repeat many times.
+    lost = ("We are only interested in whether the upper side is the one with the letter H or the one "
+            "with the letter T. An ordinary coin is called a classical coin.")
+    kept = ["Let us suppose that we have a coin on a table with two sides to look at.",
+            "When the vector lies along the H axis, the upper side of the coin is the one with the letter H.",
+            "Later we ask once more whether the upper side is the one with the letter H or the one with "
+            "the letter T after a toss."]
+    pages = [(5, [kept[0], lost]), (6, kept[1:])]
+    _, own, _, _ = _own(pages)
+    text = "\n\n".join(kept)
+    fixed = put_back(text, find_gaps(own, text))
+    assert fixed == "\n\n".join([kept[0] + " " + lost, kept[1], kept[2]]) \
+        or fixed == "\n\n".join([kept[0], lost, kept[1], kept[2]])
+
+
+def test_interleaved_two_column_lines_are_not_gaps():
+    # pdfium can read a two-column page line by line across both columns; Docling reads each column whole.
+    left = ["The left column begins with this first line", "and carries on with its second line here",
+            "then closes with a third and final line."]
+    right = ["Over in the right column a new idea starts", "which keeps going on the next line down",
+             "and ends with the last words of the page."]
+    pages = [(5, [x for pair in zip(left, right) for x in pair])]
+    _, own, _, _ = _own(pages)
+    text = " ".join(left) + "\n\n" + " ".join(right)
+    assert find_gaps(own, text) == []
+
+
+def test_a_lost_line_sharing_phrases_with_another_sentence_is_still_lost():
+    lost = ["A classical coin can be found with either letter facing up, and in that case we say",
+            "that the coin is in the H state or in the T state."]
+    kept = ["Let us suppose that we have a coin on a table with two sides to look at.",
+            "Now suppose that we are somehow able to perceive and handle quantum things.",
+            "As we have said, a classical coin can be found either in the H state or in the T state."]
+    pages = [(5, [kept[0]] + lost + [kept[1]]), (6, [kept[2]])]
+    _, own, _, _ = _own(pages)
+    text = "\n\n".join(kept)
+    gaps = find_gaps(own, text)
+    assert [" ".join(w.text for w in g.words) for g in gaps] == [" ".join(lost)]
+
+
+def test_restored_text_keeps_its_paragraphs_and_caption():
+    lines = ["This is the first paragraph and its opening line runs right across the page,",
+             "its second line also runs across the whole width of the printed page,",
+             "and it ends here.",
+             "Figure 1.1 The two sides of the coin.",
+             "The second paragraph opens with another long line that runs across the page",
+             "and closes on a short line."]
+    pages = [(5, ["Opening words of the chapter stay where they are."] + lines),
+             (6, ["The chapter goes on after the lost part right here."])]
+    _, own, _, _ = _own(pages)
+    text = "Opening words of the chapter stay where they are.\n\nThe chapter goes on after the lost part right here."
+    blocks = put_back(text, find_gaps(own, text)).split("\n\n")
+    assert blocks == [
+        "Opening words of the chapter stay where they are.",
+        " ".join(lines[:3]), lines[3], " ".join(lines[4:]),
+        "The chapter goes on after the lost part right here.",
+    ]
+
+
+def test_equation_symbols_are_never_put_back():
+    pages = [(5, ["We start the chapter with some ordinary words here.", "𝑖ℏ 𝜕𝑡 𝛹(𝑥,𝑡) c− ℏ! 2𝑚 𝜕𝑥! 𝑉(𝑥 (1.36)",
+                  "And the chapter carries on with more ordinary words."])]
+    _, own, _, _ = _own(pages)
+    text = "We start the chapter with some ordinary words here.\n\nAnd the chapter carries on with more ordinary words."
+    fixed, record = guard(text, [], own, [], [])
+    assert fixed == text and record["gaps_repaired"] == 0
+    assert record["unrepaired"] and record["unrepaired"][0].startswith("𝑖ℏ")
+
+
+def test_text_in_other_alphabets_is_put_back():
+    lost = "Η κβαντική κατάσταση περιγράφεται από ένα διάνυσμα στον χώρο."
+    pages = [(5, ["Ο κλασικός κόσμος είναι απλός και γνωστός σε όλους μας.", lost,
+                  "Στο επόμενο κεφάλαιο θα δούμε περισσότερα παραδείγματα."])]
+    _, own, _, _ = _own(pages)
+    text = "Ο κλασικός κόσμος είναι απλός και γνωστός σε όλους μας.\n\nΣτο επόμενο κεφάλαιο θα δούμε περισσότερα παραδείγματα."
+    assert lost in guard(text, [], own, [], [])[0]
+
+
+def test_dash_style_does_not_matter():
+    pages = [(5, ["Since energy is something we can measure—something real—the eigenvalues",
+                  "of the matrix must also be real numbers in every case we meet."])]
+    _, own, _, _ = _own(pages)
+    text = ("Since energy is something we can measure-something real-the eigenvalues of the matrix must also be "
+            "real numbers in every case we meet.")
+    assert find_gaps(own, text) == []
+
+
+def test_coverage_counts_words_not_equation_symbols():
+    pages = [(5, ["We start the chapter with some ordinary words here.", "𝑖ℏ 𝜕𝑡 𝛹(𝑥,𝑡) c− ℏ! 2𝑚 𝜕𝑥! 𝑉(𝑥 (1.36)",
+                  "And the chapter carries on with more ordinary words."])]
+    _, own, _, _ = _own(pages)
+    text = "We start the chapter with some ordinary words here.\n\nAnd the chapter carries on with more ordinary words."
+    assert coverage(own, text) == 1.0
+
+
+def test_a_lost_heading_whose_words_appear_elsewhere_comes_back():
+    lost = ["1.1 Two-state quantum systems",
+            "Let us suppose that we have a coin on a table that shows two letters on its two sides."]
+    kept = ["We begin this chapter with a few words on what lies ahead for the reader.",
+            "Later we return to two-state quantum systems and look at them in much more detail."]
+    pages = [(5, [kept[0]] + lost), (6, [kept[1]])]
+    _, own, _, _ = _own(pages)
+    text = "\n\n".join(kept)
+    assert put_back(text, find_gaps(own, text)).split("\n\n") == [kept[0], "## " + lost[0], lost[1], kept[1]]

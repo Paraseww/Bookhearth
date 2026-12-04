@@ -2,10 +2,10 @@
 
 Docling can drop text (a page-top heading it lists last made the chapter cut lose a whole page; pieces it
 reads as part of a picture; pages it skips). The file itself knows every word: the PDF's stored text (or a
-Tesseract reading of a scanned page), the EPUB's own pages. Words are compared as runs, not in reading
-order: the chapter's word 4-grams go in a set, and a *gap* is a run of the file's words none of whose
-4-grams the chapter has. Two-column pages, footnotes moved to a Notes block and sidebars Docling moved
-elsewhere therefore count as present. A gap of at least ``MIN_GAP`` words (``MIN_GAP_OCR`` on pages read
+Tesseract reading of a scanned page), the EPUB's own pages. The file's words are lined up with the
+chapter's in order (difflib); a run of them left over is lost unless its lines appear elsewhere in the
+chapter (text Docling read in another order: two-column pages, footnotes moved to a Notes block, side
+boxes), judged line by line with 4-grams. A gap of at least ``MIN_GAP`` words (``MIN_GAP_OCR`` on pages read
 by OCR, which is noisy) is written back where the file has it: after the chapter word that matches the
 file's word just before the gap. Running headers, footers and page numbers are not part of the source;
 nor are words inside a region the chapter shows as a picture (the caller leaves them out).
@@ -13,6 +13,7 @@ nor are words inside a region the chapter shows as a picture (the caller leaves 
 The guard never edits another chapter, never repairs a page side whose chapter marker it could not find
 (that could pull a neighbour's words in) and undoes a repair that does not raise coverage.
 """
+import difflib
 import math
 import re
 from collections import Counter
@@ -27,10 +28,16 @@ VERSION = 1
 N = 4  # words per n-gram
 MIN_GAP = 4  # a run this long missing from the chapter is lost text (text pages)
 MIN_GAP_OCR = 8  # pages read by OCR: shorter runs are reading noise
+ISLAND = 8  # a matched run shorter than this inside missing text is a coincidence (a common phrase)
+MOVED_LINE_WORDS = 8  # shorter lines (headings, labels) are judged with the lines around them
+MOVED_SHARE = 0.8  # a source line the chapter has (this share of it, unbroken) elsewhere was moved, not lost
 HEADING_MAX_WORDS = 10
+PROSE_SHARE = 0.6  # a lost run is put back only when this share of it is real words
+SHORT_LINE = 0.85  # a line shorter than this share of a full line ends its paragraph (when it ends a sentence)
 EDGE_NUMBER_LINE_WORDS = 6  # "20 Ioannis Karafyllidis", "Quantum Computing 19": a page's number line
 
-_WORD = re.compile(r"[^\s—–|]+")
+_WORD = re.compile(r"[^\s—–‐‑‒―\-|]+")  # words split at every dash: "measure—something" == "measure-something"
+_LINE_END_HYPHEN = re.compile(r"[^\W\d_][-‐‑]$")
 _SENTENCE_END = re.compile(r"[.?!:;][\"'”’)]*$")
 
 
@@ -43,6 +50,7 @@ class SourceWord:
     page: int
     ocr: bool
     line: int
+    sep: str = " "  # what stands before it on its line: a space, or a dash it was split at ("two-state")
 
 
 @dataclass
@@ -94,24 +102,28 @@ def _page_words(page: int, lines: List[str], running: Set[str], ocr: bool) -> Li
     for _ in range(2):
         if lines and _is_edge_line(lines[-1], running):
             lines.pop()
+    # "exam-" at a line's end + "ple" on the next: one word, as the chapter text has it.
+    for k in range(len(lines) - 1):
+        if _LINE_END_HYPHEN.search(lines[k]) and lines[k + 1][:1].islower():
+            head, _, rest = lines[k + 1].partition(" ")
+            lines[k] = lines[k][:-1] + head
+            lines[k + 1] = rest
     words: List[SourceWord] = []
     for line_no, line in enumerate(lines):
-        for raw in _WORD.findall(line):
-            # "exam-" at a line's end + "ple" on the next: one word, as the chapter text has it.
-            if words and words[-1].line == line_no - 1 and words[-1].text.endswith("-") \
-                    and _last_on_line(words, line_no - 1) and raw[:1].islower():
-                prev = words[-1]
-                joined = prev.text[:-1] + raw
-                words[-1] = SourceWord(joined, norm(joined), page, ocr, prev.line)
-                continue
+        prev_end = 0
+        for m in _WORD.finditer(line):
+            raw, between = m.group(), line[prev_end:m.start()]
+            prev_end = m.end()
             n = norm(raw)
             if n:
-                words.append(SourceWord(raw, n, page, ocr, line_no))
+                sep = re.sub(r"\s+", " ", between) if between.strip() else " "
+                words.append(SourceWord(raw, n, page, ocr, line_no, sep))
     return words
 
 
-def _last_on_line(words: List[SourceWord], line_no: int) -> bool:
-    return bool(words) and words[-1].line == line_no
+def _joined(words: List[SourceWord]) -> str:
+    """Words written back as the page has them: spaces, and the dashes they were split at."""
+    return "".join((w.sep if k else "") + w.text for k, w in enumerate(words))
 
 
 def _find_run(words: List[SourceWord], marker: str, start: int = 0) -> Optional[int]:
@@ -189,36 +201,97 @@ def _grams(norms: List[str], n: int = N) -> Dict[Tuple[str, ...], int]:
     return out
 
 
-def _covered(own: List[SourceWord], chapter: List[_ChapterWord]) -> List[Optional[int]]:
-    """For each source word, the chapter word index it matches, or None when the chapter lacks it."""
-    norms = [w.norm for w in chapter]
-    if len(own) < N or len(norms) < N:  # tiny: compare single words
-        where = {}
-        for i, n in enumerate(norms):
-            where.setdefault(n, i)
-        return [where.get(w.norm) for w in own]
-    grams = _grams(norms)
-    src = [w.norm for w in own]
+def _aligned(own: List[SourceWord], chapter: List[_ChapterWord]) -> List[Optional[int]]:
+    """For each source word, the chapter word it lines up with, in order (difflib), or None."""
+    sm = difflib.SequenceMatcher(None, [w.norm for w in own], [w.norm for w in chapter], autojunk=False)
     match: List[Optional[int]] = [None] * len(own)
-    for s in range(len(own) - N + 1):
-        hit = grams.get(tuple(src[s:s + N]))
-        if hit is None:
+    for tag, i1, i2, j1, _j2 in sm.get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                match[i1 + k] = j1 + k
+    return _drop_islands(match)
+
+
+def _drop_islands(match: List[Optional[int]]) -> List[Optional[int]]:
+    """A short matched run with missing words on both sides is a coincidence (a common phrase lined up with
+    a later copy of it), not this passage: it counts as missing too, so a lost passage stays whole and is
+    anchored only where the chapter really has the text around it."""
+    out = list(match)
+    i = 0
+    while i < len(out):
+        if out[i] is None:
+            i += 1
             continue
-        for k in range(N):
-            if match[s + k] is None:
-                match[s + k] = hit + k
-    return match
+        j = i
+        while j < len(out) and out[j] is not None:
+            j += 1
+        if j - i < ISLAND and i > 0 and j < len(out):
+            out[i:j] = [None] * (j - i)
+        i = j
+    return out
+
+
+def _moved(run: List[SourceWord], chapter_norms: List[str], words: Set[str]) -> List[bool]:
+    """For each word of an unmatched run, whether the chapter has it somewhere else (text Docling read in
+    another order: a second column, a side box, a footnote). Judged line by line, so lines of two columns read
+    across each other still count: a line of ``MOVED_LINE_WORDS``+ words is present when at least ``MOVED_SHARE`` of it appears
+    in one unbroken piece in the chapter (a sentence that only shares phrases with it does not count); a
+    shorter line (a heading, a label) only when the run's long lines all are."""
+    lines: List[List[int]] = []
+    for k, w in enumerate(run):
+        if not lines or (run[lines[-1][0]].page, run[lines[-1][0]].line) != (w.page, w.line):
+            lines.append([])
+        lines[-1].append(k)
+    present: Dict[int, bool] = {}
+    long_lines = [ln for ln in lines if len(ln) >= MOVED_LINE_WORDS]
+    if not long_lines:  # only short lines: each is judged on its own (4+ words), a run of short ones moved together
+        long_lines = [ln for ln in lines if len(ln) >= N]
+    for ln in long_lines:
+        norms = [run[k].norm for k in ln]
+        sm = difflib.SequenceMatcher(None, norms, chapter_norms, autojunk=False)
+        longest = sm.find_longest_match(0, len(norms), 0, len(chapter_norms)).size
+        present[id(ln)] = longest >= MOVED_SHARE * len(norms)
+    all_long_present = bool(long_lines) and all(present[id(ln)] for ln in long_lines)
+    out = [False] * len(run)
+    for ln in lines:
+        if id(ln) in present:
+            here = present[id(ln)]
+        else:
+            here = all_long_present and all(run[k].norm in words for k in ln)
+        for k in ln:
+            out[k] = here
+    return out
+
+
+def _status(own: List[SourceWord], text: str) -> Tuple[List[_ChapterWord], List[Optional[int]], List[bool]]:
+    """(chapter words, each source word's place in the chapter or None, whether an unplaced word was moved)."""
+    chapter = _chapter_words(text)
+    match = _aligned(own, chapter)
+    norms = [w.norm for w in chapter]
+    words = set(norms)
+    moved = [False] * len(own)
+    i = 0
+    while i < len(own):
+        if match[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(own) and match[j] is None:
+            j += 1
+        moved[i:j] = _moved(own[i:j], norms, words)
+        i = j
+    return chapter, match, moved
 
 
 def coverage(own: List[SourceWord], text: str) -> float:
-    if not own:
-        return 1.0
-    return sum(m is not None for m in _covered(own, _chapter_words(text))) / len(own)
+    """Share of the file's real words (equation symbols aside: pictures show them) the chapter has."""
+    _, match, moved = _status(own, text)
+    counted = [m is not None or mv for w, m, mv in zip(own, match, moved) if _is_prose_word(w.text)]
+    return sum(counted) / len(counted) if counted else 1.0
 
 
 def find_gaps(own: List[SourceWord], text: str) -> List[Gap]:
-    chapter = _chapter_words(text)
-    match = _covered(own, chapter)
+    _, match, moved = _status(own, text)
     gaps: List[Gap] = []
     i = 0
     while i < len(own):
@@ -228,12 +301,12 @@ def find_gaps(own: List[SourceWord], text: str) -> List[Gap]:
         j = i
         while j < len(own) and match[j] is None:
             j += 1
-        run = own[i:j]
-        need = MIN_GAP_OCR if any(w.ocr for w in run) else MIN_GAP
-        if len(run) >= need:
+        lost = [own[k] for k in range(i, j) if not moved[k]]
+        need = MIN_GAP_OCR if any(w.ocr for w in lost) else MIN_GAP
+        if len(lost) >= need:
             after = match[i - 1] if i > 0 else None
             before = match[j] if j < len(own) else None
-            gaps.append(Gap(run, after, before))
+            gaps.append(Gap(lost, after, before))
         i = j
     return gaps
 
@@ -243,35 +316,43 @@ def find_gaps(own: List[SourceWord], text: str) -> List[Gap]:
 # ---------------------------------------------------------------------------
 
 def _gap_blocks(words: List[SourceWord]) -> List[str]:
-    """The gap's words as markdown blocks: a short title-like line of its own becomes a heading, other
-    lines run together as one paragraph."""
-    lines: List[List[str]] = []
-    keys: List[Tuple[int, int]] = []
+    """The gap's words as markdown blocks, read from the page's lines the way a printed page shows them: a
+    short title-like line of its own becomes a heading; a paragraph ends at a line that ends a sentence and
+    stops short of the full line width; a short one-line sentence (a figure caption) stands alone."""
+    groups: List[List[SourceWord]] = []
     for w in words:
-        key = (w.page, w.line)
-        if not keys or keys[-1] != key:
-            keys.append(key)
-            lines.append([])
-        lines[-1].append(w.text)
+        if not groups or (groups[-1][0].page, groups[-1][0].line) != (w.page, w.line):
+            groups.append([])
+        groups[-1].append(w)
+    lines = [[w.text for w in g] for g in groups]
+    texts = [_joined(g) for g in groups]
+    widths = sorted(len(t) for t in texts)
+    full = widths[len(widths) // 2] if widths else 0  # a typical (full) line's length
     blocks: List[str] = []
     paragraph: List[str] = []
+
+    def close() -> None:
+        if paragraph:
+            blocks.append(" ".join(paragraph))
+            paragraph.clear()
+
     prev_ended = True
-    for k, line in enumerate(lines):
-        text = " ".join(line)
+    for k, (line, text) in enumerate(zip(lines, texts)):
         nxt = lines[k + 1][0] if k + 1 < len(lines) else ""
-        heading = (prev_ended and len(line) < HEADING_MAX_WORDS and not _SENTENCE_END.search(text)
-                   and (line[0][:1].isupper() or line[0][:1].isdigit()) and (not nxt or not nxt[:1].islower()))
-        if heading:
-            if paragraph:
-                blocks.append(" ".join(paragraph))
-                paragraph = []
+        ends = bool(_SENTENCE_END.search(text))
+        short = len(text) < SHORT_LINE * full
+        if prev_ended and len(line) < HEADING_MAX_WORDS and not ends and (line[0][:1].isupper() or line[0][:1].isdigit()) \
+                and (not nxt or not nxt[:1].islower()):
+            close()
             blocks.append(f"## {text}")
-            prev_ended = True
-            continue
-        paragraph.append(text)
-        prev_ended = bool(_SENTENCE_END.search(text))
-    if paragraph:
-        blocks.append(" ".join(paragraph))
+        elif prev_ended and ends and short and not paragraph:
+            blocks.append(text)  # a one-line paragraph: a caption, a closing remark
+        else:
+            paragraph.append(text)
+            if ends and short:
+                close()
+        prev_ended = ends
+    close()
     return blocks
 
 
@@ -283,7 +364,7 @@ def put_back(text: str, gaps: List[Gap]) -> str:
         a = chapter[gap.after] if gap.after is not None else None
         b = chapter[gap.before] if gap.before is not None else None
         if a is not None and b is not None and a.block == b.block and not blocks[a.block][2].startswith("#"):
-            inserts.append((a.end, " " + " ".join(w.text for w in gap.words)))  # inside its paragraph
+            inserts.append((a.end, " " + _joined(gap.words)))  # inside its paragraph
             continue
         body = "\n\n".join(_gap_blocks(gap.words))
         if a is not None:
@@ -321,6 +402,19 @@ def trim_neighbour(text: str, before: List[SourceWord], after: List[SourceWord],
     return text if trimmed == "\n\n".join(b for _, _, b in blocks_with_spans(text)) else trimmed
 
 
+def _is_prose_word(word: str) -> bool:
+    """A real word in any alphabet (2+ letters), not an equation symbol (maths italic letters, operators)."""
+    core = re.sub(r"^[^\w]+|[^\w]+$", "", word)
+    return len(core) >= 2 and all(c.isalpha() or c in "'’-" for c in core) \
+        and not any(0x1D400 <= ord(c) <= 0x1D7FF for c in core)
+
+
+def reads_as_text(words: List[SourceWord]) -> bool:
+    """Whether a lost run is prose worth putting back, not equation symbols or scattered characters left
+    beside a picture of an equation (they are shown in the picture)."""
+    return sum(_is_prose_word(w.text) for w in words) >= PROSE_SHARE * len(words)
+
+
 def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: List[SourceWord],
           notes: List[str]) -> Tuple[str, Dict]:
     """The chapter text with the neighbour's stray blocks removed and lost text put back, and its record."""
@@ -328,7 +422,7 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
     first = coverage(own, text)
     gaps = find_gaps(own, text)
     unsure = unsure_pages(notes)
-    fixable = [g for g in gaps if not any(w.page in unsure for w in g.words)]
+    fixable = [g for g in gaps if not any(w.page in unsure for w in g.words) and reads_as_text(g.words)]
     unrepaired = [" ".join(w.text for w in g.words[:8]) for g in gaps if g not in fixable]
     repaired_text, repaired = text, 0
     if fixable:
@@ -346,6 +440,7 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
         "gaps_repaired": repaired,
         "pictures_added": 0,
         "notes": list(notes),
+        "repaired": [" ".join(w.text for w in g.words[:8]) for g in fixable] if repaired else [],
         "unrepaired": unrepaired,
     }
     return repaired_text, record

@@ -86,6 +86,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
     of everything else on each page, which a picture whose box was too tight never grows into."""
 
     shown: Dict[int, List[Box]] = {}  # page -> top-left boxes (points) of equations already written
+    regions: List[Tuple[int, Box]] = []  # (PDF page, box) of every picture written: the guard leaves their words out
     walls: Dict[int, List[Box]] = {}  # page -> boxes of every item Docling found there
     tables: Dict[int, List[Box]] = {}  # page -> boxes of its tables
     if doc is not None:
@@ -150,6 +151,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
                 continue
             png, grown = cut
             shown.setdefault(page, []).append(grown)  # the picture's real extent, after growing
+            regions.append((page + page_offset, grown))
             name = picture_name(book_id, png, kind)
             path = os.path.join(out_dir, name)
             if not os.path.exists(path):
@@ -160,6 +162,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
             blocks.append(formula_marker(name, label) if kind == "formula" else figure_marker(name, kind))
         return blocks
 
+    write.regions = regions  # type: ignore[attr-defined]
     return write
 
 

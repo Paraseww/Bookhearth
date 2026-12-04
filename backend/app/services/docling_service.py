@@ -72,7 +72,8 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 #     text Docling finds inside a picture or table is no longer repeated (user, 2026-12-02).
 # 15: a heading printed at the top of a page but listed after its text by Docling goes back to the top, so
 #     the chapter cut no longer drops that page (Karafyllidis ch 1, page 19; user, 2026-12-03).
-EXPORT_VERSION = 15
+# 16: the completeness guard checks every chapter against the PDF's own words and puts lost text back.
+EXPORT_VERSION = 16
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
@@ -252,6 +253,7 @@ class DoclingService:
         self._converter = None
         self._ocr_converter = None  # created only when a scanned page is met
         self._lock = threading.RLock()  # serialises Docling conversions
+        self._last_regions: List[Any] = []  # picture regions of the last _docling_markdown run (under _lock)
         self._state_lock = threading.Lock()  # guards the bookkeeping sets below
         self._active_extractions: set = set()
         self._prefetching: set = set()
@@ -611,6 +613,7 @@ class DoclingService:
         formula = formula_writer(book_id, pdf_path, offset, self.cache_dir, doc=doc) if book_id else None
         md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset),
                                  formula=formula)
+        self._last_regions = list(getattr(formula, "regions", []) or [])
         for marker, block in contents_blocks.items():
             md = md.replace(marker, block)
         return md, post_process_docling_markdown(md)
@@ -690,10 +693,15 @@ class DoclingService:
                         cached = self._read(self._cache_path(book_id, chapter_id))
                         if cached:
                             return self._result(chapter_id, cached, True, "Docling AI (Cached)")
+                        self._last_regions = []
                         _raw, docling_md = self._docling_markdown(pdf_path, p_from, p_to, book_id=book_id)
-                        if kind == "front":
-                            docling_md = contents_only(docling_md) or docling_md
+                        regions = list(self._last_regions)
+                        contents = contents_only(docling_md) if kind == "front" else None
+                        if contents:
+                            docling_md = contents
                         markdown_text = finish_chapter_text(docling_md, title, start_marker, end_marker)
+                        markdown_text = self._guard(book_id, chapter_id, pdf_path, p_from, p_to, markdown_text,
+                                                    start_marker, end_marker, regions, bool(contents))
                     if markdown_text.strip():
                         self._write(self._cache_path(book_id, chapter_id), markdown_text)
                         return self._result(chapter_id, markdown_text, False, "Docling Layout Engine")
@@ -719,6 +727,39 @@ class DoclingService:
         finally:
             with self._state_lock:
                 self._active_extractions.discard(key)
+
+    def _guard_paths(self, book_id: str, chapter_id: str) -> Tuple[str, str]:
+        base = re.sub(r"\.md$", "", self._cache_path(book_id, chapter_id))
+        return f"{base}.complete.json", f"{base}.regions.json"
+
+    def _guard(self, book_id: str, chapter_id: str, pdf_path: str, p_from: int, p_to: int, text: str,
+               start_marker: Optional[str], end_marker: Optional[str], regions: List[Any], contents: bool) -> str:
+        """The completeness guard (``completeness``): the chapter compared with the PDF's own words, lost
+        text put back. Writes its record beside the cache. Never loses text: on any error the text is kept."""
+        from app.services import completeness, page_words
+
+        record_path, regions_path = self._guard_paths(book_id, chapter_id)
+        record: Dict[str, Any]
+        try:
+            if contents:
+                record = {"version": completeness.VERSION, "notes": ["contents page only"]}
+            else:
+                pages = page_words.page_lines(pdf_path, p_from, p_to, regions)
+                before, own, after, notes = completeness.source_words(
+                    pages, page_words.book_running_lines(pdf_path), start_marker or "", end_marker or "")
+                text, record = completeness.guard(text, before, own, after, notes)
+                if record.get("gaps_repaired"):
+                    logger.info(f"Completeness guard put back {record['gaps_repaired']} lost passage(s) in "
+                                f"{chapter_id} (coverage {record['coverage_before']} -> {record['coverage']}).")
+        except Exception as e:
+            logger.warning(f"Completeness guard failed for {chapter_id}; keeping the extracted text: {e}")
+            record = {"version": completeness.VERSION, "error": str(e)}
+        try:
+            self._write(record_path, json.dumps(record, ensure_ascii=False))
+            self._write(regions_path, json.dumps([[p, list(b)] for p, b in regions]))
+        except Exception as e:
+            logger.warning(f"Could not write the completeness record of {chapter_id}: {e}")
+        return text
 
     def extract_again(
         self,
