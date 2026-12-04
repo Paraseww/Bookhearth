@@ -11,6 +11,7 @@ import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
 import { blockText, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
+import { captionText } from '@/lib/captions';
 import { formulaUrl } from '@/lib/api';
 import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
@@ -600,8 +601,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       fusedParagraphs.push(para);
       continue;
     }
-    const isPrevCaption = prev.startsWith('[') && prev.endsWith(']');
-    const isCurrCaption = para.startsWith('[') && para.endsWith(']');
+    // A caption ([Figure …] or *Figure …*) stands alone: never joined to the paragraph before or after it.
+    const isPrevCaption = (prev.startsWith('[') && prev.endsWith(']')) || captionText(prev) !== null;
+    const isCurrCaption = (para.startsWith('[') && para.endsWith(']')) || captionText(para) !== null;
     const isPrevSub = isSubheading(prev);
     const isCurrSub = isSubheading(para);
 
@@ -802,6 +804,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           }
           const formulaIndex = formulaTokenIndex(para);
           if (formulaIndex !== null) return renderPicture(formulas[formulaIndex], idx);
+          const caption = captionText(para);
+          if (caption !== null) {
+            return (
+              <p key={idx} data-para={idx} className="mx-auto max-w-prose text-center text-[0.85em] italic leading-snug text-muted">
+                {caption}
+              </p>
+            );
+          }
           if (isTable(para)) {
             const cleanTablePara = para.replace(/\|\s*\|\s*/g, '|\n| ');
             const lines = cleanTablePara

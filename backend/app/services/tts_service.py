@@ -77,6 +77,8 @@ _MD_IMAGE_RE = re.compile(r'!\[[^\]]*\]\([^)]*\)')
 _MD_LINK_RE = re.compile(r'\[([^\]\n]+)\]\((?:https?://|/|#|\.)[^)\s]*\)')
 _MD_HEADING_RE = re.compile(r'^[ \t]{0,3}#{1,6}[ \t]+', re.M)
 _MD_BOLD_STAR_RE = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*')
+# A caption (or any phrase) in italics, *like this*: the words stay, the asterisks go. Not "5 * 3".
+_MD_ITALIC_STAR_RE = re.compile(r"(?<![*\w])\*(?![\s*])([^*\n]*?[^\s*])\*(?![*\w])")
 _MD_BOLD_UNDERSCORE_RE = re.compile(r'(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)')
 # Tags in a rebuilt contents block (services/contents_layout.py): titles are read, page numbers are not.
 _MD_CONTENTS_TAG_RE = re.compile(r'[ \t]*\{\{(?:page:[^}\n]*|group|entry)\}\}')
@@ -239,6 +241,7 @@ class TTSService:
         t = _MD_LINK_RE.sub(r'\1', t)
         t = _MD_HEADING_RE.sub('', t)
         t = _MD_BOLD_STAR_RE.sub(r'\1', t)
+        t = _MD_ITALIC_STAR_RE.sub(r'\1', t)
         t = _MD_BOLD_UNDERSCORE_RE.sub(r'\1', t)
         return t.replace('\ufffd', '')  # unreadable characters are marked in the reader, never spoken
 
