@@ -7,16 +7,17 @@ export const COVER_TEXT = '#F3E9D2';
 export const COVER_GOLD = '#D9B45E';
 
 /**
- * The 24 deep heritage cover colours (user, 2026-12-05: "glorious" library tones under a cloth texture; replaced the
- * muted modern ones). Every book on a shelf gets its own one; cream lettering reads at 7:1 or more on all of them.
+ * The 24 warm bookcloth cover colours (user, 2026-12-05: the earthy colours of old cloth hardbacks under a cloth
+ * texture; replaced the muted modern ones; four lightest darkened a touch so cream lettering reads at 4.6:1 or more).
+ * Every book on a shelf gets its own one.
  */
 export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = ([
-  ['oxblood', '#4A1620'], ['bottle green', '#1F4A3A'], ['navy', '#22324F'], ['plum', '#4B2742'],
-  ['walnut', '#5A3A22'], ['moss', '#3A4A1F'], ['brick', '#5C2A1E'], ['petrol', '#1E3F4A'],
-  ['aubergine', '#3D2A4E'], ['tobacco', '#4F3D1A'], ['spruce', '#2A4038'], ['claret', '#5A1F33'],
-  ['ink blue', '#2E3A52'], ['chestnut', '#4A3020'], ['deep teal', '#1F4F4F'], ['saddle', '#53361F'],
-  ['damson', '#3E2236'], ['forest', '#2F4A2A'], ['mahogany', '#47301C'], ['slate', '#283E4E'],
-  ['garnet', '#5A2A2A'], ['olive', '#334028'], ['heather', '#3B2A3F'], ['old gold', '#4C4120'],
+  ['madder', '#6E2A2A'], ['tan', '#8A5A2B'], ['moss', '#556B2F'], ['terracotta', '#7A4B3A'],
+  ['slate blue', '#3F5A6B'], ['ochre', '#81622A'], ['plum', '#5E3A4E'], ['sage', '#4E6450'],
+  ['rust', '#94573A'], ['ink blue', '#3B4F68'], ['tobacco', '#6D5A3A'], ['brick', '#7C3B3B'],
+  ['verdigris', '#4A6A62'], ['cinnamon', '#835E45'], ['olive', '#5A5A3C'], ['mulberry', '#6B3F5C'],
+  ['fern', '#3F6150'], ['toffee', '#8A5D37'], ['heather', '#4B4A6A'], ['walnut', '#704C2E'],
+  ['lichen', '#5C6B48'], ['rosewood', '#7A4A55'], ['teal', '#36585A'], ['old gold', '#7C653A'],
 ] as const).map(([name, bg]) => ({ name, bg, text: COVER_TEXT }));
 
 function hash(s: string): number {
@@ -38,9 +39,9 @@ function hslHex(h: number, s: number, l: number): string {
   return `#${[0, 8, 4].map((n) => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-/** The k-th extra colour for shelves with more books than the palette: hues spread by the golden angle, deep like it. */
+/** The k-th extra colour for shelves with more books than the palette: hues spread by the golden angle, warm and soft like it. */
 function extraColour(k: number): string {
-  return hslHex((k * 137.508 + 11) % 360, 0.36, 0.2);
+  return hslHex((k * 137.508 + 11) % 360, 0.34, 0.27);
 }
 
 /**

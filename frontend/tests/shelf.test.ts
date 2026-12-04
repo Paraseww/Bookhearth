@@ -15,17 +15,17 @@ const chapters = [
   { id: 'b', kind: 'back' },
 ];
 
-const HERITAGE = [
-  ['oxblood', '#4A1620'], ['bottle green', '#1F4A3A'], ['navy', '#22324F'], ['plum', '#4B2742'],
-  ['walnut', '#5A3A22'], ['moss', '#3A4A1F'], ['brick', '#5C2A1E'], ['petrol', '#1E3F4A'],
-  ['aubergine', '#3D2A4E'], ['tobacco', '#4F3D1A'], ['spruce', '#2A4038'], ['claret', '#5A1F33'],
-  ['ink blue', '#2E3A52'], ['chestnut', '#4A3020'], ['deep teal', '#1F4F4F'], ['saddle', '#53361F'],
-  ['damson', '#3E2236'], ['forest', '#2F4A2A'], ['mahogany', '#47301C'], ['slate', '#283E4E'],
-  ['garnet', '#5A2A2A'], ['olive', '#334028'], ['heather', '#3B2A3F'], ['old gold', '#4C4120'],
+const BOOKCLOTH = [
+  ['madder', '#6E2A2A'], ['tan', '#8A5A2B'], ['moss', '#556B2F'], ['terracotta', '#7A4B3A'],
+  ['slate blue', '#3F5A6B'], ['ochre', '#81622A'], ['plum', '#5E3A4E'], ['sage', '#4E6450'],
+  ['rust', '#94573A'], ['ink blue', '#3B4F68'], ['tobacco', '#6D5A3A'], ['brick', '#7C3B3B'],
+  ['verdigris', '#4A6A62'], ['cinnamon', '#835E45'], ['olive', '#5A5A3C'], ['mulberry', '#6B3F5C'],
+  ['fern', '#3F6150'], ['toffee', '#8A5D37'], ['heather', '#4B4A6A'], ['walnut', '#704C2E'],
+  ['lichen', '#5C6B48'], ['rosewood', '#7A4A55'], ['teal', '#36585A'], ['old gold', '#7C653A'],
 ] as const;
 
-test('the cover palette has the 24 deep heritage colours, in order, all with cream lettering', () => {
-  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), HERITAGE.map(([n, c]) => [n, c]));
+test('the cover palette has the 24 warm bookcloth colours, in order, all with cream lettering', () => {
+  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), BOOKCLOTH.map(([n, c]) => [n, c]));
   assert.ok(COVER_PALETTE.every((c) => c.text === COVER_TEXT));
   assert.equal(COVER_TEXT, '#F3E9D2');
   assert.equal(COVER_GOLD, '#D9B45E');
@@ -249,13 +249,13 @@ test('shelfStyles: every book on the shelf has its own colour; deterministic', (
   assert.deepEqual(shelfStyles([]), []);
 });
 
-test('shelfStyles: past the palette, extra colours are made; still unique, deep like the palette, and readable', () => {
+test('shelfStyles: past the palette, extra colours are made; still unique, warm like the palette, and readable', () => {
   const ids = randomIds(80, 3);
   const styles = shelfStyles(ids);
   assert.equal(new Set(styles.map((s) => s.bg.toLowerCase())).size, 80);
   for (const s of styles) {
     assert.match(s.bg, /^#[0-9A-Fa-f]{6}$/);
-    assert.ok(contrastRatio(s.text, s.bg) >= 7, s.bg); // deep heritage: cream lettering reads at 7:1 or more
+    assert.ok(contrastRatio(s.text, s.bg) >= 4.5, s.bg);
   }
 });
 
