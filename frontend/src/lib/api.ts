@@ -1,3 +1,4 @@
+import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
 import { isSignedOutError } from './account.ts';
 import type {
@@ -342,4 +343,24 @@ export function extractAgain(bookId: string, chapterId: string): Promise<Chapter
 export async function getWordTimings(wordsUrl: string): Promise<[number, number, string][]> {
   const data = await request<{ v: number; words: [number, number, string][] }>(wordsUrl);
   return Array.isArray(data.words) ? data.words : [];
+}
+
+
+/** Merges the browser's copy of where the reader stopped (every book) with the account's; returns all of them. */
+export async function syncReading(books: Record<string, BookReading>): Promise<Record<string, BookReading>> {
+  const res = await request<{ books: Record<string, BookReading> }>('/api/reading/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ books }),
+  });
+  return res.books ?? {};
+}
+
+/** Saves one book's copy on the account; returns the merged copy. */
+export async function putReading(bookId: string, data: BookReading): Promise<BookReading> {
+  return request<BookReading>(`/api/reading/${encodeURIComponent(bookId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
 }

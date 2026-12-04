@@ -33,6 +33,7 @@ import {
   type Spots,
 } from '@/lib/reading';
 import type { Word } from '@/lib/readalong';
+import { fromServer, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { linkTarget, needsChapterText } from '@/lib/epubHtml';
@@ -85,6 +86,8 @@ import {
   setSignedOutHandler,
   getMe,
   signOut,
+  syncReading,
+  putReading,
 } from '@/lib/api';
 
 const VOICE_KEY = 'echo_voice';
@@ -116,6 +119,33 @@ export default function Home() {
   // Read-along: the word timings of the loaded narration, and the block whose sentence is being spoken.
   const [readAlong, setReadAlong] = useState<{ audioUrl: string; chapterId: string; words: Word[] } | null>(null);
   const spokenBlock = useRef<{ chapterId: string; block: number } | null>(null);
+
+  // Where the reader stopped, saved on the account too (readingSync): the browser copy shows at once, the account's
+  // merged copy replaces it when it arrives, and every later change of a book is sent (one request per book at a time).
+  const spotsRef = useRef<Spots>({});
+  const lastChaptersRef = useRef<LastChapters>({});
+  spotsRef.current = spots;
+  lastChaptersRef.current = lastChapters;
+  const sentReading = useRef<Record<string, string>>({});
+  const [readingSynced, setReadingSynced] = useState(false);
+  const applyReading = useCallback((books: Record<string, BookReading>) => {
+    const merged = fromServer(books, spotsRef.current, lastChaptersRef.current);
+    for (const id of Object.keys(books)) {
+      sentReading.current[id] = JSON.stringify(toServer(merged.spots, merged.lastChapters, id));
+    }
+    setSpots(merged.spots);
+    setLastChapters(merged.lastChapters);
+    try {
+      localStorage.setItem(SPOTS_KEY, JSON.stringify(merged.spots));
+      localStorage.setItem(LAST_CHAPTER_KEY, JSON.stringify(merged.lastChapters));
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
+  const readingQueue = useRef<SyncQueue | null>(null);
+  if (!readingQueue.current) {
+    readingQueue.current = new SyncQueue(putReading, (id, data) => applyReading({ [id]: data }));
+  }
 
   const updateSpots = useCallback((change: (prev: Spots) => Spots) => {
     setSpots((prev) => {
@@ -330,17 +360,52 @@ export default function Home() {
       .catch((e) => console.warn('Could not load voices:', e));
 
     listBooks()
-      .then((books) =>
+      .then((books) => {
         setLibraryBooks((prev) => {
           // Keep anything added locally (e.g. an upload that finished first).
           const known = new Set(books.map((b) => b.id));
           return [...prev.filter((b) => !known.has(b.id)), ...books];
-        })
-      )
+        });
+        // Where the reader stopped, merged with the copy saved on the account (another device, an earlier visit).
+        const local: Record<string, BookReading> = {};
+        for (const b of books) {
+          if (spotsRef.current[b.id] || lastChaptersRef.current[b.id]) {
+            local[b.id] = toServer(spotsRef.current, lastChaptersRef.current, b.id);
+          }
+        }
+        return syncReading(local)
+          .then(applyReading)
+          .catch((e) => console.warn('Could not load saved reading places:', e))
+          .finally(() => setReadingSynced(true));
+      })
       .catch(() => {
         // Library listing is optional (older backends lack GET /api/books).
       });
-  }, [signedInId]);
+  }, [signedInId, applyReading]);
+
+  // Every change of where the reader stopped is saved on the account, per book (after the first sync).
+  useEffect(() => {
+    if (!signedInId || !readingSynced) return;
+    const ids = new Set([...Object.keys(spots), ...Object.keys(lastChapters)]);
+    for (const id of ids) {
+      const data = toServer(spots, lastChapters, id);
+      const json = JSON.stringify(data);
+      if (sentReading.current[id] === json) continue;
+      sentReading.current[id] = json;
+      readingQueue.current?.push(id, data);
+    }
+  }, [spots, lastChapters, signedInId, readingSynced]);
+
+  // Changes made offline are sent when the connection comes back.
+  useEffect(() => {
+    const retry = () => readingQueue.current?.flush();
+    window.addEventListener('online', retry);
+    window.addEventListener('focus', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+      window.removeEventListener('focus', retry);
+    };
+  }, []);
 
   // Claude reads each new book's cover for the author in the background: refresh the
   // shelf every 5 s while some author is still pending (for at most 2 minutes).
@@ -952,7 +1017,7 @@ export default function Home() {
         /* The Bookshelf View */
         <EchoBookshelf
           books={libraryBooks}
-          onOpenBook={handleOpenBook}
+          onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
           onOpenGateway={() => setIsClaudeAccountOpen(true)}
