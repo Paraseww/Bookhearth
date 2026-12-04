@@ -1,0 +1,112 @@
+"""Reading marks saved on the account: merge rules, sync, privacy."""
+import hashlib
+
+import pytest
+
+from app import deps
+from app.routers import audio as audio_router
+from app.routers import books as books_router
+from app.services.reading_merge import MAX_TOMBSTONES, clean, merge
+from app.store import BookStore
+
+
+def _spot(ch="c1", para=3, at=100.0, percent=10.0, **extra):
+    return {"chapter_id": ch, "para": para, "snippet": "Once upon a time", "percent": percent, "at": at, **extra}
+
+
+def test_marks_union_newest_wins():
+    a = {"marks": [_spot(para=1, at=10), _spot(para=2, at=20)], "best": 5}
+    b = {"marks": [_spot(para=2, at=30, percent=12), _spot(para=4, at=40)], "best": 9}
+    m = merge(a, b)
+    assert [(s["para"], s["at"]) for s in m["marks"]] == [(1, 10), (2, 30), (4, 40)]
+    assert m["best"] == 9
+
+
+def test_tombstone_beats_older_mark():
+    device_a = {"marks": [], "removed": [{"chapter_id": "c1", "para": 3, "at": 200}], "best": 0}
+    device_b = {"marks": [_spot(para=3, at=100)], "best": 0}
+    assert merge(device_a, device_b)["marks"] == []
+    assert merge(device_b, device_a)["marks"] == []
+
+
+def test_mark_placed_again_after_removal_stays():
+    removed = {"marks": [], "removed": [{"chapter_id": "c1", "para": 3, "at": 200}]}
+    again = {"marks": [_spot(para=3, at=300)]}
+    assert [s["at"] for s in merge(removed, again)["marks"]] == [300]
+
+
+def test_newer_audio_and_last_chapter_win():
+    a = {"audio": _spot(at=50, audio_s=12), "last_chapter": {"chapter_id": "c1", "n": 1, "m": 9, "title": "One", "at": 50}}
+    b = {"audio": _spot(ch="c2", at=80, audio_s=3), "last_chapter": {"chapter_id": "c2", "n": 2, "m": 9, "title": "Two", "at": 40}}
+    m = merge(a, b)
+    assert m["audio"]["chapter_id"] == "c2" and m["audio"]["audio_s"] == 3
+    assert m["last_chapter"]["chapter_id"] == "c1"
+
+
+def test_clean_drops_bad_data_and_caps():
+    data = clean({"marks": [_spot(), {"para": "x"}, "junk"], "best": 250, "audio": {"nope": 1},
+                  "removed": [{"chapter_id": "c", "para": i, "at": i} for i in range(MAX_TOMBSTONES + 50)]})
+    assert len(data["marks"]) == 1 and data["best"] == 100 and "audio" not in data
+    assert len(data["removed"]) == MAX_TOMBSTONES and data["removed"][-1]["at"] == MAX_TOMBSTONES + 49
+    big = clean({"marks": [_spot(para=i, at=i) | {"snippet": "x" * 40} for i in range(5000)]})
+    import json
+    assert len(json.dumps(big)) <= 64 * 1024 and big["marks"][-1]["para"] == 4999
+
+
+@pytest.fixture
+def shelf(tmp_path, monkeypatch):
+    upload_dir, audio_dir = tmp_path / "uploads", tmp_path / "audio"
+    upload_dir.mkdir()
+    audio_dir.mkdir()
+    store = BookStore(deps.pdf_service, deps.docling_service, str(upload_dir))
+    monkeypatch.setattr(deps, "store", store)
+    monkeypatch.setattr(books_router, "store", store)
+    monkeypatch.setattr(books_router, "UPLOAD_DIR", str(upload_dir))
+    monkeypatch.setattr(books_router, "AUDIO_DIR", str(audio_dir))
+    monkeypatch.setattr(audio_router, "AUDIO_DIR", str(audio_dir))
+    return store
+
+
+def _upload(c, pdf_path):
+    data = open(pdf_path, "rb").read()
+    res = c.post("/api/upload", files={"file": ("b.pdf", data, "application/pdf")})
+    assert res.status_code == 200, res.text
+    return res.json()["book"]["book_id"], hashlib.sha256(data).hexdigest()
+
+
+def test_sync_and_put_round_trip(shelf, user_client, sample_pdf):
+    c = user_client("a@example.com")
+    book_id, _ = _upload(c, sample_pdf)
+    res = c.post("/api/reading/sync", json={"books": {book_id: {"marks": [_spot(at=10)], "best": 4}}})
+    assert res.status_code == 200 and res.json()["books"][book_id]["marks"][0]["at"] == 10
+    put = c.put(f"/api/reading/{book_id}", json={"marks": [], "removed": [{"chapter_id": "c1", "para": 3, "at": 20}],
+                                                  "audio": _spot(at=30, audio_s=7), "best": 6})
+    assert put.status_code == 200
+    again = c.post("/api/reading/sync", json={"books": {}}).json()["books"][book_id]
+    assert again["marks"] == [] and again["audio"]["audio_s"] == 7 and again["best"] == 6
+
+
+def test_reading_is_private(shelf, user_client, sample_pdf):
+    a, b = user_client("a@example.com"), user_client("b@example.com")
+    book_id, _ = _upload(a, sample_pdf)
+    assert b.put(f"/api/reading/{book_id}", json={"best": 50}).status_code == 404
+    synced = b.post("/api/reading/sync", json={"books": {book_id: {"best": 50}}}).json()["books"]
+    assert book_id not in synced
+    assert a.post("/api/reading/sync", json={"books": {}}).json()["books"].get(book_id, {}).get("best", 0) == 0
+
+
+def test_deleting_a_book_deletes_its_marks(shelf, user_client, sample_pdf):
+    c = user_client("a@example.com")
+    book_id, _ = _upload(c, sample_pdf)
+    c.put(f"/api/reading/{book_id}", json={"marks": [_spot()], "best": 3})
+    assert c.delete(f"/api/books/{book_id}").status_code == 204
+    me = c.get("/api/auth/me").json()["id"]
+    assert book_id not in deps.accounts.get_reading(me)
+
+
+def test_signed_out_cannot_sync():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    with TestClient(app) as anon:
+        assert anon.post("/api/reading/sync", json={"books": {}}).status_code == 401

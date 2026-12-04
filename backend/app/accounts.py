@@ -52,6 +52,11 @@ class AccountStore:
                 "CREATE TABLE IF NOT EXISTS sessions ("
                 "token_hash TEXT PRIMARY KEY, user_id TEXT, created_at REAL, expires_at REAL, renewed_at REAL)"
             )
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS reading ("
+                "user_id TEXT NOT NULL, book_id TEXT NOT NULL, data TEXT NOT NULL, updated_at REAL, "
+                "PRIMARY KEY (user_id, book_id))"
+            )
             con.execute("DELETE FROM sessions WHERE expires_at <= ?", (time.time(),))
         try:
             os.chmod(db_path, 0o600)  # best effort: not every platform has chmod
@@ -142,6 +147,32 @@ class AccountStore:
     def set_ai_settings(self, user_id: str, settings: dict) -> None:
         with self._connect() as con:
             con.execute("UPDATE users SET ai_settings = ? WHERE id = ?", (json.dumps(settings), user_id))
+
+
+    # -- where each reader stopped in each book (marks, listening spot, last chapter) ------------------
+    def get_reading(self, user_id: str) -> dict:
+        """{book_id: reading data} of one user."""
+        with self._connect() as con:
+            rows = con.execute("SELECT book_id, data FROM reading WHERE user_id = ?", (user_id,)).fetchall()
+        out = {}
+        for book_id, data in rows:
+            try:
+                out[book_id] = json.loads(data)
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    def put_reading(self, user_id: str, book_id: str, data: dict) -> None:
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO reading (user_id, book_id, data, updated_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(user_id, book_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+                (user_id, book_id, json.dumps(data), time.time()),
+            )
+
+    def delete_reading(self, book_id: str) -> None:
+        with self._connect() as con:
+            con.execute("DELETE FROM reading WHERE book_id = ?", (book_id,))
 
 
 class closing_connection:
