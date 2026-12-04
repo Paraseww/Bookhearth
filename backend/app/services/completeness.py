@@ -286,7 +286,7 @@ def _status(own: List[SourceWord], text: str) -> Tuple[List[_ChapterWord], List[
 def coverage(own: List[SourceWord], text: str) -> float:
     """Share of the file's real words (equation symbols aside: pictures show them) the chapter has."""
     _, match, moved = _status(own, text)
-    counted = [m is not None or mv for w, m, mv in zip(own, match, moved) if _is_prose_word(w.text)]
+    counted = [m is not None or mv for w, m, mv in zip(own, match, moved, strict=True) if _is_prose_word(w.text)]
     return sum(counted) / len(counted) if counted else 1.0
 
 
@@ -337,7 +337,7 @@ def _gap_blocks(words: List[SourceWord]) -> List[str]:
             paragraph.clear()
 
     prev_ended = True
-    for k, (line, text) in enumerate(zip(lines, texts)):
+    for k, (line, text) in enumerate(zip(lines, texts, strict=True)):
         nxt = lines[k + 1][0] if k + 1 < len(lines) else ""
         ends = bool(_SENTENCE_END.search(text))
         short = len(text) < SHORT_LINE * full

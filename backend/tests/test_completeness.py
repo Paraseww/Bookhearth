@@ -195,7 +195,7 @@ def test_interleaved_two_column_lines_are_not_gaps():
             "then closes with a third and final line."]
     right = ["Over in the right column a new idea starts", "which keeps going on the next line down",
              "and ends with the last words of the page."]
-    pages = [(5, [x for pair in zip(left, right) for x in pair])]
+    pages = [(5, [x for pair in zip(left, right, strict=True) for x in pair])]
     _, own, _, _ = _own(pages)
     text = " ".join(left) + "\n\n" + " ".join(right)
     assert find_gaps(own, text) == []
