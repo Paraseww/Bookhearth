@@ -26,9 +26,9 @@ import {
   findPara,
   paraFraction,
   parseSpots,
-  progressNote,
   resumeSpot,
-  showsRibbon,
+  ringProgress,
+  hintWithProgress,
   snippetOf,
   type Spots,
 } from '@/lib/reading';
@@ -95,6 +95,8 @@ const VOICE_KEY = 'echo_voice';
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
+
+const NO_NOTES: Record<string, string> = {};
 
 export default function Home() {
   // Navigation: 'library' or 'reader'
@@ -257,22 +259,20 @@ export default function Home() {
     });
   }, [bookId, activeChapterId, updateSpots]);
 
-  // Under each book: how much is read ("45% read", "✓ Finished"); the chapter shows on hover; whether the ribbon shows.
-  const shelfNotes = useMemo(() => {
-    const out: Record<string, string> = {};
-    for (const b of libraryBooks) out[b.id] = progressNote(spots[b.id], b.id in lastChapters);
-    return out;
-  }, [libraryBooks, lastChapters, spots]);
-  const shelfHints = useMemo(() => {
-    const out: Record<string, string> = {};
-    for (const b of libraryBooks) if (lastChapters[b.id]) out[b.id] = shelfNote(lastChapters[b.id]);
-    return out;
-  }, [libraryBooks, lastChapters]);
-  const shelfRibbons = useMemo(() => {
-    const out: Record<string, boolean> = {};
-    for (const b of libraryBooks) out[b.id] = showsRibbon(spots[b.id]);
+  // How far the reader is shows on each cover (its progress ring), with the chapter and share on hover.
+  const shelfProgress = useMemo(() => {
+    const out: Record<string, number | 'done' | null> = {};
+    for (const b of libraryBooks) out[b.id] = ringProgress(spots[b.id]);
     return out;
   }, [libraryBooks, spots]);
+  const shelfHints = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const b of libraryBooks) {
+      const hint = hintWithProgress(lastChapters[b.id] ? shelfNote(lastChapters[b.id]) : undefined, shelfProgress[b.id]);
+      if (hint) out[b.id] = hint;
+    }
+    return out;
+  }, [libraryBooks, lastChapters, shelfProgress]);
 
   const continueBook = useMemo(() => {
     const id = latestEntry(lastChapters, libraryBooks.map((b) => b.book_id));
@@ -1035,11 +1035,11 @@ export default function Home() {
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
           onOpenGateway={() => setIsClaudeAccountOpen(true)}
-          notes={shelfNotes}
+          notes={NO_NOTES}
           continueBook={continueBook}
           onContinue={() => continueBook && handleContinue(continueBook.book)}
           hints={shelfHints}
-          ribbons={shelfRibbons}
+          progress={shelfProgress}
           user={user}
           onSignOut={handleSignOut}
           theme={displaySettings.theme}

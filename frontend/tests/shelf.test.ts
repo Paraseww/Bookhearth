@@ -15,17 +15,17 @@ const chapters = [
   { id: 'b', kind: 'back' },
 ];
 
-const MUTED = [
-  ['red wine', '#5B1A2A'], ['dusty teal', '#2F6466'], ['terracotta', '#9A4A35'], ['slate blue', '#44587A'],
-  ['olive', '#5C6233'], ['sage', '#4F6650'], ['plum', '#6A3B5C'], ['rust', '#8E4524'],
-  ['petrol', '#245A66'], ['clay rose', '#8F4F55'], ['deep mustard', '#7E6420'], ['ink blue', '#283F66'],
-  ['warm grey', '#5E5650'], ['moss', '#4D5E34'], ['lavender grey', '#5D5675'], ['pine', '#2E5546'],
-  ['cinnamon', '#87502E'], ['denim', '#3C5A80'], ['mulberry', '#743A4E'], ['bronze', '#6E5A2E'],
-  ['storm', '#4A5862'], ['fig', '#5A3C55'], ['juniper', '#3C5E58'], ['umber', '#6B4A36'],
+const BOOKCLOTH = [
+  ['madder', '#6E2A2A'], ['tan', '#8A5A2B'], ['moss', '#556B2F'], ['terracotta', '#7A4B3A'],
+  ['slate blue', '#3F5A6B'], ['ochre', '#81622A'], ['plum', '#5E3A4E'], ['sage', '#4E6450'],
+  ['rust', '#94573A'], ['ink blue', '#3B4F68'], ['tobacco', '#6D5A3A'], ['brick', '#7C3B3B'],
+  ['verdigris', '#4A6A62'], ['cinnamon', '#835E45'], ['olive', '#5A5A3C'], ['mulberry', '#6B3F5C'],
+  ['fern', '#3F6150'], ['toffee', '#8A5D37'], ['heather', '#4B4A6A'], ['walnut', '#704C2E'],
+  ['lichen', '#5C6B48'], ['rosewood', '#7A4A55'], ['teal', '#36585A'], ['old gold', '#7C653A'],
 ] as const;
 
-test('the cover palette has the 24 muted colours, in order, all with cream lettering', () => {
-  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), MUTED.map(([n, c]) => [n, c]));
+test('the cover palette has the 24 warm bookcloth colours, in order, all with cream lettering', () => {
+  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), BOOKCLOTH.map(([n, c]) => [n, c]));
   assert.ok(COVER_PALETTE.every((c) => c.text === COVER_TEXT));
   assert.equal(COVER_TEXT, '#F3E9D2');
   assert.equal(COVER_GOLD, '#D9B45E');
@@ -249,7 +249,7 @@ test('shelfStyles: every book on the shelf has its own colour; deterministic', (
   assert.deepEqual(shelfStyles([]), []);
 });
 
-test('shelfStyles: past the palette, extra colours are made; still unique, muted and readable', () => {
+test('shelfStyles: past the palette, extra colours are made; still unique, warm like the palette, and readable', () => {
   const ids = randomIds(80, 3);
   const styles = shelfStyles(ids);
   assert.equal(new Set(styles.map((s) => s.bg.toLowerCase())).size, 80);

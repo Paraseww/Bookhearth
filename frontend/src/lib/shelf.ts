@@ -7,16 +7,17 @@ export const COVER_TEXT = '#F3E9D2';
 export const COVER_GOLD = '#D9B45E';
 
 /**
- * The 24 muted modern cover colours (user, 2026-12-01: quiet literary covers; red wine kept as their favourite). Every
- * book on a shelf gets its own one; cream lettering reads at 4.6:1 or more on all of them.
+ * The 24 warm bookcloth cover colours (user, 2026-12-05: the earthy colours of old cloth hardbacks under a cloth
+ * texture; replaced the muted modern ones; four lightest darkened a touch so cream lettering reads at 4.6:1 or more).
+ * Every book on a shelf gets its own one.
  */
 export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = ([
-  ['red wine', '#5B1A2A'], ['dusty teal', '#2F6466'], ['terracotta', '#9A4A35'], ['slate blue', '#44587A'],
-  ['olive', '#5C6233'], ['sage', '#4F6650'], ['plum', '#6A3B5C'], ['rust', '#8E4524'],
-  ['petrol', '#245A66'], ['clay rose', '#8F4F55'], ['deep mustard', '#7E6420'], ['ink blue', '#283F66'],
-  ['warm grey', '#5E5650'], ['moss', '#4D5E34'], ['lavender grey', '#5D5675'], ['pine', '#2E5546'],
-  ['cinnamon', '#87502E'], ['denim', '#3C5A80'], ['mulberry', '#743A4E'], ['bronze', '#6E5A2E'],
-  ['storm', '#4A5862'], ['fig', '#5A3C55'], ['juniper', '#3C5E58'], ['umber', '#6B4A36'],
+  ['madder', '#6E2A2A'], ['tan', '#8A5A2B'], ['moss', '#556B2F'], ['terracotta', '#7A4B3A'],
+  ['slate blue', '#3F5A6B'], ['ochre', '#81622A'], ['plum', '#5E3A4E'], ['sage', '#4E6450'],
+  ['rust', '#94573A'], ['ink blue', '#3B4F68'], ['tobacco', '#6D5A3A'], ['brick', '#7C3B3B'],
+  ['verdigris', '#4A6A62'], ['cinnamon', '#835E45'], ['olive', '#5A5A3C'], ['mulberry', '#6B3F5C'],
+  ['fern', '#3F6150'], ['toffee', '#8A5D37'], ['heather', '#4B4A6A'], ['walnut', '#704C2E'],
+  ['lichen', '#5C6B48'], ['rosewood', '#7A4A55'], ['teal', '#36585A'], ['old gold', '#7C653A'],
 ] as const).map(([name, bg]) => ({ name, bg, text: COVER_TEXT }));
 
 function hash(s: string): number {
@@ -38,9 +39,9 @@ function hslHex(h: number, s: number, l: number): string {
   return `#${[0, 8, 4].map((n) => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-/** The k-th extra colour for shelves with more books than the palette: hues spread by the golden angle, all muted. */
+/** The k-th extra colour for shelves with more books than the palette: hues spread by the golden angle, warm and soft like it. */
 function extraColour(k: number): string {
-  return hslHex((k * 137.508 + 11) % 360, 0.3, 0.27);
+  return hslHex((k * 137.508 + 11) % 360, 0.34, 0.27);
 }
 
 /**
@@ -142,13 +143,25 @@ export const TITLE_GAP_PX = 8;
 /** Height of the author line on the smallest book (9px x 1.2); it scales with the book's width. */
 export const AUTHOR_PX = 10.8;
 
-/** The box the title's text gets, in px, for a cover of this size (the same layout for every title). */
-export function coverTitleBox(width: number, height: number): { width: number; height: number } {
+/** The progress ring on a started book: its diameter as a share of the book's width, its top as a share of the height. */
+export const RING_SHARE = 0.3;
+export const RING_TOP = 0.075;
+/** Space between the ring and the title under it. */
+export const RING_GAP_PX = 6;
+
+/** Pixels the title starts lower on a cover that carries the progress ring (the ring sits above it). */
+export function ringDrop(width: number, height: number): number {
+  return Math.max(0, height * RING_TOP + width * RING_SHARE + RING_GAP_PX - height * COVER_TITLE_BOX.top);
+}
+
+/** The box the title's text gets, in px, for a cover of this size (with the progress ring, the title starts under it). */
+export function coverTitleBox(width: number, height: number, ring = false): { width: number; height: number } {
   const b = COVER_TITLE_BOX;
   return {
     width: width * (1 - b.left - b.right),
     // The author line grows with the book (the cover scales its 9px size by width / smallest width); the line and gap do not.
-    height: height * (1 - b.top - b.bottom) - TITLE_GAP_PX - RULE_PX - AUTHOR_PX * (width / bookSize(0).w),
+    height: height * (1 - b.top - b.bottom) - TITLE_GAP_PX - RULE_PX - AUTHOR_PX * (width / bookSize(0).w)
+      - (ring ? ringDrop(width, height) : 0),
   };
 }
 
