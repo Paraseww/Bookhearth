@@ -580,6 +580,94 @@ def _find_heading_line(lines: Sequence[str], title: str) -> Optional[Tuple[int, 
     return None
 
 
+_SUB_ENTRY = re.compile(r"^\d+(?:\.\d+)+\b")  # "1.1 Two-state systems": a section inside a chapter
+OFFSET_SEARCH = range(-5, 61)
+TITLE_TOP_LINES = 4  # a chapter's heading is printed among a page's first lines (not a mention in the text)
+TITLE_FOUND_SHARE = 0.6  # titles searched for: at least this share of the listed chapters must be found  # printed page n is PDF page n + offset; front pages usually push it up
+
+
+def _contents_entries(pages: Sequence[PageLines], total_pages: int) -> List[Tuple[str, Optional[int]]]:
+    """(title, printed page) of the chapters a book's contents pages list, in order; the page is None for a
+    roman-numbered front page (Introduction ... i). Sub-entries ("1.1 ...") are left out."""
+    prepared = prepare_pages(pages)
+    limit = max(30, total_pages // 5)
+    entries: List[Tuple[str, Optional[int]]] = []
+    previous_was_toc = False
+    for page_no, lines in prepared:
+        listed = [ln for ln in lines if _toc_entry(ln)]
+        # A contents page, or its short last page: mostly "title .... page" lines right after one.
+        is_toc = page_no <= limit and (is_toc_page(lines) or (previous_was_toc and lines and len(listed) * 2 >= len(lines)))
+        previous_was_toc = is_toc or (previous_was_toc and not lines)  # a blank page between does not break it
+        if not is_toc:
+            continue
+        for line in lines:
+            entry = _toc_entry(line)
+            if not entry or _SUB_ENTRY.match(entry[0]):
+                continue
+            entries.append((clean_line(entry[0]), int(entry[1]) if entry[1].isdigit() else None))
+    return entries
+
+
+def _chapter_title(title: str) -> str:
+    """"Chapter 1 The Coin" as Echo names chapters elsewhere: "Chapter 1: The Coin"."""
+    m = _CHAPTER_RE.match(title)
+    rest = (m.group(3) or m.group(4) or "").strip() if m else ""
+    return f"Chapter {m.group(2)}: {rest}" if m and rest else title
+
+
+def toc_sections(pages: Sequence[PageLines], total_pages: int) -> List[Section]:
+    """Chapters from the book's own contents page: its titles and printed page numbers. The printed numbers
+    are mapped to PDF pages by the offset that puts the most listed titles on a page printing them as a
+    heading; with no title found printed anywhere, the contents page is not trusted ([]). Each start then
+    snaps to its printed heading (``refine_sections``)."""
+    entries = _contents_entries(pages, total_pages)
+    if len([e for e in entries if e[1] is not None]) < 2:
+        return []
+    page_lines = dict(prepare_pages(pages))
+    toc_pages = {p for p, lines in page_lines.items() if is_toc_page(lines)}
+    votes: Counter = Counter()
+    numbered = [(t, n) for t, n in entries if n is not None]
+    for title, printed in numbered:
+        for k in OFFSET_SEARCH:
+            p = printed + k
+            if 1 <= p <= total_pages and p not in toc_pages and _find_heading_line(page_lines.get(p, []), title):
+                votes[k] += 1
+    offset, hits = votes.most_common(1)[0] if votes else (0, 0)
+    sections: List[Section] = []
+    if numbered and hits * 2 >= len(numbered):
+        # Most listed chapters sit where the printed numbers say, once shifted by the front pages.
+        for title, printed in numbered:
+            start = printed + offset
+            if 1 <= start <= total_pages and (not sections or start >= sections[-1]["start_page"]):
+                sections.append({"title": _chapter_title(title), "start_page": start})
+    else:
+        # The numbers do not fit this file (a re-typeset PDF lists the print edition's pages): each listed
+        # title is looked for, in order, as a heading at the top of a page after the previous chapter.
+        after = 0
+        for title, _printed in entries:
+            page = next((p for p in sorted(page_lines) if p > after and p not in toc_pages
+                         and _find_heading_line(page_lines[p][:TITLE_TOP_LINES], title)), None)
+            if page is not None:
+                sections.append({"title": _chapter_title(title), "start_page": page})
+                after = page
+        if len(sections) < TITLE_FOUND_SHARE * len(entries):
+            return []
+    if len(sections) < 2:
+        return []
+    # Back parts the contents leaves out (References, Index, Bibliography...) printed as a page's heading
+    # after the last listed chapter get their own section.
+    listed = {norm_key(s["title"]) for s in sections}
+    for page_no in sorted(page_lines):
+        if page_no <= sections[-1]["start_page"] or page_no in toc_pages:
+            continue
+        for line in page_lines[page_no][:2]:
+            if named_heading_kind(line) == KIND_BACK and norm_key(line) not in listed:
+                sections.append({"title": clean_line(line).rstrip(":"), "start_page": page_no})
+                listed.add(norm_key(line))
+                break
+    return refine_sections(sections, pages, total_pages)
+
+
 def refine_sections(sections: Sequence[Section], pages: Sequence[PageLines], total_pages: int) -> List[Section]:
     """Completes sections that only have a title and a start page.
 

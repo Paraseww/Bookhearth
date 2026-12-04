@@ -11,7 +11,6 @@ from app.services import chapter_detector
 from app.services.chapter_detector import KIND_CHAPTER, PageLines
 from app.services.docling_service import pdfium_page_texts
 from app.services.scanned_layout import ocr_section_lines
-from app.services.structure_agent import DocumentStructureAgent
 from app.services.text_layer import pages_needing_ocr
 
 logger = logging.getLogger(__name__)
@@ -318,22 +317,15 @@ class PDFService:
         if detected:
             return detected, "headings"
 
-        # Tier 3: AI structure agent
-        agent = DocumentStructureAgent(llm)
-        if agent.is_available():
-            try:
-                agent_sections = agent.inspect_and_extract_chapters(
-                    front_pages=self._front_pages(pages),
-                    page_samples=self._page_samples(pages),
-                    total_pages=total_pages,
-                    filename=filename,
-                )
-                if agent_sections:
-                    refined = chapter_detector.refine_sections(agent_sections, pages, total_pages)
-                    if len(refined) >= 2:
-                        return refined, "ai"
-            except Exception as agent_err:
-                logger.warning(f"Document Structure Agent processing error: {agent_err}")
+        # Tier 3: the book's own contents page (titles and printed page numbers). Claude is not asked to guess
+        # the chapter list: its page numbers were often off and nothing could check them (user, 2026-12-04).
+        try:
+            from_contents = chapter_detector.toc_sections(pages, total_pages)
+        except Exception as e:  # a detector bug must never block an upload
+            logger.exception(f"Contents-page detection failed: {e}")
+            from_contents = []
+        if len(from_contents) >= 2:
+            return from_contents, "contents"
 
         # Tier 4: fixed-size page blocks
         chunks = self._fallback_page_chunks(total_pages, chunk_size=15)

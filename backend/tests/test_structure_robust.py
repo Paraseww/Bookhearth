@@ -93,3 +93,102 @@ def test_book_cut_by_claude_is_kept_when_the_rules_fail(tmp_path, sample_pdf, mo
     assert entry["metadata"].structure_method == "ai-checked"
     BookStore(pdf_service, docling, str(uploads)).get_or_rehydrate("abc")
     assert calls == [1], "tried once only"
+
+
+def _book_with_contents(offset=10, with_headings=True):
+    """Front pages, a contents page whose numbers are the printed ones (PDF page - offset), then chapters."""
+    toc = ["Contents", "Preface ........ 1", "Chapter 1 The Coin ........ 3", "1.1 Two sides ........ 4",
+           "Chapter 2 The Qubit ........ 6", "Index ........ 9"]
+    pages = [(1, ["My Book"]), (2, toc)] + [(p, [f"front text {p}"]) for p in range(3, offset + 1)]
+    body = {1: "Preface", 3: "Chapter 1 The Coin", 4: "1.1 Two sides", 6: "Chapter 2 The Qubit", 9: "Index"}
+    for printed in range(1, 11):
+        heading = [body[printed]] if with_headings and printed in body else []
+        pages.append((printed + offset, [str(printed)] + heading + [f"Body text of printed page {printed} goes on here."]))
+    return pages, 10 + offset
+
+
+def test_contents_page_gives_the_chapters_with_the_page_offset_learned():
+    pages, total = _book_with_contents(offset=10)
+    sections = chapter_detector.toc_sections(pages, total)
+    starts = [(s["title"], s["start_page"]) for s in sections]
+    assert ("Preface", 11) in starts and ("Chapter 1: The Coin", 13) in starts and ("Chapter 2: The Qubit", 16) in starts
+    assert ("Index", 19) in starts
+    assert not any(t.startswith("1.1") for t, _ in starts), "sub-sections stay inside their chapter"
+    assert sections[0]["kind"] == "front" and sections[0]["start_page"] == 1
+
+
+def test_contents_page_without_any_printed_heading_is_not_trusted():
+    pages, total = _book_with_contents(offset=10, with_headings=False)
+    assert chapter_detector.toc_sections(pages, total) == []
+
+
+def test_upload_never_asks_claude_for_chapters(tmp_path, monkeypatch):
+    from app.services import pdf_service as ps
+
+    class Boom:
+        def __init__(self, *a, **k):
+            raise AssertionError("Claude must not be asked for the chapter list")
+
+    import app.services.structure_agent as sa
+    monkeypatch.setattr(sa, "DocumentStructureAgent", Boom)
+    assert not hasattr(ps, "DocumentStructureAgent"), "upload no longer knows Claude's chapter guesser"
+    service = PDFService(storage_dir=str(tmp_path))
+    pages, total = _book_with_contents(offset=10)
+    monkeypatch.setattr(ps.chapter_detector, "detect_sections", lambda *a, **k: [])  # the headings step finds nothing
+    sections, method = service._detect_sections(pages, total, [], "b.pdf", llm=object())
+    assert method == "contents" and len(sections) >= 3
+    sections, method = service._detect_sections([(p, ["text"]) for p in range(1, 40)], 39, [], "b.pdf", llm=object())
+    assert method == "page-blocks"
+
+
+def test_a_short_last_contents_page_still_counts():
+    pages, total = _book_with_contents(offset=10)
+    # The contents runs over onto page 3 with just one more chapter on it.
+    pages[2] = (3, ["Chapter 3 The Last One ........ 10"])
+    pages[-1] = (20, ["10", "Chapter 3 The Last One", "Body text of printed page 10 goes on here."])
+    titles = [s["title"] for s in chapter_detector.toc_sections(pages, total)]
+    assert "Chapter 3: The Last One" in titles
+
+
+def test_back_parts_the_contents_leaves_out_still_get_their_own_section():
+    pages, total = _book_with_contents(offset=10)
+    pages = [p for p in pages if p[0] != 20] + [(20, ["10", "References", "Smith, J. (2020). A book about coins."])]
+    sections = chapter_detector.toc_sections(pages, total)
+    refs = [s for s in sections if s["title"] == "References"]
+    assert refs and refs[0]["start_page"] == 20 and refs[0]["kind"] == "back"
+    index = next(s for s in sections if s["title"] == "Index")
+    assert index["end_page"] == 19
+
+
+def test_contents_numbers_from_another_edition_fall_back_to_finding_the_titles():
+    # A re-typeset PDF: the contents lists the print edition's pages, each chapter a different distance away.
+    toc = ["Contents:", "Chapter 1 Mars ........ 1", "Chapter 2 Venus ........ 4", "Chapter 3 Caves ........ 12"]
+    pages = [(1, ["Cover"]), (2, toc)] + [(p, [f"intro text {p}"]) for p in range(3, 11)]
+    starts = {11: "Chapter 1 Mars", 15: "Chapter 2 Venus", 24: "Chapter 3 Caves"}
+    for p in range(11, 30):
+        pages.append((p, ([starts[p]] if p in starts else []) + [f"Body text on page {p} keeps going on here."]))
+    sections = chapter_detector.toc_sections(pages, 29)
+    found = {s["title"]: s["start_page"] for s in sections}
+    assert found["Chapter 1: Mars"] == 11 and found["Chapter 2: Venus"] == 15 and found["Chapter 3: Caves"] == 24
+
+
+def test_a_title_mentioned_in_body_text_is_not_a_chapter_start():
+    toc = ["Contents:", "Chapter 1 Mars ........ 1", "Chapter 2 Venus ........ 4", "Chapter 3 Caves ........ 12"]
+    pages = [(1, ["Cover"]), (2, toc)]
+    for p in range(3, 30):
+        lines = [f"Body text on page {p} keeps going.", "A long paragraph line here.", "More text.", "Yet more.",
+                 "As Chapter 2 Venus explains later on."]
+        pages.append((p, (["Chapter 1 Mars"] if p == 11 else []) + lines))
+    assert chapter_detector.toc_sections(pages, 29) == []  # only one listed title is printed as a heading
+
+
+def test_roman_numbered_entries_are_found_by_title():
+    toc = ["Contents:", "Introduction ........ i", "Chapter 1 Mars ........ 1", "Chapter 2 Venus ........ 4",
+           "Chapter 3 Caves ........ 12"]
+    pages = [(1, ["Cover"]), (2, toc), (3, ["Acknowledgments", "Thanks to all."]), (5, ["Introduction", "A week after."])]
+    pages += [(p, [f"intro text {p}"]) for p in (4, 6, 7, 8, 9, 10)]
+    starts = {11: "Chapter 1 Mars", 15: "Chapter 2 Venus", 24: "Chapter 3 Caves"}
+    for p in range(11, 30):
+        pages.append((p, ([starts[p]] if p in starts else []) + [f"Body text on page {p} keeps going on here."]))
+    found = {s["title"]: s["start_page"] for s in chapter_detector.toc_sections(sorted(pages), 29)}
+    assert found.get("Introduction") == 5 and found["Chapter 1: Mars"] == 11

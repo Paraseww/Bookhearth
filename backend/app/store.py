@@ -271,7 +271,7 @@ class BookStore:
         except Exception as e:
             logger.warning(f"Could not retry chapter rules for {book_id}: {e}")
             meta, chapters = None, []
-        if meta is None or meta.structure_method not in ("bookmarks", "headings") or len(chapters) < 2:
+        if meta is None or meta.structure_method not in ("bookmarks", "headings", "contents") or len(chapters) < 2:
             old["metadata"] = old["metadata"].model_copy(update={"structure_method": "ai-checked"})
             old["_needs_save"] = True
             return old
