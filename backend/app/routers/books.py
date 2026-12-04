@@ -482,6 +482,8 @@ def delete_book(book_id: str):
     book_agent.stop(book_id)  # before the purge, so no agent sidecar is written afterwards
     if not store.delete(book_id):
         raise HTTPException(status_code=404, detail="Book not found")
+    from app import deps
+    deps.accounts.delete_reading(book_id)  # its saved marks go with it
     prefixes = (f"audio_{book_id}_", f"audio_cinematic_{book_id}_")
     try:
         names = os.listdir(AUDIO_DIR)

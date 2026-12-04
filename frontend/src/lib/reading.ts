@@ -24,11 +24,18 @@ export interface Spot {
 }
 
 export type SpotKind = 'tick' | 'audio';
+/** A mark the reader removed, and when: a removal beats an older copy of the mark saved on another device. */
+export interface Tombstone {
+  chapter_id: string;
+  para: number;
+  at: number;
+}
 export interface BookSpots {
   /** The reader's marks, oldest first; at most one per block. */
   marks?: Spot[];
   audio?: Spot;
   best: number;
+  removed?: Tombstone[];
 }
 export type Spots = Record<string, BookSpots>;
 
@@ -48,6 +55,16 @@ function parseSpot(v: unknown): Spot | undefined {
   return spot;
 }
 
+export function parseTombstone(v: unknown): Tombstone | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const r = v as Record<string, unknown>;
+  const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
+  if (typeof r.chapter_id !== 'string' || !num(r.para) || !num(r.at)) return undefined;
+  return { chapter_id: r.chapter_id, para: Math.max(0, Math.floor(r.para as number)), at: r.at as number };
+}
+
+export { parseSpot };
+
 export function parseSpots(raw: string | null): Spots {
   if (!raw) return {};
   try {
@@ -65,6 +82,8 @@ export function parseSpots(raw: string | null): Spots {
       const audio = parseSpot(r.audio);
       if (marks.length) entry.marks = marks.sort((a, b) => a.at - b.at);
       if (audio) entry.audio = audio;
+      const removed = (Array.isArray(r.removed) ? r.removed : []).map(parseTombstone).filter((t): t is Tombstone => !!t);
+      if (removed.length) entry.removed = removed;
       out[id] = entry;
     }
     return out;
@@ -85,15 +104,23 @@ export function setListenSpot(all: Spots, bookId: string, spot: Spot): Spots {
 export function addMark(all: Spots, bookId: string, spot: Spot): Spots {
   const prev = all[bookId] ?? { best: 0 };
   const marks = (prev.marks ?? []).filter((m) => !sameBlock(m, spot.chapter_id, spot.para));
-  return { ...all, [bookId]: { ...prev, marks: [...marks, spot], best: Math.max(prev.best, spot.percent) } };
+  const next: BookSpots = { ...prev, marks: [...marks, spot], best: Math.max(prev.best, spot.percent) };
+  const removed = (prev.removed ?? []).filter((t) => !(t.chapter_id === spot.chapter_id && t.para === spot.para));
+  if (removed.length) next.removed = removed;
+  else delete next.removed;
+  return { ...all, [bookId]: next };
 }
 
-/** Removes the mark on this block (saved index `para` in that chapter). */
-export function removeMark(all: Spots, bookId: string, chapterId: string, para: number): Spots {
+/** Removes the mark on this block (saved index `para` in that chapter), remembering when (see `Tombstone`). */
+export function removeMark(all: Spots, bookId: string, chapterId: string, para: number, now: number = Date.now()): Spots {
   const prev = all[bookId];
   const marks = prev?.marks ?? [];
   if (!marks.some((m) => sameBlock(m, chapterId, para))) return all;
-  return { ...all, [bookId]: { ...prev, marks: marks.filter((m) => !sameBlock(m, chapterId, para)) } };
+  const removed = [
+    ...(prev.removed ?? []).filter((t) => !(t.chapter_id === chapterId && t.para === para)),
+    { chapter_id: chapterId, para, at: now },
+  ].slice(-200);
+  return { ...all, [bookId]: { ...prev, marks: marks.filter((m) => !sameBlock(m, chapterId, para)), removed } };
 }
 
 export function newestMark(entry: BookSpots | undefined): Spot | undefined {

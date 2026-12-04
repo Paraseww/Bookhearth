@@ -47,6 +47,9 @@ PLANNED_ADDITIONS = {
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/spots"),
     # Remove a book from the library
     ("DELETE", "/api/books/{book_id}"),
+    # Where each reader stopped, saved on the account (2026-12-04).
+    ("POST", "/api/reading/sync"),
+    ("PUT", "/api/reading/{book_id}"),
     # Sign in with a Claude subscription through the Claude Code program
     ("GET", "/api/settings/claude"),
     ("POST", "/api/settings/claude/use"),
