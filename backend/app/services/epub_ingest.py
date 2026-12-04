@@ -7,6 +7,7 @@ import hashlib
 import io
 import logging
 import os
+import json
 import re
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
@@ -29,10 +30,12 @@ class ChapterText(str):
     """A chapter's markdown (narration, guide, word counts) that also carries its cleaned HTML for the reader."""
 
     html: str = ""
+    record: Optional[dict] = None  # the completeness guard's record
 
-    def __new__(cls, markdown: str, html: str = "") -> "ChapterText":
+    def __new__(cls, markdown: str, html: str = "", record: Optional[dict] = None) -> "ChapterText":
         obj = super().__new__(cls, markdown)
         obj.html = html
+        obj.record = record
         return obj
 
 
@@ -72,7 +75,7 @@ def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata
             text=preview,
             extraction_status="ready",
         ))
-        texts.append(ChapterText(section.markdown, section.html))
+        texts.append(ChapterText(section.markdown, section.html, section.record))
     meta = BookMetadata(
         book_id=book_id,
         filename=display_name,
@@ -97,11 +100,16 @@ def write_texts(docling_service, book_id: str, chapters: List[Chapter], texts: L
     without ``epub_path`` every placeholder is left out."""
     pictures = _picture_writer(docling_service.cache_dir, book_id, epub_path)
     for chapter, text in zip(chapters, texts, strict=True):
+        text_record = text
         html = getattr(text, "html", "")
         text = IMAGE_MARK_RE.sub(lambda m: pictures(unquote(m.group(1))), text)
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
         _write_html(docling_service, book_id, chapter.id, html, pictures)
         docling_service._write(docling_service._cache_path(book_id, chapter.id), text)
+        record = getattr(text_record, "record", None)
+        if record:
+            docling_service._write(re.sub(r"\.md$", ".complete.json", docling_service._cache_path(book_id, chapter.id)),
+                                   json.dumps(record, ensure_ascii=False))
         try:
             os.remove(docling_service._fixes_path(book_id, chapter.id))
         except OSError:

@@ -160,6 +160,9 @@ def test_docling_result_is_preferred_and_cached(docling_service, sample_pdf, mon
 
     conv = _Conv()
     monkeypatch.setattr(DoclingService, "_get_converter", lambda self, ocr=False: conv)
+    # The fake Docling text is not the sample PDF's; the completeness guard would rightly put the page back.
+    from app.services import page_words
+    monkeypatch.setattr(page_words, "page_lines", lambda *a, **k: [])
     res = docling_service.enhance_chapter(TEST_BOOK, TEST_CH, sample_pdf, 1, 1)
     assert res["engine"] == "Docling Layout Engine"
     assert res["enhanced_layout_text"] == "# Heading\n\nBody"

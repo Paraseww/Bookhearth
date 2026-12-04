@@ -62,6 +62,18 @@ def picture_name(book_id: str, png: bytes, kind: str = "formula") -> str:
     return f"{book_id}_{prefix}_{hashlib.sha256(png).hexdigest()[:16]}.png"
 
 
+def save_picture(out_dir: str, book_id: str, png: bytes, kind: str) -> str:
+    """Writes a cut picture into the cache (once: its name is its content's hash) and returns its name."""
+    name = picture_name(book_id, png, kind)
+    path = os.path.join(out_dir, name)
+    if not os.path.exists(path):
+        tmp = f"{path}.tmp"
+        with open(tmp, "wb") as f:
+            f.write(png)
+        os.replace(tmp, path)
+    return name
+
+
 def figure_marker(name: str, kind: str) -> str:
     return f"<!-- echo:figure {name} {kind} -->"
 
@@ -86,6 +98,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
     of everything else on each page, which a picture whose box was too tight never grows into."""
 
     shown: Dict[int, List[Box]] = {}  # page -> top-left boxes (points) of equations already written
+    regions: List[Tuple[int, Box, str]] = []  # (PDF page, box, marker) of every picture written (completeness guard)
     walls: Dict[int, List[Box]] = {}  # page -> boxes of every item Docling found there
     tables: Dict[int, List[Box]] = {}  # page -> boxes of its tables
     if doc is not None:
@@ -150,16 +163,13 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
                 continue
             png, grown = cut
             shown.setdefault(page, []).append(grown)  # the picture's real extent, after growing
-            name = picture_name(book_id, png, kind)
-            path = os.path.join(out_dir, name)
-            if not os.path.exists(path):
-                tmp = f"{path}.tmp"
-                with open(tmp, "wb") as f:
-                    f.write(png)
-                os.replace(tmp, path)
-            blocks.append(formula_marker(name, label) if kind == "formula" else figure_marker(name, kind))
+            name = save_picture(out_dir, book_id, png, kind)
+            block = formula_marker(name, label) if kind == "formula" else figure_marker(name, kind)
+            regions.append((page + page_offset, grown, block))
+            blocks.append(block)
         return blocks
 
+    write.regions = regions  # type: ignore[attr-defined]
     return write
 
 
