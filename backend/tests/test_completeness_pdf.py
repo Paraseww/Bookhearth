@@ -109,3 +109,44 @@ def test_a_region_edge_never_splits_a_word(tmp_path):
     (_, cut), = page_words.page_lines(pdf, 1, 1, regions=[(1, (40.0, 135.0, 200.0, 160.0))])
     kept = " ".join(cut).split()
     assert all(w in " ".join(full).split() for w in kept)
+
+
+SCANNED = ("The old letter was found in a drawer of the desk that stood by the window "
+           "and nobody had opened it for many long years.")
+
+
+def _scanned_service(tmp_path, monkeypatch, markdown, words):
+    import app.services.docling_service as ds
+    svc = _service(tmp_path, monkeypatch, markdown)
+    monkeypatch.setattr(ds, "pages_needing_ocr", lambda *a, **k: [1])
+    monkeypatch.setattr(page_words, "_tesseract_words", lambda pdf, page: words)
+    return svc
+
+
+def test_scanned_page_source_from_tesseract(tmp_path, monkeypatch):
+    pdf = _pdf(tmp_path / "s.pdf", [[" "]])  # a page with no stored text, like a scan
+    lines = [[(w, (50.0 + 10 * i, 100.0, 58.0 + 10 * i, 110.0)) for i, w in enumerate(SCANNED.split()[:12])],
+             [(w, (50.0 + 10 * i, 120.0, 58.0 + 10 * i, 130.0)) for i, w in enumerate(SCANNED.split()[12:])],
+             [(w, (50.0 + 10 * i, 140.0, 58.0 + 10 * i, 150.0)) for i, w in enumerate(LOST.split())]]
+    svc = _scanned_service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST, lines)
+    res = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")
+    assert SCANNED in res["enhanced_layout_text"]
+    record = json.loads(open(svc._cache_path("bk", "bk_ch_1").replace(".md", ".complete.json")).read())
+    assert record["gaps_repaired"] == 1
+    assert os.path.exists(os.path.join(svc.cache_dir, "bk_p1.tess.json"))
+
+
+def test_tesseract_missing_skips_page_with_note(tmp_path, monkeypatch):
+    pdf = _pdf(tmp_path / "s.pdf", [[" "]])
+    svc = _scanned_service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST, None)
+    res = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")
+    assert res["enhanced_layout_text"] == "# Chapter 1\n\n" + LOST
+    record = json.loads(open(svc._cache_path("bk", "bk_ch_1").replace(".md", ".complete.json")).read())
+    assert any("not checked" in n for n in record["notes"])
+
+
+def test_ocr_words_inside_a_picture_are_left_out(tmp_path, monkeypatch):
+    words = [[(w, (50.0 + 10 * i, 100.0, 58.0 + 10 * i, 110.0)) for i, w in enumerate(SCANNED.split())]]
+    monkeypatch.setattr(page_words, "_tesseract_words", lambda pdf, page: words)
+    lines, notes = page_words.ocr_page_lines("x.pdf", [1], regions=[(1, (0.0, 90.0, 600.0, 120.0))])
+    assert lines == [(1, [""])] or all(not "".join(ln).strip() for _, ln in lines)

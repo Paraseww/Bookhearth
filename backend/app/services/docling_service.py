@@ -745,9 +745,19 @@ class DoclingService:
                 record = {"version": completeness.VERSION, "notes": ["contents page only"]}
             else:
                 pages = page_words.page_lines(pdf_path, p_from, p_to, regions)
+                # Pages without usable stored text (scans, scrambled font maps) are compared with Tesseract.
+                ocr = sorted(set(pages_needing_ocr(pdf_path, p_from, p_to)) | set(pages_with_broken_text(pdf_path, p_from, p_to)))
+                ocr_notes: List[str] = []
+                if ocr:
+                    read, ocr_notes = page_words.ocr_page_lines(
+                        pdf_path, ocr, regions, cache=lambda p: os.path.join(self.cache_dir, f"{book_id}_p{p}.tess.json"))
+                    replaced = dict(read)
+                    pages = [(p, replaced[p]) if p in replaced else (p, lines) for p, lines in pages
+                             if p in replaced or p not in ocr]
                 before, own, after, notes = completeness.source_words(
-                    pages, page_words.book_running_lines(pdf_path), start_marker or "", end_marker or "")
-                text, record = completeness.guard(text, before, own, after, notes)
+                    pages, page_words.book_running_lines(pdf_path), start_marker or "", end_marker or "",
+                    ocr_pages=frozenset(ocr))
+                text, record = completeness.guard(text, before, own, after, ocr_notes + notes)
                 if record.get("gaps_repaired"):
                     logger.info(f"Completeness guard put back {record['gaps_repaired']} lost passage(s) in "
                                 f"{chapter_id} (coverage {record['coverage_before']} -> {record['coverage']}).")

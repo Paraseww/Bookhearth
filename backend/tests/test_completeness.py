@@ -278,3 +278,17 @@ def test_a_lost_heading_whose_words_appear_elsewhere_comes_back():
     _, own, _, _ = _own(pages)
     text = "\n\n".join(kept)
     assert put_back(text, find_gaps(own, text)).split("\n\n") == [kept[0], "## " + lost[0], lost[1], kept[1]]
+
+
+def test_text_read_differently_is_not_lost():
+    # The chapter has a misread version of the passage in its place: it is not added a second time.
+    good = "The old letter was found in a drawer of the desk that stood by the window for years."
+    misread = "Tbe o1d lettcr wa5 fonnd im a drawcr af tle dcsk tbat stoed by tbe wimdow far ycars."
+    pages = [(5, ["We start the chapter with a few plain words here today.", good,
+                  "And the chapter carries on with more plain words after it."])]
+    _, own, _, _ = source_words(pages, set(), ocr_pages=frozenset({5}))
+    text = ("We start the chapter with a few plain words here today.\n\n" + misread +
+            "\n\nAnd the chapter carries on with more plain words after it.")
+    fixed, record = guard(text, [], own, [], [])
+    assert fixed == text and record["gaps_repaired"] == 0
+    assert any("read differently" in n for n in record["notes"])

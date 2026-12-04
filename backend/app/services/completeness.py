@@ -32,6 +32,7 @@ ISLAND = 8  # a matched run shorter than this inside missing text is a coinciden
 MOVED_LINE_WORDS = 8  # shorter lines (headings, labels) are judged with the lines around them
 MOVED_SHARE = 0.8  # a source line the chapter has (this share of it, unbroken) elsewhere was moved, not lost
 HEADING_MAX_WORDS = 10
+IN_PLACE_SHARE = 0.25  # more chapter words than this share of a gap in its place: read differently, not lost
 PROSE_SHARE = 0.6  # a lost run is put back only when this share of it is real words
 SHORT_LINE = 0.85  # a line shorter than this share of a full line ends its paragraph (when it ends a sentence)
 EDGE_NUMBER_LINE_WORDS = 6  # "20 Ioannis Karafyllidis", "Quantum Computing 19": a page's number line
@@ -61,6 +62,7 @@ class Gap:
     words: List[SourceWord]
     after: Optional[int]
     before: Optional[int]
+    in_place: int = 0  # chapter words standing between ``after`` and ``before`` (the passage read differently)
 
 
 @dataclass
@@ -291,7 +293,7 @@ def coverage(own: List[SourceWord], text: str) -> float:
 
 
 def find_gaps(own: List[SourceWord], text: str) -> List[Gap]:
-    _, match, moved = _status(own, text)
+    chapter, match, moved = _status(own, text)
     gaps: List[Gap] = []
     i = 0
     while i < len(own):
@@ -306,7 +308,9 @@ def find_gaps(own: List[SourceWord], text: str) -> List[Gap]:
         if len(lost) >= need:
             after = match[i - 1] if i > 0 else None
             before = match[j] if j < len(own) else None
-            gaps.append(Gap(lost, after, before))
+            lo = after + 1 if after is not None else 0
+            hi = before if before is not None else len(chapter)
+            gaps.append(Gap(lost, after, before, max(0, hi - lo)))
         i = j
     return gaps
 
@@ -422,8 +426,14 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
     first = coverage(own, text)
     gaps = find_gaps(own, text)
     unsure = unsure_pages(notes)
-    fixable = [g for g in gaps if not any(w.page in unsure for w in g.words) and reads_as_text(g.words)]
-    unrepaired = [" ".join(w.text for w in g.words[:8]) for g in gaps if g not in fixable]
+    # A passage the chapter has in its place in other words was read differently (OCR, a broken font): the
+    # find/fix steps handle it; adding the file's version would show it twice.
+    differs = [g for g in gaps if g.in_place > IN_PLACE_SHARE * len(g.words)]
+    notes = list(notes) + [f"read differently, left for the fix step: {' '.join(w.text for w in g.words[:8])}"
+                           for g in differs]
+    fixable = [g for g in gaps if g not in differs and not any(w.page in unsure for w in g.words)
+               and reads_as_text(g.words)]
+    unrepaired = [" ".join(w.text for w in g.words[:8]) for g in gaps if g not in fixable and g not in differs]
     repaired_text, repaired = text, 0
     if fixable:
         candidate = put_back(text, fixable)
