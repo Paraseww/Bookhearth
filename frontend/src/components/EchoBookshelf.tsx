@@ -23,7 +23,8 @@ interface EchoBookshelfProps {
   /** Shown on hover per book id: where the reader is ("Chapter 2 of 9"). */
   hints: Record<string, string>;
   /** Which books show the bookmark ribbon (started, not finished). */
-  ribbons: Record<string, boolean>;
+  /** The progress ring per book (null: not started). */
+  progress: Record<string, number | 'done' | null>;
   continueBook: { book: BookMetadata; label: string } | null;
   onContinue: () => void;
   /** The page colour in use, and how to pick another (shared with the reader's Aa panel). */
@@ -96,7 +97,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   continueBook,
   onContinue,
   hints,
-  ribbons,
+  progress,
   theme,
   onPickTheme,
 }) => {
@@ -246,10 +247,11 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           onOpen={() => onOpenBook(book)}
           onRemove={() => setConfirmId(book.id)}
           hint={hints[book.id]}
-          ribbon={ribbons[book.id] ?? false}
+          progress={progress[book.id] ?? null}
         />
       ),
-      note: <BookNote title={title} note={notes[book.id] ?? 'New'} />,
+      // How far the reader is shows on the cover (its ring), so books need no note under the shelf.
+      note: notes[book.id] ? <BookNote title={title} note={notes[book.id]} /> : null,
     };
   };
 

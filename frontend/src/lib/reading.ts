@@ -229,3 +229,17 @@ export function progressNote(entry: { best: number } | undefined, opened: boolea
 export function showsRibbon(entry: { best: number } | undefined): boolean {
   return !!entry && entry.best < FINISHED_PERCENT;
 }
+
+
+/** What the shelf's progress ring shows: null for a book not started, the whole percent read, or 'done'. */
+export function ringProgress(entry: { best: number } | undefined): number | 'done' | null {
+  if (!entry) return null;
+  if (entry.best >= FINISHED_PERCENT) return 'done';
+  return Math.min(99, Math.round(entry.best));
+}
+
+/** A book's hover text: where the reader is ("Chapter 7 of 14") and how far ("45% read" / "finished"). */
+export function hintWithProgress(where: string | undefined, progress: number | 'done' | null): string | undefined {
+  const share = progress === null ? undefined : progress === 'done' ? 'finished' : `${progress}% read`;
+  return [where, share].filter(Boolean).join(' · ') || undefined;
+}

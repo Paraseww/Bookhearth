@@ -142,13 +142,25 @@ export const TITLE_GAP_PX = 8;
 /** Height of the author line on the smallest book (9px x 1.2); it scales with the book's width. */
 export const AUTHOR_PX = 10.8;
 
-/** The box the title's text gets, in px, for a cover of this size (the same layout for every title). */
-export function coverTitleBox(width: number, height: number): { width: number; height: number } {
+/** The progress ring on a started book: its diameter as a share of the book's width, its top as a share of the height. */
+export const RING_SHARE = 0.3;
+export const RING_TOP = 0.075;
+/** Space between the ring and the title under it. */
+export const RING_GAP_PX = 6;
+
+/** Pixels the title starts lower on a cover that carries the progress ring (the ring sits above it). */
+export function ringDrop(width: number, height: number): number {
+  return Math.max(0, height * RING_TOP + width * RING_SHARE + RING_GAP_PX - height * COVER_TITLE_BOX.top);
+}
+
+/** The box the title's text gets, in px, for a cover of this size (with the progress ring, the title starts under it). */
+export function coverTitleBox(width: number, height: number, ring = false): { width: number; height: number } {
   const b = COVER_TITLE_BOX;
   return {
     width: width * (1 - b.left - b.right),
     // The author line grows with the book (the cover scales its 9px size by width / smallest width); the line and gap do not.
-    height: height * (1 - b.top - b.bottom) - TITLE_GAP_PX - RULE_PX - AUTHOR_PX * (width / bookSize(0).w),
+    height: height * (1 - b.top - b.bottom) - TITLE_GAP_PX - RULE_PX - AUTHOR_PX * (width / bookSize(0).w)
+      - (ring ? ringDrop(width, height) : 0),
   };
 }
 

@@ -4,7 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
   coverText, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_GOLD, COVER_TITLE_BOX,
-  TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps, RIBBON_LEFT, RIBBON_WIDTH, TITLE_GAP_PX,
+  TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps, RIBBON_LEFT, RING_SHARE, RING_TOP, ringDrop, TITLE_GAP_PX,
 } from '@/lib/shelf';
 
 /** Id of the shared hand-drawn-edge filter rendered once by CoverFilters. */
@@ -159,8 +159,8 @@ interface BookCoverProps {
   onRemove: () => void;
   /** Hover text: where the reader is ("Chapter 2 of 9"). */
   hint?: string;
-  /** Whether the bookmark ribbon shows (a started, unfinished book). */
-  ribbon?: boolean;
+  /** The progress ring: null for a book not started, else the whole percent read or 'done'. */
+  progress?: number | 'done' | null;
 }
 
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
@@ -217,7 +217,7 @@ const pct = (f: number) => `${f * 100}%`;
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, hint, ribbon = false }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, hint, progress = null }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, displayAuthor(book.author));
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
@@ -248,7 +248,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
         type="button"
         onClick={onOpen}
         data-echo-open={book.id}
-        aria-label={`Open ${title}`}
+        aria-label={`Open ${title}${progress === null ? '' : progress === 'done' ? ', finished' : `, ${progress}% read`}`}
         title={hint ? `${title} · ${hint}` : title}
         className="echo-book-hit absolute inset-0 block outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       />
@@ -290,7 +290,13 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
             {/* Quiet literary layout: a large light title at the top, then a thin line and the author at the bottom. */}
             <span
               className="absolute flex flex-col text-left"
-              style={{ left: pct(box.left), right: pct(box.right), top: pct(box.top), bottom: pct(box.bottom) }}
+              style={{
+                left: pct(box.left),
+                right: pct(box.right),
+                // A started book's title starts under its progress ring.
+                top: progress === null ? pct(box.top) : `calc(${pct(box.top)} + ${ringDrop(W, H)}px)`,
+                bottom: pct(box.bottom),
+              }}
             >
               <span
                 ref={titleBox}
@@ -307,7 +313,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
                 {text.author}
               </span>
             </span>
-            {ribbon && <Ribbon w={W} h={H} />}
+            {progress !== null && <ProgressRing w={W} h={H} bg={bg} progress={progress} />}
           </span>
           <span
             className="absolute block box-border"
@@ -335,24 +341,50 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
 };
 
 /**
- * The ivory silk bookmark ribbon hanging from the top of a started book, near the spine (left of the title, so it never
- * covers it and the next book never hides it). One length for every book; the note under the shelf says how far.
+ * How far the reader is, on the cover's top-left (the part the next book never covers): a ring that fills in cream as
+ * they read, the number big and bold in cream on the cover's colour inside it; a finished book shows a tick.
  */
-const Ribbon: React.FC<{ w: number; h: number }> = ({ w, h }) => {
-  const width = Math.max(6, Math.round(w * RIBBON_WIDTH));
-  const length = Math.round(h * 0.3);
+const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: number | 'done' }> = ({ w, h, bg, progress }) => {
+  const size = Math.round(w * RING_SHARE);
+  const stroke = Math.max(3, Math.round(size * 0.09));
+  const r = (size - stroke) / 2;
+  const around = 2 * Math.PI * r;
+  const share = progress === 'done' ? 1 : progress / 100;
+  const cream = '#F1E6CC';
   return (
     <svg
-      className="absolute top-0"
-      style={{ left: Math.round(w * RIBBON_LEFT) }}
-      width={width}
-      height={length}
-      viewBox={`0 0 10 ${length}`}
-      preserveAspectRatio="none"
+      className="absolute"
+      style={{ left: Math.round(w * RIBBON_LEFT), top: Math.round(h * RING_TOP) }}
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
       focusable="false"
     >
-      <path d={`M0 0 H10 V${length} L5 ${length - 5} L0 ${length} Z`} fill="#F1E6CC" stroke={INK} strokeWidth="0.8" />
-      <path d={`M2.2 0 V${length - 4}`} stroke="color-mix(in srgb, black 12%, transparent)" strokeWidth="0.8" />
+      <circle cx={size / 2} cy={size / 2} r={r} fill={bg} stroke={cream} strokeOpacity="0.28" strokeWidth={stroke} />
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke={cream}
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={`${around * share} ${around}`}
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      />
+      <text
+        x="50%"
+        y="50%"
+        dominantBaseline="central"
+        textAnchor="middle"
+        fill="#FFF8E8"
+        style={{ font: `700 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Georgia, serif` }}
+      >
+        {progress === 'done' ? '✓' : progress}
+        {progress !== 'done' && (
+          <tspan style={{ fontSize: Math.round(size * 0.19) }}>%</tspan>
+        )}
+      </text>
     </svg>
   );
 };
