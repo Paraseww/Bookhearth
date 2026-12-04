@@ -30,8 +30,15 @@ KIND_BACK = "back"
 CONTENTS_TITLE = "Contents"
 TITLE_PAGE_TITLE = "Title page"
 OLD_FRONT_TITLES = ("Front Matter", "Front matter")
+_GENERIC_OPENERS = {"frontmatter", "titlepage", "title", "cover", "front", "opening", "preliminaries", "prelims"}
+
+
+def is_generic_opener(title: str) -> bool:
+    """A name for a book's opening pages that says nothing of what they hold ("Front Matter", "Title page")."""
+    return "".join(re.findall(r"[a-z0-9]+", (title or "").lower())) in _GENERIC_OPENERS
 
 MAX_HEADING_CHARS = 90
+SNAP_PAGES = 5  # a section start given by bookmarks or Claude may be this many pages off its printed heading
 MAX_TITLE_LINE_CHARS = 70
 TOP_OF_PAGE_CHARS = 120  # at most this much text above a heading that still "opens" the page
 MID_PAGE_CHARS = 200  # at least this much text above a heading that starts mid-page
@@ -588,12 +595,32 @@ def refine_sections(sections: Sequence[Section], pages: Sequence[PageLines], tot
     if not ordered:
         return []
 
+    # A start page given by bookmarks or Claude may be off (Claude counts from the contents page's numbers, or a
+    # few pages early): when the heading is not printed there, the nearest page within SNAP_PAGES that prints it
+    # (never a contents page, which lists every title) is the start.
+    toc_pages = {p for p, lines in page_lines.items() if is_toc_page(lines)}
+
+    def heading_on(page: int, title: str):
+        return None if page in toc_pages else _find_heading_line(page_lines.get(page, []), title)
+
+    for sec in ordered:
+        start = max(1, min(int(sec["start_page"]), total_pages))
+        if page_lines and heading_on(start, sec["title"]) is None:
+            for d in range(1, SNAP_PAGES + 1):
+                found = next((p for p in (start + d, start - d) if 1 <= p <= total_pages and heading_on(p, sec["title"])),
+                             None)
+                if found:
+                    start = found
+                    break
+        sec["start_page"] = start
+    ordered.sort(key=lambda s: s["start_page"])
+
     out: List[Section] = []
     if ordered[0]["start_page"] > 1:
         out.append({"title": "Front Matter", "start_page": 1, "kind": KIND_FRONT, "start_marker": "", "mid": False})
     for sec in ordered:
         start = max(1, min(int(sec["start_page"]), total_pages))
-        hit = _find_heading_line(page_lines.get(start, []), sec["title"])
+        hit = heading_on(start, sec["title"])
         m = _CHAPTER_RE.match(clean_line(sec["title"]))
         out.append({
             "title": clean_line(sec["title"]),

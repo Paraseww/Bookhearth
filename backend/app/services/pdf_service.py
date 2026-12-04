@@ -80,13 +80,22 @@ class _PdfiumPageSource:
     def __init__(self, path: Path):
         import pypdfium2 as pdfium
 
+        from app.services.finding.page_pictures import _pdfium_lock
+
+        self._lock = _pdfium_lock  # pdfium is not thread-safe
         self._path = str(path)
-        self._pdf = pdfium.PdfDocument(self._path)
+        with self._lock:
+            self._pdf = pdfium.PdfDocument(self._path)
 
     def page_count(self) -> int:
-        return len(self._pdf)
+        with self._lock:
+            return len(self._pdf)
 
     def outline(self) -> list:
+        with self._lock:
+            return self._outline()
+
+    def _outline(self) -> list:
         items = []
         for bm in self._pdf.get_toc():
             dest = bm.get_dest()
@@ -108,7 +117,8 @@ class _PdfiumPageSource:
             yield p_num, clean, heading
 
     def close(self) -> None:
-        self._pdf.close()
+        with self._lock:
+            self._pdf.close()
 
 
 class PDFService:
@@ -371,8 +381,12 @@ class PDFService:
             start_p = max(1, min(int(sec["start_page"]), total_pages))
             end_p = max(start_p, min(int(sec["end_page"]), total_pages))
             title = chapter_detector.clean_line(str(sec["title"])) or f"Section {idx + 1}"
-            if sec.get("kind") == chapter_detector.KIND_FRONT and title in chapter_detector.OLD_FRONT_TITLES:
-                title = chapter_detector.opening_title([pg for pg in pages if start_p <= pg[0] <= end_p])
+            if sec.get("kind") == chapter_detector.KIND_FRONT and chapter_detector.is_generic_opener(title):
+                # "Front Matter" (Echo's old name) or a generic name Claude gave the opening pages ("Title page"):
+                # called "Contents" when they hold the contents page, so it heads the chapter list.
+                named = chapter_detector.opening_title([pg for pg in pages if start_p <= pg[0] <= end_p])
+                if title in chapter_detector.OLD_FRONT_TITLES or named == chapter_detector.CONTENTS_TITLE:
+                    title = named
 
             ch_num = sec.get("chapter_number")
             if ch_num is None:

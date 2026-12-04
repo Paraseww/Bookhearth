@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 RENDER_DPI = 300  # pages that are not a single picture: a usual scanning resolution for OCR
 
-_pdfium_lock = threading.Lock()
+_pdfium_lock = threading.RLock()  # pdfium is not thread-safe: every use of it holds this (re-entrant)
 
 
 def scanned_pages(context: Dict[str, Any]) -> List[int]:

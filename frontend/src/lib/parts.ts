@@ -13,13 +13,18 @@ export function isMainPart(part: { kind?: string | null; title?: string | null }
   return part.kind === 'front' && CONTENTS_TITLES.has(key(part.title));
 }
 
+/** Main parts (the contents first, then the chapters in book order) and the other parts, in book order. */
 export function splitParts<T extends { kind?: string | null; title?: string | null }>(
   chapters: T[],
 ): { main: T[]; others: T[] } {
+  const contents: T[] = [];
   const main: T[] = [];
   const others: T[] = [];
-  for (const c of chapters) (isMainPart(c) ? main : others).push(c);
-  return { main, others };
+  for (const c of chapters) {
+    if (c.kind === 'front' && isMainPart(c)) contents.push(c); // readers look at the contents first
+    else (isMainPart(c) ? main : others).push(c);
+  }
+  return { main: [...contents, ...main], others };
 }
 
 export function othersLine(others: { title?: string | null }[]): string {
