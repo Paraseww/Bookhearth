@@ -1,6 +1,6 @@
 # Runtime dependencies. Ranges start at the versions the project is tested
 # with and stop before the next major release.
-fastapi>=0.162.0,<1.0
+fastapi>=0.162.0,<0.165  # 0.165.1 breaks every request in tests (its telemetry calls get_logger wrongly), 2026-12-05
 uvicorn[standard]>=0.54.0,<1.0
 python-multipart>=0.0.32,<1.0
 pydantic>=2.14.2,<3.0
