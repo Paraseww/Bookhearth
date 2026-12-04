@@ -36,7 +36,8 @@ logger = logging.getLogger("echo.epub")
 # 6: the book's alignment and line sizes (title pages) are kept as data-align / data-size.
 # 7: contents links to a section inside a chapter carry the block to scroll to (data-echo-block).
 # 8: half-title pages (the book's name again) are left out instead of opening the first chapter (user, 2026-12-03).
-EPUB_VERSION = 8
+# 9: the completeness guard checks every section against the book's own pages (guard_sections).
+EPUB_VERSION = 9
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -77,6 +78,7 @@ class EpubSection:
     html: str = ""  # the section's own HTML, cleaned (epub_markdown.clean_html), blocks joined by HTML_BLOCK_SEP
     start: Tuple[str, Optional[str]] = ("", None)  # (zip name, fragment) where the section starts
     files: Tuple[str, ...] = ()  # the pages it covers, in reading order
+    record: Dict = field(default_factory=dict)  # the completeness guard's record (guard_sections)
 
 
 @dataclass
@@ -724,6 +726,148 @@ def read_epub(path) -> EpubBook:
         raise EpubError(NOT_READABLE) from exc
 
 
+DUPLICATE_MIN_WORDS = 8  # a block this long found more often in the sections than in the book is a duplicate
+
+
+def _html_escape(text: str) -> str:
+    import html as html_lib
+    return html_lib.escape(text, quote=False)
+
+
+def guard_sections(sections: List[EpubSection], spine: List[Tuple[str, str]]) -> None:
+    """The completeness guard for an EPUB (``completeness``): each page file of the book (``spine``: zip name
+    and its text, after the deliberate drops: hidden text, half-title, pictures) is compared with the sections
+    that cover it. Text none of them has is put back into the section it belongs to (markdown and HTML); a
+    block those sections hold more often than the page prints it is removed from the later one. Each section
+    gets ``record``. Never raises: a failure leaves the sections as they were."""
+    from app.services import completeness as cm
+
+    found = [0] * len(sections)
+    repaired = [0] * len(sections)
+    removed = [0] * len(sections)
+    totals = {"prose": 0, "before": 0.0, "after": 0.0, "differs": 0}
+    try:
+        for number, (name, text) in enumerate(spine, start=1):
+            covering = [k for k, sec in enumerate(sections) if name in sec.files]
+            lines = [(number, [ln for ln in text.split("\n") if not ln.lstrip().startswith("<!--")])]
+            _, own, _, _ = cm.source_words(lines, set())
+            prose = sum(cm._is_prose_word(w.text) for w in own)
+            if not prose:
+                continue
+            if not covering:  # a page no section covers: its words go to the end of the section before it
+                before_k = max([k for k, sec in enumerate(sections) if any(
+                    f in sec.files for f, _ in spine[:number - 1])] or [0])
+                covering = [before_k]
+            if len(covering) > 1:  # a block in two sections needs two sections covering the page
+                for k, n in _drop_duplicates([sections[k] for k in covering], own).items():
+                    removed[covering[k]] += n
+            joined = "\n\n".join(sections[k].markdown for k in covering)
+            totals["prose"] += prose
+            if cm._find_sublist([w.norm for w in own], [w.norm for w in cm._chapter_words(joined)]) is not None:
+                totals["before"] += prose  # the usual case: the sections hold the page unchanged
+                totals["after"] += prose
+                continue
+            totals["before"] += cm.coverage(own, joined) * prose
+            counts = [len(cm._chapter_words(sections[k].markdown)) for k in covering]
+            offsets = [sum(counts[:i]) for i in range(len(counts))]
+
+            def owner(index: int, offsets: List[int] = offsets) -> int:
+                return max(i for i in range(len(offsets)) if index >= offsets[i])
+
+            per: Dict[int, List] = {}
+            for gap in cm.find_gaps(own, joined):
+                anchor = gap.after if gap.after is not None else gap.before
+                i = owner(anchor) if anchor is not None else len(covering) - 1
+                found[covering[i]] += 1
+                if gap.in_place > cm.IN_PLACE_SHARE * len(gap.words):
+                    totals["differs"] += sum(cm._is_prose_word(w.text) for w in gap.words)
+                    continue
+                if not cm.reads_as_text(gap.words):
+                    continue
+                after = gap.after - offsets[i] if gap.after is not None and owner(gap.after) == i else None
+                if gap.after is None and gap.before is None:  # nothing of this page is anywhere: the section's end
+                    after = counts[i] - 1 if counts[i] else None
+                before = gap.before - offsets[i] if gap.before is not None and owner(gap.before) == i else None
+                per.setdefault(i, []).append(cm.Gap(gap.words, after, before))
+            for i, local in per.items():
+                _put_back_section(sections[covering[i]], local)
+                repaired[covering[i]] += len(local)
+            joined = "\n\n".join(sections[k].markdown for k in covering)
+            totals["after"] += cm.coverage(own, joined) * prose
+        prose = totals["prose"] or 1
+        first, final = totals["before"] / prose, totals["after"] / prose
+        not_lost = min(1.0, final + totals["differs"] / prose)
+        for k, section in enumerate(sections):
+            section.record = {"version": cm.VERSION, "book_coverage_before": round(first, 4),
+                              "coverage": round(final, 4), "not_lost": round(not_lost, 4), "gaps_found": found[k],
+                              "gaps_repaired": repaired[k], "duplicates_removed": removed[k], "pictures_added": 0,
+                              "notes": []}
+    except Exception as e:
+        logger.warning(f"EPUB completeness guard failed; keeping the sections as read: {e}")
+        for section in sections:
+            section.record = {"version": 1, "error": str(e)}
+
+
+def _put_back_section(section: EpubSection, gaps: List) -> None:
+    """Lost text written back into a section: its markdown, and its HTML after the block holding the anchor."""
+    from app.services import completeness as cm
+
+    html_blocks = section.html.split(HTML_BLOCK_SEP) if section.html else []
+    words = cm._chapter_words(section.markdown)
+    for gap in sorted(gaps, key=lambda g: -1 if g.after is None else g.after, reverse=True):
+        new_blocks = [f"<h2>{_html_escape(b[3:])}</h2>" if b.startswith("## ") else f"<p>{_html_escape(b)}</p>"
+                      for b in cm._gap_blocks(gap.words)]
+        at = 0
+        if gap.after is not None:
+            tail = [w.norm for w in words[max(0, gap.after - 3):gap.after + 1]]
+            at = len(html_blocks)
+            for h, block in enumerate(html_blocks):
+                norms = [w.norm for w in cm._chapter_words(_TAGS.sub(" ", block))]
+                if any(norms[i:i + len(tail)] == tail for i in range(len(norms) - len(tail) + 1)):
+                    at = h + 1
+                    break
+        html_blocks[at:at] = new_blocks
+    section.markdown = cm.put_back(section.markdown, gaps)
+    section.html = HTML_BLOCK_SEP.join(html_blocks)
+
+
+def _count(haystack: str, key: str) -> int:
+    """Occurrences of ``key``, overlapping ones too (two copies side by side share the space between them)."""
+    return len(re.findall(f"(?={re.escape(key)})", haystack))
+
+
+def _drop_duplicates(sections: List[EpubSection], own) -> Dict[int, int]:
+    """Removes blocks the sections covering one page repeat more often than the page prints them (the later
+    copy goes). Returns {index in ``sections``: blocks removed}."""
+    from app.services import completeness as cm
+
+    page = " " + " ".join(w.norm for w in own) + " "
+    every = " " + " ".join(w.norm for s in sections for w in cm._chapter_words(s.markdown)) + " "
+    seen: Dict[str, int] = {}
+    removed: Dict[int, int] = {}
+    for k, section in enumerate(sections):
+        kept_md: List[str] = []
+        html_blocks = section.html.split(HTML_BLOCK_SEP) if section.html else []
+        for block in section.markdown.split("\n\n"):
+            norms = [w.norm for w in cm._chapter_words(block)]
+            key = " " + " ".join(norms) + " "
+            if len(norms) >= DUPLICATE_MIN_WORDS and key in page:
+                seen[key] = seen.get(key, 0) + 1
+                printed = _count(page, key)
+                if seen[key] > printed and _count(every, key) > printed:
+                    removed[k] = removed.get(k, 0) + 1
+                    for h, hb in enumerate(html_blocks):
+                        if [w.norm for w in cm._chapter_words(_TAGS.sub(" ", hb))] == norms:
+                            del html_blocks[h]
+                            break
+                    continue
+            kept_md.append(block)
+        if removed.get(k):
+            section.markdown = "\n\n".join(kept_md)
+            section.html = HTML_BLOCK_SEP.join(html_blocks)
+    return removed
+
+
 def _read_epub(path) -> EpubBook:
     package = open_epub(path)
     try:
@@ -731,6 +875,7 @@ def _read_epub(path) -> EpubBook:
         sections = _sections_from_entries(package, _flatten(_contents(package), package, pages), pages) or _sections_from_spine(package, pages)
         if not sections:
             raise EpubError(NO_TEXT)
+        guard_sections(sections, [(name, pages.text(name)) for name in package.spine])
         _link_chapters(sections, pages)
         return EpubBook(
             title=package.title, author=package.author, language=package.language, sections=sections

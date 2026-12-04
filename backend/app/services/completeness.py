@@ -18,10 +18,11 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 from app.services.chapter_detector import PageLines, _digits_masked, clean_line, is_page_number
-from app.services.finding.align import norm
+from app.services.finding.align import norm as _align_norm
 from app.services.finding.spots import blocks_with_spans
 
 VERSION = 1
@@ -40,6 +41,11 @@ EDGE_NUMBER_LINE_WORDS = 6  # "20 Ioannis Karafyllidis", "Quantum Computing 19":
 _WORD = re.compile(r"[^\s—–‐‑‒―\-|]+")  # words split at every dash: "measure—something" == "measure-something"
 _LINE_END_HYPHEN = re.compile(r"[^\W\d_][-‐‑]$")
 _SENTENCE_END = re.compile(r"[.?!:;][\"'”’)]*$")
+
+
+@lru_cache(maxsize=500_000)
+def norm(word: str) -> str:
+    return _align_norm(word)
 
 
 @dataclass
@@ -178,7 +184,8 @@ def unsure_pages(notes: List[str]) -> Set[int]:
 # The chapter's words
 # ---------------------------------------------------------------------------
 
-def _chapter_words(text: str) -> List[_ChapterWord]:
+@lru_cache(maxsize=512)
+def _chapter_words(text: str) -> Tuple[_ChapterWord, ...]:
     """Every word of the chapter text with its span and block, table cells and notes included; Echo's
     ``<!-- -->`` markers and markdown signs are left out."""
     out: List[_ChapterWord] = []
@@ -192,7 +199,7 @@ def _chapter_words(text: str) -> List[_ChapterWord]:
             n = norm(token)
             if n:
                 out.append(_ChapterWord(b_start + m.start(), b_start + m.end(), index, n))
-    return out
+    return tuple(out)
 
 
 def _grams(norms: List[str], n: int = N) -> Dict[Tuple[str, ...], int]:
@@ -205,6 +212,10 @@ def _grams(norms: List[str], n: int = N) -> Dict[Tuple[str, ...], int]:
 
 def _aligned(own: List[SourceWord], chapter: List[_ChapterWord]) -> List[Optional[int]]:
     """For each source word, the chapter word it lines up with, in order (difflib), or None."""
+    src, chap = [w.norm for w in own], [w.norm for w in chapter]
+    at = _find_sublist(src, chap)
+    if at is not None:  # the usual case: the chapter has the page's words unchanged, in one piece
+        return [at + i for i in range(len(src))]
     sm = difflib.SequenceMatcher(None, [w.norm for w in own], [w.norm for w in chapter], autojunk=False)
     match: List[Optional[int]] = [None] * len(own)
     for tag, i1, i2, j1, _j2 in sm.get_opcodes():
@@ -212,6 +223,15 @@ def _aligned(own: List[SourceWord], chapter: List[_ChapterWord]) -> List[Optiona
             for k in range(i2 - i1):
                 match[i1 + k] = j1 + k
     return _drop_islands(match)
+
+
+def _find_sublist(needle: List[str], hay: List[str]) -> Optional[int]:
+    """Index where ``needle`` stands whole inside ``hay`` (word lists), or None."""
+    if not needle or len(needle) > len(hay):
+        return None
+    joined = "\x00" + "\x00".join(hay) + "\x00"
+    pos = joined.find("\x00" + "\x00".join(needle) + "\x00")
+    return None if pos < 0 else joined.count("\x00", 0, pos + 1) - 1
 
 
 def _drop_islands(match: List[Optional[int]]) -> List[Optional[int]]:
