@@ -9,6 +9,8 @@ import {
 
 /** Id of the shared hand-drawn-edge filter rendered once by CoverFilters. */
 export const COVER_ROUGH_ID = 'echo-cover-rough';
+/** A faint linen weave over every cover's colour, like a cloth-bound book (user, 2026-12-05). */
+export const COVER_CLOTH_ID = 'echo-cover-cloth';
 
 const INK = '#3A2E24';
 export const PAGE_LINES_ID = 'echo-page-lines';
@@ -25,6 +27,10 @@ export const CoverFilters: React.FC = () => (
       <pattern id={PAGE_LINES_ID} width="18" height="3" patternUnits="userSpaceOnUse">
         <rect width="18" height="3" fill="#F3EAD3" />
         <path d="M0 2.5H18" stroke="#CDBB95" strokeWidth="0.8" />
+      </pattern>
+      <pattern id={COVER_CLOTH_ID} width="4" height="4" patternUnits="userSpaceOnUse">
+        <path d="M0 0.5H4M0 2.5H4" stroke="#FFFFFF" strokeOpacity="0.07" strokeWidth="0.8" />
+        <path d="M0.5 0V4M2.5 0V4" stroke="#000000" strokeOpacity="0.08" strokeWidth="0.8" />
       </pattern>
       <filter id={COVER_ROUGH_ID}>
         <feTurbulence baseFrequency="0.04" numOctaves="2" seed="2" />
@@ -286,6 +292,10 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
               <g filter={`url(#${COVER_ROUGH_ID})`}>
                 <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={bg} stroke={INK} strokeWidth="1.2" />
               </g>
+            </svg>
+            {/* The cloth weave, at the cover's real pixel size so the threads stay fine on every book. */}
+            <svg className="absolute inset-0 w-full h-full" focusable="false">
+              <rect width="100%" height="100%" fill={`url(#${COVER_CLOTH_ID})`} />
             </svg>
             {/* Quiet literary layout: a large light title at the top, then a thin line and the author at the bottom. */}
             <span
