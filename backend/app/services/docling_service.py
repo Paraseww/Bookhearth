@@ -761,6 +761,7 @@ class DoclingService:
                 text, added, picture_notes = self._guard_pictures(book_id, pdf_path, p_from, p_to, text, regions,
                                                                   set(ocr), bool(start_marker))
                 record["pictures_added"] = added
+                record["ocr_pages"] = len(ocr)
                 record["notes"] = record.get("notes", []) + picture_notes
                 if record.get("gaps_repaired"):
                     logger.info(f"Completeness guard put back {record['gaps_repaired']} lost passage(s) in "

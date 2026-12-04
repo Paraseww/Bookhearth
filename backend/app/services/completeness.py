@@ -442,7 +442,10 @@ def reads_as_text(words: List[SourceWord]) -> bool:
 def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: List[SourceWord],
           notes: List[str]) -> Tuple[str, Dict]:
     """The chapter text with the neighbour's stray blocks removed and lost text put back, and its record."""
-    text = trim_neighbour(text, before, after, own)
+    trimmed_text = trim_neighbour(text, before, after, own)
+    kept = {b for _, _, b in blocks_with_spans(trimmed_text)}
+    trimmed = [" ".join(w.norm for w in _chapter_words(b)[:4]) for _, _, b in blocks_with_spans(text) if b not in kept]
+    text = trimmed_text
     first = coverage(own, text)
     gaps = find_gaps(own, text)
     unsure = unsure_pages(notes)
@@ -476,6 +479,7 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
         "pictures_added": 0,
         "notes": list(notes),
         "repaired": [" ".join(w.text for w in g.words[:8]) for g in fixable] if repaired else [],
+        "trimmed": trimmed,  # first words of blocks removed as the neighbour chapter's text
         "unrepaired": unrepaired,
     }
     return repaired_text, record
