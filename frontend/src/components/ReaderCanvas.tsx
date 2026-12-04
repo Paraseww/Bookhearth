@@ -4,6 +4,7 @@ import { fusesPageBreaks, showsPages } from '@/lib/books';
 import React from 'react';
 import { Chapter } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
+import { ChapterLoading } from '@/components/ChapterLoading';
 import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
@@ -721,6 +722,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   };
 
   const preparingText = chapter.chapter_number ? `Preparing chapter ${chapter.chapter_number}…` : 'Preparing this section…';
+  // The chapter's text is still being extracted: the loading page shows instead of the text (and the footer).
+  const preparing = (isEnhancingLayout || chapter.extraction_status === 'extracting') && needsChapterText(chapter, book);
 
   return (
     <main className="flex-1 w-full px-3 sm:px-6 py-6 sm:py-10 pb-36">
@@ -752,7 +755,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </button>
           </p>
         )}
-        {isEnhancingLayout && (
+        {isEnhancingLayout && !preparing && (
           <p className="mt-3 font-serif text-xs text-muted" role="status">
             {preparingText}
           </p>
@@ -781,20 +784,13 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           lineHeight: settings.lineHeight,
         }}
       >
-        {(isEnhancingLayout || chapter.extraction_status === 'extracting') && needsChapterText(chapter, book) ? (
-          <div className="py-6 text-center font-serif" role="status">
-            <p className="text-sm text-ink">{preparingText}</p>
-            <p className="mx-auto mt-1.5 max-w-md text-xs text-muted">
-              {chapter.needs_ocr
-                ? 'These pages are scanned pictures, so Echo is reading the text from them. This takes a little longer.'
-                : showsPages(book)
-                  ? `Pages ${chapter.start_page}–${chapter.end_page} will be ready in a moment.`
-                  : 'This chapter will be ready in a moment.'}
-            </p>
-            <span className="relative mx-auto mt-4 block h-px w-48 overflow-hidden bg-hairline" aria-hidden="true">
-              <span className="echo-progress-bar absolute inset-y-0 w-1/3 bg-accent" />
-            </span>
-          </div>
+        {preparing ? (
+          <ChapterLoading
+            label={preparingText}
+            pages={showsPages(book) ? [chapter.start_page, chapter.end_page] : null}
+            scanned={Boolean(chapter.needs_ocr)}
+            note={chapter.needs_ocr ? 'Scanned pages take a few minutes.' : 'This usually takes under a minute.'}
+          />
         ) : (
           epubBlocks ? epubBlocks.map((html, idx, all) => renderEpubBlock(html, idx, all)) : fusedParagraphs.map((para, idx) => {
           const contentsIndex = contentsTokenIndex(para);
@@ -1030,11 +1026,13 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         </button>
       )}
 
+      {!preparing && (
       <footer className="mt-16 border-t border-hairline pt-8 text-center">
         <span className="font-serif text-xs tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
           end of {(eyebrow || mainTitle).toLowerCase()}
         </span>
       </footer>
+      )}
       </div>
     </main>
   );
