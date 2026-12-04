@@ -758,6 +758,10 @@ class DoclingService:
                     pages, page_words.book_running_lines(pdf_path), start_marker or "", end_marker or "",
                     ocr_pages=frozenset(ocr))
                 text, record = completeness.guard(text, before, own, after, ocr_notes + notes)
+                text, added, picture_notes = self._guard_pictures(book_id, pdf_path, p_from, p_to, text, regions,
+                                                                  set(ocr), bool(start_marker))
+                record["pictures_added"] = added
+                record["notes"] = record.get("notes", []) + picture_notes
                 if record.get("gaps_repaired"):
                     logger.info(f"Completeness guard put back {record['gaps_repaired']} lost passage(s) in "
                                 f"{chapter_id} (coverage {record['coverage_before']} -> {record['coverage']}).")
@@ -766,10 +770,44 @@ class DoclingService:
             record = {"version": completeness.VERSION, "error": str(e)}
         try:
             self._write(record_path, json.dumps(record, ensure_ascii=False))
-            self._write(regions_path, json.dumps([[p, list(b)] for p, b in regions]))
+            self._write(regions_path, json.dumps([[r[0], list(r[1])] + list(r[2:]) for r in regions]))
         except Exception as e:
             logger.warning(f"Could not write the completeness record of {chapter_id}: {e}")
         return text
+
+    def _guard_pictures(self, book_id: str, pdf_path: str, p_from: int, p_to: int, text: str, regions: List[Any],
+                        ocr_pages: set, has_start_marker: bool) -> Tuple[str, int, List[str]]:
+        """Pictures of the chapter's pages the text does not show: ones cut but lost with their text (their
+        marker comes back), and images or drawn charts Docling never found (cut from the page now). Each goes
+        after the line printed just above it. Scanned pages are left alone: the whole page is a picture there."""
+        from app.services import completeness, page_words
+        from app.services.formula_images import _cut, figure_marker, save_picture
+
+        added, notes = 0, []
+
+        def place(page: int, box: Any, marker: str) -> None:
+            nonlocal text, added
+            line = page_words.line_above(pdf_path, page, box)
+            placed = completeness.insert_picture(text, line, marker, at_start=page != p_from or not has_start_marker)
+            if placed is None:
+                notes.append(f"picture on page {page} not placed: the line above it is not in this chapter")
+            else:
+                text, added = placed, added + 1
+
+        for region in regions:
+            if len(region) > 2 and region[2] not in text:
+                place(region[0], region[1], region[2])
+        for page in range(p_from, p_to + 1):
+            if page in ocr_pages:
+                continue
+            for box in page_words.unshown_pictures(pdf_path, page, regions):
+                cut = _cut(pdf_path, page, box, [])
+                if cut is None:
+                    continue
+                marker = figure_marker(save_picture(self.cache_dir, book_id, cut[0], "picture"), "picture")
+                if marker not in text:
+                    place(page, box, marker)
+        return text, added, notes
 
     def extract_again(
         self,

@@ -13,7 +13,7 @@ from app.services.chapter_detector import PageLines
 from app.services.completeness import running_lines
 
 Box = Tuple[float, float, float, float]  # left, top, right, bottom in points from the page's top left
-Region = Tuple[int, Box]  # (PDF page number, box)
+Region = Tuple  # (PDF page number, box[, marker of the picture shown there])
 
 _running_cache: Dict[Tuple[str, int, int], Set[str]] = {}
 _cache_lock = threading.Lock()
@@ -30,8 +30,8 @@ def page_lines(pdf_path: str, first: int, last: int, regions: Optional[Sequence[
     from app.services.finding.page_pictures import _pdfium_lock
 
     by_page: Dict[int, List[Box]] = {}
-    for page_no, box in regions or []:
-        by_page.setdefault(page_no, []).append(box)
+    for region in regions or []:
+        by_page.setdefault(region[0], []).append(tuple(region[1]))
     out: List[PageLines] = []
     with _pdfium_lock:
         pdf = pypdfium2.PdfDocument(pdf_path)
@@ -136,8 +136,8 @@ def ocr_page_lines(pdf_path: str, pages: Sequence[int], regions: Optional[Sequen
     shown picture left out. Each page's reading is kept in ``cache(page)`` (JSON). Pages Tesseract cannot
     read are left out with a note."""
     by_page: Dict[int, List[Box]] = {}
-    for page_no, box in regions or []:
-        by_page.setdefault(page_no, []).append(box)
+    for region in regions or []:
+        by_page.setdefault(region[0], []).append(tuple(region[1]))
     out: List[PageLines] = []
     notes: List[str] = []
     for page in pages:
@@ -168,3 +168,117 @@ def ocr_page_lines(pdf_path: str, pages: Sequence[int], regions: Optional[Sequen
                  for line in words]
         out.append((page, lines))
     return out, notes
+
+
+MIN_PICTURE_PT = 30  # a picture smaller than this both ways is an icon or a rule
+MIN_DRAWING_SHARE = 0.02  # drawn lines and shapes covering at least this share of the page can be a chart
+MAX_PICTURE_SHARE = 0.85  # bigger: a page background, a scanned page or a frame around the page
+TEXT_BOX_WORDS = 40  # a drawn box holding this many words is a frame around text, not a picture
+CLUSTER_GAP_PT = 8.0
+
+
+def _near(a: Box, b: Box, gap: float) -> bool:
+    return a[0] - gap <= b[2] and b[0] - gap <= a[2] and a[1] - gap <= b[3] and b[1] - gap <= a[3]
+
+
+def _union(a: Box, b: Box) -> Box:
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def _covered_share(box: Box, others: Sequence[Box]) -> float:
+    area = max(1e-6, (box[2] - box[0]) * (box[3] - box[1]))
+    best = 0.0
+    for o in others:
+        w = min(box[2], o[2]) - max(box[0], o[0])
+        h = min(box[3], o[3]) - max(box[1], o[1])
+        if w > 0 and h > 0:
+            best = max(best, w * h / area)
+    return best
+
+
+def _clusters(boxes: List[Box]) -> List[Box]:
+    merged = list(boxes)
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(merged)):
+            for j in range(i + 1, len(merged)):
+                if _near(merged[i], merged[j], CLUSTER_GAP_PT):
+                    merged[i] = _union(merged[i], merged[j])
+                    del merged[j]
+                    changed = True
+                    break
+            if changed:
+                break
+    return merged
+
+
+def unshown_pictures(pdf_path: str, page: int, regions: Optional[Sequence[Region]]) -> List[Box]:
+    """Pictures on a page that no shown picture covers: embedded images, and charts drawn with lines and
+    shapes. Icons, rules, page backgrounds and frames drawn around text are not pictures. Boxes are points
+    from the page's top left."""
+    import pypdfium2
+    import pypdfium2.raw as pdfium_c
+
+    from app.services.finding.page_pictures import _pdfium_lock
+
+    shown = [tuple(r[1]) for r in regions or [] if r[0] == page]
+    with _pdfium_lock:
+        pdf = pypdfium2.PdfDocument(pdf_path)
+        try:
+            pg = pdf[page - 1]
+            width, height = pg.get_width(), pg.get_height()
+            images: List[Box] = []
+            drawings: List[Box] = []
+            for obj in pg.get_objects(max_depth=4):
+                kind = obj.type
+                if kind not in (pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_PATH):
+                    continue
+                left, bottom, right, top = obj.get_bounds()
+                box = (left, height - top, right, height - bottom)
+                (images if kind == pdfium_c.FPDF_PAGEOBJ_IMAGE else drawings).append(box)
+            candidates = [b for b in images] + [c for c in _clusters(drawings)
+                                                  if (c[2] - c[0]) * (c[3] - c[1]) >= MIN_DRAWING_SHARE * width * height]
+            textpage = pg.get_textpage()
+            try:
+                found: List[Box] = []
+                for box in _clusters(candidates):
+                    w, h = box[2] - box[0], box[3] - box[1]
+                    if w < MIN_PICTURE_PT or h < MIN_PICTURE_PT or w * h > MAX_PICTURE_SHARE * width * height:
+                        continue
+                    if _covered_share(box, shown) >= 0.5:
+                        continue
+                    inside = textpage.get_text_bounded(left=box[0], bottom=height - box[3], right=box[2],
+                                                       top=height - box[1])
+                    if len(inside.split()) >= TEXT_BOX_WORDS:
+                        continue
+                    found.append(box)
+            finally:
+                textpage.close()
+                pg.close()
+        finally:
+            pdf.close()
+    return found
+
+
+def line_above(pdf_path: str, page: int, box: Box) -> str:
+    """The text line printed just above a box on its page ("" when nothing is above it)."""
+    import pypdfium2
+
+    from app.services.finding.page_pictures import _pdfium_lock
+
+    with _pdfium_lock:
+        pdf = pypdfium2.PdfDocument(pdf_path)
+        try:
+            pg = pdf[page - 1]
+            textpage = pg.get_textpage()
+            try:
+                height, width = pg.get_height(), pg.get_width()
+                above = textpage.get_text_bounded(left=0, bottom=height - box[1] + 1, right=width, top=height)
+            finally:
+                textpage.close()
+                pg.close()
+        finally:
+            pdf.close()
+    lines = [ln.strip() for ln in above.replace("\r", "").split("\n") if ln.strip()]
+    return lines[-1] if lines else ""

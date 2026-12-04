@@ -150,3 +150,86 @@ def test_ocr_words_inside_a_picture_are_left_out(tmp_path, monkeypatch):
     monkeypatch.setattr(page_words, "_tesseract_words", lambda pdf, page: words)
     lines, notes = page_words.ocr_page_lines("x.pdf", [1], regions=[(1, (0.0, 90.0, 600.0, 120.0))])
     assert lines == [(1, [""])] or all(not "".join(ln).strip() for _, ln in lines)
+
+
+def _picture_pdf(path, draw=None, image=True):
+    """One page: a paragraph, a picture (or a drawn chart) under it, then another paragraph."""
+    from PIL import Image
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_textbox(fitz.Rect(50, 72, 545, 130), LOST, fontsize=11)
+    if image:
+        png = tmp = str(path) + ".png"
+        Image.new("RGB", (200, 120), (200, 30, 30)).save(tmp)
+        page.insert_image(fitz.Rect(150, 150, 450, 330), filename=png)
+    if draw:
+        draw(page)
+    page.insert_textbox(fitz.Rect(50, 360, 545, 420), KEPT, fontsize=11)
+    doc.save(str(path))
+    doc.close()
+    return str(path)
+
+
+def test_unshown_image_is_cut_and_inserted(tmp_path, monkeypatch):
+    pdf = _picture_pdf(tmp_path / "p.pdf")
+    svc = _service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST + "\n\n" + KEPT)  # Docling missed the picture
+    text = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")["enhanced_layout_text"]
+    blocks = text.split("\n\n")
+    assert blocks[2].startswith("<!-- echo:figure bk_figure_") and blocks[2].endswith(" picture -->")
+    assert blocks[1] == LOST and blocks[3] == KEPT
+    name = blocks[2].split()[2]
+    assert os.path.exists(os.path.join(svc.cache_dir, name))
+    record = json.loads(open(svc._cache_path("bk", "bk_ch_1").replace(".md", ".complete.json")).read())
+    assert record["pictures_added"] == 1
+
+
+def test_drawn_chart_is_cut_and_inserted(tmp_path, monkeypatch):
+    def chart(page):
+        for k in range(8):  # bars of a chart drawn with lines
+            page.draw_rect(fitz.Rect(160 + 35 * k, 320 - 20 * k, 185 + 35 * k, 330), color=(0, 0, 1), fill=(0, 0, 1))
+        page.draw_line((150, 330), (450, 330))
+        page.draw_line((150, 150), (150, 330))
+    pdf = _picture_pdf(tmp_path / "c.pdf", draw=chart, image=False)
+    svc = _service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST + "\n\n" + KEPT)
+    text = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")["enhanced_layout_text"]
+    assert text.split("\n\n")[2].startswith("<!-- echo:figure bk_figure_")
+
+
+def test_shown_picture_not_added_twice(tmp_path, monkeypatch):
+    pdf = _picture_pdf(tmp_path / "q.pdf")
+    marker = "<!-- echo:figure bk_figure_0123456789abcdef.png picture -->"
+    svc = _service(tmp_path, monkeypatch, "# Chapter 1\n\n" + LOST + "\n\n" + marker + "\n\n" + KEPT)
+    monkeypatch.setattr(svc, "_last_regions", [])
+
+    def docling(*a, **k):
+        svc._last_regions = [(1, (150.0, 150.0, 450.0, 330.0), marker)]
+        md = "# Chapter 1\n\n" + LOST + "\n\n" + marker + "\n\n" + KEPT
+        return md, md
+    monkeypatch.setattr(svc, "_docling_markdown", docling)
+    text = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")["enhanced_layout_text"]
+    assert text.count("echo:figure") == 1
+
+
+def test_picture_cut_but_lost_with_its_text_comes_back(tmp_path, monkeypatch):
+    pdf = _picture_pdf(tmp_path / "r.pdf")
+    marker = "<!-- echo:figure bk_figure_0123456789abcdef.png picture -->"
+    svc = _service(tmp_path, monkeypatch, "")
+
+    def docling(*a, **k):
+        svc._last_regions = [(1, (150.0, 150.0, 450.0, 330.0), marker)]
+        md = "# Chapter 1\n\n" + KEPT  # the paragraph and the picture's marker were lost
+        return md, md
+    monkeypatch.setattr(svc, "_docling_markdown", docling)
+    text = svc.enhance_chapter("bk", "bk_ch_1", pdf, 1, 1, title="Chapter 1")["enhanced_layout_text"]
+    assert text.split("\n\n") == ["# Chapter 1", LOST, marker, KEPT]
+
+
+def test_frame_around_text_is_not_a_picture(tmp_path, monkeypatch):
+    doc = fitz.open()
+    page = doc.new_page()
+    page.draw_rect(fitz.Rect(45, 60, 550, 440), color=(0, 0, 0))  # a box drawn around the text
+    page.insert_textbox(fitz.Rect(50, 72, 545, 200), (LOST + " ") * 2, fontsize=11)
+    page.insert_textbox(fitz.Rect(50, 220, 545, 420), (KEPT + " ") * 2, fontsize=11)
+    doc.save(str(tmp_path / "f.pdf"))
+    doc.close()
+    assert page_words.unshown_pictures(str(tmp_path / "f.pdf"), 1, []) == []

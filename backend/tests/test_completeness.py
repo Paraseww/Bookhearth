@@ -292,3 +292,16 @@ def test_text_read_differently_is_not_lost():
     fixed, record = guard(text, [], own, [], [])
     assert fixed == text and record["gaps_repaired"] == 0
     assert any("read differently" in n for n in record["notes"])
+
+
+def test_record_counts_text_read_differently_as_not_lost():
+    good = "The old letter was found in a drawer of the desk that stood by the window for years."
+    misread = "Tbe o1d lettcr wa5 fonnd im a drawcr af tle dcsk tbat stoed by tbe wimdow far ycars."
+    pages = [(5, ["We start the chapter with a few plain words here today.", good,
+                  "And the chapter carries on with more plain words after it."])]
+    _, own, _, _ = source_words(pages, set())
+    text = ("We start the chapter with a few plain words here today.\n\n" + misread +
+            "\n\nAnd the chapter carries on with more plain words after it.")
+    record = guard(text, [], own, [], [])[1]
+    assert record["coverage"] < 0.7  # matched word for word
+    assert record["not_lost"] == 1.0  # but nothing is missing: the passage is there, read differently

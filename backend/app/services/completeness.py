@@ -441,10 +441,15 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
             repaired_text, repaired = candidate, len(fixable)
         else:
             unrepaired += [" ".join(w.text for w in g.words[:8]) for g in fixable]
+    final = coverage(own, repaired_text)
+    prose = sum(_is_prose_word(w.text) for w in own)
+    in_place = sum(_is_prose_word(w.text) for g in differs for w in g.words)
     record = {
         "version": VERSION,
         "coverage_before": round(first, 4),
-        "coverage": round(coverage(own, repaired_text), 4),
+        "coverage": round(final, 4),  # the file's words the chapter has word for word
+        # ... plus passages it has in other words (read differently): what is really missing is 1 - not_lost
+        "not_lost": round(min(1.0, final + (in_place / prose if prose else 0.0)), 4),
         "source_words": len(own),
         "gaps_found": len(gaps),
         "gaps_repaired": repaired,
@@ -454,3 +459,23 @@ def guard(text: str, before: List[SourceWord], own: List[SourceWord], after: Lis
         "unrepaired": unrepaired,
     }
     return repaired_text, record
+
+
+def insert_picture(text: str, line_above: str, marker: str, at_start: bool) -> Optional[str]:
+    """The text with a picture's marker placed after the block holding the line printed just above the
+    picture (its last few words), or right after the chapter's title when nothing is above it and the
+    picture may open the chapter (``at_start``). None when the line is not in this chapter."""
+    blocks = list(blocks_with_spans(text))
+    if not line_above.strip():
+        if not at_start:
+            return None
+        pos = blocks[0][1] if blocks and blocks[0][2].startswith("# ") else 0
+        return text[:pos] + ("\n\n" if pos else "") + marker + ("" if pos else "\n\n") + text[pos:]
+    target = [n for n in (norm(w) for w in _WORD.findall(line_above)) if n][-N:]
+    chapter = _chapter_words(text)
+    norms = [w.norm for w in chapter]
+    for i in range(len(norms) - len(target) + 1):
+        if target and norms[i:i + len(target)] == target:
+            end = blocks[chapter[i + len(target) - 1].block][1]
+            return text[:end] + "\n\n" + marker + text[end:]
+    return None
