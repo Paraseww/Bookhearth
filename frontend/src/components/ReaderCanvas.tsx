@@ -49,7 +49,7 @@ interface ReaderCanvasProps {
   /** The block being spoken and where the spoken word starts in its text, whenever the word changes. */
   onSpokenBlock?: (block: number, word: number) => void;
   /** The block near the top of the screen, reported once scrolling has stopped for a moment (where the reader is now). */
-  onReadingSpot?: (chapterId: string, spot: SpotCandidate) => void;
+  onReadingSpot?: (chapterId: string, spot: SpotCandidate & { at: number }) => void;
   /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
    * (see lib/epubHtml.linkTarget). */
   onOpenLink?: (chapter: string | null, block: string | null) => void;
@@ -173,6 +173,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const readingSpotCb = React.useRef(onReadingSpot);
   readingSpotCb.current = onReadingSpot;
   const spotJump = React.useRef<((para: number) => void) | null>(null);
+  /** Tells the reading-spot tracker a mark was placed (so an older scroll spot is not saved after it). */
+  const spotMarked = React.useRef<(() => void) | null>(null);
   React.useEffect(() => {
     if (!chapterId) return;
     const tracker = new ReadingSpotTracker();
@@ -207,6 +209,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       timer = setTimeout(flush, 1500);
     };
     const onScroll = () => {
+      tracker.scrolled();
       if (!frame) frame = requestAnimationFrame(measure);
       later();
     };
@@ -214,6 +217,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const moved = (e: Event) => {
       if (onPage(e)) tracker.moved();
     };
+    // A click is not reading movement; only scrolling while the mouse is down (the scrollbar) is.
+    const pressed = (e: Event) => {
+      if (onPage(e)) tracker.pressed();
+    };
+    const released = () => tracker.released();
     const keys = (e: KeyboardEvent) => {
       if (onPage(e) && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) tracker.moved();
     };
@@ -225,10 +233,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       tracker.jumped(candidate(para));
       later();
     };
+    spotMarked.current = () => tracker.marked();
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
     window.addEventListener('wheel', wheel, { passive: true });
     window.addEventListener('touchmove', moved, { passive: true });
-    window.addEventListener('mousedown', moved, { passive: true });
+    window.addEventListener('mousedown', pressed, { passive: true });
+    window.addEventListener('mouseup', released, { passive: true });
     window.addEventListener('keydown', keys);
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', hidden);
@@ -236,10 +246,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       flush();
       cancelAnimationFrame(frame);
       spotJump.current = null;
+      spotMarked.current = null;
       document.removeEventListener('scroll', onScroll, { capture: true });
       window.removeEventListener('wheel', wheel);
       window.removeEventListener('touchmove', moved);
-      window.removeEventListener('mousedown', moved);
+      window.removeEventListener('mousedown', pressed);
+      window.removeEventListener('mouseup', released);
       window.removeEventListener('keydown', keys);
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', hidden);
@@ -1167,7 +1179,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         {onTick && hover && hover.para < fusedParagraphs.length && (
           <button
             type="button"
-            onClick={() => onTick(hover.para)}
+            onClick={() => {
+              spotMarked.current?.();
+              onTick(hover.para);
+            }}
             aria-label={marked ? 'Remove this mark' : 'Mark: I stopped here'}
             aria-pressed={marked}
             title={marked ? 'Remove this mark' : 'Mark: I stopped here'}

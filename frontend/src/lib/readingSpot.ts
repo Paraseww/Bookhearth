@@ -7,21 +7,49 @@ import type { BookSpots } from './reading.ts';
 /** A block as saved: its index, its opening words, and how far into the chapter it starts (0..1). */
 export type SpotCandidate = { para: number; snippet: string; fraction: number };
 
+/**
+ * Each spot keeps the time the reader actually scrolled or jumped, so a mark placed afterwards is newer and Continue
+ * goes to it (user, 2026-12-05: "there should be an order"). A click on the page is not scrolling.
+ */
 export class ReadingSpotTracker {
   private candidate: SpotCandidate | null = null;
   private armed = false;
-  private jump: SpotCandidate | null = null;
+  private movedAt = 0;
+  private jump: { c: SpotCandidate; at: number } | null = null;
+  private pressing = false;
 
-  /** The reader scrolled (wheel, touch, keys, scrollbar). Wins over an earlier jump. */
-  moved(): void {
+  /** The reader scrolled (wheel, touch, keys). Wins over an earlier jump. */
+  moved(now: number = Date.now()): void {
     this.armed = true;
+    this.movedAt = now;
     this.jump = null;
   }
 
+  /** The mouse is down on the page: scrolling while it is down is the reader dragging the scrollbar. */
+  pressed(): void {
+    this.pressing = true;
+  }
+
+  released(): void {
+    this.pressing = false;
+  }
+
+  /** The page scrolled: the reader's scrolling while pressed (scrollbar), or the rest of a scroll already counted. */
+  scrolled(now: number = Date.now()): void {
+    if (this.pressing) this.moved(now);
+    else if (this.armed) this.movedAt = now;
+  }
+
   /** The page jumped to this block to resume: it is the spot, not the block that ends up above it. */
-  jumped(c: SpotCandidate): void {
-    this.jump = c;
+  jumped(c: SpotCandidate, now: number = Date.now()): void {
+    this.jump = { c, at: now };
     this.armed = false;
+  }
+
+  /** The reader placed a mark: any scroll or jump not saved yet is older than it and is dropped. */
+  marked(): void {
+    this.armed = false;
+    this.jump = null;
   }
 
   /** The block now at the top of the reading band. */
@@ -29,9 +57,13 @@ export class ReadingSpotTracker {
     this.candidate = c;
   }
 
-  /** The spot to save now, if any; each scroll or jump is saved once. */
-  take(): SpotCandidate | null {
-    const out = this.jump ?? (this.armed ? this.candidate : null);
+  /** The spot to save now, with when it happened, if any; each scroll or jump is saved once. */
+  take(): (SpotCandidate & { at: number }) | null {
+    const out = this.jump
+      ? { ...this.jump.c, at: this.jump.at }
+      : this.armed && this.candidate
+        ? { ...this.candidate, at: this.movedAt }
+        : null;
     this.jump = null;
     this.armed = false;
     return out;

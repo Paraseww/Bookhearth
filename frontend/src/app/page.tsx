@@ -749,12 +749,13 @@ export default function Home() {
   // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
   // sent as the chapter closes, so the chapter is checked against this book, not against the open one). Not while
   // this chapter's audio plays: then the page follows the voice and the listening spot is where the reader is.
-  const handleReadingSpot = (chapterId: string, c: SpotCandidate) => {
+  const handleReadingSpot = (chapterId: string, c: SpotCandidate & { at: number }) => {
     if (!bookId || !chapters.some((ch) => ch.id === chapterId)) return;
     if (!savesReadingSpot(isPlaying ? (listenPos?.chapterId ?? activeChapterId) : null, chapterId)) return;
     const percent = bookPercent(chapters, chapterId, c.fraction);
     updateSpots((prev) =>
-      setHereSpot(prev, bookId, { chapter_id: chapterId, para: c.para, snippet: c.snippet, percent, at: Date.now() }),
+      // Stamped when the reader scrolled there, so a mark placed since stays newer (Continue goes to the newest).
+      setHereSpot(prev, bookId, { chapter_id: chapterId, para: c.para, snippet: c.snippet, percent, at: c.at }),
     );
   };
 

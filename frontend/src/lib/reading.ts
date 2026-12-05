@@ -135,6 +135,7 @@ export function setListenSpot(all: Spots, bookId: string, spot: Spot): Spots {
 /** Saves the reading spot (the block on screen); the book's furthest share goes up with it. */
 export function setHereSpot(all: Spots, bookId: string, spot: Spot): Spots {
   const prev = all[bookId] ?? { best: 0 };
+  if (prev.here && prev.here.at > spot.at) return all; // spots carry when they happened: the newer one stays
   return { ...all, [bookId]: { ...prev, here: spot, best: Math.max(prev.best, spot.percent) } };
 }
 

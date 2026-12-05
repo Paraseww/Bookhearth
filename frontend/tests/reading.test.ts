@@ -206,3 +206,11 @@ test('a word saved at its opening quote mark still finds the word', async () => 
   assert.deepEqual(wordAround('He said “Men are', 8), { start: 9, end: 12 });
   assert.deepEqual(wordAround('(Darcy)', 0), { start: 1, end: 6 });
 });
+
+test('an older reading spot never replaces a newer one', async () => {
+  const { setHereSpot } = await import('../src/lib/reading.ts');
+  const spot = (para: number, at: number) => ({ chapter_id: 'c', para, snippet: '', percent: 1, at });
+  const s = setHereSpot({}, 'b', spot(5, 200));
+  assert.equal(setHereSpot(s, 'b', spot(2, 100)).b.here?.para, 5);
+  assert.equal(setHereSpot(s, 'b', spot(9, 300)).b.here?.para, 9);
+});
