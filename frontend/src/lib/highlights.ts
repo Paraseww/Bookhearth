@@ -265,3 +265,8 @@ export function mergeAnnotations(
     notes,
   };
 }
+
+/** In a highlight's note box, Enter saves (user, 2026-12-05); Shift+Enter makes a new line; not while composing. */
+export function savesNote(e: { key: string; shiftKey: boolean; isComposing: boolean }): boolean {
+  return e.key === 'Enter' && !e.shiftKey && !e.isComposing;
+}

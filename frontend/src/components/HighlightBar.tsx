@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { HIGHLIGHT_COLORS, MAX_NOTE, type HighlightColor } from '@/lib/highlights';
+import { HIGHLIGHT_COLORS, MAX_NOTE, savesNote, type HighlightColor } from '@/lib/highlights';
 import type { BarState } from './usePageHighlights';
 
 const NAMES: Record<HighlightColor, string> = { yellow: 'yellow', green: 'green', blue: 'blue', pink: 'pink' };
@@ -48,8 +48,14 @@ export const HighlightBar: React.FC<{
           value={note}
           maxLength={MAX_NOTE}
           onChange={(e) => setNote(e.target.value.slice(0, MAX_NOTE))}
+          onKeyDown={(e) => {
+            if (savesNote({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing })) {
+              e.preventDefault();
+              onSaveNote(note);
+            }
+          }}
           rows={4}
-          placeholder="Your note…"
+          placeholder="Your note… (Enter to save, Shift+Enter for a new line)"
           className="w-full resize-y rounded border border-hairline bg-page p-2 leading-relaxed placeholder:italic placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
         />
         <div className="mt-2 flex items-center justify-between gap-2">

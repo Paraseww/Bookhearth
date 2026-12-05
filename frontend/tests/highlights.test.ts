@@ -144,3 +144,11 @@ test('the selection bar is only replaced when the selection really changed', asy
   assert.equal(sameSelectionBar(a, { ...a, y: 80 }), false);
   assert.equal(sameSelectionBar(null, a), false);
 });
+
+test('Enter saves a highlight note; Shift+Enter (or typing with an input method) does not', async () => {
+  const { savesNote } = await import('../src/lib/highlights.ts');
+  assert.equal(savesNote({ key: 'Enter', shiftKey: false, isComposing: false }), true);
+  assert.equal(savesNote({ key: 'Enter', shiftKey: true, isComposing: false }), false);
+  assert.equal(savesNote({ key: 'Enter', shiftKey: false, isComposing: true }), false);
+  assert.equal(savesNote({ key: 'a', shiftKey: false, isComposing: false }), false);
+});
