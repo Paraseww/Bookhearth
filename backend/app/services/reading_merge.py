@@ -1,6 +1,7 @@
 """Where a reader stopped in a book, merged across devices.
 
-One book's reading data: the reader's marks (``marks``), the listening spot (``audio``), the furthest share
+One book's reading data: the reader's marks (``marks``), the listening spot (``audio``), the spot on screen
+while reading (``here``), the furthest share
 of the book reached (``best``), marks removed (``removed``, with the time: a removal beats an older copy of
 the mark still on another device) and the chapter opened last (``last_chapter``). The same shapes as the
 reader keeps in the browser (``frontend/src/lib/reading.ts`` and ``shelf.ts``).
@@ -71,6 +72,9 @@ def clean(data: Any) -> Dict[str, Any]:
     audio = _spot(data.get("audio"))
     if audio:
         out["audio"] = audio
+    here = _spot(data.get("here"))
+    if here:
+        out["here"] = here
     last = _last_chapter(data.get("last_chapter"))
     if last:
         out["last_chapter"] = last
@@ -89,7 +93,7 @@ def _newer(a: Optional[Dict], b: Optional[Dict]) -> Optional[Dict]:
 
 def merge(a: Any, b: Any) -> Dict[str, Any]:
     """Two copies of one book's reading data as one: every mark kept (the newest copy of each block's mark),
-    unless a newer removal of it exists; the newer listening spot and last chapter; the furthest share."""
+    unless a newer removal of it exists; the newer listening spot, reading spot (``here``) and last chapter; the furthest share."""
     a, b = clean(a), clean(b)
     removed: Dict[tuple, Dict] = {}
     for t in a["removed"] + b["removed"]:
@@ -104,6 +108,9 @@ def merge(a: Any, b: Any) -> Dict[str, Any]:
     audio = _newer(a.get("audio"), b.get("audio"))
     if audio:
         out["audio"] = audio
+    here = _newer(a.get("here"), b.get("here"))
+    if here:
+        out["here"] = here
     last = _newer(a.get("last_chapter"), b.get("last_chapter"))
     if last:
         out["last_chapter"] = last

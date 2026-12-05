@@ -115,3 +115,16 @@ test('mergeReading: the newer last chapter wins', async () => {
   assert.equal(mergeReading(a, b).last_chapter?.chapter_id, 'c4');
   assert.equal(mergeReading(b, a).last_chapter?.chapter_id, 'c4');
 });
+
+test('the reading spot (here) goes to the account and comes back; the newer copy wins', async () => {
+  const { setHereSpot } = await import('../src/lib/reading.ts');
+  const { mergeReading } = await import('../src/lib/readingSync.ts');
+  const s = setHereSpot({}, 'b', spot(7, 300, { percent: 40 }));
+  const sent = toServer(s, {} as LastChapters, 'b');
+  assert.equal(sent.here?.para, 7);
+  const back = fromServer({ b: sent }, {}, {} as LastChapters);
+  assert.equal(back.spots.b.here?.para, 7);
+  const older: BookReading = { marks: [], best: 0, removed: [], here: spot(2, 100) };
+  assert.equal(mergeReading(older, sent).here?.para, 7);
+  assert.equal(mergeReading(sent, older).here?.para, 7);
+});
