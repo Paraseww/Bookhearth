@@ -4,7 +4,7 @@ import {
   COVER_PALETTE, COVER_GOLD, COVER_TEXT, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, continueLabel, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
   shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
-  RIBBON_LEFT, RIBBON_WIDTH, TITLE_RESCUE_MIN_PX, COVER_TITLE_BOX,
+  TITLE_RESCUE_MIN_PX, COVER_TITLE_BOX, LABEL_BG, LABEL_AUTHOR, ringDrop, RING_TOP, RING_SHARE,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -198,12 +198,18 @@ test('the cream lettering is readable on every cover (4.5:1)', () => {
 
 const SMALL = bookSize(375);
 
-test('the title box starts right of the ribbon at every book size', () => {
-  assert.ok(COVER_TITLE_BOX.left > RIBBON_LEFT + RIBBON_WIDTH);
+test('label region starts below the ring at every book size', () => {
   for (const vw of [375, 800, 1280]) {
-    const { w } = bookSize(vw);
-    assert.ok(w * COVER_TITLE_BOX.left >= Math.round(w * RIBBON_LEFT) + Math.max(6, Math.round(w * RIBBON_WIDTH)) + 2, String(w));
+    const { w, h } = bookSize(vw);
+    assert.ok(h * COVER_TITLE_BOX.top + ringDrop(w, h) >= h * RING_TOP + w * RING_SHARE, String(w));
   }
+});
+
+test('label text is readable', () => {
+  assert.ok(contrastRatio('#3A2E24', LABEL_BG) >= 4.5);
+  assert.ok(contrastRatio(LABEL_AUTHOR, LABEL_BG) >= 4.5);
+  assert.equal(LABEL_BG, '#F3E9D2');
+  assert.equal(LABEL_AUTHOR, '#5A4A3A');
 });
 
 test('a 40-char title fits at its titleFontSize on 112x160', () => {
@@ -215,7 +221,7 @@ test('a 40-char title fits at its titleFontSize on 112x160', () => {
 const TITLE_200 = ('Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex and Getting '
   + 'What You Want in Your Relationships, With Practical Advice for Every Couple Who Wants to Lasts!');
 
-test('a 200-char title fits at 7px or more at 112x160 in the quiet layout, and needs the shrink to do so', () => {
+test('a 200-char title fits at 7px or more at 112x160 on the label, and needs the shrink to do so', () => {
   assert.equal(TITLE_200.length, 200);
   assert.ok(titleFits(TITLE_200, SMALL.w, SMALL.h, TITLE_MIN_PX));
   assert.ok(!titleFits(TITLE_200, SMALL.w, SMALL.h, 9));

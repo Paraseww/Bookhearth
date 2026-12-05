@@ -20,7 +20,8 @@ export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[
   ['lichen', '#5C6B48'], ['rosewood', '#7A4A55'], ['teal', '#36585A'], ['old gold', '#7C653A'],
 ] as const).map(([name, bg]) => ({ name, bg, text: COVER_TEXT }));
 
-function hash(s: string): number {
+/** A stable 32-bit hash of a string (FNV-1a), used to give each book its own colour and marbling. */
+export function hashId(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -55,7 +56,7 @@ export function shelfStyles(bookIds: string[]): CoverStyle[] {
   let extra = 0;
   for (let i = bookIds.length - 1; i >= 0; i--) {
     let bg: string | null = null;
-    const start = hash(bookIds[i]) % COVER_PALETTE.length;
+    const start = hashId(bookIds[i]) % COVER_PALETTE.length;
     for (let j = 0; j < COVER_PALETTE.length && bg === null; j++) {
       const c = COVER_PALETTE[(start + j) % COVER_PALETTE.length].bg;
       if (!used.has(c)) bg = c;
@@ -125,21 +126,24 @@ export function displayTitle(raw: string): string {
 }
 
 /**
- * Where the title area sits on a standing cover, as fractions of the face: right of the ribbon, with the thin line and
- * the author below it.
+ * Where the cream label may sit on a cover, as fractions of the face. The label is centred in this region and grows
+ * with its title; on a started book the region starts under the progress ring (see `ringDrop`).
  */
-export const COVER_TITLE_BOX = { left: 0.19, right: 0.11, top: 0.115, bottom: 0.076 } as const;
-/** The ribbon's left edge and width, as shares of the book's width. */
+export const COVER_TITLE_BOX = { left: 0.14, right: 0.08, top: 0.115, bottom: 0.075 } as const;
+/** The progress ring's left edge, as a share of the book's width (the ribbon used to sit there). */
 export const RIBBON_LEFT = 0.08;
-export const RIBBON_WIDTH = 0.065;
+/** The label: cream paper, a thin ink border, the title in ink and the author in a softer brown. */
+export const LABEL_BG = '#F3E9D2';
+export const LABEL_AUTHOR = '#5A4A3A';
+/** Padding inside the label, as shares of the book's width. */
+export const LABEL_PAD_X = 0.06;
+export const LABEL_PAD_Y = 0.035;
 /** Line height of the cover title. */
 export const TITLE_LINE_HEIGHT = 1.15;
 /** Smallest title size in px; titles never shrink below it. */
 export const TITLE_MIN_PX = 7;
-/** The thin line above the author: 1px plus 8px gap below it. */
-export const RULE_PX = 9;
-/** Least space between the title and the thin line. */
-export const TITLE_GAP_PX = 8;
+/** Space between the title and the author inside the label. */
+export const TITLE_GAP_PX = 5;
 /** Height of the author line on the smallest book (9px x 1.2); it scales with the book's width. */
 export const AUTHOR_PX = 10.8;
 
@@ -154,13 +158,13 @@ export function ringDrop(width: number, height: number): number {
   return Math.max(0, height * RING_TOP + width * RING_SHARE + RING_GAP_PX - height * COVER_TITLE_BOX.top);
 }
 
-/** The box the title's text gets, in px, for a cover of this size (with the progress ring, the title starts under it). */
+/** The most room the title's text gets inside the label, in px (with the progress ring, the label region starts under it). */
 export function coverTitleBox(width: number, height: number, ring = false): { width: number; height: number } {
   const b = COVER_TITLE_BOX;
   return {
-    width: width * (1 - b.left - b.right),
-    // The author line grows with the book (the cover scales its 9px size by width / smallest width); the line and gap do not.
-    height: height * (1 - b.top - b.bottom) - TITLE_GAP_PX - RULE_PX - AUTHOR_PX * (width / bookSize(0).w)
+    width: width * (1 - b.left - b.right - 2 * LABEL_PAD_X),
+    // The author line grows with the book (the cover scales its 9px size by width / smallest width); the gap does not.
+    height: height * (1 - b.top - b.bottom) - 2 * LABEL_PAD_Y * width - TITLE_GAP_PX - AUTHOR_PX * (width / bookSize(0).w)
       - (ring ? ringDrop(width, height) : 0),
   };
 }
