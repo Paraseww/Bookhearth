@@ -227,7 +227,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, w: W, h: H, hitW
   // Rescue steps taken for this title when it still overflowed at the floor (reset when the title changes).
   const [rescued, setRescued] = useState({ key: text.title, n: 0 });
   const rescueN = rescued.key === text.title ? rescued.n : 0;
-  const { minPx } = applyRescue(rescueN);
+  const { minPx, breakWords } = applyRescue(rescueN);
   const stepCount = rescueSteps().length;
   const box = COVER_TITLE_BOX;
   const titleBox = useRef<HTMLSpanElement>(null);
@@ -238,8 +238,8 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, w: W, h: H, hitW
   const authorPx = Math.round(9 * scale * 2) / 2;
   const lines = useMemo(() => marbling(book.id, bg), [book.id, bg]);
 
-  // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the floor
-  // drops to 5.5px (one re-fit).
+  // Shrink the title until all of it fits the label with whole words. Never below 7px, unless it still overflows there:
+  // then the floor drops to 5.5px, then 4.5px, and only then may a too-wide word break (one re-fit per step).
   useShrinkToFit(titleBox, `${text.title}|${rescueN}`, startPx, titleOverflows, minPx, () =>
     setRescued((r) => {
       const n = r.key === text.title ? r.n : 0;
@@ -313,13 +313,13 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, w: W, h: H, hitW
                   maxHeight: '100%',
                   background: LABEL_BG,
                   border: `1px solid ${INK}`,
-                  padding: `${LABEL_PAD_Y * W}px ${LABEL_PAD_X * W}px`,
+                  padding: `${LABEL_PAD_Y * W - 1}px ${LABEL_PAD_X * W - 1}px`,
                 }}
               >
                 <span
                   ref={titleBox}
                   className="min-h-0 w-full overflow-hidden font-cover font-light"
-                  style={{ flex: '0 1 auto', color: INK, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: rescueN < stepCount ? 'normal' : 'break-word' }}
+                  style={{ flex: '0 1 auto', color: INK, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: breakWords ? 'break-word' : 'normal' }}
                 >
                   <span className="block w-full">{text.title}</span>
                 </span>

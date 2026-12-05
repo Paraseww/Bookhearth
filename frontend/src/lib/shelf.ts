@@ -328,16 +328,23 @@ export function estimateTitleLines(title: string, fontPx: number, boxWidthPx: nu
 
 /** Smallest title size in px of the last resort, when the title still overflows at TITLE_MIN_PX. */
 export const TITLE_RESCUE_MIN_PX = 5.5;
-export type RescueStep = 'tiny';
+/** Smallest title size of all: only for the longest titles on the smallest started books (e.g. 200 capitals). */
+export const TITLE_LAST_MIN_PX = 4.5;
+export type RescueStep = 'tiny' | 'tinier' | 'break';
 
-/** What a cover tries when its title still overflows at the 7px floor: allow sizes down to TITLE_RESCUE_MIN_PX. */
+/**
+ * What a cover tries, in order, when its title still overflows at the 7px floor: allow 5.5px, then 4.5px, and only then
+ * let a word too wide for the label break.
+ */
 export function rescueSteps(): RescueStep[] {
-  return ['tiny'];
+  return ['tiny', 'tinier', 'break'];
 }
 
-/** The smallest title size after a cover's first `n` rescue steps. */
-export function applyRescue(n: number): { minPx: number } {
-  return { minPx: rescueSteps().slice(0, n).includes('tiny') ? TITLE_RESCUE_MIN_PX : TITLE_MIN_PX };
+/** The smallest title size, and whether words may break, after a cover's first `n` rescue steps. */
+export function applyRescue(n: number): { minPx: number; breakWords: boolean } {
+  const taken = rescueSteps().slice(0, n);
+  const minPx = taken.includes('tinier') ? TITLE_LAST_MIN_PX : taken.includes('tiny') ? TITLE_RESCUE_MIN_PX : TITLE_MIN_PX;
+  return { minPx, breakWords: taken.includes('break') };
 }
 
 export function latestEntry(all: LastChapters, bookIds: string[]): string | null {

@@ -293,11 +293,19 @@ test('an all-caps 200-char title does not fit by the estimate at 7px, which is w
   assert.ok(!titleFits(TITLE_200.toUpperCase(), SMALL.w, SMALL.h, TITLE_MIN_PX));
 });
 
-test('rescue: only the floor drops', () => {
-  assert.deepEqual(rescueSteps(), ['tiny']);
-  assert.equal(applyRescue(0).minPx, TITLE_MIN_PX);
-  assert.equal(applyRescue(1).minPx, TITLE_RESCUE_MIN_PX);
-  assert.deepEqual(Object.keys(applyRescue(0)), ['minPx']);
+test('rescue: smaller floors first, breaking words only last', () => {
+  assert.deepEqual(rescueSteps(), ['tiny', 'tinier', 'break']);
+  assert.deepEqual(applyRescue(0), { minPx: TITLE_MIN_PX, breakWords: false });
+  assert.deepEqual(applyRescue(1), { minPx: TITLE_RESCUE_MIN_PX, breakWords: false });
+  assert.deepEqual(applyRescue(2), { minPx: 4.5, breakWords: false });
+  assert.deepEqual(applyRescue(3), { minPx: 4.5, breakWords: true });
+});
+
+test('an all-caps 200-char title fits on the smallest started book once rescued', () => {
+  const box = coverTitleBox(SMALL.w, SMALL.h, true);
+  const { minPx } = applyRescue(rescueSteps().length);
+  const caps = TITLE_200.toUpperCase();
+  assert.ok(estimateTitleLines(caps, minPx, box.width) * TITLE_LINE_HEIGHT * minPx <= box.height);
 });
 
 test('displayTitle keeps real names with dots and strips only site endings', () => {
