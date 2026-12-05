@@ -160,6 +160,9 @@ interface BookCoverProps {
 /** Too big when the title runs past the label's height, or when a word is wider than the label (words never break while there is room to shrink). */
 const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth;
 const AUTHOR_LINE_HEIGHT = 1.2;
+/** Smallest author size in px: a long name shrinks to fit its line, and only below this is it cut with "…". */
+const AUTHOR_MIN_PX = 6;
+const authorOverflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
 
 /** Asks before a book is removed; it lies flat over the book's place (same size, above its neighbours) until answered. */
 export const RemoveConfirm: React.FC<{
@@ -223,11 +226,15 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
   const stepCount = rescueSteps().length;
   const box = COVER_TITLE_BOX;
   const titleBox = useRef<HTMLSpanElement>(null);
+  const authorBox = useRef<HTMLSpanElement>(null);
   const scale = W / BASE_W;
   const DEPTH = Math.round(W * DEPTH_SHARE);
   const band = (px: number) => Math.round(px * scale);
   const startPx = Math.round(titleFontSize(text.title) * scale * 2) / 2;
   const authorPx = Math.round(9 * scale * 2) / 2;
+
+  // A long author name shrinks to fit its line ("FYODOR DOSTOEVSKY", "AUTHOR UNKNOWN"), down to 6px.
+  useShrinkToFit(authorBox, text.author, authorPx, authorOverflows, AUTHOR_MIN_PX);
 
   // Shrink the title until all of it fits the label with whole words. Never below 7px, unless it still overflows there:
   // then the floor drops to 5.5px, then 4.5px, and only then may a too-wide word break (one re-fit per step).
@@ -302,8 +309,9 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
               </span>
             </span>
             <span
+              ref={authorBox}
               className="absolute block truncate font-cover font-bold uppercase"
-              style={{ left: pct(box.left), right: pct(box.right), bottom: pct(box.bottom), color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.08em' }}
+              style={{ left: pct(box.left), right: pct(box.right), bottom: pct(box.bottom), color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.05em' }}
             >
               {text.author}
             </span>
@@ -336,7 +344,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
 
 /**
  * How far the reader is, at the cover's bottom-left above the author (the part the next book never covers): a ring that
- * fills in cream as they read, the number big and bold in cream on the cover's colour inside it; a finished book shows a tick.
+ * fills in white as they read, the number big and bold in white on the cover's colour inside it; a finished book shows a tick.
  */
 const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: number | 'done' }> = ({ w, h, bg, progress }) => {
   const size = ringBox(w, h).size;
@@ -344,7 +352,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
   const r = (size - stroke) / 2;
   const around = 2 * Math.PI * r;
   const share = progress === 'done' ? 1 : progress / 100;
-  const cream = '#F1E6CC';
+  const white = '#FFFFFF';
   return (
     <svg
       className="absolute"
@@ -354,13 +362,13 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
       viewBox={`0 0 ${size} ${size}`}
       focusable="false"
     >
-      <circle cx={size / 2} cy={size / 2} r={r} fill={bg} stroke={cream} strokeOpacity="0.28" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill={bg} stroke={white} strokeOpacity="0.28" strokeWidth={stroke} />
       <circle
         cx={size / 2}
         cy={size / 2}
         r={r}
         fill="none"
-        stroke={cream}
+        stroke={white}
         strokeWidth={stroke}
         strokeLinecap="round"
         strokeDasharray={`${around * share} ${around}`}
@@ -371,7 +379,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
         y="50%"
         dominantBaseline="central"
         textAnchor="middle"
-        fill="#FFF8E8"
+        fill="#FFFFFF"
         style={{ font: `800 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Inter, 'Helvetica Neue', Arial, sans-serif` }}
       >
         {progress === 'done' ? '✓' : progress}
