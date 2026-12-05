@@ -3,7 +3,18 @@
 import React from 'react';
 import { StudySummary, Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
-import { MAX_CHAPTER_NOTES, MAX_NOTE, chapterBubbles, formatNoteTime, savesNote, type ChapterBubble, type Highlight, type Place } from '@/lib/highlights';
+import {
+  HIGHLIGHT_COLORS,
+  MAX_CHAPTER_NOTES,
+  MAX_NOTE,
+  chapterBubbles,
+  formatNoteTime,
+  savesNote,
+  type ChapterBubble,
+  type Highlight,
+  type HighlightColor,
+  type Place,
+} from '@/lib/highlights';
 
 interface ReaderNotesDrawerProps {
   isOpen: boolean;
@@ -21,6 +32,7 @@ interface ReaderNotesDrawerProps {
   highlights: { h: Highlight; at: { from: Place; to: Place } | null }[];
   onOpenHighlight: (h: Highlight, at: { from: Place; to: Place }) => void;
   onRemoveHighlight: (id: string) => void;
+  onEditHighlight: (id: string, change: { color: HighlightColor; note: string }) => void;
 }
 
 type Tab = 'notes' | 'summary';
@@ -36,79 +48,133 @@ function grow(el: HTMLTextAreaElement | null) {
 
 const keyOf = (e: React.KeyboardEvent) => ({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing });
 
-/** One note bubble: tap to change it (Enter saves, Escape cancels, emptied = removed), × removes it. */
-const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void; onRemove: () => void }> = ({ note, onEdit, onRemove }) => {
-  const [editing, setEditing] = React.useState<string | null>(null);
+const smallButton =
+  'rounded px-1.5 py-0.5 text-xs text-muted hover:bg-paper hover:text-ink outline-offset-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
+
+/** A note being changed: grows with its text; Enter or Save keeps it, Escape or Cancel leaves it as it was. */
+const NoteEditor: React.FC<{ initial: string; label: string; onSave: (text: string) => void; onCancel: () => void; allowEmpty?: boolean }> = ({
+  initial,
+  label,
+  onSave,
+  onCancel,
+}) => {
+  const [text, setText] = React.useState(initial);
   const box = React.useRef<HTMLTextAreaElement>(null);
-  // Escape cancels even if the browser sends a blur while the edit box goes away.
-  const cancelled = React.useRef(false);
-  React.useLayoutEffect(() => grow(box.current), [editing]);
-  const save = () => {
-    if (cancelled.current) return;
-    if (editing !== null && editing !== note.text) onEdit(editing);
-    setEditing(null);
-  };
+  React.useLayoutEffect(() => {
+    grow(box.current);
+    const el = box.current;
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   return (
-    <li className="group relative rounded-lg border border-hairline bg-page px-3 py-2">
-      {editing === null ? (
-        <button
-          type="button"
-          onClick={() => {
-            cancelled.current = false;
-            setEditing(note.text);
-          }}
-          aria-label={`Change note: ${note.text.slice(0, 60)}`}
-          className="block w-full pr-5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-        >
-          <span className="block whitespace-pre-wrap break-words leading-relaxed text-ink">{note.text}</span>
-          <span className="mt-1 block text-[11px] text-muted">{formatNoteTime(note.made)}</span>
+    <div>
+      <textarea
+        ref={box}
+        autoFocus
+        value={text}
+        maxLength={MAX_NOTE}
+        rows={1}
+        aria-label={`${label} (Enter to save, Escape to cancel)`}
+        placeholder="Your note…"
+        onChange={(e) => {
+          setText(e.target.value.slice(0, MAX_NOTE));
+          grow(e.target);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.nativeEvent.stopPropagation(); // cancels the change only; the Notebook stays open
+            onCancel();
+          } else if (savesNote(keyOf(e))) {
+            e.preventDefault();
+            onSave(text);
+          }
+        }}
+        className="block w-full resize-none rounded border border-hairline bg-paper px-2.5 py-1.5 leading-relaxed text-ink placeholder:italic placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+      />
+      <div className="mt-1.5 flex justify-end gap-1">
+        <button type="button" onClick={onCancel} className={smallButton}>
+          Cancel
         </button>
-      ) : (
-        <textarea
-          ref={box}
-          autoFocus
-          value={editing}
-          maxLength={MAX_NOTE}
-          rows={1}
-          aria-label="Change this note (Enter to save, Escape to cancel)"
-          onChange={(e) => {
-            setEditing(e.target.value.slice(0, MAX_NOTE));
-            grow(e.target);
+        <button type="button" onClick={() => onSave(text)} className={`${smallButton} border border-ink text-ink`}>
+          Save
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/** One note bubble, with its time and Edit / Delete (an emptied note is deleted). */
+const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void; onRemove: () => void }> = ({ note, onEdit, onRemove }) => {
+  const [editing, setEditing] = React.useState(false);
+  return (
+    <li className="rounded-lg border border-hairline bg-page px-3 py-2">
+      {editing ? (
+        <NoteEditor
+          initial={note.text}
+          label="Change this note"
+          onCancel={() => setEditing(false)}
+          onSave={(text) => {
+            if (text !== note.text) onEdit(text);
+            setEditing(false);
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              e.nativeEvent.stopPropagation(); // cancels the change only; the Notebook stays open
-              cancelled.current = true;
-              setEditing(null);
-            } else if (savesNote(keyOf(e))) {
-              e.preventDefault();
-              save();
-            }
-          }}
-          onBlur={save}
-          className="block w-full resize-none bg-transparent leading-relaxed text-ink focus:outline-none"
         />
-      )}
-      {editing === null && (
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={`Delete note: ${note.text.slice(0, 60)}`}
-          title="Delete"
-          className="absolute right-1.5 top-1.5 rounded px-1.5 leading-none text-muted hover:bg-paper hover:text-ink outline-offset-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-        >
-          <span aria-hidden="true">×</span>
-        </button>
+      ) : (
+        <>
+          <p className="whitespace-pre-wrap break-words leading-relaxed text-ink">{note.text}</p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-muted">{formatNoteTime(note.made)}</span>
+            <span className="flex gap-1">
+              <button type="button" onClick={() => setEditing(true)} aria-label={`Edit note: ${note.text.slice(0, 60)}`} className={smallButton}>
+                Edit
+              </button>
+              <button type="button" onClick={onRemove} aria-label={`Delete note: ${note.text.slice(0, 60)}`} className={smallButton}>
+                Delete
+              </button>
+            </span>
+          </div>
+        </>
       )}
     </li>
   );
 };
 
-/**
- * The Notebook (Notes and Summary) for the open chapter (user, 2026-12-05): the reader's own notes on the chapter (bubbles) and their
- * highlights (tap one to go to it), and the 2-minute summary.
- */
+/** Changing a highlight from the list: its colour and its note. */
+const HighlightEditor: React.FC<{ h: Highlight; onSave: (change: { color: HighlightColor; note: string }) => void; onCancel: () => void }> = ({
+  h,
+  onSave,
+  onCancel,
+}) => {
+  const [color, setColor] = React.useState<HighlightColor>(h.color);
+  return (
+    <div
+      style={{ borderLeftColor: `var(--hl-${color})`, background: `color-mix(in srgb, var(--hl-${color}) 45%, transparent)` }}
+      className="rounded-r border-l-4 px-3 py-2"
+    >
+      <span className="line-clamp-3 text-[13px] italic leading-relaxed text-muted">&ldquo;{h.text}&rdquo;</span>
+      <div role="radiogroup" aria-label="Highlight colour" className="my-2 flex gap-1.5">
+        {HIGHLIGHT_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={color === c}
+            aria-label={`Highlight ${c}`}
+            onClick={() => setColor(c)}
+            className="grid h-7 w-7 place-items-center rounded-full outline-offset-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+          >
+            <span
+              aria-hidden="true"
+              className="block h-5 w-5 rounded-full"
+              style={{ background: `var(--hl-${c})`, border: `${color === c ? 2.5 : 1}px solid var(--ink)` }}
+            />
+          </button>
+        ))}
+      </div>
+      <NoteEditor initial={h.note ?? ''} label="Note on this highlight" onCancel={onCancel} onSave={(note) => onSave({ color, note })} />
+    </div>
+  );
+};
+
 export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   isOpen,
   onClose,
@@ -123,10 +189,12 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   highlights,
   onOpenHighlight,
   onRemoveHighlight,
+  onEditHighlight,
 }) => {
   const [tab, setTab] = React.useState<Tab>('notes');
   const chapterId = chapter?.id ?? '';
   // What is typed but not yet added stays per chapter while Echo is open.
+  const [editingHl, setEditingHl] = React.useState<string | null>(null);
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
   const draft = drafts[chapterId] ?? '';
   const box = React.useRef<HTMLTextAreaElement>(null);
@@ -253,6 +321,20 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                       </>
                     );
                     const style = { borderLeftColor: `var(--hl-${h.color})`, background: `color-mix(in srgb, var(--hl-${h.color}) 45%, transparent)` };
+                    if (editingHl === h.id) {
+                      return (
+                        <li key={h.id}>
+                          <HighlightEditor
+                            h={h}
+                            onCancel={() => setEditingHl(null)}
+                            onSave={(change) => {
+                              if (change.color !== h.color || change.note !== (h.note ?? '')) onEditHighlight(h.id, change);
+                              setEditingHl(null);
+                            }}
+                          />
+                        </li>
+                      );
+                    }
                     return (
                       <li key={h.id} className="flex items-start gap-1">
                         <div className="min-w-0 flex-1">
@@ -271,15 +353,24 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                           </div>
                         )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveHighlight(h.id)}
-                          aria-label={`Remove highlight: ${h.text.slice(0, 60)}`}
-                          title="Remove"
-                          className="shrink-0 rounded px-2 py-1 text-xs text-muted hover:bg-page hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-                        >
-                          Remove
-                        </button>
+                        <span className="flex shrink-0 flex-col items-stretch">
+                          <button
+                            type="button"
+                            onClick={() => setEditingHl(h.id)}
+                            aria-label={`Edit highlight: ${h.text.slice(0, 60)}`}
+                            className="rounded px-2 py-1 text-left text-xs text-muted hover:bg-page hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveHighlight(h.id)}
+                            aria-label={`Remove highlight: ${h.text.slice(0, 60)}`}
+                            className="rounded px-2 py-1 text-left text-xs text-muted hover:bg-page hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                          >
+                            Remove
+                          </button>
+                        </span>
                       </li>
                     );
                   })}
