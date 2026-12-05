@@ -17,6 +17,8 @@ import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
 import { onTime } from '@/lib/playbackClock';
+import { paraFraction, snippetOf } from '@/lib/reading';
+import { ReadingSpotTracker, type SpotCandidate } from '@/lib/readingSpot';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -44,7 +46,7 @@ interface ReaderCanvasProps {
   /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
   onSpokenBlock?: (block: number) => void;
   /** The block near the top of the screen, reported once scrolling has stopped for a moment (where the reader is now). */
-  onReadingSpot?: (chapterId: string, para: number) => void;
+  onReadingSpot?: (chapterId: string, spot: SpotCandidate) => void;
   /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
    * (see lib/epubHtml.linkTarget). */
   onOpenLink?: (chapter: string | null, block: string | null) => void;
@@ -119,46 +121,85 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     onParagraphs?.(chapterId, parasRef.current);
   });
 
-  // Where the reader is now: the topmost block in a band near the top of the screen, reported 1.5 s after scrolling
-  // stops. One observer per chapter; blocks that appear later (text loaded, fixes) are added on every render.
+  // Where the reader is now: the block at the top of the reading band (15% down the screen), saved 1.5 s after the
+  // page stops scrolling, and when the chapter closes or the tab is hidden. Only the reader's own scrolling (wheel,
+  // touch, keys, mouse) or a jump to a resume spot counts: opening a chapter or the page following the voice saves
+  // nothing (lib/readingSpot.ts).
   const readingSpotCb = React.useRef(onReadingSpot);
   readingSpotCb.current = onReadingSpot;
-  const spotObserver = React.useRef<IntersectionObserver | null>(null);
+  const spotJump = React.useRef<((para: number) => void) | null>(null);
   React.useEffect(() => {
-    if (!chapterId || typeof IntersectionObserver === 'undefined') return;
-    const inBand = new Set<Element>();
+    if (!chapterId) return;
+    const tracker = new ReadingSpotTracker();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) inBand.add(e.target);
-          else inBand.delete(e.target);
+    let frame = 0;
+    const candidate = (para: number): SpotCandidate => {
+      const paras = parasRef.current;
+      return { para, snippet: snippetOf(paras[para] ?? ''), fraction: paraFraction(paras, para) };
+    };
+    const bandTop = (): number | null => {
+      const band = window.innerHeight * 0.15;
+      for (const el of articleRef.current?.querySelectorAll<HTMLElement>('[data-para]') ?? []) {
+        if (el.getBoundingClientRect().bottom > band) {
+          const p = Number(el.getAttribute('data-para'));
+          return Number.isFinite(p) ? p : null;
         }
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          let top: number | null = null;
-          for (const el of inBand) {
-            if (!el.isConnected) continue;
-            const p = Number(el.getAttribute('data-para'));
-            if (Number.isFinite(p) && (top === null || p < top)) top = p;
-          }
-          if (top !== null) readingSpotCb.current?.(chapterId, top);
-        }, 1500);
-      },
-      { rootMargin: '-15% 0px -65% 0px' },
-    );
-    spotObserver.current = io;
-    return () => {
+      }
+      return null;
+    };
+    const measure = () => {
+      frame = 0;
+      const p = bandTop();
+      if (p !== null) tracker.bandTop(candidate(p));
+    };
+    const flush = () => {
       clearTimeout(timer);
-      io.disconnect();
-      spotObserver.current = null;
+      const c = tracker.take();
+      if (c) readingSpotCb.current?.(chapterId, c);
+    };
+    const later = () => {
+      clearTimeout(timer);
+      timer = setTimeout(flush, 1500);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+      later();
+    };
+    const onPage = (e: Event) => !(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], [data-audio-bar]');
+    const moved = (e: Event) => {
+      if (onPage(e)) tracker.moved();
+    };
+    const keys = (e: KeyboardEvent) => {
+      if (onPage(e) && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) tracker.moved();
+    };
+    const wheel = () => tracker.moved();
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    spotJump.current = (para) => {
+      tracker.jumped(candidate(para));
+      later();
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    window.addEventListener('wheel', wheel, { passive: true });
+    window.addEventListener('touchmove', moved, { passive: true });
+    window.addEventListener('mousedown', moved, { passive: true });
+    window.addEventListener('keydown', keys);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      flush();
+      cancelAnimationFrame(frame);
+      spotJump.current = null;
+      document.removeEventListener('scroll', onScroll, { capture: true });
+      window.removeEventListener('wheel', wheel);
+      window.removeEventListener('touchmove', moved);
+      window.removeEventListener('mousedown', moved);
+      window.removeEventListener('keydown', keys);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hidden);
     };
   }, [chapterId]);
-  React.useEffect(() => {
-    const io = spotObserver.current;
-    if (!io) return;
-    for (const el of articleRef.current?.querySelectorAll('[data-para]') ?? []) io.observe(el);
-  });
 
   // EPUB contents links have no address (only the chapter they open): make them reachable and announced as links.
   React.useEffect(() => {
@@ -193,6 +234,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const el = articleRef.current?.querySelector<HTMLElement>(`[data-para="${glow.para}"]`);
     if (!el) return;
     glowDone.current = glow.key;
+    spotJump.current?.(glow.para);
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     el.classList.remove('echo-spot-glow');

@@ -35,6 +35,7 @@ import {
   type Spots,
 } from '@/lib/reading';
 import { progressFooter } from '@/lib/timeLeft';
+import { resumeAudioAt, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
 import type { Word } from '@/lib/readalong';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
@@ -722,12 +723,15 @@ export default function Home() {
     );
   };
 
-  // Where the reader is now while reading: the block on screen once scrolling stops.
-  const handleReadingSpot = (chapterId: string, para: number) => {
-    if (!bookId || chapterId !== activeChapterId || !paras || para >= paras.length) return;
-    const percent = bookPercent(chapters, chapterId, paraFraction(paras, para));
+  // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
+  // sent as the chapter closes, so the chapter is checked against this book, not against the open one). Not while
+  // this chapter's audio plays: then the page follows the voice and the listening spot is where the reader is.
+  const handleReadingSpot = (chapterId: string, c: SpotCandidate) => {
+    if (!bookId || !chapters.some((ch) => ch.id === chapterId)) return;
+    if (!savesReadingSpot(isPlaying ? (listenPos?.chapterId ?? activeChapterId) : null, chapterId)) return;
+    const percent = bookPercent(chapters, chapterId, c.fraction);
     updateSpots((prev) =>
-      setHereSpot(prev, bookId, { chapter_id: chapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
+      setHereSpot(prev, bookId, { chapter_id: chapterId, para: c.para, snippet: c.snippet, percent, at: Date.now() }),
     );
   };
 
@@ -761,7 +765,9 @@ export default function Home() {
     if (target) {
       const { spot, kind } = target;
       setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current });
-      setAudioStart(kind === 'audio' && spot.audio_s ? { chapterId: spot.chapter_id, seconds: spot.audio_s } : null);
+      // The audio picks up where listening stopped in that chapter, whichever spot (mark, scroll, audio) is newest.
+      const audioAt = kind === 'audio' && spot.audio_s ? spot.audio_s : resumeAudioAt(spots[book.id], spot.chapter_id);
+      setAudioStart(audioAt ? { chapterId: spot.chapter_id, seconds: audioAt } : null);
     } else {
       setGoTo(null);
       setAudioStart(null);
