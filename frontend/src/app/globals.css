@@ -326,3 +326,15 @@ body {
 .echo-epub [data-align='right'] { text-align: right; }
 .echo-epub [data-size='lg'] { font-size: 1.4em; line-height: 1.35; }
 .echo-epub [data-size='sm'] { font-size: 0.8em; letter-spacing: 0.04em; }
+
+/* Reader highlights (lib/highlights.ts HIGHLIGHT_FILLS): soft in Cream and Sepia, deep in Night. */
+:root, :root[data-theme='cream'], :root[data-theme='sepia'] {
+  --hl-yellow: #F7E3A5; --hl-green: #CFE3C2; --hl-blue: #C9DDF2; --hl-pink: #F2CFD8;
+}
+:root[data-theme='dark'] {
+  --hl-yellow: #5A4A1E; --hl-green: #2F4A2C; --hl-blue: #24405E; --hl-pink: #5A2E3C;
+}
+::highlight(echo-hl-yellow) { background-color: var(--hl-yellow); }
+::highlight(echo-hl-green) { background-color: var(--hl-green); }
+::highlight(echo-hl-blue) { background-color: var(--hl-blue); }
+::highlight(echo-hl-pink) { background-color: var(--hl-pink); }

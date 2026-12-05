@@ -103,3 +103,18 @@ test('saved highlights and notes come back; bad ones are dropped; old data is un
   assert.deepEqual(old, { b: { best: 12 } });
   assert.equal(parseHighlight({ ...hl(), color: 'purple' }), undefined);
 });
+
+test('highlight colours keep the page text readable in every theme, and the stylesheet uses them', async () => {
+  const { HIGHLIGHT_FILLS } = await import('../src/lib/highlights.ts');
+  const { PALETTES, contrastRatio } = await import('../src/lib/theme.ts');
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+  assert.deepEqual(HIGHLIGHT_FILLS.light, { yellow: '#F7E3A5', green: '#CFE3C2', blue: '#C9DDF2', pink: '#F2CFD8' });
+  for (const theme of ['cream', 'sepia', 'dark'] as const) {
+    const fills = theme === 'dark' ? HIGHLIGHT_FILLS.dark : HIGHLIGHT_FILLS.light;
+    for (const c of HIGHLIGHT_COLORS) {
+      assert.ok(contrastRatio(PALETTES[theme].ink, fills[c]) >= 4.5, `${theme} ${c}`);
+      assert.ok(css.includes(`--hl-${c}: ${fills[c]}`), `css ${theme} ${c}`);
+    }
+  }
+});

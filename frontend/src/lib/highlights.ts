@@ -11,6 +11,12 @@ import type { BookSpots, Spots } from './reading.ts';
 export const HIGHLIGHT_COLORS = ['yellow', 'green', 'blue', 'pink'] as const;
 export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number];
 
+/** Highlight fills: soft in Cream and Sepia, deep in Night, so the page text stays readable (4.5:1) on all of them. */
+export const HIGHLIGHT_FILLS: Record<'light' | 'dark', Record<HighlightColor, string>> = {
+  light: { yellow: '#F7E3A5', green: '#CFE3C2', blue: '#C9DDF2', pink: '#F2CFD8' },
+  dark: { yellow: '#5A4A1E', green: '#2F4A2C', blue: '#24405E', pink: '#5A2E3C' },
+};
+
 export const MAX_QUOTE = 1000;
 export const MAX_NOTE = 5000;
 export const MAX_HIGHLIGHTS = 2000;

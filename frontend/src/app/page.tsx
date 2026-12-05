@@ -35,6 +35,7 @@ import {
   type Spots,
 } from '@/lib/reading';
 import { progressFooter } from '@/lib/timeLeft';
+import { chapterHighlights, setChapterNote } from '@/lib/highlights';
 import { resumeAudioAt, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
 import type { Word } from '@/lib/readalong';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
@@ -80,7 +81,6 @@ import {
   getWordTimings,
   cinematicSynthesize,
   getSummary,
-  cleanScript,
   enhanceChapterLayout,
   focusAgent,
   getAgentState,
@@ -209,7 +209,6 @@ export default function Home() {
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
-  const [isLoadingScriptDoctor, setIsLoadingScriptDoctor] = useState(false);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
   // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:all`.
@@ -489,7 +488,6 @@ export default function Home() {
     scriptSeq.current++;
     setIsSynthesizing(false);
     setIsLoadingSummary(false);
-    setIsLoadingScriptDoctor(false);
     setAudioUrl(null);
     setIsPlaying(false);
     setChapterSummary(null);
@@ -692,6 +690,11 @@ export default function Home() {
     return { out, newest };
   }, [spots, bookId, paras, activeChapterId]);
   const markParas = useMemo(() => [...chapterMarks.out.keys()], [chapterMarks]);
+  // This chapter's highlights in reading order, placed on the blocks as shown (Notes drawer and the page).
+  const chapterHighlightList = useMemo(
+    () => (activeChapterId ? chapterHighlights(spots[bookId]?.highlights, activeChapterId, paras ?? []) : []),
+    [spots, bookId, activeChapterId, paras],
+  );
 
   // Time left and the book's share from where the reader is now: the audio position while this chapter plays, else
   // the newest spot in this chapter (the chapter's top when there is none yet).
@@ -912,14 +915,6 @@ export default function Home() {
     void runFixRef.current(chapterId, 'extract', () => extractAgain(b, chapterId));
   }, [bookId, activeChapterId, missingText]);
 
-  const handleCleanScriptChange = (on: boolean) => {
-    setUseCleanScript(on);
-    // The current track was rendered from the other script.
-    synthSeq.current++;
-    setIsSynthesizing(false);
-    setAudioUrl(null);
-    setIsPlaying(false);
-  };
 
   const runSynthesis = async (
     synth: (bId: string, chapterId: string) => Promise<{ audio_url: string; words_url?: string | null }>,
@@ -1002,39 +997,6 @@ export default function Home() {
     }
   };
 
-  const handleRunScriptDoctor = async () => {
-    if (!bookId || !activeChapter) return;
-    const chapterId = activeChapter.id;
-    const requestBookId = bookId;
-    const seq = ++scriptSeq.current;
-
-    setIsLoadingScriptDoctor(true);
-    try {
-      const res = await cleanScript(requestBookId, chapterId);
-      if (bookIdRef.current !== requestBookId) return;
-      // Always store the result on the chapter it belongs to.
-      const cleanScriptText = res.clean_script;
-      setChapters((prev) =>
-        prev.map((c) => (c.id === chapterId ? { ...c, clean_script: cleanScriptText } : c))
-      );
-      setActiveChapter((curr) =>
-        curr?.id === chapterId ? { ...curr, clean_script: cleanScriptText } : curr
-      );
-      if (seq !== scriptSeq.current || chapterId !== activeChapterIdRef.current) return;
-      setUseCleanScript(true);
-      // The current track (if any) was rendered from the old text.
-      synthSeq.current++;
-      setIsSynthesizing(false);
-      setAudioUrl(null);
-      setIsPlaying(false);
-    } catch (err) {
-      if (seq !== scriptSeq.current) return;
-      setErrorMessage(errorText(err, 'Failed to run script doctor'));
-    } finally {
-      if (seq === scriptSeq.current) setIsLoadingScriptDoctor(false);
-    }
-  };
-
   // The gate comes first: nothing else shows until a Claude account is connected.
   if (!authChecked) return <div className="min-h-screen" />;
   if (!user) return <SignIn notice={notice} />;
@@ -1104,7 +1066,7 @@ export default function Home() {
             book={activeBook}
             settings={displaySettings}
             useCleanScript={useCleanScript}
-            onShowPageText={() => handleCleanScriptChange(false)}
+            onShowPageText={() => setUseCleanScript(false)}
             isEnhancingLayout={isEnhancingLayout}
             isAiConfigured
             fixingKeys={fixingKeys}
@@ -1179,8 +1141,15 @@ export default function Home() {
         summary={chapterSummary}
         isLoadingSummary={isLoadingSummary}
         onGenerateSummary={handleGenerateSummary}
-        isLoadingScriptDoctor={isLoadingScriptDoctor}
-        onRunScriptDoctor={handleRunScriptDoctor}
+        chapterNote={(activeChapterId && spots[bookId]?.notes?.[activeChapterId]?.text) || ''}
+        onChapterNoteChange={(chapterId, text) => {
+          if (bookId) updateSpots((prev) => setChapterNote(prev, bookId, chapterId, text));
+        }}
+        highlights={chapterHighlightList}
+        onOpenHighlight={(h, at) => {
+          setIsNotesOpen(false);
+          setGoTo({ chapterId: h.chapter_id, para: at.from.para, snippet: snippetOf(paras?.[at.from.para] ?? ''), key: ++goToKey.current });
+        }}
       />
 
       {/* Voices panel */}
@@ -1192,8 +1161,6 @@ export default function Home() {
         onNarratorChange={handleVoiceChange}
         mode={playbackMode}
         onModeChange={handleToggleAudioMode}
-        useCleanScript={useCleanScript}
-        onCleanScriptChange={handleCleanScriptChange}
         chapter={activeChapter}
         bookId={bookId}
         onPlayCinematicWithOverrides={(_chapter, overrides) => {

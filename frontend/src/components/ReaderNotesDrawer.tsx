@@ -3,6 +3,7 @@
 import React from 'react';
 import { StudySummary, Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
+import { MAX_NOTE, type Highlight, type Place } from '@/lib/highlights';
 
 interface ReaderNotesDrawerProps {
   isOpen: boolean;
@@ -11,10 +12,21 @@ interface ReaderNotesDrawerProps {
   summary: StudySummary | null;
   isLoadingSummary: boolean;
   onGenerateSummary: () => void;
-  isLoadingScriptDoctor: boolean;
-  onRunScriptDoctor: () => void;
+  /** The reader's note on this chapter, and its change (saved a moment after typing stops, and on close). */
+  chapterNote: string;
+  onChapterNoteChange: (chapterId: string, text: string) => void;
+  /** This chapter's highlights in reading order; `at` null when the words are no longer in the text. */
+  highlights: { h: Highlight; at: { from: Place; to: Place } | null }[];
+  onOpenHighlight: (h: Highlight, at: { from: Place; to: Place }) => void;
 }
 
+type Tab = 'notes' | 'summary';
+const SAVE_AFTER_MS = 800;
+
+/**
+ * Notes and Summary for the open chapter (user, 2026-12-05): the reader's own note on the chapter and their
+ * highlights (tap one to go to it), and the 2-minute summary.
+ */
 export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   isOpen,
   onClose,
@@ -22,21 +34,60 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   summary,
   isLoadingSummary,
   onGenerateSummary,
-  isLoadingScriptDoctor,
-  onRunScriptDoctor,
+  chapterNote,
+  onChapterNoteChange,
+  highlights,
+  onOpenHighlight,
 }) => {
-  useEscapeKey(isOpen, onClose);
+  const [tab, setTab] = React.useState<Tab>('notes');
+  const [draft, setDraft] = React.useState(chapterNote);
+  const pending = React.useRef<{ chapterId: string; text: string } | null>(null);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const save = React.useRef(onChapterNoteChange);
+  save.current = onChapterNoteChange;
+
+  const flush = React.useCallback(() => {
+    clearTimeout(timer.current);
+    if (pending.current) save.current(pending.current.chapterId, pending.current.text);
+    pending.current = null;
+  }, []);
+
+  // A new chapter, or the drawer opening: start from the saved note (anything unsaved is saved first).
+  const chapterId = chapter?.id ?? '';
+  React.useEffect(() => {
+    flush();
+    setDraft(chapterNote);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterId, isOpen]);
+  React.useEffect(() => flush, [flush]);
+
+  const close = () => {
+    flush();
+    onClose();
+  };
+  useEscapeKey(isOpen, close);
 
   if (!isOpen) return null;
+
+  const typed = (text: string) => {
+    setDraft(text);
+    pending.current = { chapterId, text };
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, SAVE_AFTER_MS);
+  };
 
   const actionButton =
     'rounded border border-line px-3 py-2 text-sm text-ink hover:bg-page disabled:opacity-50 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
   const card = 'rounded border border-hairline bg-page p-4';
   const label = 'mb-1.5 block text-[11px] uppercase tracking-[0.18em] text-muted';
+  const tabClass = (t: Tab) =>
+    `-mb-px border-b-2 px-1 pb-2 text-sm outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+      tab === t ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
+    }`;
 
   return (
     <div
-      onClick={onClose}
+      onClick={close}
       style={{ background: 'color-mix(in srgb, var(--ink) 20%, transparent)' }}
       className="fixed inset-0 z-50 flex items-stretch justify-end"
     >
@@ -47,61 +98,122 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="flex h-full w-full max-w-sm flex-col overflow-y-auto border-l border-hairline bg-paper p-6 font-serif text-ink sm:max-w-md"
       >
-        <div className="mb-4 flex items-start justify-between border-b border-hairline pb-4">
+        <div className="mb-3 flex items-start justify-between">
           <div className="min-w-0">
             <h3 id="notes-drawer-title" className="text-xl font-semibold">
               Notes
             </h3>
             {chapter && <p className="truncate text-xs text-muted">{chapter.title}</p>}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close notes"
-            className="rounded px-2 py-1 text-lg leading-none hover:bg-page"
-          >
+          <button type="button" onClick={close} aria-label="Close notes" className="rounded px-2 py-1 text-lg leading-none hover:bg-page">
             <span aria-hidden="true">×</span>
           </button>
         </div>
 
-        <div className="mb-5 grid grid-cols-2 gap-2">
-          <button type="button" onClick={onGenerateSummary} disabled={isLoadingSummary} className={actionButton}>
-            {isLoadingSummary ? 'Summarizing…' : '2-minute summary'}
+        <div role="tablist" aria-label="Notes or summary" className="mb-5 flex gap-5 border-b border-hairline">
+          <button type="button" role="tab" aria-selected={tab === 'notes'} onClick={() => setTab('notes')} className={tabClass('notes')}>
+            Notes
           </button>
-          <button type="button" onClick={onRunScriptDoctor} disabled={isLoadingScriptDoctor} className={actionButton}>
-            {isLoadingScriptDoctor ? 'Tidying…' : 'Tidy narration'}
+          <button type="button" role="tab" aria-selected={tab === 'summary'} onClick={() => setTab('summary')} className={tabClass('summary')}>
+            Summary
           </button>
         </div>
 
-        {summary ? (
-          <div className="space-y-4 text-sm">
-            <div className={card}>
-              <span className={label}>Summary</span>
-              <p className="leading-relaxed">{summary.quick_summary}</p>
-            </div>
+        {tab === 'notes' ? (
+          <div className="space-y-6 text-sm">
+            <label className="block">
+              <span className={label}>My note on this chapter</span>
+              <textarea
+                value={draft}
+                onChange={(e) => typed(e.target.value.slice(0, MAX_NOTE))}
+                onBlur={flush}
+                maxLength={MAX_NOTE}
+                rows={6}
+                placeholder="Write anything about this chapter…"
+                className="w-full resize-y rounded border border-hairline bg-page p-3 leading-relaxed text-ink placeholder:italic placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+              />
+              {draft.length > MAX_NOTE - 500 && (
+                <span className="mt-1 block text-right text-xs text-muted">
+                  {draft.length} / {MAX_NOTE}
+                </span>
+              )}
+            </label>
 
-            {summary.key_takeaways && summary.key_takeaways.length > 0 && (
-              <div className={card}>
-                <span className={label}>Key points</span>
-                <ul className="list-inside list-disc space-y-2 leading-relaxed">
-                  {summary.key_takeaways.map((point, idx) => (
-                    <li key={idx}>{point}</li>
-                  ))}
+            <section aria-labelledby="highlights-title">
+              <h4 id="highlights-title" className={label}>
+                Highlights ({highlights.length})
+              </h4>
+              {highlights.length === 0 ? (
+                <p className="leading-relaxed text-muted">Select words on the page to highlight them.</p>
+              ) : (
+                <ul className="space-y-3">
+                  {highlights.map(({ h, at }) => {
+                    const body = (
+                      <>
+                        <span className="line-clamp-4 leading-relaxed">&ldquo;{h.text}&rdquo;</span>
+                        {h.note && <span className="mt-1 block whitespace-pre-wrap italic text-muted">{h.note}</span>}
+                        {!at && <span className="mt-1 block text-xs italic text-muted">text changed</span>}
+                      </>
+                    );
+                    const style = { borderLeftColor: `var(--hl-${h.color})`, background: `color-mix(in srgb, var(--hl-${h.color}) 45%, transparent)` };
+                    return (
+                      <li key={h.id}>
+                        {at ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              flush();
+                              onOpenHighlight(h, at);
+                            }}
+                            style={style}
+                            className="block w-full rounded-r border-l-4 px-3 py-2 text-left hover:opacity-90 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                          >
+                            {body}
+                          </button>
+                        ) : (
+                          <div style={style} className="rounded-r border-l-4 px-3 py-2 opacity-60">
+                            {body}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
-              </div>
-            )}
-
-            {summary.discussion_question && (
-              <div className={card}>
-                <span className={label}>To think about</span>
-                <p className="italic">&ldquo;{summary.discussion_question}&rdquo;</p>
-              </div>
-            )}
+              )}
+            </section>
           </div>
         ) : (
-          <p className="mt-6 text-center text-sm leading-relaxed text-muted">
-            Make a short summary of this chapter, or tidy its text for listening.
-          </p>
+          <div className="text-sm">
+            <button type="button" onClick={onGenerateSummary} disabled={isLoadingSummary} className={`${actionButton} mb-5 w-full`}>
+              {isLoadingSummary ? 'Summarizing…' : '2-minute summary'}
+            </button>
+            {summary ? (
+              <div className="space-y-4">
+                <div className={card}>
+                  <span className={label}>Summary</span>
+                  <p className="leading-relaxed">{summary.quick_summary}</p>
+                </div>
+                {summary.key_takeaways && summary.key_takeaways.length > 0 && (
+                  <div className={card}>
+                    <span className={label}>Key points</span>
+                    <ul className="list-inside list-disc space-y-2 leading-relaxed">
+                      {summary.key_takeaways.map((point, idx) => (
+                        <li key={idx}>{point}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {summary.discussion_question && (
+                  <div className={card}>
+                    <span className={label}>To think about</span>
+                    <p className="italic">&ldquo;{summary.discussion_question}&rdquo;</p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2 text-center leading-relaxed text-muted">A short summary of this chapter, with its key points.</p>
+            )}
+          </div>
         )}
       </div>
     </div>
