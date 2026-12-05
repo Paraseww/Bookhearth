@@ -156,3 +156,29 @@ test('ribbon only for started, unfinished books', () => {
   assert.equal(showsRibbon({ best: 50 }), true);
   assert.equal(showsRibbon({ best: 99.6 }), false);
 });
+
+test('a reading spot is saved, read back and raises the furthest share', async () => {
+  const { setHereSpot, parseSpots } = await import('../src/lib/reading.ts');
+  const s = setHereSpot({}, 'b', { chapter_id: 'c2', para: 4, snippet: 'x', percent: 33, at: 10 });
+  assert.equal(s.b.best, 33);
+  assert.deepEqual(parseSpots(JSON.stringify(s)).b.here, s.b.here);
+});
+
+test('where you are now is the newest of tick, listening and reading spot', async () => {
+  const { latestSpot } = await import('../src/lib/reading.ts');
+  const sp = (at: number, percent: number) => ({ chapter_id: 'c', para: 0, snippet: '', percent, at });
+  const entry = { best: 80, marks: [sp(1, 10)], audio: sp(2, 20), here: sp(3, 5) };
+  assert.deepEqual(latestSpot(entry), { spot: entry.here, kind: 'here' });
+  assert.equal(latestSpot({ ...entry, audio: sp(4, 20) })?.kind, 'audio');
+  assert.equal(latestSpot({ ...entry, marks: [sp(5, 10)] })?.kind, 'tick');
+});
+
+test('ring follows the current spot: it drops when rereading and shows done at the end', async () => {
+  const { ringProgress } = await import('../src/lib/reading.ts');
+  const sp = (at: number, percent: number) => ({ chapter_id: 'c', para: 0, snippet: '', percent, at });
+  assert.equal(ringProgress({ best: 80, audio: sp(1, 60), here: sp(3, 20) }), 20);
+  assert.equal(ringProgress({ best: 80, here: sp(3, 99.6) }), 'done');
+  assert.equal(ringProgress({ best: 99.8, here: sp(3, 10) }), 10);
+  assert.equal(ringProgress({ best: 44.6 }), 45);
+  assert.equal(ringProgress(undefined), null);
+});

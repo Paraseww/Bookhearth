@@ -11,6 +11,7 @@ import type { LastChapters } from './shelf.ts';
 export interface BookReading {
   marks: Spot[];
   audio?: Spot;
+  here?: Spot;
   best: number;
   removed: Tombstone[];
   last_chapter?: LastChapters[string];
@@ -21,6 +22,7 @@ export function toServer(spots: Spots, last: LastChapters, bookId: string): Book
   const entry = spots[bookId];
   const out: BookReading = { marks: entry?.marks ?? [], best: entry?.best ?? 0, removed: entry?.removed ?? [] };
   if (entry?.audio) out.audio = entry.audio;
+  if (entry?.here) out.here = entry.here;
   if (last[bookId]) out.last_chapter = last[bookId];
   return out;
 }
@@ -55,6 +57,8 @@ export function fromServer(
     if (removed.length) entry.removed = removed;
     const audio = parseSpot(data.audio);
     if (audio) entry.audio = audio;
+    const here = parseSpot(data.here);
+    if (here) entry.here = here;
     nextSpots[id] = entry;
     const lc = parseLast(data.last_chapter);
     if (lc) nextLast[id] = lc;
@@ -121,7 +125,7 @@ const newer = <T extends { at: number }>(a: T | undefined, b: T | undefined): T 
 /**
  * Two copies of one book's reading place as one, with the same rules as the account (backend
  * `reading_merge.merge`): every mark kept (newest copy per block) unless a newer removal of it exists, the newer
- * listening spot and last chapter, the furthest share. Used when the account's answer arrives, so a change made
+ * listening spot, reading spot and last chapter, the furthest share. Used when the account's answer arrives, so a change made
  * while it was on its way is kept (and sent again) instead of being overwritten.
  */
 export function mergeReading(a: BookReading, b: BookReading): BookReading {
@@ -143,6 +147,8 @@ export function mergeReading(a: BookReading, b: BookReading): BookReading {
   };
   const audio = newer(a.audio, b.audio);
   if (audio) out.audio = audio;
+  const here = newer(a.here, b.here);
+  if (here) out.here = here;
   const last = newer(a.last_chapter, b.last_chapter);
   if (last) out.last_chapter = last;
   return out;
