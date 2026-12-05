@@ -154,9 +154,33 @@ export function placeHighlight(blocks: string[], h: Highlight): { from: Place; t
     const to = s[h.to.para] + h.to.off;
     if (from < to && joined.slice(from, to).slice(0, MAX_QUOTE) === h.text) return { from: h.from, to: h.to };
   }
-  const found = joined.indexOf(h.text);
-  if (found < 0) return null;
-  return { from: toPlace(blocks, found), to: toPlace(blocks, found + h.text.length) };
+  // The words moved (text fixed): the copy of the quote nearest to where it was, not simply the first one.
+  const was = s[Math.min(h.from.para, blocks.length - 1)] + h.from.off;
+  let best = -1;
+  for (let i = joined.indexOf(h.text); i >= 0; i = joined.indexOf(h.text, i + 1)) {
+    if (best < 0 || Math.abs(i - was) < Math.abs(best - was)) best = i;
+  }
+  if (best < 0) return null;
+  return { from: toPlace(blocks, best), to: toPlace(blocks, best + h.text.length) };
+}
+
+/** Whether a point (a tap) lies inside the boxes of a highlight's words. */
+export function pointInRects(rects: ArrayLike<{ left: number; right: number; top: number; bottom: number }>, x: number, y: number): boolean {
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
+  return false;
+}
+
+/** Two selection bars are the same when they cover the same words at (about) the same screen spot. */
+export function sameSelectionBar(
+  a: { from: Place; to: Place; text: string; x: number; y: number } | null,
+  b: { from: Place; to: Place; text: string; x: number; y: number },
+): boolean {
+  if (!a) return false;
+  const same = (p: Place, q: Place) => p.para === q.para && p.off === q.off;
+  return same(a.from, b.from) && same(a.to, b.to) && Math.round(a.x) === Math.round(b.x) && Math.round(a.y) === Math.round(b.y);
 }
 
 /** This chapter's highlights in reading order, each with where it is drawn (null: the words are gone, listed last). */

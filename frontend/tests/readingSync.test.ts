@@ -154,3 +154,28 @@ test('old data without highlights or notes syncs unchanged', () => {
   const sent = toServer({ b: { best: 5 } }, {} as LastChapters, 'b');
   assert.deepEqual(sent, { marks: [], best: 5, removed: [] });
 });
+
+test('a book over the account size cap is trimmed before sending, in the account order, so syncing settles', async () => {
+  const { fitReading, readingSizeEstimate, MAX_READING_BYTES } = await import('../src/lib/readingSync.ts');
+  const hlOf = (i: number) => ({
+    id: `hl-${String(i).padStart(8, '0')}`, chapter_id: 'c1', from: { para: i, off: 0 }, to: { para: i, off: 5 },
+    text: 'é'.repeat(200), color: 'yellow' as const, note: 'n'.repeat(5000), at: 1000 + i,
+  });
+  const big: BookReading = {
+    marks: Array.from({ length: 300 }, (_, i) => spot(i, i)), best: 50,
+    removed: [{ chapter_id: 'c1', para: 1, at: 1 }],
+    highlights: Array.from({ length: 250 }, (_, i) => hlOf(i)),
+  };
+  const fit = fitReading(big);
+  assert.ok(readingSizeEstimate(fit) <= MAX_READING_BYTES);
+  assert.deepEqual(fit.removed, []);
+  assert.deepEqual(fit.marks, []);
+  assert.ok((fit.highlights?.length ?? 0) > 100);
+  assert.equal(fit.highlights?.[fit.highlights.length - 1].id, 'hl-00000249');
+  const small: BookReading = { marks: [spot(1, 1)], best: 1, removed: [] };
+  assert.deepEqual(fitReading(small), small);
+  // The estimate never undercounts the account's own measure (Python json.dumps: ", " and ": ", \u escapes, 10.0).
+  assert.ok(readingSizeEstimate({ marks: [], best: 10, removed: [] }) >= '{"marks": [], "best": 10.0, "removed": []}'.length);
+  // json.dumps of this copy is 127 characters long (measured with Python).
+  assert.ok(readingSizeEstimate({ marks: [spot(1, 1, { snippet: 'éé' })], best: 0, removed: [] }) >= 127);
+});

@@ -118,3 +118,29 @@ test('highlight colours keep the page text readable in every theme, and the styl
     }
   }
 });
+
+test('after a text fix a short quote is found again at its own place, not the first match', () => {
+  // The third "However" was highlighted; a fix then added words before it in its own block.
+  const h = hl({ from: { para: 2, off: 2 }, to: { para: 2, off: 9 }, text: 'However' });
+  const fixed = ['x However.', 'y However.', 'A z However.'];
+  assert.deepEqual(placeHighlight(fixed, h), { from: { para: 2, off: 4 }, to: { para: 2, off: 11 } });
+});
+
+test('a tap counts only inside the highlighted words', async () => {
+  const { pointInRects } = await import('../src/lib/highlights.ts');
+  const rects = [{ left: 10, right: 100, top: 20, bottom: 40 }, { left: 0, right: 50, top: 40, bottom: 60 }];
+  assert.equal(pointInRects(rects, 50, 30), true);
+  assert.equal(pointInRects(rects, 20, 55), true);
+  assert.equal(pointInRects(rects, 120, 30), false);
+  assert.equal(pointInRects(rects, 70, 55), false);
+  assert.equal(pointInRects([], 1, 1), false);
+});
+
+test('the selection bar is only replaced when the selection really changed', async () => {
+  const { sameSelectionBar } = await import('../src/lib/highlights.ts');
+  const a = { from: { para: 1, off: 2 }, to: { para: 1, off: 9 }, text: 'abc', x: 100.2, y: 50.4 };
+  assert.equal(sameSelectionBar(a, { ...a, x: 100.4, y: 50.1 }), true);
+  assert.equal(sameSelectionBar(a, { ...a, to: { para: 1, off: 10 } }), false);
+  assert.equal(sameSelectionBar(a, { ...a, y: 80 }), false);
+  assert.equal(sameSelectionBar(null, a), false);
+});

@@ -4,6 +4,8 @@ import React from 'react';
 import {
   newHighlightId,
   placeHighlight,
+  pointInRects,
+  sameSelectionBar,
   selectionAnchor,
   HIGHLIGHT_COLORS,
   type Highlight,
@@ -119,8 +121,12 @@ export function usePageHighlights(opts: {
   const placed = React.useRef<{ h: Highlight; range: Range }[]>([]);
   const drawnKey = React.useRef<{ highlights: Highlight[] | null; text: string }>({ highlights: null, text: '' });
   const reported = React.useRef('');
+  /** The shown block texts as last drawn (selections reuse them instead of walking the chapter each frame). */
+  const textsRef = React.useRef<{ key: string; texts: string[] } | null>(null);
   const cbs = React.useRef(opts);
   cbs.current = opts;
+  const chapterIdRef = React.useRef(chapterId);
+  chapterIdRef.current = chapterId;
 
   // A new chapter: nothing left open from the last one.
   React.useEffect(() => setBar(null), [chapterId]);
@@ -135,6 +141,7 @@ export function usePageHighlights(opts: {
     if (drawnKey.current.highlights === highlights && drawnKey.current.text === key && connected) return;
     drawnKey.current = { highlights, text: key };
     const texts = shownBlockTexts(root);
+    textsRef.current = { key, texts };
     if (reported.current !== key) {
       reported.current = key;
       cbs.current.onBlockTexts?.(chapterId, texts);
@@ -180,20 +187,35 @@ export function usePageHighlights(opts: {
       const start = placeOf(root, range.startContainer, range.startOffset, blocks, false);
       const end = placeOf(root, range.endContainer, range.endOffset, blocks, true);
       if (!start || !end) return;
-      const anchor = selectionAnchor(shownBlockTexts(root), start, end);
+      const key = `${chapterIdRef.current}|${cbs.current.textKey()}`;
+      const texts = textsRef.current?.key === key ? textsRef.current.texts : shownBlockTexts(root);
+      const anchor = selectionAnchor(texts, start, end);
       if (!anchor) return;
       const box = range.getBoundingClientRect();
       const coarse = window.matchMedia?.('(pointer: coarse)').matches;
       // On touch the phone's own menu sits above the selection: the bar goes below it.
-      setBar({ kind: 'new', anchor, x: box.left + box.width / 2, y: coarse ? box.bottom + 12 : box.top - 8 });
+      const next = { anchor, x: box.left + box.width / 2, y: coarse ? box.bottom + 12 : box.top - 8 };
+      // Only a real change re-renders the page (a drag fires this every frame).
+      setBar((b) =>
+        b?.kind === 'new' && sameSelectionBar({ ...b.anchor, x: b.x, y: b.y }, { ...next.anchor, x: next.x, y: next.y })
+          ? b
+          : { kind: 'new', ...next },
+      );
+    };
+    // The bar follows the selection when the page scrolls; a highlight's bar closes.
+    const onScroll = () => {
+      setBar((b) => (b?.kind === 'edit' ? null : b));
+      if (!frame) frame = requestAnimationFrame(check);
     };
     const onChange = () => {
       if (!frame) frame = requestAnimationFrame(check);
     };
     document.addEventListener('selectionchange', onChange);
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('selectionchange', onChange);
+      document.removeEventListener('scroll', onScroll, { capture: true });
     };
   }, [articleRef]);
 
@@ -205,28 +227,15 @@ export function usePageHighlights(opts: {
     return () => window.removeEventListener('keydown', key);
   }, [bar]);
 
-  /** A tap on the page: when it lands on a highlight, the bar to change it. Returns true when it did. */
+  /** A tap on the page: on a highlight's words, the bar to change it (returns true); elsewhere it closes that bar. */
   const tapAt = (x: number, y: number): boolean => {
-    const root = articleRef.current;
     const sel = document.getSelection();
-    if (!root || (sel && !sel.isCollapsed)) return false;
-    const doc = document as Document & {
-      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-      caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    };
-    const pos = doc.caretPositionFromPoint?.(x, y);
-    const r = pos ? null : doc.caretRangeFromPoint?.(x, y);
-    const node = pos?.offsetNode ?? r?.startContainer;
-    const offset = pos?.offset ?? r?.startOffset ?? 0;
-    if (!node || !root.contains(node)) return false;
-    const hit = [...placed.current].reverse().find(({ range }) => {
-      try {
-        return range.comparePoint(node, offset) === 0;
-      } catch {
-        return false;
-      }
-    });
-    if (!hit) return false;
+    if (sel && !sel.isCollapsed) return false;
+    const hit = [...placed.current].reverse().find(({ range }) => pointInRects(range.getClientRects(), x, y));
+    if (!hit) {
+      setBar((b) => (b?.kind === 'edit' ? null : b));
+      return false;
+    }
     const box = hit.range.getBoundingClientRect();
     setBar({ kind: 'edit', h: hit.h, x: Math.min(Math.max(x, box.left), box.right), y: box.top - 8 });
     return true;

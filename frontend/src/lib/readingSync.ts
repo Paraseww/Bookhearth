@@ -31,6 +31,52 @@ export function toServer(spots: Spots, last: LastChapters, bookId: string): Book
   if (entry?.hl_removed?.length) out.hl_removed = entry.hl_removed;
   if (entry?.notes && Object.keys(entry.notes).length) out.notes = entry.notes;
   if (last[bookId]) out.last_chapter = last[bookId];
+  return fitReading(out);
+}
+
+/** The account keeps at most this much per book (backend `reading_merge.MAX_BYTES`). */
+export const MAX_READING_BYTES = 1024 * 1024;
+
+/**
+ * An upper bound of the account's own size measure (Python `json.dumps`: ", " and ": " separators, every
+ * non-ASCII character as \uXXXX, whole numbers as 10.0): never smaller than what the account counts.
+ */
+export function readingSizeEstimate(value: unknown): number {
+  const json = JSON.stringify(value) ?? '';
+  let extra = 0;
+  for (let i = 0; i < json.length; i++) {
+    const c = json.charCodeAt(i);
+    if (c > 127) extra += 5;
+    else if (c === 58) extra += 3; // ':' gets a space, and the number after it may gain ".0"
+    else if (c === 44) extra += 1; // ',' gets a space
+  }
+  return json.length + extra;
+}
+
+/**
+ * The copy the account will keep, so it is sent already trimmed and syncing settles (the account trims anything
+ * bigger, and the browser would otherwise send the trimmed part again and again). Same limits and order as the
+ * account: mark removals, highlight removals, marks, then the oldest highlights; then the oldest chapter notes.
+ */
+export function fitReading(r: BookReading): BookReading {
+  const out: BookReading = { ...r, marks: [...r.marks], removed: [...r.removed] };
+  if (r.highlights) out.highlights = [...r.highlights].sort((a, b) => a.at - b.at).slice(-2000);
+  if (r.hl_removed) out.hl_removed = [...r.hl_removed].sort((a, b) => a.at - b.at).slice(-200);
+  const notes = r.notes ? Object.entries(r.notes).sort((a, b) => a[1].at - b[1].at).slice(-1000) : null;
+  if (notes) out.notes = Object.fromEntries(notes);
+  let size = readingSizeEstimate(out);
+  if (size <= MAX_READING_BYTES) return out;
+  for (const key of ['removed', 'hl_removed', 'marks', 'highlights'] as const) {
+    const list = out[key] as unknown[] | undefined;
+    while (list && list.length && size > MAX_READING_BYTES) size -= readingSizeEstimate(list.shift()) + 2;
+  }
+  while (notes && notes.length && size > MAX_READING_BYTES) {
+    const [k, n] = notes.shift()!;
+    size -= readingSizeEstimate({ [k]: n }) + 2;
+  }
+  if (notes) out.notes = Object.fromEntries(notes);
+  for (const key of ['highlights', 'hl_removed'] as const) if (out[key] && !out[key]!.length) delete out[key];
+  if (out.notes && !Object.keys(out.notes).length) delete out.notes;
   return out;
 }
 

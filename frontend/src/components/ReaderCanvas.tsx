@@ -893,7 +893,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         onPointerDown={pointAt}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
         onClick={(e) => {
-          if (!openLink(e)) pageHl.tapAt(e.clientX, e.clientY);
+          // Buttons (the margin tick) and links keep their own clicks.
+          if (openLink(e) || (e.target as HTMLElement).closest?.('button, a')) return;
+          pageHl.tapAt(e.clientX, e.clientY);
         }}
         onKeyDown={(e) => e.key === 'Enter' && openLink(e)}
         className={`relative ${paragraphSpacing} ${fontClass}`}
