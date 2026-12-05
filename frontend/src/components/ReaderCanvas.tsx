@@ -19,6 +19,9 @@ import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type 
 import { onTime } from '@/lib/playbackClock';
 import { paraFraction, snippetOf } from '@/lib/reading';
 import { ReadingSpotTracker, type SpotCandidate } from '@/lib/readingSpot';
+import type { Highlight, HighlightColor } from '@/lib/highlights';
+import { usePageHighlights } from './usePageHighlights';
+import { HighlightBar } from './HighlightBar';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -50,6 +53,12 @@ interface ReaderCanvasProps {
   /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
    * (see lib/epubHtml.linkTarget). */
   onOpenLink?: (chapter: string | null, block: string | null) => void;
+  /** This chapter's highlights, drawn on the page; a new one, a change (colour, note) or a removal. */
+  pageHighlights?: Highlight[];
+  onAddHighlight?: (h: Highlight) => void;
+  onEditHighlight?: (id: string, change: { color?: HighlightColor; note?: string } | 'remove') => void;
+  /** The text shown in each block (highlights count their places in it), reported when it changes. */
+  onBlockTexts?: (chapterId: string, texts: string[]) => void;
 }
 
 type PageWord = { node: Text; start: number; end: number; block: number };
@@ -78,6 +87,7 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 }
 
 const NO_MARKS: number[] = [];
+const NO_HIGHLIGHTS: Highlight[] = [];
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
@@ -96,6 +106,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   words = null,
   onSpokenBlock,
   onReadingSpot,
+  pageHighlights = NO_HIGHLIGHTS,
+  onAddHighlight,
+  onEditHighlight,
+  onBlockTexts,
   onOpenLink,
 }) => {
   const articleRef = React.useRef<HTMLElement>(null);
@@ -207,6 +221,20 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       a.setAttribute('role', 'link');
       a.tabIndex = 0;
     }
+  });
+
+  // Highlights: select words for the bar; tap a highlight to change it (usePageHighlights).
+  const pageHl = usePageHighlights({
+    articleRef,
+    chapterId,
+    highlights: pageHighlights,
+    textKey: () => {
+      const list = parasRef.current;
+      return `${list.length}|${list.reduce((n, p) => n + p.length, 0)}|${list[0] ?? ''}|${list[list.length - 1] ?? ''}`;
+    },
+    onBlockTexts,
+    onAdd: onAddHighlight,
+    onEdit: onEditHighlight,
   });
 
   const openLink = (e: React.SyntheticEvent) => {
@@ -864,7 +892,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
         onPointerDown={pointAt}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
-        onClick={openLink}
+        onClick={(e) => {
+          if (!openLink(e)) pageHl.tapAt(e.clientX, e.clientY);
+        }}
         onKeyDown={(e) => e.key === 'Enter' && openLink(e)}
         className={`relative ${paragraphSpacing} ${fontClass}`}
         style={{
@@ -1111,6 +1141,17 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           </button>
         )}
       </article>
+
+      {pageHl.bar && (
+        <HighlightBar
+          bar={pageHl.bar}
+          onColor={pageHl.actions.color}
+          onNote={pageHl.actions.note}
+          onRemove={pageHl.actions.remove}
+          onSaveNote={pageHl.actions.saveNote}
+          onClose={pageHl.actions.close}
+        />
+      )}
 
       {words && words.length > 0 && !following && highlights() && (
         <button

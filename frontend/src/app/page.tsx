@@ -35,7 +35,7 @@ import {
   type Spots,
 } from '@/lib/reading';
 import { progressFooter } from '@/lib/timeLeft';
-import { chapterHighlights, setChapterNote } from '@/lib/highlights';
+import { addHighlight, chapterHighlights, removeHighlight, setChapterNote, updateHighlight } from '@/lib/highlights';
 import { resumeAudioAt, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
 import type { Word } from '@/lib/readalong';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
@@ -691,9 +691,18 @@ export default function Home() {
   }, [spots, bookId, paras, activeChapterId]);
   const markParas = useMemo(() => [...chapterMarks.out.keys()], [chapterMarks]);
   // This chapter's highlights in reading order, placed on the blocks as shown (Notes drawer and the page).
+  // Places are counted in the text the reader shows in each block (reported by the reader).
+  const [blockTexts, setBlockTexts] = useState<{ chapterId: string; texts: string[] } | null>(null);
+  const handleBlockTexts = useCallback((chapterId: string, texts: string[]) => setBlockTexts({ chapterId, texts }), []);
+  const shownTexts = blockTexts && blockTexts.chapterId === activeChapterId ? blockTexts.texts : null;
+  const bookHighlights = spots[bookId]?.highlights;
+  const pageHighlights = useMemo(
+    () => (bookHighlights ?? []).filter((h) => h.chapter_id === activeChapterId),
+    [bookHighlights, activeChapterId],
+  );
   const chapterHighlightList = useMemo(
-    () => (activeChapterId ? chapterHighlights(spots[bookId]?.highlights, activeChapterId, paras ?? []) : []),
-    [spots, bookId, activeChapterId, paras],
+    () => (activeChapterId ? chapterHighlights(pageHighlights, activeChapterId, shownTexts ?? []) : []),
+    [pageHighlights, activeChapterId, shownTexts],
   );
 
   // Time left and the book's share from where the reader is now: the audio position while this chapter plays, else
@@ -1083,6 +1092,15 @@ export default function Home() {
             }
             onSpokenBlock={handleSpokenBlock}
             onReadingSpot={handleReadingSpot}
+            pageHighlights={pageHighlights}
+            onBlockTexts={handleBlockTexts}
+            onAddHighlight={(h) => {
+              if (bookId) updateSpots((prev) => addHighlight(prev, bookId, h));
+            }}
+            onEditHighlight={(id, change) => {
+              if (!bookId) return;
+              updateSpots((prev) => (change === 'remove' ? removeHighlight(prev, bookId, id) : updateHighlight(prev, bookId, id, change)));
+            }}
             onOpenLink={(chapterValue, blockValue) => {
               const target = linkTarget(chapterValue, blockValue, chapters);
               if (!target) return;
