@@ -102,3 +102,17 @@ test('a Continue jump saves no new spot (the spot it went to stays, with its wor
   assert.equal(savesJump({ resume: true }), false);
   assert.equal(savesJump({}), true);
 });
+
+test('play starts from the newer of the chapter\'s newest mark and where listening stopped there', async () => {
+  const { playStart } = await import('../src/lib/readingSpot.ts');
+  const sp = (chapter_id: string, para: number, at: number, extra = {}) => ({ chapter_id, para, snippet: `b${para}`, percent: 1, at, ...extra });
+  const audio = sp('c2', 20, 100, { audio_s: 315 });
+  assert.deepEqual(playStart({ best: 1, audio }, 'c2'), { seconds: 315 });
+  assert.deepEqual(playStart({ best: 1, audio, marks: [sp('c2', 7, 200)] }, 'c2'), { mark: sp('c2', 7, 200) });
+  assert.deepEqual(playStart({ best: 1, audio: { ...audio, at: 300 }, marks: [sp('c2', 7, 200)] }, 'c2'), { seconds: 315 });
+  // Only this chapter counts: a mark elsewhere, or listening elsewhere, does not.
+  assert.deepEqual(playStart({ best: 1, audio, marks: [sp('c3', 7, 200)] }, 'c2'), { seconds: 315 });
+  assert.deepEqual(playStart({ best: 1, marks: [sp('c3', 2, 50), sp('c2', 4, 10)] }, 'c2'), { mark: sp('c2', 4, 10) });
+  assert.equal(playStart({ best: 1, audio }, 'c9'), null);
+  assert.equal(playStart(undefined, 'c2'), null);
+});

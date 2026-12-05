@@ -2,7 +2,7 @@
  * When the reader's spot on screen ("where you are now") is saved. Only the reader's own scrolling, or a jump to a
  * resume spot, counts: merely opening a chapter saves nothing, and the page following the voice saves nothing.
  */
-import type { BookSpots } from './reading.ts';
+import type { BookSpots, Spot } from './reading.ts';
 
 /** A block as saved: its index, its opening words, and how far into the chapter it starts (0..1). */
 export type SpotCandidate = { para: number; snippet: string; fraction: number };
@@ -88,4 +88,17 @@ export function savesReadingSpot(playingChapterId: string | null, chapterId: str
 export function resumeAudioAt(entry: BookSpots | undefined, chapterId: string): number | null {
   const a = entry?.audio;
   return a && a.chapter_id === chapterId && typeof a.audio_s === 'number' ? a.audio_s : null;
+}
+
+/**
+ * Where pressing play starts in a chapter (user, 2026-12-06: link a mark with the audio): the newer of the chapter's
+ * newest mark (the voice starts at that block) and where listening stopped there (its second); null: the start.
+ */
+export function playStart(entry: BookSpots | undefined, chapterId: string): { seconds: number } | { mark: Spot } | null {
+  let mark: Spot | undefined;
+  for (const m of entry?.marks ?? []) if (m.chapter_id === chapterId && (!mark || m.at > mark.at)) mark = m;
+  const a = entry?.audio;
+  const audio = a && a.chapter_id === chapterId && typeof a.audio_s === 'number' ? a : undefined;
+  if (mark && (!audio || mark.at > audio.at)) return { mark };
+  return audio ? { seconds: audio.audio_s as number } : null;
 }

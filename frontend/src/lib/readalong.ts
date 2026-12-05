@@ -197,3 +197,22 @@ export function sentenceIds(raws: string[], blocks: number[]): number[] {
   }
   return out;
 }
+
+/**
+ * When the voice starts block `block` of the page (the first spoken word lined up with it or with a later block, as a
+ * block the voice skips, a table or picture, starts where the next one does); null when it never gets there.
+ */
+export function blockStartMs(words: Word[], paras: string[], block: number): number | null {
+  if (words.length === 0 || block < 0 || block >= paras.length) return null;
+  const blocks: number[] = [];
+  const page: string[] = [];
+  paras.forEach((p, b) => {
+    for (const t of tokenize(p)) {
+      page.push(t.norm);
+      blocks.push(b);
+    }
+  });
+  const map = alignWords(words.map((w) => normWord(w[2])), page);
+  for (let i = 0; i < map.length; i++) if (map[i] >= 0 && blocks[map[i]] >= block) return words[i][0];
+  return null;
+}

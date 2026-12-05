@@ -86,3 +86,20 @@ test('a long chapter with small differences lines up almost entirely, in order',
   for (let i = 1; i < matched.length; i++) assert.ok(matched[i] > matched[i - 1]);
   map.forEach((j, i) => j >= 0 && assert.equal(page[j], spoken[i]));
 });
+
+test('the moment the voice starts a block: its first spoken word', async () => {
+  const { blockStartMs } = await import('../src/lib/readalong.ts');
+  const paras = ['Chapter One', 'It was a dark night.', 'Then the rain came down.'];
+  const words: [number, number, string][] = [
+    [0, 300, 'Chapter'], [300, 600, 'One'],
+    [1000, 1200, 'It'], [1200, 1400, 'was'], [1400, 1500, 'a'], [1500, 1800, 'dark'], [1800, 2200, 'night'],
+    [2600, 2900, 'Then'], [2900, 3000, 'the'], [3000, 3400, 'rain'], [3400, 3700, 'came'], [3700, 4000, 'down'],
+  ];
+  assert.equal(blockStartMs(words, paras, 1), 1000);
+  assert.equal(blockStartMs(words, paras, 2), 2600);
+  assert.equal(blockStartMs(words, paras, 0), 0);
+  // A block the voice never reads (a table, a picture): the next block it reads.
+  assert.equal(blockStartMs(words, ['Chapter One', '[figure]', 'It was a dark night.'], 1), 1000);
+  assert.equal(blockStartMs(words, paras, 9), null);
+  assert.equal(blockStartMs([], paras, 1), null);
+});

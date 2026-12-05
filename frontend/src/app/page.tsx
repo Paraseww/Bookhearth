@@ -45,8 +45,8 @@ import {
   updateHighlight,
 } from '@/lib/highlights';
 import type { ChapterBubble } from '@/lib/highlights';
-import { resumeAudioAt, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
-import type { Word } from '@/lib/readalong';
+import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
+import { blockStartMs, type Word } from '@/lib/readalong';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
@@ -753,6 +753,11 @@ export default function Home() {
     updateSpots((prev) =>
       addMark(prev, bookId, { chapter_id: activeChapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
     );
+    // This chapter's voice is loaded and paused: it moves to the mark, so play goes on from there (never while playing).
+    if (audioUrl && !isPlaying && readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId) {
+      const ms = blockStartMs(readAlong.words, paras, para);
+      if (ms != null) setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, ms / 1000 - 0.15) });
+    }
   };
 
   // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
@@ -802,13 +807,11 @@ export default function Home() {
       // A listening spot also points at the word where the voice stopped.
       const word = kind === 'audio' ? spot.word : undefined;
       setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current, word, resume: true });
-      // The audio picks up where listening stopped in that chapter, whichever spot (mark, scroll, audio) is newest.
-      const audioAt = kind === 'audio' && spot.audio_s ? spot.audio_s : resumeAudioAt(spots[book.id], spot.chapter_id);
-      setAudioStart(audioAt ? { chapterId: spot.chapter_id, seconds: audioAt } : null);
     } else {
       setGoTo(null);
-      setAudioStart(null);
     }
+    // Where the voice starts is decided when play is pressed (playStart): the newest mark or listening spot.
+    setAudioStart(null);
   };
 
   const glow = useMemo(() => {
@@ -964,10 +967,28 @@ export default function Home() {
     try {
       const res = await synth(bookId, chapterId);
       if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
+      // Where the voice starts: the newer of this chapter's newest mark (its block, found with the word timings) and
+      // where listening stopped here (user, 2026-12-06: a mark is linked with the audio).
+      const start = playStart(spotsRef.current[bookId], chapterId);
+      let startWords: Word[] | null = null;
+      if (start && 'mark' in start && res.words_url) {
+        startWords = await getWordTimings(res.words_url).catch(() => null);
+        if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
+      }
+      let seconds: number | null = null;
+      if (start && 'seconds' in start) seconds = start.seconds;
+      else if (start && 'mark' in start && startWords && paras) {
+        const block = findPara(paras, start.mark);
+        const ms = block == null ? null : blockStartMs(startWords, paras, block);
+        if (ms != null) seconds = Math.max(0, ms / 1000 - 0.15);
+      }
+      setAudioStart(seconds ? { chapterId, seconds } : null);
       setAudioUrl(res.audio_url);
       setIsPlaying(true);
-      // Read-along: fetch when each word is spoken (the audio plays meanwhile; highlighting starts when they arrive).
-      if (res.words_url) {
+      if (startWords) {
+        setReadAlong({ audioUrl: res.audio_url, chapterId, words: startWords });
+      } else if (res.words_url) {
+        // Read-along: fetch when each word is spoken (the audio plays meanwhile; highlighting starts when they arrive).
         const audioUrlNow = res.audio_url;
         getWordTimings(res.words_url)
           .then((words) => setReadAlong({ audioUrl: audioUrlNow, chapterId, words }))
