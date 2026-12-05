@@ -49,8 +49,8 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
           <span aria-hidden="true">☰</span>
           <span className="hidden sm:inline"> Chapters</span>
         </button>
-        <button type="button" onClick={onOpenNotes} aria-label="Notes" className={BUTTON}>
-          Notes
+        <button type="button" onClick={onOpenNotes} aria-label="Notebook" className={BUTTON}>
+          Notebook
         </button>
         <button type="button" onClick={onOpenDisplay} aria-label="Display settings (Aa)" className={BUTTON}>
           Aa

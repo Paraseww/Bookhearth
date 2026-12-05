@@ -25,7 +25,7 @@ type Tab = 'notes' | 'summary';
 const SAVE_AFTER_MS = 800;
 
 /**
- * Notes and Summary for the open chapter (user, 2026-12-05): the reader's own note on the chapter and their
+ * The Notebook (Notes and Summary) for the open chapter (user, 2026-12-05): the reader's own note on the chapter and their
  * highlights (tap one to go to it), and the 2-minute summary.
  */
 export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
@@ -103,11 +103,11 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         <div className="mb-3 flex items-start justify-between">
           <div className="min-w-0">
             <h3 id="notes-drawer-title" className="text-xl font-semibold">
-              Notes
+              Notebook
             </h3>
             {chapter && <p className="truncate text-xs text-muted">{chapter.title}</p>}
           </div>
-          <button type="button" onClick={close} aria-label="Close notes" className="rounded px-2 py-1 text-lg leading-none hover:bg-page">
+          <button type="button" onClick={close} aria-label="Close notebook" className="rounded px-2 py-1 text-lg leading-none hover:bg-page">
             <span aria-hidden="true">×</span>
           </button>
         </div>
