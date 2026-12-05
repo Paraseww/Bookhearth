@@ -23,6 +23,8 @@ MAX_HL_TOMBSTONES = 200
 MAX_QUOTE = 1000
 MAX_NOTE = 5000
 MAX_NOTE_CHAPTERS = 1000
+MAX_NOTE_BUBBLES = 2000
+MAX_CN_TOMBSTONES = 200
 HIGHLIGHT_COLORS = ("yellow", "green", "blue", "pink")
 _HL_ID = re.compile(r"^[a-z0-9-]{8,40}$")
 
@@ -81,6 +83,15 @@ def _highlight(v: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
+def _chapter_note(v: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(v, dict) or not _hl_id(v.get("id")) or not isinstance(v.get("chapter_id"), str) \
+            or not v["chapter_id"] or not isinstance(v.get("text"), str) or not v["text"].strip() \
+            or not _num(v.get("made")) or not _num(v.get("at")):
+        return None
+    return {"id": v["id"], "chapter_id": v["chapter_id"][:200], "text": v["text"][:MAX_NOTE],
+            "made": float(v["made"]), "at": float(v["at"])}
+
+
 def _hl_tombstone(v: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(v, dict) or not _hl_id(v.get("id")) or not _num(v.get("at")):
         return None
@@ -123,10 +134,17 @@ def clean(data: Any) -> Dict[str, Any]:
     raw_hl_removed = data.get("hl_removed")[-MAX_HL_TOMBSTONES * 2:] if isinstance(data.get("hl_removed"), list) else []
     hl_removed = sorted([t for t in (_hl_tombstone(v) for v in raw_hl_removed) if t],
                         key=lambda t: t["at"])[-MAX_HL_TOMBSTONES:]
+    raw_cn = data.get("chapter_notes")[-MAX_NOTE_BUBBLES * 2:] if isinstance(data.get("chapter_notes"), list) else []
+    chapter_notes = sorted([n for n in (_chapter_note(v) for v in raw_cn) if n],
+                           key=lambda n: n["at"])[-MAX_NOTE_BUBBLES:]
+    raw_cn_removed = data.get("cn_removed")[-MAX_CN_TOMBSTONES * 2:] if isinstance(data.get("cn_removed"), list) else []
+    cn_removed = sorted([t for t in (_hl_tombstone(v) for v in raw_cn_removed) if t],
+                        key=lambda t: t["at"])[-MAX_CN_TOMBSTONES:]
     out: Dict[str, Any] = {"marks": sorted(marks, key=lambda s: s["at"]),
                            "best": min(100.0, max(0.0, float(data["best"]))) if _num(data.get("best")) else 0.0,
                            "removed": removed, "highlights": highlights, "hl_removed": hl_removed,
-                           "notes": _notes(data.get("notes"))}
+                           "notes": _notes(data.get("notes")), "chapter_notes": chapter_notes,
+                           "cn_removed": cn_removed}
     audio = _spot(data.get("audio"))
     if audio:
         out["audio"] = audio
@@ -137,11 +155,17 @@ def clean(data: Any) -> Dict[str, Any]:
     if last:
         out["last_chapter"] = last
     size = len(json.dumps(out))
-    # Over the cap, the least valuable go first: mark removals, highlight removals, marks, then the oldest highlights.
+    # Over the cap, the least valuable go first: mark, highlight and note removals, marks, the oldest highlights,
+    # the oldest note bubbles, then the oldest legacy chapter notes.
     while size > MAX_BYTES:
-        pile = next((out[k] for k in ("removed", "hl_removed", "marks", "highlights") if out[k]), None)
+        pile = next((out[k] for k in ("removed", "hl_removed", "cn_removed", "marks", "highlights", "chapter_notes")
+                     if out[k]), None)
         if pile is None:
-            break
+            if not out["notes"]:
+                break
+            oldest = min(out["notes"], key=lambda k: out["notes"][k]["at"])
+            size -= len(json.dumps({oldest: out["notes"].pop(oldest)})) + 2
+            continue
         dropped = pile.pop(0)
         size -= len(json.dumps(dropped)) + 2  # the item and its separator
     return out
@@ -183,6 +207,15 @@ def merge(a: Any, b: Any) -> Dict[str, Any]:
     out["highlights"] = [h for h in highlights.values()
                          if h["id"] not in hl_removed or h["at"] > hl_removed[h["id"]]["at"]]
     out["hl_removed"] = list(hl_removed.values())
+    cn_removed: Dict[str, Dict] = {}
+    for t in a["cn_removed"] + b["cn_removed"]:
+        cn_removed[t["id"]] = _newer(cn_removed.get(t["id"]), t)
+    bubbles: Dict[str, Dict] = {}
+    for n in a["chapter_notes"] + b["chapter_notes"]:
+        bubbles[n["id"]] = _newer(bubbles.get(n["id"]), n)
+    out["chapter_notes"] = [n for n in bubbles.values()
+                            if n["id"] not in cn_removed or n["at"] > cn_removed[n["id"]]["at"]]
+    out["cn_removed"] = list(cn_removed.values())
     notes = dict(a["notes"])
     for key, note in b["notes"].items():
         notes[key] = _newer(notes.get(key), note)

@@ -187,3 +187,29 @@ def test_highlight_limits():
     big = clean({"marks": [_spot(para=i, at=i) for i in range(2000)],
                  "highlights": [_hl(f"id-{i:05d}", at=i, note="n" * 5000) for i in range(190)]})
     assert len(big["highlights"]) == 190 and len(big["marks"]) < 2000
+
+
+def _cn(id="cn-note-0001", at=100.0, **extra):
+    return {"id": id, "chapter_id": "c1", "text": "quite good", "made": 50.0, "at": at, **extra}
+
+
+def test_chapter_note_bubbles_merge_by_id_and_removals():
+    a = {"chapter_notes": [_cn("cn-note-0001", 10), _cn("cn-note-0002", 20, text="old")]}
+    b = {"chapter_notes": [_cn("cn-note-0002", 30, text="edited"), _cn("cn-note-0003", 40)],
+         "cn_removed": [{"id": "cn-note-0001", "at": 15}]}
+    m = merge(a, b)
+    assert [(n["id"], n["text"]) for n in m["chapter_notes"]] == [("cn-note-0002", "edited"), ("cn-note-0003", "quite good")]
+    assert m["cn_removed"] == [{"id": "cn-note-0001", "at": 15.0}]
+    # A note edited after its removal comes back (newer wins).
+    assert sorted(n["id"] for n in merge(b, {"chapter_notes": [_cn("cn-note-0001", 99)]})["chapter_notes"]) == \
+        ["cn-note-0001", "cn-note-0002", "cn-note-0003"]
+
+
+def test_bad_chapter_note_bubbles_dropped_and_cut():
+    c = clean({"chapter_notes": [_cn(id="x"), _cn(text=""), _cn(text=5), {**_cn(), "made": "a"}, "junk",
+                                 _cn("cn-long-0001", text="t" * 5001)]})
+    assert [n["id"] for n in c["chapter_notes"]] == ["cn-long-0001"]
+    assert len(c["chapter_notes"][0]["text"]) == 5000
+    assert clean({})["chapter_notes"] == [] and clean({})["cn_removed"] == []
+    many = clean({"chapter_notes": [_cn(f"cn-{i:08d}", at=i) for i in range(2001)]})
+    assert len(many["chapter_notes"]) == 2000
