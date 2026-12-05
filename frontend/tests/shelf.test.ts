@@ -4,7 +4,7 @@ import {
   COVER_PALETTE, COVER_GOLD, COVER_TEXT, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, continueLabel, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
   shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
-  RIBBON_LEFT, RIBBON_WIDTH, TITLE_RESCUE_MIN_PX, COVER_TITLE_BOX,
+  TITLE_RESCUE_MIN_PX, COVER_TITLE_BOX, ringBox, AUTHOR_PX, bookStep,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
 
@@ -15,19 +15,14 @@ const chapters = [
   { id: 'b', kind: 'back' },
 ];
 
-const BOOKCLOTH = [
-  ['madder', '#6E2A2A'], ['tan', '#8A5A2B'], ['moss', '#556B2F'], ['terracotta', '#7A4B3A'],
-  ['slate blue', '#3F5A6B'], ['ochre', '#81622A'], ['plum', '#5E3A4E'], ['sage', '#4E6450'],
-  ['rust', '#94573A'], ['ink blue', '#3B4F68'], ['tobacco', '#6D5A3A'], ['brick', '#7C3B3B'],
-  ['verdigris', '#4A6A62'], ['cinnamon', '#835E45'], ['olive', '#5A5A3C'], ['mulberry', '#6B3F5C'],
-  ['fern', '#3F6150'], ['toffee', '#8A5D37'], ['heather', '#4B4A6A'], ['walnut', '#704C2E'],
-  ['lichen', '#5C6B48'], ['rosewood', '#7A4A55'], ['teal', '#36585A'], ['old gold', '#7C653A'],
+const SOFT = [
+  ['coral', '#CC7D78'], ['salmon', '#C7816B'], ['apricot', '#C1855C'], ['peach', '#BC884D'], ['honey', '#B28D43'], ['mustard', '#A79140'], ['olive', '#949739'], ['pistachio', '#7D9D3C'], ['leaf', '#58A43E'], ['mint', '#3FA658'], ['jade', '#3EA479'], ['sea green', '#3EA389'], ['teal', '#3DA197'], ['lagoon', '#409FAA'], ['sky', '#549BBE'], ['cornflower', '#6B96C7'], ['periwinkle', '#7C91CD'], ['iris', '#8C8CD3'], ['lavender', '#9D86D1'], ['orchid', '#B37ECE'], ['mauve', '#CA72CA'], ['pink', '#CB77AC'], ['rose', '#CC7A95'], ['raspberry', '#CD7B86'],
 ] as const;
 
-test('the cover palette has the 24 warm bookcloth colours, in order, all with cream lettering', () => {
-  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), BOOKCLOTH.map(([n, c]) => [n, c]));
+test('the cover palette has the 24 soft colours, in order, all with white lettering', () => {
+  assert.deepEqual(COVER_PALETTE.map((c) => [c.name, c.bg]), SOFT.map(([n, c]) => [n, c]));
   assert.ok(COVER_PALETTE.every((c) => c.text === COVER_TEXT));
-  assert.equal(COVER_TEXT, '#F3E9D2');
+  assert.equal(COVER_TEXT, '#FFFFFF');
   assert.equal(COVER_GOLD, '#D9B45E');
 });
 
@@ -189,20 +184,25 @@ test('shelfNote shows New for impossible positions', () => {
   assert.equal(shelfNote({ chapter_id: 'x', n: 2, m: 5, at }), 'Chapter 2 of 5');
 });
 
-test('the cream lettering is readable on every cover (4.5:1)', () => {
+test('the white lettering is readable on every cover (3:1, large bold text)', () => {
   for (const c of COVER_PALETTE) {
     const r = contrastRatio(c.text, c.bg);
-    assert.ok(r >= 4.5, `${c.name} ${c.text} on ${c.bg} -> ${r.toFixed(2)}`);
+    assert.ok(r >= 3, `${c.name} ${c.text} on ${c.bg} -> ${r.toFixed(2)}`);
   }
 });
 
 const SMALL = bookSize(375);
 
-test('the title box starts right of the ribbon at every book size', () => {
-  assert.ok(COVER_TITLE_BOX.left > RIBBON_LEFT + RIBBON_WIDTH);
+test('the ring sits at the bottom-left, in the part the next book never covers, between the title and the author', () => {
   for (const vw of [375, 800, 1280]) {
-    const { w } = bookSize(vw);
-    assert.ok(w * COVER_TITLE_BOX.left >= Math.round(w * RIBBON_LEFT) + Math.max(6, Math.round(w * RIBBON_WIDTH)) + 2, String(w));
+    const { w, h } = bookSize(vw);
+    const ring = ringBox(w, h);
+    const box = coverTitleBox(w, h, true);
+    const authorTop = h * (1 - COVER_TITLE_BOX.bottom) - AUTHOR_PX * (w / SMALL.w);
+    assert.ok(h * COVER_TITLE_BOX.top + box.height <= ring.top, `title over ring at ${w}`);
+    assert.ok(ring.top + ring.size <= authorTop, `ring over author at ${w}`);
+    assert.ok(ring.left + ring.size <= bookStep(w), `ring under the next book at ${w}`);
+    assert.equal(ring.left, Math.round(w * COVER_TITLE_BOX.left));
   }
 });
 
@@ -215,7 +215,7 @@ test('a 40-char title fits at its titleFontSize on 112x160', () => {
 const TITLE_200 = ('Men Are from Mars, Women Are from Venus: The Classic Guide to Understanding the Opposite Sex and Getting '
   + 'What You Want in Your Relationships, With Practical Advice for Every Couple Who Wants to Lasts!');
 
-test('a 200-char title fits at 7px or more at 112x160 in the quiet layout, and needs the shrink to do so', () => {
+test('a 200-char title (shown in capitals) fits at 7px or more at 112x160, and needs the shrink to do so', () => {
   assert.equal(TITLE_200.length, 200);
   assert.ok(titleFits(TITLE_200, SMALL.w, SMALL.h, TITLE_MIN_PX));
   assert.ok(!titleFits(TITLE_200, SMALL.w, SMALL.h, 9));
@@ -255,7 +255,7 @@ test('shelfStyles: past the palette, extra colours are made; still unique, warm 
   assert.equal(new Set(styles.map((s) => s.bg.toLowerCase())).size, 80);
   for (const s of styles) {
     assert.match(s.bg, /^#[0-9A-Fa-f]{6}$/);
-    assert.ok(contrastRatio(s.text, s.bg) >= 4.5, s.bg);
+    assert.ok(contrastRatio(s.text, s.bg) >= 3, s.bg);
   }
 });
 
@@ -283,15 +283,19 @@ test('estimateTitleLines counts capitals wider than lowercase', () => {
   assert.equal(estimateTitleLines(upper, 7, 100), 3);
 });
 
-test('an all-caps 200-char title does not fit by the estimate at 7px, which is what the runtime fallback is for', () => {
-  assert.ok(!titleFits(TITLE_200.toUpperCase(), SMALL.w, SMALL.h, TITLE_MIN_PX));
+test('rescue: smaller floors first, breaking words only last', () => {
+  assert.deepEqual(rescueSteps(), ['tiny', 'tinier', 'break']);
+  assert.deepEqual(applyRescue(0), { minPx: TITLE_MIN_PX, breakWords: false });
+  assert.deepEqual(applyRescue(1), { minPx: TITLE_RESCUE_MIN_PX, breakWords: false });
+  assert.deepEqual(applyRescue(2), { minPx: 4.5, breakWords: false });
+  assert.deepEqual(applyRescue(3), { minPx: 4.5, breakWords: true });
 });
 
-test('rescue: only the floor drops', () => {
-  assert.deepEqual(rescueSteps(), ['tiny']);
-  assert.equal(applyRescue(0).minPx, TITLE_MIN_PX);
-  assert.equal(applyRescue(1).minPx, TITLE_RESCUE_MIN_PX);
-  assert.deepEqual(Object.keys(applyRescue(0)), ['minPx']);
+test('an all-caps 200-char title fits on the smallest started book once rescued', () => {
+  const box = coverTitleBox(SMALL.w, SMALL.h, true);
+  const { minPx } = applyRescue(rescueSteps().length);
+  const caps = TITLE_200.toUpperCase();
+  assert.ok(estimateTitleLines(caps, minPx, box.width) * TITLE_LINE_HEIGHT * minPx <= box.height);
 });
 
 test('displayTitle keeps real names with dots and strips only site endings', () => {

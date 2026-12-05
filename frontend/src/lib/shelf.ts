@@ -1,26 +1,22 @@
 // Pure helpers for the bookshelf: cover colours, reading position, continue line.
 // No React, DOM or localStorage here: callers pass raw strings.
+import { contrastRatio } from './theme.ts';
 
-/** Cream of the cover title and author; it reads at 4.5:1 or more on every cover colour. */
-export const COVER_TEXT = '#F3E9D2';
+/** White of the cover title and author; it reads at 3:1 or more (large bold text) on every cover colour. */
+export const COVER_TEXT = '#FFFFFF';
 /** Gold of the bands on the spine side (decorative). */
 export const COVER_GOLD = '#D9B45E';
 
 /**
- * The 24 warm bookcloth cover colours (user, 2026-12-05: the earthy colours of old cloth hardbacks under a cloth
- * texture; replaced the muted modern ones; four lightest darkened a touch so cream lettering reads at 4.6:1 or more).
- * Every book on a shelf gets its own one.
+ * The 24 soft cover colours of the simple flat covers (user, 2026-12-05, option A2: a photo of plain flat covers, "the
+ * colors also mind relaxing"): soft hues, each just deep enough for white titles at 3:1. Every book gets its own one.
  */
 export const COVER_PALETTE: readonly { name: string; bg: string; text: string }[] = ([
-  ['madder', '#6E2A2A'], ['tan', '#8A5A2B'], ['moss', '#556B2F'], ['terracotta', '#7A4B3A'],
-  ['slate blue', '#3F5A6B'], ['ochre', '#81622A'], ['plum', '#5E3A4E'], ['sage', '#4E6450'],
-  ['rust', '#94573A'], ['ink blue', '#3B4F68'], ['tobacco', '#6D5A3A'], ['brick', '#7C3B3B'],
-  ['verdigris', '#4A6A62'], ['cinnamon', '#835E45'], ['olive', '#5A5A3C'], ['mulberry', '#6B3F5C'],
-  ['fern', '#3F6150'], ['toffee', '#8A5D37'], ['heather', '#4B4A6A'], ['walnut', '#704C2E'],
-  ['lichen', '#5C6B48'], ['rosewood', '#7A4A55'], ['teal', '#36585A'], ['old gold', '#7C653A'],
+  ['coral', '#CC7D78'], ['salmon', '#C7816B'], ['apricot', '#C1855C'], ['peach', '#BC884D'], ['honey', '#B28D43'], ['mustard', '#A79140'], ['olive', '#949739'], ['pistachio', '#7D9D3C'], ['leaf', '#58A43E'], ['mint', '#3FA658'], ['jade', '#3EA479'], ['sea green', '#3EA389'], ['teal', '#3DA197'], ['lagoon', '#409FAA'], ['sky', '#549BBE'], ['cornflower', '#6B96C7'], ['periwinkle', '#7C91CD'], ['iris', '#8C8CD3'], ['lavender', '#9D86D1'], ['orchid', '#B37ECE'], ['mauve', '#CA72CA'], ['pink', '#CB77AC'], ['rose', '#CC7A95'], ['raspberry', '#CD7B86'],
 ] as const).map(([name, bg]) => ({ name, bg, text: COVER_TEXT }));
 
-function hash(s: string): number {
+/** A stable 32-bit hash of a string (FNV-1a), used to give each book its own colour and marbling. */
+export function hashId(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -39,9 +35,20 @@ function hslHex(h: number, s: number, l: number): string {
   return `#${[0, 8, 4].map((n) => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-/** The k-th extra colour for shelves with more books than the palette: hues spread by the golden angle, warm and soft like it. */
+/**
+ * The k-th extra colour for shelves with more books than the palette: hues spread by the golden angle, soft like it
+ * (saturation 0.45), each as light as white lettering allows at 3:1.
+ */
 function extraColour(k: number): string {
-  return hslHex((k * 137.508 + 11) % 360, 0.34, 0.27);
+  const hue = (k * 137.508 + 11) % 360;
+  let lo = 0.2;
+  let hi = 0.9;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (contrastRatio(COVER_TEXT, hslHex(hue, 0.45, mid)) >= 3.1) lo = mid;
+    else hi = mid;
+  }
+  return hslHex(hue, 0.45, lo);
 }
 
 /**
@@ -55,7 +62,7 @@ export function shelfStyles(bookIds: string[]): CoverStyle[] {
   let extra = 0;
   for (let i = bookIds.length - 1; i >= 0; i--) {
     let bg: string | null = null;
-    const start = hash(bookIds[i]) % COVER_PALETTE.length;
+    const start = hashId(bookIds[i]) % COVER_PALETTE.length;
     for (let j = 0; j < COVER_PALETTE.length && bg === null; j++) {
       const c = COVER_PALETTE[(start + j) % COVER_PALETTE.length].bg;
       if (!used.has(c)) bg = c;
@@ -124,51 +131,47 @@ export function displayTitle(raw: string): string {
   return out || raw;
 }
 
-/**
- * Where the title area sits on a standing cover, as fractions of the face: right of the ribbon, with the thin line and
- * the author below it.
- */
-export const COVER_TITLE_BOX = { left: 0.19, right: 0.11, top: 0.115, bottom: 0.076 } as const;
-/** The ribbon's left edge and width, as shares of the book's width. */
-export const RIBBON_LEFT = 0.08;
-export const RIBBON_WIDTH = 0.065;
+/** Where the title sits on a flat cover, as fractions of the face: top-left, clear of the two spine lines. */
+export const COVER_TITLE_BOX = { left: 0.16, right: 0.08, top: 0.08, bottom: 0.075 } as const;
 /** Line height of the cover title. */
-export const TITLE_LINE_HEIGHT = 1.15;
+export const TITLE_LINE_HEIGHT = 1.05;
 /** Smallest title size in px; titles never shrink below it. */
 export const TITLE_MIN_PX = 7;
-/** The thin line above the author: 1px plus 8px gap below it. */
-export const RULE_PX = 9;
-/** Least space between the title and the thin line. */
+/** Least space between the title and the author line (or the progress ring) below it. */
 export const TITLE_GAP_PX = 8;
 /** Height of the author line on the smallest book (9px x 1.2); it scales with the book's width. */
 export const AUTHOR_PX = 10.8;
 
-/** The progress ring on a started book: its diameter as a share of the book's width, its top as a share of the height. */
+/** The progress ring on a started book: its diameter as a share of the book's width. */
 export const RING_SHARE = 0.3;
-export const RING_TOP = 0.075;
-/** Space between the ring and the title under it. */
+/** Space between the title and the ring, and between the ring and the author line. */
 export const RING_GAP_PX = 6;
 
-/** Pixels the title starts lower on a cover that carries the progress ring (the ring sits above it). */
-export function ringDrop(width: number, height: number): number {
-  return Math.max(0, height * RING_TOP + width * RING_SHARE + RING_GAP_PX - height * COVER_TITLE_BOX.top);
+/**
+ * Where the progress ring sits on a cover of this size, in px from the face's top-left: bottom-left, just above the
+ * author line, in the part of the book the next one on a packed shelf never covers.
+ */
+export function ringBox(width: number, height: number): { left: number; top: number; size: number } {
+  const size = Math.round(width * RING_SHARE);
+  const authorTop = height * (1 - COVER_TITLE_BOX.bottom) - AUTHOR_PX * (width / bookSize(0).w);
+  return { left: Math.round(width * COVER_TITLE_BOX.left), top: Math.round(authorTop - RING_GAP_PX - size), size };
 }
 
-/** The box the title's text gets, in px, for a cover of this size (with the progress ring, the title starts under it). */
+/** The room the title gets, in px: down to the author line, or on a started book down to the ring. */
 export function coverTitleBox(width: number, height: number, ring = false): { width: number; height: number } {
   const b = COVER_TITLE_BOX;
-  return {
-    width: width * (1 - b.left - b.right),
-    // The author line grows with the book (the cover scales its 9px size by width / smallest width); the line and gap do not.
-    height: height * (1 - b.top - b.bottom) - TITLE_GAP_PX - RULE_PX - AUTHOR_PX * (width / bookSize(0).w)
-      - (ring ? ringDrop(width, height) : 0),
-  };
+  const top = height * b.top;
+  const bottom = ring
+    ? ringBox(width, height).top - RING_GAP_PX
+    // The author line grows with the book (the cover scales its 9px size by width / smallest width); the gap does not.
+    : height * (1 - b.bottom) - AUTHOR_PX * (width / bookSize(0).w) - TITLE_GAP_PX;
+  return { width: width * (1 - b.left - b.right), height: bottom - top };
 }
 
-/** True when the whole title fits the title box at `px` (by the greedy word-wrap estimate). */
-export function titleFits(title: string, width: number, height: number, px: number = TITLE_MIN_PX): boolean {
-  const box = coverTitleBox(width, height);
-  return estimateTitleLines(title, px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
+/** True when the whole title, shown in capitals, fits the title box at `px` (by the greedy word-wrap estimate). */
+export function titleFits(title: string, width: number, height: number, px: number = TITLE_MIN_PX, ring = false): boolean {
+  const box = coverTitleBox(width, height, ring);
+  return estimateTitleLines(title.toUpperCase(), px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
 }
 
 /** The shelf as ledges of `perLedge` books, in order. */
@@ -324,16 +327,23 @@ export function estimateTitleLines(title: string, fontPx: number, boxWidthPx: nu
 
 /** Smallest title size in px of the last resort, when the title still overflows at TITLE_MIN_PX. */
 export const TITLE_RESCUE_MIN_PX = 5.5;
-export type RescueStep = 'tiny';
+/** Smallest title size of all: only for the longest titles on the smallest started books (e.g. 200 capitals). */
+export const TITLE_LAST_MIN_PX = 4.5;
+export type RescueStep = 'tiny' | 'tinier' | 'break';
 
-/** What a cover tries when its title still overflows at the 7px floor: allow sizes down to TITLE_RESCUE_MIN_PX. */
+/**
+ * What a cover tries, in order, when its title still overflows at the 7px floor: allow 5.5px, then 4.5px, and only then
+ * let a word too wide for the label break.
+ */
 export function rescueSteps(): RescueStep[] {
-  return ['tiny'];
+  return ['tiny', 'tinier', 'break'];
 }
 
-/** The smallest title size after a cover's first `n` rescue steps. */
-export function applyRescue(n: number): { minPx: number } {
-  return { minPx: rescueSteps().slice(0, n).includes('tiny') ? TITLE_RESCUE_MIN_PX : TITLE_MIN_PX };
+/** The smallest title size, and whether words may break, after a cover's first `n` rescue steps. */
+export function applyRescue(n: number): { minPx: number; breakWords: boolean } {
+  const taken = rescueSteps().slice(0, n);
+  const minPx = taken.includes('tinier') ? TITLE_LAST_MIN_PX : taken.includes('tiny') ? TITLE_RESCUE_MIN_PX : TITLE_MIN_PX;
+  return { minPx, breakWords: taken.includes('break') };
 }
 
 export function latestEntry(all: LastChapters, bookIds: string[]): string | null {

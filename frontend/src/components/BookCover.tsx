@@ -4,13 +4,9 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
   coverText, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_GOLD, COVER_TITLE_BOX,
-  TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps, RIBBON_LEFT, RING_SHARE, RING_TOP, ringDrop, TITLE_GAP_PX,
+  TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps, ringBox, coverTitleBox,
 } from '@/lib/shelf';
 
-/** Id of the shared hand-drawn-edge filter rendered once by CoverFilters. */
-export const COVER_ROUGH_ID = 'echo-cover-rough';
-/** A faint linen weave over every cover's colour, like a cloth-bound book (user, 2026-12-05). */
-export const COVER_CLOTH_ID = 'echo-cover-cloth';
 
 const INK = '#3A2E24';
 export const PAGE_LINES_ID = 'echo-page-lines';
@@ -20,7 +16,7 @@ const DEPTH_SHARE = 0.155;
 /** Title and author sizes are set for the smallest book and grow with it. */
 const BASE_W = bookSize(0).w;
 
-/** Hidden SVG defs, rendered once per page: page lines and slightly hand-drawn edges. */
+/** Hidden SVG defs, rendered once per page: the page lines on the books' page edges. */
 export const CoverFilters: React.FC = () => (
   <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
     <defs>
@@ -28,14 +24,6 @@ export const CoverFilters: React.FC = () => (
         <rect width="18" height="3" fill="#F3EAD3" />
         <path d="M0 2.5H18" stroke="#CDBB95" strokeWidth="0.8" />
       </pattern>
-      <pattern id={COVER_CLOTH_ID} width="4" height="4" patternUnits="userSpaceOnUse">
-        <path d="M0 0.5H4M0 2.5H4" stroke="#FFFFFF" strokeOpacity="0.07" strokeWidth="0.8" />
-        <path d="M0.5 0V4M2.5 0V4" stroke="#000000" strokeOpacity="0.08" strokeWidth="0.8" />
-      </pattern>
-      <filter id={COVER_ROUGH_ID}>
-        <feTurbulence baseFrequency="0.04" numOctaves="2" seed="2" />
-        <feDisplacementMap in="SourceGraphic" scale="1.2" />
-      </filter>
     </defs>
   </svg>
 );
@@ -153,7 +141,7 @@ const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void
 
 interface BookCoverProps {
   book: BookMetadata;
-  /** Cover colour and its gold lettering colour, from `shelfStyles`. */
+  /** Cover colour and its white lettering colour, from `shelfStyles`. */
   bg: string;
   text: string;
   /** Book size in px. */
@@ -169,8 +157,12 @@ interface BookCoverProps {
   progress?: number | 'done' | null;
 }
 
-const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
+/** Too big when the title runs past the label's height, or when a word is wider than the label (words never break while there is room to shrink). */
+const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth;
 const AUTHOR_LINE_HEIGHT = 1.2;
+/** Smallest author size in px: a long name shrinks to fit its line, and only below this is it cut with "…". */
+const AUTHOR_MIN_PX = 6;
+const authorOverflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
 
 /** Asks before a book is removed; it lies flat over the book's place (same size, above its neighbours) until answered. */
 export const RemoveConfirm: React.FC<{
@@ -230,18 +222,22 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
   // Rescue steps taken for this title when it still overflowed at the floor (reset when the title changes).
   const [rescued, setRescued] = useState({ key: text.title, n: 0 });
   const rescueN = rescued.key === text.title ? rescued.n : 0;
-  const { minPx } = applyRescue(rescueN);
+  const { minPx, breakWords } = applyRescue(rescueN);
   const stepCount = rescueSteps().length;
   const box = COVER_TITLE_BOX;
   const titleBox = useRef<HTMLSpanElement>(null);
+  const authorBox = useRef<HTMLSpanElement>(null);
   const scale = W / BASE_W;
   const DEPTH = Math.round(W * DEPTH_SHARE);
   const band = (px: number) => Math.round(px * scale);
   const startPx = Math.round(titleFontSize(text.title) * scale * 2) / 2;
   const authorPx = Math.round(9 * scale * 2) / 2;
 
-  // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the floor
-  // drops to 5.5px (one re-fit).
+  // A long author name shrinks to fit its line ("FYODOR DOSTOEVSKY", "AUTHOR UNKNOWN"), down to 6px.
+  useShrinkToFit(authorBox, text.author, authorPx, authorOverflows, AUTHOR_MIN_PX);
+
+  // Shrink the title until all of it fits the label with whole words. Never below 7px, unless it still overflows there:
+  // then the floor drops to 5.5px, then 4.5px, and only then may a too-wide word break (one re-fit per step).
   useShrinkToFit(titleBox, `${text.title}|${rescueN}`, startPx, titleOverflows, minPx, () =>
     setRescued((r) => {
       const n = r.key === text.title ? r.n : 0;
@@ -288,40 +284,36 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
             <i className="absolute left-0 right-0 block" style={{ bottom: band(14), height: 2, background: COVER_GOLD }} />
           </span>
           <span className="absolute inset-0 block overflow-hidden">
-            <svg viewBox="0 0 74 104" className="absolute inset-0 w-full h-full" focusable="false" preserveAspectRatio="none">
-              <g filter={`url(#${COVER_ROUGH_ID})`}>
-                <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={bg} stroke={INK} strokeWidth="1.2" />
-              </g>
-            </svg>
-            {/* The cloth weave, at the cover's real pixel size so the threads stay fine on every book. */}
+            {/* Simple flat cover (user, 2026-12-05): one soft colour, a thin outline and two spine lines near the left edge. */}
             <svg className="absolute inset-0 w-full h-full" focusable="false">
-              <rect width="100%" height="100%" fill={`url(#${COVER_CLOTH_ID})`} />
+              <rect x="0.6" y="0.6" width={W - 1.2} height={H - 1.2} rx="3" fill={bg} stroke={INK} strokeWidth="1.2" />
+              <line x1={Math.round(W * 0.05)} y1="1" x2={Math.round(W * 0.05)} y2={H - 1} stroke="black" strokeOpacity="0.18" strokeWidth="1" />
+              <line x1={Math.round(W * 0.085)} y1="1" x2={Math.round(W * 0.085)} y2={H - 1} stroke="white" strokeOpacity="0.35" strokeWidth="1" />
             </svg>
-            {/* Quiet literary layout: a large light title at the top, then a thin line and the author at the bottom. */}
+            {/* Bold white title at the top-left; on a started book it stops above the ring. Author in small capitals at the bottom-left. */}
             <span
-              className="absolute flex flex-col text-left"
+              className="absolute flex flex-col"
               style={{
                 left: pct(box.left),
                 right: pct(box.right),
-                // A started book's title starts under its progress ring.
-                top: progress === null ? pct(box.top) : `calc(${pct(box.top)} + ${ringDrop(W, H)}px)`,
-                bottom: pct(box.bottom),
+                top: pct(box.top),
+                height: coverTitleBox(W, H, progress !== null).height,
               }}
             >
               <span
                 ref={titleBox}
-                className="min-h-0 flex-1 w-full overflow-hidden font-cover font-light"
-                style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: 'break-word', hyphens: 'auto' }}
+                className="min-h-0 flex-1 w-full overflow-hidden font-cover font-extrabold uppercase"
+                style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, letterSpacing: '0.01em', overflowWrap: breakWords ? 'break-word' : 'normal' }}
               >
                 <span className="block w-full">{text.title}</span>
               </span>
-              <span
-                className="block w-full shrink-0"
-                style={{ height: 1, marginTop: TITLE_GAP_PX, marginBottom: 8, background: `color-mix(in srgb, ${bg} 55%, white)` }}
-              />
-              <span className="block w-full truncate shrink-0 font-cover font-light italic" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.02em' }}>
-                {text.author}
-              </span>
+            </span>
+            <span
+              ref={authorBox}
+              className="absolute block truncate font-cover font-bold uppercase"
+              style={{ left: pct(box.left), right: pct(box.right), bottom: pct(box.bottom), color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.05em' }}
+            >
+              {text.author}
             </span>
             {progress !== null && <ProgressRing w={W} h={H} bg={bg} progress={progress} />}
           </span>
@@ -351,32 +343,32 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
 };
 
 /**
- * How far the reader is, on the cover's top-left (the part the next book never covers): a ring that fills in cream as
- * they read, the number big and bold in cream on the cover's colour inside it; a finished book shows a tick.
+ * How far the reader is, at the cover's bottom-left above the author (the part the next book never covers): a ring that
+ * fills in white as they read, the number big and bold in white on the cover's colour inside it; a finished book shows a tick.
  */
 const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: number | 'done' }> = ({ w, h, bg, progress }) => {
-  const size = Math.round(w * RING_SHARE);
+  const size = ringBox(w, h).size;
   const stroke = Math.max(3, Math.round(size * 0.09));
   const r = (size - stroke) / 2;
   const around = 2 * Math.PI * r;
   const share = progress === 'done' ? 1 : progress / 100;
-  const cream = '#F1E6CC';
+  const white = '#FFFFFF';
   return (
     <svg
       className="absolute"
-      style={{ left: Math.round(w * RIBBON_LEFT), top: Math.round(h * RING_TOP) }}
+      style={{ left: ringBox(w, h).left, top: ringBox(w, h).top }}
       width={size}
       height={size}
       viewBox={`0 0 ${size} ${size}`}
       focusable="false"
     >
-      <circle cx={size / 2} cy={size / 2} r={r} fill={bg} stroke={cream} strokeOpacity="0.28" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill={bg} stroke={white} strokeOpacity="0.28" strokeWidth={stroke} />
       <circle
         cx={size / 2}
         cy={size / 2}
         r={r}
         fill="none"
-        stroke={cream}
+        stroke={white}
         strokeWidth={stroke}
         strokeLinecap="round"
         strokeDasharray={`${around * share} ${around}`}
@@ -387,8 +379,8 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
         y="50%"
         dominantBaseline="central"
         textAnchor="middle"
-        fill="#FFF8E8"
-        style={{ font: `700 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Georgia, serif` }}
+        fill="#FFFFFF"
+        style={{ font: `800 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Inter, 'Helvetica Neue', Arial, sans-serif` }}
       >
         {progress === 'done' ? '✓' : progress}
         {progress !== 'done' && (
