@@ -35,6 +35,16 @@ def test_mark_placed_again_after_removal_stays():
     assert [s["at"] for s in merge(removed, again)["marks"]] == [300]
 
 
+def test_here_spot_kept_and_newer_wins():
+    a = {"here": _spot(para=5, at=50, percent=30)}
+    b = {"here": _spot(ch="c2", para=1, at=90, percent=12)}
+    m = merge(a, b)
+    assert m["here"]["chapter_id"] == "c2" and m["here"]["percent"] == 12
+    assert merge(b, a)["here"]["chapter_id"] == "c2"
+    assert "here" not in clean({"here": {"chapter_id": 3}})
+    assert "here" not in clean({})
+
+
 def test_newer_audio_and_last_chapter_win():
     a = {"audio": _spot(at=50, audio_s=12), "last_chapter": {"chapter_id": "c1", "n": 1, "m": 9, "title": "One", "at": 50}}
     b = {"audio": _spot(ch="c2", at=80, audio_s=3), "last_chapter": {"chapter_id": "c2", "n": 2, "m": 9, "title": "Two", "at": 40}}
