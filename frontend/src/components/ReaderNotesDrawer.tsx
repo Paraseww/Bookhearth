@@ -40,8 +40,11 @@ const keyOf = (e: React.KeyboardEvent) => ({ key: e.key, shiftKey: e.shiftKey, i
 const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void; onRemove: () => void }> = ({ note, onEdit, onRemove }) => {
   const [editing, setEditing] = React.useState<string | null>(null);
   const box = React.useRef<HTMLTextAreaElement>(null);
+  // Escape cancels even if the browser sends a blur while the edit box goes away.
+  const cancelled = React.useRef(false);
   React.useLayoutEffect(() => grow(box.current), [editing]);
   const save = () => {
+    if (cancelled.current) return;
     if (editing !== null && editing !== note.text) onEdit(editing);
     setEditing(null);
   };
@@ -50,7 +53,10 @@ const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void
       {editing === null ? (
         <button
           type="button"
-          onClick={() => setEditing(note.text)}
+          onClick={() => {
+            cancelled.current = false;
+            setEditing(note.text);
+          }}
           aria-label={`Change note: ${note.text.slice(0, 60)}`}
           className="block w-full pr-5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
         >
@@ -73,6 +79,7 @@ const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void
             if (e.key === 'Escape') {
               e.preventDefault();
               e.nativeEvent.stopPropagation(); // cancels the change only; the Notebook stays open
+              cancelled.current = true;
               setEditing(null);
             } else if (savesNote(keyOf(e))) {
               e.preventDefault();
