@@ -7,6 +7,7 @@ import { publishTime } from '@/lib/playbackClock';
 
 const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
+import { ReaderProgressFooter } from './ReaderProgressFooter';
 interface ReaderAudioRibbonProps {
   currentChapter: Chapter | null;
   bookTitle: string;
@@ -25,6 +26,8 @@ interface ReaderAudioRibbonProps {
   /** Start the next loaded audio at this second (Continue), then `onStartApplied`. */
   startAt?: number | null;
   onStartApplied?: () => void;
+  /** Time left and the book's percent from where the reader is now; null hides the line. */
+  progress?: { left: string; right: string; percent: number } | null;
 }
 
 /** How often the listening spot is saved while playing. */
@@ -51,6 +54,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   isSynthesizing,
   onProgress,
   startAt = null,
+  progress = null,
   onStartApplied,
 }) => {
   const lastReport = useRef(0);
@@ -269,6 +273,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
         }}
       />
 
+      {progress && <ReaderProgressFooter {...progress} />}
       <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
         <button
           type="button"

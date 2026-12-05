@@ -23,6 +23,8 @@ import {
   newestMark,
   removeMark,
   setListenSpot,
+  setHereSpot,
+  latestSpot,
   findPara,
   paraFraction,
   parseSpots,
@@ -32,6 +34,7 @@ import {
   snippetOf,
   type Spots,
 } from '@/lib/reading';
+import { progressFooter } from '@/lib/timeLeft';
 import type { Word } from '@/lib/readalong';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
@@ -180,6 +183,8 @@ export default function Home() {
     spokenBlock.current = null;
   }, [audioUrl, readAlong]);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  // The last listening position reported by the audio bar (for time left while listening).
+  const [listenPos, setListenPos] = useState<{ chapterId: string; seconds: number; duration: number } | null>(null);
   const [playbackMode, setPlaybackMode] = useState<'narrator' | 'cinematic'>('narrator');
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
 
@@ -687,6 +692,22 @@ export default function Home() {
   }, [spots, bookId, paras, activeChapterId]);
   const markParas = useMemo(() => [...chapterMarks.out.keys()], [chapterMarks]);
 
+  // Time left and the book's share from where the reader is now: the audio position while this chapter plays, else
+  // the newest spot in this chapter (the chapter's top when there is none yet).
+  const readingProgress = useMemo(() => {
+    if (!activeChapterId || chapters.length === 0) return null;
+    if (isPlaying && listenPos && listenPos.chapterId === activeChapterId) {
+      return progressFooter(chapters, activeChapterId, { seconds: listenPos.seconds, duration: listenPos.duration });
+    }
+    const now = latestSpot(spots[bookId])?.spot;
+    let fraction = 0;
+    if (now && now.chapter_id === activeChapterId && paras && paras.length > 0) {
+      const shown = findPara(paras, now);
+      if (shown != null) fraction = paraFraction(paras, shown);
+    }
+    return progressFooter(chapters, activeChapterId, { fraction });
+  }, [activeChapterId, chapters, isPlaying, listenPos, spots, bookId, paras]);
+
   // One click marks a block; a click on a marked block removes that mark. Other marks stay.
   const handleTick = (para: number) => {
     if (!bookId || !activeChapterId || !paras || para >= paras.length) return;
@@ -701,7 +722,17 @@ export default function Home() {
     );
   };
 
+  // Where the reader is now while reading: the block on screen once scrolling stops.
+  const handleReadingSpot = (chapterId: string, para: number) => {
+    if (!bookId || chapterId !== activeChapterId || !paras || para >= paras.length) return;
+    const percent = bookPercent(chapters, chapterId, paraFraction(paras, para));
+    updateSpots((prev) =>
+      setHereSpot(prev, bookId, { chapter_id: chapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
+    );
+  };
+
   const handleListenProgress = (seconds: number, duration: number, ended: boolean) => {
+    if (activeChapterId && duration > 0) setListenPos({ chapterId: activeChapterId, seconds, duration });
     if (!bookId || !activeChapterId || !paras || paras.length === 0 || !(duration > 0)) return;
     // Exact when read-along knows the spoken sentence; else estimated from the share of audio played.
     const spoken = spokenBlock.current;
@@ -1083,6 +1114,7 @@ export default function Home() {
                 : null
             }
             onSpokenBlock={handleSpokenBlock}
+            onReadingSpot={handleReadingSpot}
             onOpenLink={(chapterValue, blockValue) => {
               const target = linkTarget(chapterValue, blockValue, chapters);
               if (!target) return;
@@ -1110,6 +1142,7 @@ export default function Home() {
             onProgress={handleListenProgress}
             startAt={audioStart && audioStart.chapterId === activeChapterId ? audioStart.seconds : null}
             onStartApplied={() => setAudioStart(null)}
+            progress={readingProgress}
           />
         </>
       )}

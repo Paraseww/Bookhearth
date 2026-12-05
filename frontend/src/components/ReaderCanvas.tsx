@@ -43,6 +43,8 @@ interface ReaderCanvasProps {
   words?: Word[] | null;
   /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
   onSpokenBlock?: (block: number) => void;
+  /** The block near the top of the screen, reported once scrolling has stopped for a moment (where the reader is now). */
+  onReadingSpot?: (chapterId: string, para: number) => void;
   /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
    * (see lib/epubHtml.linkTarget). */
   onOpenLink?: (chapter: string | null, block: string | null) => void;
@@ -91,6 +93,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   onGlowDone,
   words = null,
   onSpokenBlock,
+  onReadingSpot,
   onOpenLink,
 }) => {
   const articleRef = React.useRef<HTMLElement>(null);
@@ -114,6 +117,47 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     if (!chapterId || key === sentRef.current) return;
     sentRef.current = key;
     onParagraphs?.(chapterId, parasRef.current);
+  });
+
+  // Where the reader is now: the topmost block in a band near the top of the screen, reported 1.5 s after scrolling
+  // stops. One observer per chapter; blocks that appear later (text loaded, fixes) are added on every render.
+  const readingSpotCb = React.useRef(onReadingSpot);
+  readingSpotCb.current = onReadingSpot;
+  const spotObserver = React.useRef<IntersectionObserver | null>(null);
+  React.useEffect(() => {
+    if (!chapterId || typeof IntersectionObserver === 'undefined') return;
+    const inBand = new Set<Element>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) inBand.add(e.target);
+          else inBand.delete(e.target);
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          let top: number | null = null;
+          for (const el of inBand) {
+            if (!el.isConnected) continue;
+            const p = Number(el.getAttribute('data-para'));
+            if (Number.isFinite(p) && (top === null || p < top)) top = p;
+          }
+          if (top !== null) readingSpotCb.current?.(chapterId, top);
+        }, 1500);
+      },
+      { rootMargin: '-15% 0px -65% 0px' },
+    );
+    spotObserver.current = io;
+    return () => {
+      clearTimeout(timer);
+      io.disconnect();
+      spotObserver.current = null;
+    };
+  }, [chapterId]);
+  React.useEffect(() => {
+    const io = spotObserver.current;
+    if (!io) return;
+    for (const el of articleRef.current?.querySelectorAll('[data-para]') ?? []) io.observe(el);
   });
 
   // EPUB contents links have no address (only the chapter they open): make them reachable and announced as links.
