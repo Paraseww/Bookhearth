@@ -164,21 +164,118 @@ test('a reading spot is saved, read back and raises the furthest share', async (
   assert.deepEqual(parseSpots(JSON.stringify(s)).b.here, s.b.here);
 });
 
-test('where you are now is the newest of tick, listening and reading spot', async () => {
+test('where you are now: the newest of tick and listening; scrolling only when the chapter has neither', async () => {
   const { latestSpot } = await import('../src/lib/reading.ts');
-  const sp = (at: number, percent: number) => ({ chapter_id: 'c', para: 0, snippet: '', percent, at });
-  const entry = { best: 80, marks: [sp(1, 10)], audio: sp(2, 20), here: sp(3, 5) };
-  assert.deepEqual(latestSpot(entry), { spot: entry.here, kind: 'here' });
+  const sp = (at: number, percent: number, para = 0) => ({ chapter_id: 'c', para, snippet: '', percent, at });
+  const entry = { best: 80, marks: [sp(1, 10)], audio: sp(2, 20), here: sp(3, 25, 4) };
+  assert.equal(latestSpot(entry)?.kind, 'audio');
+  assert.deepEqual(latestSpot({ best: 25, here: entry.here }), { spot: entry.here, kind: 'here' });
   assert.equal(latestSpot({ ...entry, audio: sp(4, 20) })?.kind, 'audio');
   assert.equal(latestSpot({ ...entry, marks: [sp(5, 10)] })?.kind, 'tick');
 });
 
-test('ring follows the current spot: it drops when rereading and shows done at the end', async () => {
+test('ring follows the current spot: it drops when rereading by scrolling alone, not after listening; done at the end', async () => {
   const { ringProgress } = await import('../src/lib/reading.ts');
   const sp = (at: number, percent: number) => ({ chapter_id: 'c', para: 0, snippet: '', percent, at });
-  assert.equal(ringProgress({ best: 80, audio: sp(1, 60), here: sp(3, 20) }), 20);
+  assert.equal(ringProgress({ best: 80, audio: sp(1, 60), here: sp(3, 20) }), 60);
+  assert.equal(ringProgress({ best: 80, here: sp(3, 20) }), 20);
   assert.equal(ringProgress({ best: 80, here: sp(3, 99.6) }), 'done');
   assert.equal(ringProgress({ best: 99.8, here: sp(3, 10) }), 10);
   assert.equal(ringProgress({ best: 44.6 }), 45);
   assert.equal(ringProgress(undefined), null);
+});
+
+test('a listening spot keeps where the spoken word sits in its block', async () => {
+  const { parseSpots } = await import('../src/lib/reading.ts');
+  const spot = { chapter_id: 'c', para: 3, snippet: '', percent: 1, at: 1, audio_s: 9 };
+  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, audio: { ...spot, word: 37 } } })).b.audio?.word, 37);
+  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, audio: { ...spot, word: -2 } } })).b.audio?.word, undefined);
+});
+
+test('the word at a place in a block: whole word, nothing on a space or past the end', async () => {
+  const { wordAround } = await import('../src/lib/reading.ts');
+  const text = 'Men and women, not only…';
+  assert.deepEqual(wordAround(text, 8), { start: 8, end: 13 });
+  assert.deepEqual(wordAround(text, 10), { start: 8, end: 13 });
+  assert.deepEqual(wordAround(text, 0), { start: 0, end: 3 });
+  assert.equal(wordAround(text, 3), null);
+  assert.equal(wordAround(text, 99), null);
+  assert.deepEqual(wordAround("don't stop", 0), { start: 0, end: 5 });
+});
+
+test('a word saved at its opening quote mark still finds the word', async () => {
+  const { wordAround } = await import('../src/lib/reading.ts');
+  assert.deepEqual(wordAround('He said “Men are', 8), { start: 9, end: 12 });
+  assert.deepEqual(wordAround('(Darcy)', 0), { start: 1, end: 6 });
+});
+
+test('an older reading spot never replaces a newer one', async () => {
+  const { setHereSpot } = await import('../src/lib/reading.ts');
+  const spot = (para: number, at: number) => ({ chapter_id: 'c', para, snippet: '', percent: 1, at });
+  const s = setHereSpot({}, 'b', spot(5, 200));
+  assert.equal(setHereSpot(s, 'b', spot(2, 100)).b.here?.para, 5);
+  assert.equal(setHereSpot(s, 'b', spot(9, 300)).b.here?.para, 9);
+});
+
+// ---- Which spot Continue opens (user, 2026-12-06): marks and listening by newest; scrolling only when ahead ----
+
+const at = (chapter_id: string, para: number, percent: number, t: number) => ({ chapter_id, para, snippet: '', percent, at: t });
+
+
+
+test('marks and listening: the newest wins; scrolling alone: where it stopped', async () => {
+  const { latestSpot } = await import('../src/lib/reading.ts');
+  assert.equal(latestSpot({ best: 40, marks: [at('c4', 8, 40, 300)], audio: at('c3', 10, 30, 100) })?.kind, 'tick');
+  assert.equal(latestSpot({ best: 40, marks: [at('c4', 8, 40, 100)], audio: at('c3', 10, 30, 300) })?.kind, 'audio');
+  assert.equal(latestSpot({ best: 20, here: at('c2', 4, 20, 200) })?.kind, 'here');
+  // A scroll older than the listening spot never wins, even if it lies ahead.
+  assert.equal(latestSpot({ best: 50, audio: at('c3', 10, 30, 300), here: at('c5', 2, 50, 200) })?.kind, 'audio');
+});
+
+
+// ---- Per chapter (user, 2026-12-06): in the chapter Continue opens, marks and listening decide; scrolling only
+// when that chapter has neither. A chapter listened to the end leads to the next one. ----
+
+const sp2 = (chapter_id: string, para: number, at: number, extra = {}) => ({ chapter_id, para, snippet: '', percent: 1, at, ...extra });
+
+test('in a chapter with a mark or a listening spot, scrolling does not count', async () => {
+  const { resumeSpot } = await import('../src/lib/reading.ts');
+  const entry = { best: 1, audio: sp2('c3', 10, 100), here: sp2('c3', 40, 200) };
+  assert.equal(resumeSpot(entry, { chapter_id: 'c3', at: 50 })?.kind, 'audio');
+  const marked = { best: 1, marks: [sp2('c8', 3, 100)], here: sp2('c8', 40, 200) };
+  assert.equal(resumeSpot(marked, { chapter_id: 'c8', at: 50 })?.kind, 'tick');
+});
+
+test('silent reading in a new chapter is remembered, whatever was done in other chapters', async () => {
+  const { resumeSpot, latestSpot } = await import('../src/lib/reading.ts');
+  const entry = { best: 1, audio: sp2('c2', 10, 100), marks: [sp2('c1', 4, 90)], here: sp2('c8', 22, 300) };
+  assert.deepEqual(resumeSpot(entry, { chapter_id: 'c8', at: 250 }), { spot: entry.here, kind: 'here' });
+  assert.equal(latestSpot(entry, { chapter_id: 'c8', at: 250 })?.spot.para, 22);
+  // Opened chapter 8 but did not scroll there yet: its top.
+  assert.equal(resumeSpot({ ...entry, here: undefined }, { chapter_id: 'c8', at: 250 }), null);
+});
+
+test('a spot made after the last opening (another device) points at its own chapter', async () => {
+  const { resumeSpot } = await import('../src/lib/reading.ts');
+  const entry = { best: 1, audio: sp2('c9', 5, 600), here: sp2('c4', 2, 300) };
+  assert.equal(resumeSpot(entry, { chapter_id: 'c4', at: 250 })?.spot.chapter_id, 'c9');
+  assert.equal(resumeSpot(entry, undefined)?.spot.chapter_id, 'c9');
+});
+
+test('the newest of mark and listening in that chapter wins', async () => {
+  const { resumeSpot } = await import('../src/lib/reading.ts');
+  // Chapter 2 was marked earlier; chapter 3 was opened after that and marked and listened to.
+  const entry = { best: 1, audio: sp2('c3', 10, 100), marks: [sp2('c3', 6, 200), sp2('c2', 1, 40)] };
+  assert.deepEqual(resumeSpot(entry, { chapter_id: 'c3', at: 50 })?.spot, sp2('c3', 6, 200));
+  assert.equal(resumeSpot({ ...entry, audio: sp2('c3', 10, 300) }, { chapter_id: 'c3', at: 50 })?.kind, 'audio');
+});
+
+test('a listening spot at the end of its chapter says to go on to the next chapter', async () => {
+  const { parseSpots, nextChapterAfter } = await import('../src/lib/reading.ts');
+  const done = parseSpots(JSON.stringify({ b: { best: 1, audio: { ...sp2('c3', 30, 100), done: true } } })).b.audio;
+  assert.equal(done?.done, true);
+  const chapters = [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }, { id: 'c4' }];
+  assert.equal(nextChapterAfter(chapters, 'c3'), 'c4');
+  assert.equal(nextChapterAfter(chapters, 'c4'), null);
+  assert.equal(nextChapterAfter(chapters, 'gone'), null);
 });

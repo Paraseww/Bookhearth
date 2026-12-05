@@ -9,7 +9,7 @@ import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
-import { blockText, needsChapterText } from '@/lib/epubHtml';
+import { blockText, htmlProp, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
 import { formulaUrl } from '@/lib/api';
@@ -17,8 +17,11 @@ import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
 import { onTime } from '@/lib/playbackClock';
-import { paraFraction, snippetOf } from '@/lib/reading';
-import { ReadingSpotTracker, type SpotCandidate } from '@/lib/readingSpot';
+import { paraFraction, snippetOf, wordAround } from '@/lib/reading';
+import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/readingSpot';
+import type { Highlight, HighlightColor } from '@/lib/highlights';
+import { usePageHighlights } from './usePageHighlights';
+import { HighlightBar } from './HighlightBar';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -38,18 +41,24 @@ interface ReaderCanvasProps {
   /** Click on the margin tick of a block: mark it, or remove its mark when it has one. */
   onTick?: (para: number) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
-  glow?: { para: number; key: number } | null;
+  glow?: { para: number; key: number; word?: number; resume?: boolean } | null;
   /** Called once the glow has been shown. */
   onGlowDone?: () => void;
   /** When each word of the loaded narration is spoken (read-along); null when there is none for this chapter. */
   words?: Word[] | null;
-  /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
-  onSpokenBlock?: (block: number) => void;
+  /** The block being spoken and where the spoken word starts in its text, whenever the word changes. */
+  onSpokenBlock?: (block: number, word: number) => void;
   /** The block near the top of the screen, reported once scrolling has stopped for a moment (where the reader is now). */
-  onReadingSpot?: (chapterId: string, spot: SpotCandidate) => void;
+  onReadingSpot?: (chapterId: string, spot: SpotCandidate & { at: number }) => void;
   /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
    * (see lib/epubHtml.linkTarget). */
   onOpenLink?: (chapter: string | null, block: string | null) => void;
+  /** This chapter's highlights, drawn on the page; a new one, a change (colour, note) or a removal. */
+  pageHighlights?: Highlight[];
+  onAddHighlight?: (h: Highlight) => void;
+  onEditHighlight?: (id: string, change: { color?: HighlightColor; note?: string } | 'remove') => void;
+  /** The text shown in each block (highlights count their places in it), reported when it changes. */
+  onBlockTexts?: (chapterId: string, texts: string[]) => void;
 }
 
 type PageWord = { node: Text; start: number; end: number; block: number };
@@ -61,6 +70,35 @@ function highlights(): { set(name: string, h: unknown): void; delete(name: strin
   return reg && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? reg : null;
 }
 const HighlightCtor = () => (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
+
+/** Continue: the word where listening stopped, marked inside its glowing block (user, 2026-12-05). */
+function markResumeWord(block: HTMLElement, at: number | undefined) {
+  const reg = highlights();
+  reg?.delete('echo-resume-word');
+  if (!reg || at === undefined) return;
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) nodes.push(n);
+  const w = wordAround(nodes.map((n) => n.data).join(''), at);
+  if (!w) return;
+  const point = (off: number): [Text, number] | null => {
+    for (const n of nodes) {
+      if (off <= n.data.length) return [n, off];
+      off -= n.data.length;
+    }
+    return null;
+  };
+  const a = point(w.start);
+  const b = point(w.end);
+  if (!a || !b) return;
+  const range = new Range();
+  range.setStart(a[0], a[1]);
+  range.setEnd(b[0], b[1]);
+  const h = new (HighlightCtor())(range) as { priority: number };
+  h.priority = 2; // over the reader's own highlights and the read-along tint
+  reg.set('echo-resume-word', h);
+}
+const clearResumeWord = () => highlights()?.delete('echo-resume-word');
 
 function clearHighlights() {
   const reg = highlights();
@@ -78,6 +116,7 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 }
 
 const NO_MARKS: number[] = [];
+const NO_HIGHLIGHTS: Highlight[] = [];
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   chapter,
@@ -96,12 +135,18 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   words = null,
   onSpokenBlock,
   onReadingSpot,
+  pageHighlights = NO_HIGHLIGHTS,
+  onAddHighlight,
+  onEditHighlight,
+  onBlockTexts,
   onOpenLink,
 }) => {
   const articleRef = React.useRef<HTMLElement>(null);
   const parasRef = React.useRef<string[]>([]);
   const sentRef = React.useRef('');
   const glowDone = React.useRef<number | null>(null);
+  // One HTML object per EPUB block text, so React never rewrites an unchanged block (lib/epubHtml.htmlProp).
+  const htmlCache = React.useRef(new Map<string, { __html: string }>());
   // The block under the pointer (or last tapped): its margin tick button shows at `top`.
   const [hover, setHover] = React.useState<{ para: number; top: number } | null>(null);
   const chapterId = chapter?.id ?? '';
@@ -128,6 +173,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const readingSpotCb = React.useRef(onReadingSpot);
   readingSpotCb.current = onReadingSpot;
   const spotJump = React.useRef<((para: number) => void) | null>(null);
+  /** Tells the reading-spot tracker a mark was placed (so an older scroll spot is not saved after it). */
+  const spotMarked = React.useRef<(() => void) | null>(null);
   React.useEffect(() => {
     if (!chapterId) return;
     const tracker = new ReadingSpotTracker();
@@ -162,6 +209,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       timer = setTimeout(flush, 1500);
     };
     const onScroll = () => {
+      tracker.scrolled();
       if (!frame) frame = requestAnimationFrame(measure);
       later();
     };
@@ -169,6 +217,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const moved = (e: Event) => {
       if (onPage(e)) tracker.moved();
     };
+    // A click is not reading movement; only scrolling while the mouse is down (the scrollbar) is.
+    const pressed = (e: Event) => {
+      if (onPage(e)) tracker.pressed();
+    };
+    const released = () => tracker.released();
     const keys = (e: KeyboardEvent) => {
       if (onPage(e) && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) tracker.moved();
     };
@@ -180,10 +233,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       tracker.jumped(candidate(para));
       later();
     };
+    spotMarked.current = () => tracker.marked();
     document.addEventListener('scroll', onScroll, { capture: true, passive: true });
     window.addEventListener('wheel', wheel, { passive: true });
     window.addEventListener('touchmove', moved, { passive: true });
-    window.addEventListener('mousedown', moved, { passive: true });
+    window.addEventListener('mousedown', pressed, { passive: true });
+    window.addEventListener('mouseup', released, { passive: true });
     window.addEventListener('keydown', keys);
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', hidden);
@@ -191,10 +246,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       flush();
       cancelAnimationFrame(frame);
       spotJump.current = null;
+      spotMarked.current = null;
       document.removeEventListener('scroll', onScroll, { capture: true });
       window.removeEventListener('wheel', wheel);
       window.removeEventListener('touchmove', moved);
-      window.removeEventListener('mousedown', moved);
+      window.removeEventListener('mousedown', pressed);
+      window.removeEventListener('mouseup', released);
       window.removeEventListener('keydown', keys);
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', hidden);
@@ -207,6 +264,20 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       a.setAttribute('role', 'link');
       a.tabIndex = 0;
     }
+  });
+
+  // Highlights: select words for the bar; tap a highlight to change it (usePageHighlights).
+  const pageHl = usePageHighlights({
+    articleRef,
+    chapterId,
+    highlights: pageHighlights,
+    textKey: () => {
+      const list = parasRef.current;
+      return `${list.length}|${list.reduce((n, p) => n + p.length, 0)}|${list[0] ?? ''}|${list[list.length - 1] ?? ''}`;
+    },
+    onBlockTexts,
+    onAdd: onAddHighlight,
+    onEdit: onEditHighlight,
   });
 
   const openLink = (e: React.SyntheticEvent) => {
@@ -234,7 +305,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const el = articleRef.current?.querySelector<HTMLElement>(`[data-para="${glow.para}"]`);
     if (!el) return;
     glowDone.current = glow.key;
-    spotJump.current?.(glow.para);
+    if (savesJump(glow)) spotJump.current?.(glow.para);
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     el.classList.remove('echo-spot-glow');
@@ -242,8 +313,18 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     el.classList.add('echo-spot-glow');
     const done = () => el.classList.remove('echo-spot-glow');
     el.addEventListener('animationend', done, { once: true });
+    markResumeWord(el, glow.word);
     onGlowDone?.();
   });
+  // The marked word stays until the voice plays again or another chapter opens.
+  React.useEffect(
+    () =>
+      onTime((_ms, playing) => {
+        if (playing) clearResumeWord();
+      }),
+    [],
+  );
+  React.useEffect(() => clearResumeWord, [chapterId]);
 
   // ---- Read-along: the spoken sentence and word are highlighted; the page follows the voice. ----
   const indexRef = React.useRef<ReadAlongIndex | null>(null);
@@ -253,6 +334,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   spokenBlockCb.current = onSpokenBlock;
   const sentenceRange = React.useRef<Range | null>(null);
   const indexKey = React.useRef<{ words: Word[] | null; text: string }>({ words: null, text: '' });
+  /** Where each page word starts in its block's text (for the listening spot). */
+  const tokenOffs = React.useRef<number[]>([]);
 
   // Line the spoken words up with the page's words, again whenever the narration or the shown text changes.
   React.useEffect(() => {
@@ -270,16 +353,21 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     if (!root || !words || words.length === 0) return;
     const tokens: PageWord[] = [];
     const raws: string[] = [];
+    const offs: number[] = [];
     for (const blockEl of root.querySelectorAll<HTMLElement>('[data-para]')) {
       const block = Number(blockEl.dataset.para);
       const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
+      let before = 0;
       for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
         for (const t of tokenize(n.data)) {
           tokens.push({ node: n, start: t.start, end: t.end, block });
           raws.push(t.raw);
+          offs.push(before + t.start);
         }
+        before += n.data.length;
       }
     }
+    tokenOffs.current = offs;
     const map = fillForward(alignWords(words.map((w) => normWord(w[2])), raws.map(normWord)));
     const sentence = sentenceIds(raws, tokens.map((t) => t.block));
     const first: number[] = [];
@@ -329,6 +417,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       word.setStart(tok.node, tok.start);
       word.setEnd(tok.node, tok.end);
       reg.set('echo-word', new H(word));
+      spokenBlockCb.current?.(tok.block, tokenOffs.current[page] ?? 0);
       const sid = index.sentence[page];
       if (sid === lastSentence) return;
       lastSentence = sid;
@@ -339,7 +428,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       sentence.setEnd(b.node, b.end);
       reg.set('echo-sentence', new H(sentence));
       sentenceRange.current = sentence;
-      spokenBlockCb.current?.(tok.block);
       // Keep the sentence in the middle band of the screen, between the top bar and the audio bar.
       const box = sentence.getBoundingClientRect();
       const bandTop = 90;
@@ -804,7 +892,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           marginTop: indented ? 0 : sameAlignAbove ? '0.35em' : undefined,
         }}
         // Cleaned on the server to a fixed list of tags with no attributes but table spans (epub_markdown.clean_html).
-        dangerouslySetInnerHTML={{ __html: html }}
+        dangerouslySetInnerHTML={htmlProp(htmlCache.current, html)}
       />
     );
   };
@@ -864,7 +952,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
         onPointerDown={pointAt}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
-        onClick={openLink}
+        onClick={(e) => {
+          // Buttons (the margin tick) and links keep their own clicks.
+          if (openLink(e) || (e.target as HTMLElement).closest?.('button, a')) return;
+          pageHl.tapAt(e.clientX, e.clientY);
+        }}
         onKeyDown={(e) => e.key === 'Enter' && openLink(e)}
         className={`relative ${paragraphSpacing} ${fontClass}`}
         style={{
@@ -1087,7 +1179,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         {onTick && hover && hover.para < fusedParagraphs.length && (
           <button
             type="button"
-            onClick={() => onTick(hover.para)}
+            onClick={() => {
+              spotMarked.current?.();
+              onTick(hover.para);
+            }}
             aria-label={marked ? 'Remove this mark' : 'Mark: I stopped here'}
             aria-pressed={marked}
             title={marked ? 'Remove this mark' : 'Mark: I stopped here'}
@@ -1111,6 +1206,17 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           </button>
         )}
       </article>
+
+      {pageHl.bar && (
+        <HighlightBar
+          bar={pageHl.bar}
+          onColor={pageHl.actions.color}
+          onNote={pageHl.actions.note}
+          onRemove={pageHl.actions.remove}
+          onSaveNote={pageHl.actions.saveNote}
+          onClose={pageHl.actions.close}
+        />
+      )}
 
       {words && words.length > 0 && !following && highlights() && (
         <button

@@ -24,7 +24,8 @@ import {
   removeMark,
   setListenSpot,
   setHereSpot,
-  latestSpot,
+  chapterSpot,
+  nextChapterAfter,
   findPara,
   paraFraction,
   parseSpots,
@@ -35,8 +36,18 @@ import {
   type Spots,
 } from '@/lib/reading';
 import { progressFooter } from '@/lib/timeLeft';
-import { resumeAudioAt, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
-import type { Word } from '@/lib/readalong';
+import {
+  addChapterNote,
+  addHighlight,
+  chapterHighlights,
+  removeChapterNote,
+  removeHighlight,
+  updateChapterNote,
+  updateHighlight,
+} from '@/lib/highlights';
+import type { ChapterBubble } from '@/lib/highlights';
+import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
+import { blockStartMs, type Word } from '@/lib/readalong';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
@@ -80,7 +91,6 @@ import {
   getWordTimings,
   cinematicSynthesize,
   getSummary,
-  cleanScript,
   enhanceChapterLayout,
   focusAgent,
   getAgentState,
@@ -102,6 +112,8 @@ function errorText(err: unknown, fallback: string): string {
 
 const NO_NOTES: Record<string, string> = {};
 
+const EMPTY_NOTES: ChapterBubble[] = [];
+
 export default function Home() {
   // Navigation: 'library' or 'reader'
   const [currentView, setCurrentView] = useState<'library' | 'reader'>('library');
@@ -119,12 +131,21 @@ export default function Home() {
   const [shownParas, setShownParas] = useState<{ chapterId: string; paras: string[] } | null>(null);
   // Continue: the spot to scroll to (and glow), and the second to start that chapter's audio at.
   // `html`: a block of the chapter's own EPUB HTML (a contents link), so wait for that HTML before scrolling.
-  const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number; html?: boolean } | null>(null);
+  const [goTo, setGoTo] = useState<{
+    chapterId: string;
+    para: number;
+    snippet: string;
+    key: number;
+    html?: boolean;
+    word?: number;
+    /** A Continue jump: it saves no new reading spot. */
+    resume?: boolean;
+  } | null>(null);
   const [audioStart, setAudioStart] = useState<{ chapterId: string; seconds: number } | null>(null);
   const goToKey = useRef(0);
   // Read-along: the word timings of the loaded narration, and the block whose sentence is being spoken.
   const [readAlong, setReadAlong] = useState<{ audioUrl: string; chapterId: string; words: Word[] } | null>(null);
-  const spokenBlock = useRef<{ chapterId: string; block: number } | null>(null);
+  const spokenBlock = useRef<{ chapterId: string; block: number; word: number } | null>(null);
 
   // Where the reader stopped, saved on the account too (readingSync): the browser copy shows at once, the account's
   // merged copy replaces it when it arrives, and every later change of a book is sent (one request per book at a time).
@@ -209,7 +230,6 @@ export default function Home() {
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
-  const [isLoadingScriptDoctor, setIsLoadingScriptDoctor] = useState(false);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
   // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:all`.
@@ -268,9 +288,9 @@ export default function Home() {
   // How far the reader is shows on each cover (its progress ring), with the chapter and share on hover.
   const shelfProgress = useMemo(() => {
     const out: Record<string, number | 'done' | null> = {};
-    for (const b of libraryBooks) out[b.id] = ringProgress(spots[b.id]);
+    for (const b of libraryBooks) out[b.id] = ringProgress(spots[b.id], lastChapters[b.id]);
     return out;
-  }, [libraryBooks, spots]);
+  }, [libraryBooks, spots, lastChapters]);
   const shelfHints = useMemo(() => {
     const out: Record<string, string> = {};
     for (const b of libraryBooks) {
@@ -489,7 +509,6 @@ export default function Home() {
     scriptSeq.current++;
     setIsSynthesizing(false);
     setIsLoadingSummary(false);
-    setIsLoadingScriptDoctor(false);
     setAudioUrl(null);
     setIsPlaying(false);
     setChapterSummary(null);
@@ -642,13 +661,14 @@ export default function Home() {
     setLibraryBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
   };
 
-  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false, atChapter?: string) => {
+  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false, atChapter?: string, after = false) => {
     setActiveBook(book);
     setChapters(bookChapters);
     // Reopen the saved chapter when there is one; else the first real chapter, not the cover or contents page.
     const saved = resume ? lastChapters[book.book_id] : undefined;
-    const startId =
-      atChapter && bookChapters.some((c) => c.id === atChapter) ? atChapter : resumeChapterId(saved, bookChapters);
+    // `after`: the chapter was listened to its end, so the next one opens (the last one stays when there is none).
+    const at = atChapter && after ? (nextChapterAfter(bookChapters, atChapter) ?? atChapter) : atChapter;
+    const startId = at && bookChapters.some((c) => c.id === at) ? at : resumeChapterId(saved, bookChapters);
     setActiveChapter(bookChapters.find((c) => c.id === startId) ?? null);
   };
 
@@ -662,8 +682,8 @@ export default function Home() {
   };
 
   const handleSpokenBlock = useCallback(
-    (block: number) => {
-      if (activeChapterIdRef.current) spokenBlock.current = { chapterId: activeChapterIdRef.current, block };
+    (block: number, word: number) => {
+      if (activeChapterIdRef.current) spokenBlock.current = { chapterId: activeChapterIdRef.current, block, word };
     },
     [],
   );
@@ -692,6 +712,20 @@ export default function Home() {
     return { out, newest };
   }, [spots, bookId, paras, activeChapterId]);
   const markParas = useMemo(() => [...chapterMarks.out.keys()], [chapterMarks]);
+  // This chapter's highlights in reading order, placed on the blocks as shown (Notes drawer and the page).
+  // Places are counted in the text the reader shows in each block (reported by the reader).
+  const [blockTexts, setBlockTexts] = useState<{ chapterId: string; texts: string[] } | null>(null);
+  const handleBlockTexts = useCallback((chapterId: string, texts: string[]) => setBlockTexts({ chapterId, texts }), []);
+  const shownTexts = blockTexts && blockTexts.chapterId === activeChapterId ? blockTexts.texts : null;
+  const bookHighlights = spots[bookId]?.highlights;
+  const pageHighlights = useMemo(
+    () => (bookHighlights ?? []).filter((h) => h.chapter_id === activeChapterId),
+    [bookHighlights, activeChapterId],
+  );
+  const chapterHighlightList = useMemo(
+    () => (activeChapterId ? chapterHighlights(pageHighlights, activeChapterId, shownTexts ?? []) : []),
+    [pageHighlights, activeChapterId, shownTexts],
+  );
 
   // Time left and the book's share from where the reader is now: the audio position while this chapter plays, else
   // the newest spot in this chapter (the chapter's top when there is none yet).
@@ -700,7 +734,7 @@ export default function Home() {
     if (isPlaying && listenPos && listenPos.chapterId === activeChapterId) {
       return progressFooter(chapters, activeChapterId, { seconds: listenPos.seconds, duration: listenPos.duration });
     }
-    const now = latestSpot(spots[bookId])?.spot;
+    const now = chapterSpot(spots[bookId], activeChapterId)?.spot;
     let fraction = 0;
     if (now && now.chapter_id === activeChapterId && paras && paras.length > 0) {
       const shown = findPara(paras, now);
@@ -721,17 +755,23 @@ export default function Home() {
     updateSpots((prev) =>
       addMark(prev, bookId, { chapter_id: activeChapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
     );
+    // This chapter's voice is loaded and paused: it moves to the mark, so play goes on from there (never while playing).
+    if (audioUrl && !isPlaying && readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId) {
+      const ms = blockStartMs(readAlong.words, paras, para);
+      if (ms != null) setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, ms / 1000 - 0.15) });
+    }
   };
 
   // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
   // sent as the chapter closes, so the chapter is checked against this book, not against the open one). Not while
   // this chapter's audio plays: then the page follows the voice and the listening spot is where the reader is.
-  const handleReadingSpot = (chapterId: string, c: SpotCandidate) => {
+  const handleReadingSpot = (chapterId: string, c: SpotCandidate & { at: number }) => {
     if (!bookId || !chapters.some((ch) => ch.id === chapterId)) return;
     if (!savesReadingSpot(isPlaying ? (listenPos?.chapterId ?? activeChapterId) : null, chapterId)) return;
     const percent = bookPercent(chapters, chapterId, c.fraction);
     updateSpots((prev) =>
-      setHereSpot(prev, bookId, { chapter_id: chapterId, para: c.para, snippet: c.snippet, percent, at: Date.now() }),
+      // Stamped when the reader scrolled there, so a mark placed since stays newer (Continue goes to the newest).
+      setHereSpot(prev, bookId, { chapter_id: chapterId, para: c.para, snippet: c.snippet, percent, at: c.at }),
     );
   };
 
@@ -752,7 +792,9 @@ export default function Home() {
         snippet: snippetOf(paras[para]),
         percent,
         at: Date.now(),
-        ...(ended ? {} : { audio_s: Math.floor(seconds) }),
+        ...(ended ? { done: true } : { audio_s: Math.floor(seconds) }),
+        // The spoken word, when read-along knows it (not an estimate).
+        ...(!ended && spoken && spoken.chapterId === activeChapterId && spoken.block === para ? { word: spoken.word } : {}),
       }),
     );
   };
@@ -760,30 +802,35 @@ export default function Home() {
   // Continue: open the book at the newest tick or listening spot (when there is one), else at the last chapter's top.
   const handleContinue = (book: BookMetadata) => {
     const target = resumeSpot(spots[book.id], lastChapters[book.id]);
+    // Listened to the chapter's end: the next chapter opens at its top.
+    const finished = target?.kind === 'audio' && !!target.spot.done;
     // Open first: switching chapters in the book already open clears the scroll target, which is set after it.
-    void handleOpenBook(book, target?.spot.chapter_id);
-    if (target) {
+    void handleOpenBook(book, target?.spot.chapter_id, finished);
+    if (target && !finished) {
       const { spot, kind } = target;
-      setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current });
-      // The audio picks up where listening stopped in that chapter, whichever spot (mark, scroll, audio) is newest.
-      const audioAt = kind === 'audio' && spot.audio_s ? spot.audio_s : resumeAudioAt(spots[book.id], spot.chapter_id);
-      setAudioStart(audioAt ? { chapterId: spot.chapter_id, seconds: audioAt } : null);
+      // A listening spot also points at the word where the voice stopped.
+      const word = kind === 'audio' ? spot.word : undefined;
+      setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current, word, resume: true });
     } else {
       setGoTo(null);
-      setAudioStart(null);
     }
+    // Where the voice starts is decided when play is pressed (playStart): the newest mark or listening spot.
+    setAudioStart(null);
   };
 
   const glow = useMemo(() => {
     if (!goTo || !paras || goTo.chapterId !== activeChapterId) return null;
     if (goTo.html && !activeChapter?.html_blocks?.length) return null;
     const para = findPara(paras, goTo);
-    return para == null ? null : { para, key: goTo.key };
+    if (para == null) return null;
+    // The word's place only holds when the block was found where it was saved (the text did not move).
+    return { para, key: goTo.key, resume: goTo.resume, ...(goTo.word !== undefined && para === goTo.para ? { word: goTo.word } : {}) };
   }, [goTo, paras, activeChapterId, activeChapter?.html_blocks]);
 
-  const handleOpenBook = async (book: BookMetadata, atChapter?: string) => {
+  const handleOpenBook = async (book: BookMetadata, atChapter?: string, after = false) => {
     if (book.id === activeBook?.id && chapters.length > 0) {
-      const at = atChapter ? chapters.find((c) => c.id === atChapter) : undefined;
+      const target = atChapter && after ? (nextChapterAfter(chapters, atChapter) ?? atChapter) : atChapter;
+      const at = target ? chapters.find((c) => c.id === target) : undefined;
       if (at && at.id !== activeChapterId) handleSelectChapter(at);
       setCurrentView('reader');
       return;
@@ -798,7 +845,7 @@ export default function Home() {
     try {
       const res = await getBook(book.id);
       if (token !== openBookSeq.current) return;
-      showBook(res.book, res.chapters, true, atChapter);
+      showBook(res.book, res.chapters, true, atChapter, after);
       addToLibrary(res.book);
     } catch (err) {
       if (token !== openBookSeq.current) return;
@@ -912,14 +959,6 @@ export default function Home() {
     void runFixRef.current(chapterId, 'extract', () => extractAgain(b, chapterId));
   }, [bookId, activeChapterId, missingText]);
 
-  const handleCleanScriptChange = (on: boolean) => {
-    setUseCleanScript(on);
-    // The current track was rendered from the other script.
-    synthSeq.current++;
-    setIsSynthesizing(false);
-    setAudioUrl(null);
-    setIsPlaying(false);
-  };
 
   const runSynthesis = async (
     synth: (bId: string, chapterId: string) => Promise<{ audio_url: string; words_url?: string | null }>,
@@ -933,10 +972,28 @@ export default function Home() {
     try {
       const res = await synth(bookId, chapterId);
       if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
+      // Where the voice starts: the newer of this chapter's newest mark (its block, found with the word timings) and
+      // where listening stopped here (user, 2026-12-06: a mark is linked with the audio).
+      const start = playStart(spotsRef.current[bookId], chapterId);
+      let startWords: Word[] | null = null;
+      if (start && 'mark' in start && res.words_url) {
+        startWords = await getWordTimings(res.words_url).catch(() => null);
+        if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
+      }
+      let seconds: number | null = null;
+      if (start && 'seconds' in start) seconds = start.seconds;
+      else if (start && 'mark' in start && startWords && paras) {
+        const block = findPara(paras, start.mark);
+        const ms = block == null ? null : blockStartMs(startWords, paras, block);
+        if (ms != null) seconds = Math.max(0, ms / 1000 - 0.15);
+      }
+      setAudioStart(seconds ? { chapterId, seconds } : null);
       setAudioUrl(res.audio_url);
       setIsPlaying(true);
-      // Read-along: fetch when each word is spoken (the audio plays meanwhile; highlighting starts when they arrive).
-      if (res.words_url) {
+      if (startWords) {
+        setReadAlong({ audioUrl: res.audio_url, chapterId, words: startWords });
+      } else if (res.words_url) {
+        // Read-along: fetch when each word is spoken (the audio plays meanwhile; highlighting starts when they arrive).
         const audioUrlNow = res.audio_url;
         getWordTimings(res.words_url)
           .then((words) => setReadAlong({ audioUrl: audioUrlNow, chapterId, words }))
@@ -999,39 +1056,6 @@ export default function Home() {
       setErrorMessage(errorText(err, 'Failed to generate summary'));
     } finally {
       if (seq === summarySeq.current) setIsLoadingSummary(false);
-    }
-  };
-
-  const handleRunScriptDoctor = async () => {
-    if (!bookId || !activeChapter) return;
-    const chapterId = activeChapter.id;
-    const requestBookId = bookId;
-    const seq = ++scriptSeq.current;
-
-    setIsLoadingScriptDoctor(true);
-    try {
-      const res = await cleanScript(requestBookId, chapterId);
-      if (bookIdRef.current !== requestBookId) return;
-      // Always store the result on the chapter it belongs to.
-      const cleanScriptText = res.clean_script;
-      setChapters((prev) =>
-        prev.map((c) => (c.id === chapterId ? { ...c, clean_script: cleanScriptText } : c))
-      );
-      setActiveChapter((curr) =>
-        curr?.id === chapterId ? { ...curr, clean_script: cleanScriptText } : curr
-      );
-      if (seq !== scriptSeq.current || chapterId !== activeChapterIdRef.current) return;
-      setUseCleanScript(true);
-      // The current track (if any) was rendered from the old text.
-      synthSeq.current++;
-      setIsSynthesizing(false);
-      setAudioUrl(null);
-      setIsPlaying(false);
-    } catch (err) {
-      if (seq !== scriptSeq.current) return;
-      setErrorMessage(errorText(err, 'Failed to run script doctor'));
-    } finally {
-      if (seq === scriptSeq.current) setIsLoadingScriptDoctor(false);
     }
   };
 
@@ -1104,7 +1128,7 @@ export default function Home() {
             book={activeBook}
             settings={displaySettings}
             useCleanScript={useCleanScript}
-            onShowPageText={() => handleCleanScriptChange(false)}
+            onShowPageText={() => setUseCleanScript(false)}
             isEnhancingLayout={isEnhancingLayout}
             isAiConfigured
             fixingKeys={fixingKeys}
@@ -1121,6 +1145,15 @@ export default function Home() {
             }
             onSpokenBlock={handleSpokenBlock}
             onReadingSpot={handleReadingSpot}
+            pageHighlights={pageHighlights}
+            onBlockTexts={handleBlockTexts}
+            onAddHighlight={(h) => {
+              if (bookId) updateSpots((prev) => addHighlight(prev, bookId, h));
+            }}
+            onEditHighlight={(id, change) => {
+              if (!bookId) return;
+              updateSpots((prev) => (change === 'remove' ? removeHighlight(prev, bookId, id) : updateHighlight(prev, bookId, id, change)));
+            }}
             onOpenLink={(chapterValue, blockValue) => {
               const target = linkTarget(chapterValue, blockValue, chapters);
               if (!target) return;
@@ -1179,8 +1212,27 @@ export default function Home() {
         summary={chapterSummary}
         isLoadingSummary={isLoadingSummary}
         onGenerateSummary={handleGenerateSummary}
-        isLoadingScriptDoctor={isLoadingScriptDoctor}
-        onRunScriptDoctor={handleRunScriptDoctor}
+        chapterNotes={spots[bookId]?.chapter_notes ?? EMPTY_NOTES}
+        onAddNote={(chapterId, text) => {
+          if (bookId) updateSpots((prev) => addChapterNote(prev, bookId, chapterId, text));
+        }}
+        onEditNote={(id, text) => {
+          if (bookId) updateSpots((prev) => updateChapterNote(prev, bookId, id, text));
+        }}
+        onRemoveNote={(id) => {
+          if (bookId) updateSpots((prev) => removeChapterNote(prev, bookId, id));
+        }}
+        highlights={chapterHighlightList}
+        onRemoveHighlight={(id) => {
+          if (bookId) updateSpots((prev) => removeHighlight(prev, bookId, id));
+        }}
+        onEditHighlight={(id, change) => {
+          if (bookId) updateSpots((prev) => updateHighlight(prev, bookId, id, change));
+        }}
+        onOpenHighlight={(h, at) => {
+          setIsNotesOpen(false);
+          setGoTo({ chapterId: h.chapter_id, para: at.from.para, snippet: snippetOf(paras?.[at.from.para] ?? ''), key: ++goToKey.current });
+        }}
       />
 
       {/* Voices panel */}
@@ -1192,8 +1244,6 @@ export default function Home() {
         onNarratorChange={handleVoiceChange}
         mode={playbackMode}
         onModeChange={handleToggleAudioMode}
-        useCleanScript={useCleanScript}
-        onCleanScriptChange={handleCleanScriptChange}
         chapter={activeChapter}
         bookId={bookId}
         onPlayCinematicWithOverrides={(_chapter, overrides) => {

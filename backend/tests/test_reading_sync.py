@@ -6,7 +6,7 @@ import pytest
 from app import deps
 from app.routers import audio as audio_router
 from app.routers import books as books_router
-from app.services.reading_merge import MAX_TOMBSTONES, clean, merge
+from app.services.reading_merge import MAX_BYTES, MAX_TOMBSTONES, clean, merge
 from app.store import BookStore
 
 
@@ -60,7 +60,7 @@ def test_clean_drops_bad_data_and_caps():
     assert len(data["removed"]) == MAX_TOMBSTONES and data["removed"][-1]["at"] == MAX_TOMBSTONES + 49
     big = clean({"marks": [_spot(para=i, at=i) | {"snippet": "x" * 40} for i in range(5000)]})
     import json
-    assert len(json.dumps(big)) <= 64 * 1024 and big["marks"][-1]["para"] == 4999
+    assert len(json.dumps(big)) <= MAX_BYTES and big["marks"][-1]["para"] == 4999
 
 
 @pytest.fixture
@@ -130,3 +130,99 @@ def test_absurd_data_is_cleaned_quickly_not_a_crash():
     data = clean(huge)
     assert time.time() - started < 2
     assert data["best"] == 0.0 and len(data["removed"]) <= MAX_TOMBSTONES
+
+
+def _hl(id="hl-one-1", at=100.0, **extra):
+    return {"id": id, "chapter_id": "c1", "from": {"para": 2, "off": 4}, "to": {"para": 3, "off": 10},
+            "text": "they think, feel", "color": "yellow", "at": at, **extra}
+
+
+def test_highlights_union_newest_wins():
+    a = {"highlights": [_hl("hl-one-1", 10), _hl("hl-two-2", 20, note="old")]}
+    b = {"highlights": [_hl("hl-two-2", 30, note="new", color="blue"), _hl("hl-three3", 40)]}
+    m = merge(a, b)
+    assert [(h["id"], h["at"]) for h in m["highlights"]] == [("hl-one-1", 10), ("hl-two-2", 30), ("hl-three3", 40)]
+    h2 = m["highlights"][1]
+    assert h2["note"] == "new" and h2["color"] == "blue"
+
+
+def test_highlight_removal_beats_older_edit_and_loses_to_newer():
+    removed = {"hl_removed": [{"id": "hl-one-1", "at": 200}]}
+    older = {"highlights": [_hl("hl-one-1", 100)]}
+    newer = {"highlights": [_hl("hl-one-1", 300, note="kept")]}
+    assert merge(removed, older)["highlights"] == []
+    assert merge(older, removed)["highlights"] == []
+    assert [h["note"] for h in merge(removed, newer)["highlights"]] == ["kept"]
+    assert merge(removed, older)["hl_removed"] == [{"id": "hl-one-1", "at": 200.0}]
+
+
+def test_chapter_notes_newest_wins():
+    a = {"notes": {"c1": {"text": "first", "at": 10}, "c2": {"text": "two", "at": 50}}}
+    b = {"notes": {"c1": {"text": "second", "at": 20}}}
+    m = merge(a, b)
+    assert m["notes"] == {"c1": {"text": "second", "at": 20.0}, "c2": {"text": "two", "at": 50.0}}
+    assert merge(b, a)["notes"]["c1"]["text"] == "second"
+
+
+def test_bad_highlight_fields_dropped():
+    bad = [
+        _hl(id="BAD ID!"), _hl(id="x"), _hl(color="purple"), {**_hl(), "from": {"para": -1, "off": 0}},
+        {**_hl(), "to": "nope"}, {**_hl(), "at": "soon"}, {**_hl(), "chapter_id": ""}, "junk",
+    ]
+    c = clean({"highlights": bad + [_hl("good-one-1")], "hl_removed": [{"id": "?"}, {"id": "ok-12345", "at": 5}],
+               "notes": {"c1": {"text": 3, "at": 1}, "c2": {"text": "fine", "at": 2}, "": {"text": "x", "at": 1}}})
+    assert [h["id"] for h in c["highlights"]] == ["good-one-1"]
+    assert c["hl_removed"] == [{"id": "ok-12345", "at": 5.0}]
+    assert c["notes"] == {"c2": {"text": "fine", "at": 2.0}}
+    assert "highlights" in clean({}) and clean({})["highlights"] == [] and clean({})["notes"] == {}
+
+
+def test_highlight_limits():
+    c = clean({"highlights": [_hl(text="x" * 1001, note="n" * 5001)], "notes": {"c1": {"text": "t" * 5001, "at": 1}}})
+    assert len(c["highlights"][0]["text"]) == 1000 and len(c["highlights"][0]["note"]) == 5000
+    assert len(c["notes"]["c1"]["text"]) == 5000
+    many = clean({"highlights": [_hl(f"id-{i:05d}", at=i) for i in range(2001)]})
+    assert len(many["highlights"]) == 2000 and many["highlights"][0]["id"] == "id-00001"
+    # Over the size cap, marks go before highlights.
+    big = clean({"marks": [_spot(para=i, at=i) for i in range(2000)],
+                 "highlights": [_hl(f"id-{i:05d}", at=i, note="n" * 5000) for i in range(190)]})
+    assert len(big["highlights"]) == 190 and len(big["marks"]) < 2000
+
+
+def _cn(id="cn-note-0001", at=100.0, **extra):
+    return {"id": id, "chapter_id": "c1", "text": "quite good", "made": 50.0, "at": at, **extra}
+
+
+def test_chapter_note_bubbles_merge_by_id_and_removals():
+    a = {"chapter_notes": [_cn("cn-note-0001", 10), _cn("cn-note-0002", 20, text="old")]}
+    b = {"chapter_notes": [_cn("cn-note-0002", 30, text="edited"), _cn("cn-note-0003", 40)],
+         "cn_removed": [{"id": "cn-note-0001", "at": 15}]}
+    m = merge(a, b)
+    assert [(n["id"], n["text"]) for n in m["chapter_notes"]] == [("cn-note-0002", "edited"), ("cn-note-0003", "quite good")]
+    assert m["cn_removed"] == [{"id": "cn-note-0001", "at": 15.0}]
+    # A note edited after its removal comes back (newer wins).
+    assert sorted(n["id"] for n in merge(b, {"chapter_notes": [_cn("cn-note-0001", 99)]})["chapter_notes"]) == \
+        ["cn-note-0001", "cn-note-0002", "cn-note-0003"]
+
+
+def test_bad_chapter_note_bubbles_dropped_and_cut():
+    c = clean({"chapter_notes": [_cn(id="x"), _cn(text=""), _cn(text=5), {**_cn(), "made": "a"}, "junk",
+                                 _cn("cn-long-0001", text="t" * 5001)]})
+    assert [n["id"] for n in c["chapter_notes"]] == ["cn-long-0001"]
+    assert len(c["chapter_notes"][0]["text"]) == 5000
+    assert clean({})["chapter_notes"] == [] and clean({})["cn_removed"] == []
+    many = clean({"chapter_notes": [_cn(f"cn-{i:08d}", at=i) for i in range(2001)]})
+    assert len(many["chapter_notes"]) == 2000
+
+
+def test_listening_spot_keeps_the_spoken_words_place():
+    a = {"audio": _spot(at=50, audio_s=12, word=37)}
+    assert clean(a)["audio"]["word"] == 37
+    assert "word" not in clean({"audio": _spot(at=50, word=-1)})["audio"]
+    assert "word" not in clean({"audio": _spot(at=50, word="x")})["audio"]
+    assert merge(a, {})["audio"]["word"] == 37
+
+
+def test_listening_spot_keeps_done():
+    assert clean({"audio": _spot(at=50, done=True)})["audio"]["done"] is True
+    assert "done" not in clean({"audio": _spot(at=50, done="yes")})["audio"]

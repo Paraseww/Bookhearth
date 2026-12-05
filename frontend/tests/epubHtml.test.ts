@@ -39,3 +39,12 @@ test('a contents link to a section names the block to scroll to', async () => {
   assert.deepEqual(linkTarget('8', 'x', chapters), { chapter: { id: 'b_ch_8', index: 8 }, block: null });
   assert.equal(linkTarget('9', '3', chapters), null);
 });
+
+test('an unchanged block keeps the very same HTML object, so React never rewrites it (it would drop a selection)', async () => {
+  const { htmlProp } = await import('../src/lib/epubHtml.ts');
+  const cache = new Map<string, { __html: string }>();
+  const a = htmlProp(cache, '<p>One</p>');
+  assert.equal(htmlProp(cache, '<p>One</p>'), a);
+  assert.deepEqual(a, { __html: '<p>One</p>' });
+  assert.notEqual(htmlProp(cache, '<p>Two</p>'), a);
+});

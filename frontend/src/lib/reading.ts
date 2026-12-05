@@ -1,9 +1,10 @@
 /**
  * Where the reader stopped inside a book: the marks they placed ("I stopped here", all kept and shown), the spot
- * Echo saved while listening, and the block on screen while reading (`here`, saved when scrolling stops). The newest of
- * them is where the reader is now: Continue goes there and the shelf's ring shows its share (user, 2026-12-05, like
+ * Echo saved while listening, and the block on screen while reading (`here`, saved when scrolling stops). Where the
+ * reader is now (see `latestSpot`): Continue goes there and the shelf's ring shows its share (user, 2026-12-05, like
  * Kindle). `best` is the furthest share ever reached, kept but not shown.
  */
+import { readAnnotations, type ChapterBubble, type ChapterNote, type Highlight, type HighlightTombstone } from './highlights.ts';
 
 export const SPOTS_KEY = 'echo_reading_spot_v1';
 
@@ -22,6 +23,10 @@ export interface Spot {
   at: number;
   /** Second in the chapter's audio (listening spots only). */
   audio_s?: number;
+  /** Listening spots: where the spoken word starts in the block's shown text (its text nodes, in order). */
+  word?: number;
+  /** Listening spots: the voice reached the chapter's end (Continue goes on to the next chapter). */
+  done?: boolean;
 }
 
 export type SpotKind = 'tick' | 'audio' | 'here';
@@ -39,6 +44,13 @@ export interface BookSpots {
   here?: Spot;
   best: number;
   removed?: Tombstone[];
+  /** The reader's highlights, removed highlights and notes per chapter (`highlights.ts`). */
+  highlights?: Highlight[];
+  hl_removed?: HighlightTombstone[];
+  notes?: Record<string, ChapterNote>;
+  /** Notes on chapters, one bubble each, and removed ones. */
+  chapter_notes?: ChapterBubble[];
+  cn_removed?: HighlightTombstone[];
 }
 export type Spots = Record<string, BookSpots>;
 
@@ -55,7 +67,24 @@ function parseSpot(v: unknown): Spot | undefined {
     at: r.at as number,
   };
   if (num(r.audio_s) && (r.audio_s as number) >= 0) spot.audio_s = r.audio_s as number;
+  if (Number.isInteger(r.word) && (r.word as number) >= 0) spot.word = r.word as number;
+  if (r.done === true) spot.done = true;
   return spot;
+}
+
+/** The whole word at a place in a block's text (letters, digits, inner ' and -), stepping over an opening quote;
+ * null on a space or past the end. */
+export function wordAround(text: string, at: number): { start: number; end: number } | null {
+  const isWord = (c: string | undefined) => !!c && /[\p{L}\p{N}'’\-]/u.test(c);
+  if (at < 0 || at >= text.length) return null;
+  // A word saved at its opening quote or bracket: step onto its first letter.
+  for (let i = 0; i < 3 && at < text.length && !isWord(text[at]) && !/\s/.test(text[at]); i++) at++;
+  if (!isWord(text[at])) return null;
+  let start = at;
+  let end = at;
+  while (start > 0 && isWord(text[start - 1])) start--;
+  while (end < text.length && isWord(text[end])) end++;
+  return { start, end };
 }
 
 export function parseTombstone(v: unknown): Tombstone | undefined {
@@ -89,6 +118,7 @@ export function parseSpots(raw: string | null): Spots {
       if (here) entry.here = here;
       const removed = (Array.isArray(r.removed) ? r.removed : []).map(parseTombstone).filter((t): t is Tombstone => !!t);
       if (removed.length) entry.removed = removed;
+      readAnnotations(r, entry);
       out[id] = entry;
     }
     return out;
@@ -108,6 +138,7 @@ export function setListenSpot(all: Spots, bookId: string, spot: Spot): Spots {
 /** Saves the reading spot (the block on screen); the book's furthest share goes up with it. */
 export function setHereSpot(all: Spots, bookId: string, spot: Spot): Spots {
   const prev = all[bookId] ?? { best: 0 };
+  if (prev.here && prev.here.at > spot.at) return all; // spots carry when they happened: the newer one stays
   return { ...all, [bookId]: { ...prev, here: spot, best: Math.max(prev.best, spot.percent) } };
 }
 
@@ -146,29 +177,46 @@ export function bumpBest(all: Spots, bookId: string, percent: number): Spots {
   return { ...all, [bookId]: { ...prev, best: Math.max(prev?.best ?? 0, percent) } };
 }
 
-/** Where the reader is now: the newest of their newest mark, the listening spot and the reading spot. */
-export function latestSpot(entry: BookSpots | undefined): { spot: Spot; kind: SpotKind } | null {
-  const options: { spot: Spot | undefined; kind: SpotKind }[] = [
-    { spot: newestMark(entry), kind: 'tick' },
-    { spot: entry?.audio, kind: 'audio' },
-    { spot: entry?.here, kind: 'here' },
-  ];
-  let out: { spot: Spot; kind: SpotKind } | null = null;
-  for (const o of options) if (o.spot && (!out || o.spot.at > out.spot.at)) out = { spot: o.spot, kind: o.kind };
-  return out;
+/**
+ * Where the reader stopped inside one chapter (user, 2026-12-06): the newer of the chapter's newest mark and the
+ * listening spot there; where scrolling stopped there only when the chapter has neither (never mixed with them).
+ */
+export function chapterSpot(entry: BookSpots | undefined, chapterId: string): { spot: Spot; kind: SpotKind } | null {
+  let mark: Spot | undefined;
+  for (const m of entry?.marks ?? []) if (m.chapter_id === chapterId && (!mark || m.at > mark.at)) mark = m;
+  const audio = entry?.audio?.chapter_id === chapterId ? entry.audio : undefined;
+  if (mark && (!audio || mark.at > audio.at)) return { spot: mark, kind: 'tick' };
+  if (audio) return { spot: audio, kind: 'audio' };
+  return entry?.here?.chapter_id === chapterId ? { spot: entry.here, kind: 'here' } : null;
 }
 
 /**
- * Where Continue goes inside the book: the newest spot, when it lies in the last opened chapter or is newer than that
- * opening. Otherwise null (the last opened chapter opens at its top).
+ * Where the reader is now (Continue and the ring): the spot in the chapter they were last in. That is the last opened
+ * chapter, unless something was done later in another one (on another device); without a last chapter, the chapter
+ * of the newest spot. Null: the chapter has no spot yet (it opens at its top).
  */
+export function latestSpot(
+  entry: BookSpots | undefined,
+  last?: { chapter_id: string; at: number },
+): { spot: Spot; kind: SpotKind } | null {
+  let newest: Spot | undefined;
+  for (const s of [...(entry?.marks ?? []), entry?.audio, entry?.here]) if (s && (!newest || s.at > newest.at)) newest = s;
+  const chapterId = last && !(newest && newest.at > last.at) ? last.chapter_id : newest?.chapter_id;
+  return chapterId ? chapterSpot(entry, chapterId) : null;
+}
+
+/** Where Continue goes inside the book (see `latestSpot`). */
 export function resumeSpot(
   entry: BookSpots | undefined,
   last: { chapter_id: string; at: number } | undefined,
 ): { spot: Spot; kind: SpotKind } | null {
-  const latest = latestSpot(entry);
-  if (!latest || !last) return latest;
-  return latest.spot.chapter_id === last.chapter_id || latest.spot.at >= last.at ? latest : null;
+  return latestSpot(entry, last);
+}
+
+/** The chapter after this one in reading order (a chapter listened to the end leads there), or null. */
+export function nextChapterAfter(chapters: { id: string }[], chapterId: string): string | null {
+  const i = chapters.findIndex((c) => c.id === chapterId);
+  return i >= 0 && i + 1 < chapters.length ? chapters[i + 1].id : null;
 }
 
 export function snippetOf(text: string): string {
@@ -248,10 +296,13 @@ export function showsRibbon(entry: { best: number } | undefined): boolean {
 
 
 /** What the shelf's progress ring shows: null for a book not started, the whole percent where the reader is now, or 'done'. */
-export function ringProgress(entry: BookSpots | undefined): number | 'done' | null {
+export function ringProgress(
+  entry: BookSpots | undefined,
+  last?: { chapter_id: string; at: number },
+): number | 'done' | null {
   if (!entry) return null;
-  // Where the reader is now (it drops when they go back to reread); a book only opened has no spot yet.
-  const now = latestSpot(entry)?.spot.percent ?? entry.best;
+  // Where the reader is now (the same spot Continue goes to); a book only opened has no spot yet.
+  const now = latestSpot(entry, last)?.spot.percent ?? entry.best;
   if (now >= FINISHED_PERCENT) return 'done';
   return Math.min(99, Math.round(now));
 }

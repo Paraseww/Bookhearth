@@ -13,8 +13,6 @@ interface VoicesPanelProps {
   onNarratorChange: (voiceId: string) => void;
   mode: 'narrator' | 'cinematic';
   onModeChange: (mode: 'narrator' | 'cinematic') => void;
-  useCleanScript: boolean;
-  onCleanScriptChange: (on: boolean) => void;
   chapter: Chapter | null;
   bookId: string;
   onPlayCinematicWithOverrides: (
@@ -65,8 +63,6 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   onNarratorChange,
   mode,
   onModeChange,
-  useCleanScript,
-  onCleanScriptChange,
   chapter,
   bookId,
   onPlayCinematicWithOverrides,
@@ -80,7 +76,6 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   useEscapeKey(isOpen, onClose);
 
   const characterVoices = mode === 'cinematic';
-  const hasCleanScript = Boolean(chapter?.clean_script);
   const chapterId = chapter?.id;
   useEffect(() => {
     if (!isOpen || !characterVoices || !chapterId || !bookId) return;
@@ -174,19 +169,6 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
               onChange={(on) => onModeChange(on ? 'cinematic' : 'narrator')}
             />
 
-            <Switch
-              label="Read the cleaned narration"
-              hint={
-                characterVoices
-                  ? 'Narrator voice only'
-                  : !hasCleanScript
-                  ? 'Use "Tidy narration" in Notes first'
-                  : 'Page numbers and notes are left out when reading aloud.'
-              }
-              disabled={characterVoices || !hasCleanScript}
-              checked={useCleanScript && hasCleanScript}
-              onChange={onCleanScriptChange}
-            />
           </div>
 
           {characterVoices && (
