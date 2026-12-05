@@ -7,6 +7,7 @@
  */
 import { parseSpot, parseTombstone, type BookSpots, type Spot, type Spots, type Tombstone } from './reading.ts';
 import type { LastChapters } from './shelf.ts';
+import { mergeAnnotations, readAnnotations, type ChapterNote, type Highlight, type HighlightTombstone } from './highlights.ts';
 
 export interface BookReading {
   marks: Spot[];
@@ -15,6 +16,9 @@ export interface BookReading {
   best: number;
   removed: Tombstone[];
   last_chapter?: LastChapters[string];
+  highlights?: Highlight[];
+  hl_removed?: HighlightTombstone[];
+  notes?: Record<string, ChapterNote>;
 }
 
 /** One book's copy as the account stores it. */
@@ -23,6 +27,9 @@ export function toServer(spots: Spots, last: LastChapters, bookId: string): Book
   const out: BookReading = { marks: entry?.marks ?? [], best: entry?.best ?? 0, removed: entry?.removed ?? [] };
   if (entry?.audio) out.audio = entry.audio;
   if (entry?.here) out.here = entry.here;
+  if (entry?.highlights?.length) out.highlights = entry.highlights;
+  if (entry?.hl_removed?.length) out.hl_removed = entry.hl_removed;
+  if (entry?.notes && Object.keys(entry.notes).length) out.notes = entry.notes;
   if (last[bookId]) out.last_chapter = last[bookId];
   return out;
 }
@@ -59,6 +66,7 @@ export function fromServer(
     if (audio) entry.audio = audio;
     const here = parseSpot(data.here);
     if (here) entry.here = here;
+    readAnnotations(data as unknown as Record<string, unknown>, entry);
     nextSpots[id] = entry;
     const lc = parseLast(data.last_chapter);
     if (lc) nextLast[id] = lc;
@@ -151,5 +159,9 @@ export function mergeReading(a: BookReading, b: BookReading): BookReading {
   if (here) out.here = here;
   const last = newer(a.last_chapter, b.last_chapter);
   if (last) out.last_chapter = last;
+  const ann = mergeAnnotations(a, b);
+  if (ann.highlights.length) out.highlights = ann.highlights;
+  if (ann.hl_removed.length) out.hl_removed = ann.hl_removed;
+  if (Object.keys(ann.notes).length) out.notes = ann.notes;
   return out;
 }

@@ -128,3 +128,29 @@ test('the reading spot (here) goes to the account and comes back; the newer copy
   assert.equal(mergeReading(older, sent).here?.para, 7);
   assert.equal(mergeReading(sent, older).here?.para, 7);
 });
+
+test('highlights and chapter notes go to the account, come back and merge like the account does', async () => {
+  const { addHighlight, removeHighlight, setChapterNote, updateHighlight } = await import('../src/lib/highlights.ts');
+  const { mergeReading } = await import('../src/lib/readingSync.ts');
+  const h = { id: 'hl-00000001', chapter_id: 'c1', from: { para: 1, off: 0 }, to: { para: 1, off: 3 }, text: 'abc', color: 'green' as const, at: 10 };
+  const s = setChapterNote(addHighlight({}, 'b', h), 'b', 'c1', 'note', 20);
+  const sent = toServer(s, {} as LastChapters, 'b');
+  assert.deepEqual(sent.highlights, [h]);
+  assert.deepEqual(sent.notes, { c1: { text: 'note', at: 20 } });
+  const back = fromServer({ b: sent }, {}, {} as LastChapters);
+  assert.deepEqual(back.spots.b.highlights, [h]);
+  assert.deepEqual(back.spots.b.notes, { c1: { text: 'note', at: 20 } });
+  const edited = toServer(updateHighlight(s, 'b', h.id, { note: 'later' }, 300), {} as LastChapters, 'b');
+  const removed = toServer(removeHighlight(s, 'b', h.id, 200), {} as LastChapters, 'b');
+  assert.equal(mergeReading(edited, removed).highlights?.[0]?.note, 'later');
+  assert.equal(mergeReading(removed, edited).highlights?.[0]?.note, 'later');
+  const removedLater = toServer(removeHighlight(s, 'b', h.id, 400), {} as LastChapters, 'b');
+  assert.deepEqual(mergeReading(edited, removedLater).highlights ?? [], []);
+  const newerNote = toServer(setChapterNote(s, 'b', 'c1', 'newer', 30), {} as LastChapters, 'b');
+  assert.equal(mergeReading(newerNote, sent).notes?.c1.text, 'newer');
+});
+
+test('old data without highlights or notes syncs unchanged', () => {
+  const sent = toServer({ b: { best: 5 } }, {} as LastChapters, 'b');
+  assert.deepEqual(sent, { marks: [], best: 5, removed: [] });
+});

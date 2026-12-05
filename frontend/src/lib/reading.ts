@@ -4,6 +4,7 @@
  * them is where the reader is now: Continue goes there and the shelf's ring shows its share (user, 2026-12-05, like
  * Kindle). `best` is the furthest share ever reached, kept but not shown.
  */
+import { readAnnotations, type ChapterNote, type Highlight, type HighlightTombstone } from './highlights.ts';
 
 export const SPOTS_KEY = 'echo_reading_spot_v1';
 
@@ -39,6 +40,10 @@ export interface BookSpots {
   here?: Spot;
   best: number;
   removed?: Tombstone[];
+  /** The reader's highlights, removed highlights and notes per chapter (`highlights.ts`). */
+  highlights?: Highlight[];
+  hl_removed?: HighlightTombstone[];
+  notes?: Record<string, ChapterNote>;
 }
 export type Spots = Record<string, BookSpots>;
 
@@ -89,6 +94,7 @@ export function parseSpots(raw: string | null): Spots {
       if (here) entry.here = here;
       const removed = (Array.isArray(r.removed) ? r.removed : []).map(parseTombstone).filter((t): t is Tombstone => !!t);
       if (removed.length) entry.removed = removed;
+      readAnnotations(r, entry);
       out[id] = entry;
     }
     return out;
