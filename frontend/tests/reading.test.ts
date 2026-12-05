@@ -164,11 +164,12 @@ test('a reading spot is saved, read back and raises the furthest share', async (
   assert.deepEqual(parseSpots(JSON.stringify(s)).b.here, s.b.here);
 });
 
-test('where you are now: the newest of tick and listening; a later scroll when it reads on past them', async () => {
+test('where you are now: the newest of tick and listening; scrolling only when the book has neither', async () => {
   const { latestSpot } = await import('../src/lib/reading.ts');
   const sp = (at: number, percent: number, para = 0) => ({ chapter_id: 'c', para, snippet: '', percent, at });
   const entry = { best: 80, marks: [sp(1, 10)], audio: sp(2, 20), here: sp(3, 25, 4) };
-  assert.deepEqual(latestSpot(entry), { spot: entry.here, kind: 'here' });
+  assert.equal(latestSpot(entry)?.kind, 'audio');
+  assert.deepEqual(latestSpot({ best: 25, here: entry.here }), { spot: entry.here, kind: 'here' });
   assert.equal(latestSpot({ ...entry, audio: sp(4, 20) })?.kind, 'audio');
   assert.equal(latestSpot({ ...entry, marks: [sp(5, 10)] })?.kind, 'tick');
 });
@@ -220,23 +221,7 @@ test('an older reading spot never replaces a newer one', async () => {
 
 const at = (chapter_id: string, para: number, percent: number, t: number) => ({ chapter_id, para, snippet: '', percent, at: t });
 
-test('scrolling back after listening keeps the listening spot', async () => {
-  const { latestSpot } = await import('../src/lib/reading.ts');
-  const entry = { best: 30, audio: at('c3', 10, 30, 100), here: at('c2', 4, 20, 200) };
-  assert.equal(latestSpot(entry)?.kind, 'audio');
-  // Same chapter, above (or on) the spoken paragraph: still the listening spot.
-  assert.equal(latestSpot({ ...entry, here: at('c3', 6, 28, 200) })?.kind, 'audio');
-  assert.equal(latestSpot({ ...entry, here: at('c3', 10, 30, 200) })?.kind, 'audio');
-});
 
-test('reading on past the listening spot or a mark: where the scrolling stopped', async () => {
-  const { latestSpot } = await import('../src/lib/reading.ts');
-  assert.equal(latestSpot({ best: 50, audio: at('c3', 10, 30, 100), here: at('c5', 2, 50, 200) })?.kind, 'here');
-  assert.equal(latestSpot({ best: 31, audio: at('c3', 10, 30, 100), here: at('c3', 12, 31, 200) })?.kind, 'here');
-  const mark = at('c4', 8, 40, 100);
-  assert.equal(latestSpot({ best: 40, marks: [mark], here: at('c4', 3, 38, 200) })?.kind, 'tick');
-  assert.equal(latestSpot({ best: 41, marks: [mark], here: at('c4', 9, 41, 200) })?.kind, 'here');
-});
 
 test('marks and listening: the newest wins; scrolling alone: where it stopped', async () => {
   const { latestSpot } = await import('../src/lib/reading.ts');
@@ -245,4 +230,15 @@ test('marks and listening: the newest wins; scrolling alone: where it stopped', 
   assert.equal(latestSpot({ best: 20, here: at('c2', 4, 20, 200) })?.kind, 'here');
   // A scroll older than the listening spot never wins, even if it lies ahead.
   assert.equal(latestSpot({ best: 50, audio: at('c3', 10, 30, 300), here: at('c5', 2, 50, 200) })?.kind, 'audio');
+});
+
+test('scrolling never moves Continue once the book has a mark or a listening spot (user, 2026-12-06)', async () => {
+  const { latestSpot } = await import('../src/lib/reading.ts');
+  const sp = (chapter_id: string, para: number, percent: number, at: number) => ({ chapter_id, para, snippet: '', percent, at });
+  // Scrolled back, or read on much further, later: still the listening spot / the mark.
+  assert.equal(latestSpot({ best: 50, audio: sp('c3', 10, 30, 100), here: sp('c2', 4, 20, 200) })?.kind, 'audio');
+  assert.equal(latestSpot({ best: 50, audio: sp('c3', 10, 30, 100), here: sp('c5', 2, 50, 200) })?.kind, 'audio');
+  assert.equal(latestSpot({ best: 50, marks: [sp('c4', 8, 40, 100)], here: sp('c6', 9, 60, 200) })?.kind, 'tick');
+  // A removed mark is gone: with nothing else, scrolling counts again.
+  assert.equal(latestSpot({ best: 50, marks: [], here: sp('c6', 9, 60, 200) })?.kind, 'here');
 });
