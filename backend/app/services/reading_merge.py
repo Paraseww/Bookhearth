@@ -2,20 +2,29 @@
 
 One book's reading data: the reader's marks (``marks``), the listening spot (``audio``), the spot on screen
 while reading (``here``), the furthest share
-of the book reached (``best``), marks removed (``removed``, with the time: a removal beats an older copy of
+of the book reached (``best``), highlights and their removals (``highlights``, ``hl_removed``), chapter
+notes (``notes``), marks removed (``removed``, with the time: a removal beats an older copy of
 the mark still on another device) and the chapter opened last (``last_chapter``). The same shapes as the
 reader keeps in the browser (``frontend/src/lib/reading.ts`` and ``shelf.ts``).
 """
 import json
+import re
 import math
 from typing import Any, Dict, List, Optional
 
-MAX_BYTES = 64 * 1024  # per book
+MAX_BYTES = 1024 * 1024  # per book (raised from 64 KiB for highlights and notes, 2026-12-05)
 MAX_TOMBSTONES = 200
 MAX_SNIPPET = 200
 
 
 MAX_MARKS = 2000  # far more than anyone places; the size cap below trims further
+MAX_HIGHLIGHTS = 2000
+MAX_HL_TOMBSTONES = 200
+MAX_QUOTE = 1000
+MAX_NOTE = 5000
+MAX_NOTE_CHAPTERS = 1000
+HIGHLIGHT_COLORS = ("yellow", "green", "blue", "pink")
+_HL_ID = re.compile(r"^[a-z0-9-]{8,40}$")
 
 
 def _num(v: Any) -> bool:
@@ -47,6 +56,49 @@ def _tombstone(v: Any) -> Optional[Dict[str, Any]]:
     return {"chapter_id": v["chapter_id"][:200], "para": max(0, int(v["para"])), "at": float(v["at"])}
 
 
+def _place(v: Any) -> Optional[Dict[str, int]]:
+    if not isinstance(v, dict) or not _num(v.get("para")) or not _num(v.get("off")) or v["para"] < 0 or v["off"] < 0:
+        return None
+    return {"para": int(v["para"]), "off": int(v["off"])}
+
+
+def _hl_id(v: Any) -> Optional[str]:
+    return v if isinstance(v, str) and _HL_ID.match(v) else None
+
+
+def _highlight(v: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(v, dict) or not _hl_id(v.get("id")) or not isinstance(v.get("chapter_id"), str) \
+            or not v["chapter_id"] or not _num(v.get("at")) or v.get("color") not in HIGHLIGHT_COLORS \
+            or not isinstance(v.get("text"), str):
+        return None
+    start, end = _place(v.get("from")), _place(v.get("to"))
+    if not start or not end:
+        return None
+    out: Dict[str, Any] = {"id": v["id"], "chapter_id": v["chapter_id"][:200], "from": start, "to": end,
+                           "text": v["text"][:MAX_QUOTE], "color": v["color"], "at": float(v["at"])}
+    if isinstance(v.get("note"), str) and v["note"]:
+        out["note"] = v["note"][:MAX_NOTE]
+    return out
+
+
+def _hl_tombstone(v: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(v, dict) or not _hl_id(v.get("id")) or not _num(v.get("at")):
+        return None
+    return {"id": v["id"], "at": float(v["at"])}
+
+
+def _notes(v: Any) -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(v, dict):
+        return out
+    for key, note in v.items():
+        if isinstance(key, str) and key and len(key) <= 200 and isinstance(note, dict) \
+                and isinstance(note.get("text"), str) and _num(note.get("at")):
+            out[key] = {"text": note["text"][:MAX_NOTE], "at": float(note["at"])}
+    newest = sorted(out.items(), key=lambda kv: kv[1]["at"])[-MAX_NOTE_CHAPTERS:]
+    return dict(newest)
+
+
 def _last_chapter(v: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(v, dict) or not isinstance(v.get("chapter_id"), str) or not _num(v.get("at")):
         return None
@@ -66,9 +118,15 @@ def clean(data: Any) -> Dict[str, Any]:
     raw_removed = data.get("removed")[-MAX_TOMBSTONES * 2:] if isinstance(data.get("removed"), list) else []
     removed = [t for t in (_tombstone(v) for v in raw_removed) if t]
     removed = sorted(removed, key=lambda t: t["at"])[-MAX_TOMBSTONES:]
+    raw_hl = data.get("highlights")[-MAX_HIGHLIGHTS * 2:] if isinstance(data.get("highlights"), list) else []
+    highlights = sorted([h for h in (_highlight(v) for v in raw_hl) if h], key=lambda h: h["at"])[-MAX_HIGHLIGHTS:]
+    raw_hl_removed = data.get("hl_removed")[-MAX_HL_TOMBSTONES * 2:] if isinstance(data.get("hl_removed"), list) else []
+    hl_removed = sorted([t for t in (_hl_tombstone(v) for v in raw_hl_removed) if t],
+                        key=lambda t: t["at"])[-MAX_HL_TOMBSTONES:]
     out: Dict[str, Any] = {"marks": sorted(marks, key=lambda s: s["at"]),
                            "best": min(100.0, max(0.0, float(data["best"]))) if _num(data.get("best")) else 0.0,
-                           "removed": removed}
+                           "removed": removed, "highlights": highlights, "hl_removed": hl_removed,
+                           "notes": _notes(data.get("notes"))}
     audio = _spot(data.get("audio"))
     if audio:
         out["audio"] = audio
@@ -79,8 +137,12 @@ def clean(data: Any) -> Dict[str, Any]:
     if last:
         out["last_chapter"] = last
     size = len(json.dumps(out))
-    while size > MAX_BYTES and (out["removed"] or out["marks"]):
-        dropped = (out["removed"] if out["removed"] else out["marks"]).pop(0)
+    # Over the cap, the least valuable go first: mark removals, highlight removals, marks, then the oldest highlights.
+    while size > MAX_BYTES:
+        pile = next((out[k] for k in ("removed", "hl_removed", "marks", "highlights") if out[k]), None)
+        if pile is None:
+            break
+        dropped = pile.pop(0)
         size -= len(json.dumps(dropped)) + 2  # the item and its separator
     return out
 
@@ -93,7 +155,8 @@ def _newer(a: Optional[Dict], b: Optional[Dict]) -> Optional[Dict]:
 
 def merge(a: Any, b: Any) -> Dict[str, Any]:
     """Two copies of one book's reading data as one: every mark kept (the newest copy of each block's mark),
-    unless a newer removal of it exists; the newer listening spot, reading spot (``here``) and last chapter; the furthest share."""
+    unless a newer removal of it exists; the newer listening spot, reading spot (``here``) and last chapter; the furthest share; every highlight
+    (newest copy, unless a newer removal exists) and the newest note per chapter."""
     a, b = clean(a), clean(b)
     removed: Dict[tuple, Dict] = {}
     for t in a["removed"] + b["removed"]:
@@ -111,6 +174,19 @@ def merge(a: Any, b: Any) -> Dict[str, Any]:
     here = _newer(a.get("here"), b.get("here"))
     if here:
         out["here"] = here
+    hl_removed: Dict[str, Dict] = {}
+    for t in a["hl_removed"] + b["hl_removed"]:
+        hl_removed[t["id"]] = _newer(hl_removed.get(t["id"]), t)
+    highlights: Dict[str, Dict] = {}
+    for h in a["highlights"] + b["highlights"]:
+        highlights[h["id"]] = _newer(highlights.get(h["id"]), h)
+    out["highlights"] = [h for h in highlights.values()
+                         if h["id"] not in hl_removed or h["at"] > hl_removed[h["id"]]["at"]]
+    out["hl_removed"] = list(hl_removed.values())
+    notes = dict(a["notes"])
+    for key, note in b["notes"].items():
+        notes[key] = _newer(notes.get(key), note)
+    out["notes"] = notes
     last = _newer(a.get("last_chapter"), b.get("last_chapter"))
     if last:
         out["last_chapter"] = last
