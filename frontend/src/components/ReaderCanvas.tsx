@@ -18,7 +18,7 @@ import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
 import { onTime } from '@/lib/playbackClock';
 import { paraFraction, snippetOf, wordAround } from '@/lib/reading';
-import { ReadingSpotTracker, type SpotCandidate } from '@/lib/readingSpot';
+import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/readingSpot';
 import type { Highlight, HighlightColor } from '@/lib/highlights';
 import { usePageHighlights } from './usePageHighlights';
 import { HighlightBar } from './HighlightBar';
@@ -41,7 +41,7 @@ interface ReaderCanvasProps {
   /** Click on the margin tick of a block: mark it, or remove its mark when it has one. */
   onTick?: (para: number) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
-  glow?: { para: number; key: number; word?: number } | null;
+  glow?: { para: number; key: number; word?: number; resume?: boolean } | null;
   /** Called once the glow has been shown. */
   onGlowDone?: () => void;
   /** When each word of the loaded narration is spoken (read-along); null when there is none for this chapter. */
@@ -305,7 +305,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const el = articleRef.current?.querySelector<HTMLElement>(`[data-para="${glow.para}"]`);
     if (!el) return;
     glowDone.current = glow.key;
-    spotJump.current?.(glow.para);
+    if (savesJump(glow)) spotJump.current?.(glow.para);
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     el.classList.remove('echo-spot-glow');

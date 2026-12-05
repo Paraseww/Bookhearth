@@ -130,7 +130,16 @@ export default function Home() {
   const [shownParas, setShownParas] = useState<{ chapterId: string; paras: string[] } | null>(null);
   // Continue: the spot to scroll to (and glow), and the second to start that chapter's audio at.
   // `html`: a block of the chapter's own EPUB HTML (a contents link), so wait for that HTML before scrolling.
-  const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number; html?: boolean; word?: number } | null>(null);
+  const [goTo, setGoTo] = useState<{
+    chapterId: string;
+    para: number;
+    snippet: string;
+    key: number;
+    html?: boolean;
+    word?: number;
+    /** A Continue jump: it saves no new reading spot. */
+    resume?: boolean;
+  } | null>(null);
   const [audioStart, setAudioStart] = useState<{ chapterId: string; seconds: number } | null>(null);
   const goToKey = useRef(0);
   // Read-along: the word timings of the loaded narration, and the block whose sentence is being spoken.
@@ -792,7 +801,7 @@ export default function Home() {
       const { spot, kind } = target;
       // A listening spot also points at the word where the voice stopped.
       const word = kind === 'audio' ? spot.word : undefined;
-      setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current, word });
+      setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current, word, resume: true });
       // The audio picks up where listening stopped in that chapter, whichever spot (mark, scroll, audio) is newest.
       const audioAt = kind === 'audio' && spot.audio_s ? spot.audio_s : resumeAudioAt(spots[book.id], spot.chapter_id);
       setAudioStart(audioAt ? { chapterId: spot.chapter_id, seconds: audioAt } : null);
@@ -808,7 +817,7 @@ export default function Home() {
     const para = findPara(paras, goTo);
     if (para == null) return null;
     // The word's place only holds when the block was found where it was saved (the text did not move).
-    return { para, key: goTo.key, ...(goTo.word !== undefined && para === goTo.para ? { word: goTo.word } : {}) };
+    return { para, key: goTo.key, resume: goTo.resume, ...(goTo.word !== undefined && para === goTo.para ? { word: goTo.word } : {}) };
   }, [goTo, paras, activeChapterId, activeChapter?.html_blocks]);
 
   const handleOpenBook = async (book: BookMetadata, atChapter?: string) => {

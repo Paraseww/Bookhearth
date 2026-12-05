@@ -70,6 +70,15 @@ export class ReadingSpotTracker {
   }
 }
 
+/**
+ * Whether a jump to a block becomes the reading spot. A Continue jump goes to a spot already saved (a mark, or where
+ * listening stopped, with its word), so saving it again as a plain reading spot would hide that spot; a jump the
+ * reader chose (a contents link, a highlight in the Notebook) is where they now are.
+ */
+export function savesJump(glow: { resume?: boolean }): boolean {
+  return !glow.resume;
+}
+
 /** No reading spot while the audio of this chapter plays: the page scrolls itself to follow the voice. */
 export function savesReadingSpot(playingChapterId: string | null, chapterId: string): boolean {
   return playingChapterId !== chapterId;

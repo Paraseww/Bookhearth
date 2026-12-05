@@ -96,3 +96,9 @@ test('placing a mark drops a scroll or jump spot not saved yet (the mark is newe
   t.bandTop(c(4));
   assert.equal(t.take()?.para, 4);
 });
+
+test('a Continue jump saves no new spot (the spot it went to stays, with its word or mark); other jumps do', async () => {
+  const { savesJump } = await import('../src/lib/readingSpot.ts');
+  assert.equal(savesJump({ resume: true }), false);
+  assert.equal(savesJump({}), true);
+});
