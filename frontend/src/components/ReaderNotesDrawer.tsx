@@ -155,11 +155,9 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                         {/* The book's words: quoted, italic and quieter; the reader's own note: upright on a card. */}
                         <span className="line-clamp-4 text-[13px] italic leading-relaxed text-muted">&ldquo;{h.text}&rdquo;</span>
                         {h.note && (
-                          <span className="mt-2 block rounded border border-hairline bg-paper px-2.5 py-2">
-                            <span className="mb-0.5 block text-[10px] uppercase tracking-[0.18em] text-accent">
-                              <span aria-hidden="true">✎ </span>My note
-                            </span>
-                            <span className="block whitespace-pre-wrap leading-relaxed text-ink">{h.note}</span>
+                          <span className="mt-2 block whitespace-pre-wrap rounded border border-hairline bg-paper px-2.5 py-2 leading-relaxed text-ink">
+                            <span className="sr-only">My note: </span>
+                            {h.note}
                           </span>
                         )}
                         {!at && <span className="mt-1 block text-xs italic text-muted">text changed</span>}
