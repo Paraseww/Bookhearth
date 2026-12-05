@@ -1,16 +1,16 @@
 'use client';
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BookMetadata } from '@/lib/types';
 import {
   coverText, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_GOLD, COVER_TITLE_BOX,
   TITLE_LINE_HEIGHT, TITLE_MIN_PX, applyRescue, rescueSteps, RIBBON_LEFT, RING_SHARE, RING_TOP, ringDrop, TITLE_GAP_PX,
+  LABEL_BG, LABEL_AUTHOR, LABEL_PAD_X, LABEL_PAD_Y,
 } from '@/lib/shelf';
+import { marbling, MARBLE_VIEW } from '@/lib/marbling';
 
 /** Id of the shared hand-drawn-edge filter rendered once by CoverFilters. */
 export const COVER_ROUGH_ID = 'echo-cover-rough';
-/** A faint linen weave over every cover's colour, like a cloth-bound book (user, 2026-12-05). */
-export const COVER_CLOTH_ID = 'echo-cover-cloth';
 
 const INK = '#3A2E24';
 export const PAGE_LINES_ID = 'echo-page-lines';
@@ -27,10 +27,6 @@ export const CoverFilters: React.FC = () => (
       <pattern id={PAGE_LINES_ID} width="18" height="3" patternUnits="userSpaceOnUse">
         <rect width="18" height="3" fill="#F3EAD3" />
         <path d="M0 2.5H18" stroke="#CDBB95" strokeWidth="0.8" />
-      </pattern>
-      <pattern id={COVER_CLOTH_ID} width="4" height="4" patternUnits="userSpaceOnUse">
-        <path d="M0 0.5H4M0 2.5H4" stroke="#FFFFFF" strokeOpacity="0.07" strokeWidth="0.8" />
-        <path d="M0.5 0V4M2.5 0V4" stroke="#000000" strokeOpacity="0.08" strokeWidth="0.8" />
       </pattern>
       <filter id={COVER_ROUGH_ID}>
         <feTurbulence baseFrequency="0.04" numOctaves="2" seed="2" />
@@ -153,7 +149,7 @@ const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void
 
 interface BookCoverProps {
   book: BookMetadata;
-  /** Cover colour and its gold lettering colour, from `shelfStyles`. */
+  /** Cover colour and its lettering colour, from `shelfStyles` (the title now sits on the cream label in ink). */
   bg: string;
   text: string;
   /** Book size in px. */
@@ -169,7 +165,8 @@ interface BookCoverProps {
   progress?: number | 'done' | null;
 }
 
-const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight;
+/** Too big when the title runs past the label's height, or when a word is wider than the label (words never break while there is room to shrink). */
+const titleOverflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth;
 const AUTHOR_LINE_HEIGHT = 1.2;
 
 /** Asks before a book is removed; it lies flat over the book's place (same size, above its neighbours) until answered. */
@@ -223,7 +220,7 @@ const pct = (f: number) => `${f * 100}%`;
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, hint, progress = null }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, w: W, h: H, hitW, onOpen, onRemove, hint, progress = null }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, displayAuthor(book.author));
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
@@ -239,6 +236,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
   const band = (px: number) => Math.round(px * scale);
   const startPx = Math.round(titleFontSize(text.title) * scale * 2) / 2;
   const authorPx = Math.round(9 * scale * 2) / 2;
+  const lines = useMemo(() => marbling(book.id, bg), [book.id, bg]);
 
   // Shrink the title until all of it fits the box. Never below 7px, unless it still overflows there: then the floor
   // drops to 5.5px (one re-fit).
@@ -293,34 +291,44 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
                 <rect x="0.6" y="0.6" width="72.8" height="102.8" rx="3" fill={bg} stroke={INK} strokeWidth="1.2" />
               </g>
             </svg>
-            {/* The cloth weave, at the cover's real pixel size so the threads stay fine on every book. */}
-            <svg className="absolute inset-0 w-full h-full" focusable="false">
-              <rect width="100%" height="100%" fill={`url(#${COVER_CLOTH_ID})`} />
+            {/* Soft marbled paper in the book's own tones (user's pick C1); strokes keep their width however the face stretches. */}
+            <svg viewBox={`0 0 ${MARBLE_VIEW.w} ${MARBLE_VIEW.h}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" focusable="false">
+              {lines.map((l, i) => (
+                <path key={i} d={l.d} fill="none" stroke={l.color} strokeOpacity={l.opacity} strokeWidth={2.4 * scale} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              ))}
             </svg>
-            {/* Quiet literary layout: a large light title at the top, then a thin line and the author at the bottom. */}
+            {/* The cream label in the middle; on a started book its region starts under the progress ring. */}
             <span
-              className="absolute flex flex-col text-left"
+              className="absolute flex flex-col justify-center"
               style={{
                 left: pct(box.left),
                 right: pct(box.right),
-                // A started book's title starts under its progress ring.
                 top: progress === null ? pct(box.top) : `calc(${pct(box.top)} + ${ringDrop(W, H)}px)`,
                 bottom: pct(box.bottom),
               }}
             >
               <span
-                ref={titleBox}
-                className="min-h-0 flex-1 w-full overflow-hidden font-cover font-light"
-                style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: 'break-word', hyphens: 'auto' }}
+                className="flex flex-col text-left box-border"
+                style={{
+                  maxHeight: '100%',
+                  background: LABEL_BG,
+                  border: `1px solid ${INK}`,
+                  padding: `${LABEL_PAD_Y * W}px ${LABEL_PAD_X * W}px`,
+                }}
               >
-                <span className="block w-full">{text.title}</span>
-              </span>
-              <span
-                className="block w-full shrink-0"
-                style={{ height: 1, marginTop: TITLE_GAP_PX, marginBottom: 8, background: `color-mix(in srgb, ${bg} 55%, white)` }}
-              />
-              <span className="block w-full truncate shrink-0 font-cover font-light italic" style={{ color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.02em' }}>
-                {text.author}
+                <span
+                  ref={titleBox}
+                  className="min-h-0 w-full overflow-hidden font-cover font-light"
+                  style={{ flex: '0 1 auto', color: INK, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: rescueN < stepCount ? 'normal' : 'break-word' }}
+                >
+                  <span className="block w-full">{text.title}</span>
+                </span>
+                <span
+                  className="block w-full truncate shrink-0 font-cover font-light italic"
+                  style={{ marginTop: TITLE_GAP_PX, color: LABEL_AUTHOR, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.02em' }}
+                >
+                  {text.author}
+                </span>
               </span>
             </span>
             {progress !== null && <ProgressRing w={W} h={H} bg={bg} progress={progress} />}
