@@ -9,7 +9,7 @@ import { ContentsGrid } from './ContentsGrid';
 import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
-import { blockText, needsChapterText } from '@/lib/epubHtml';
+import { blockText, htmlProp, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
 import { formulaUrl } from '@/lib/api';
@@ -116,6 +116,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const parasRef = React.useRef<string[]>([]);
   const sentRef = React.useRef('');
   const glowDone = React.useRef<number | null>(null);
+  // One HTML object per EPUB block text, so React never rewrites an unchanged block (lib/epubHtml.htmlProp).
+  const htmlCache = React.useRef(new Map<string, { __html: string }>());
   // The block under the pointer (or last tapped): its margin tick button shows at `top`.
   const [hover, setHover] = React.useState<{ para: number; top: number } | null>(null);
   const chapterId = chapter?.id ?? '';
@@ -832,7 +834,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           marginTop: indented ? 0 : sameAlignAbove ? '0.35em' : undefined,
         }}
         // Cleaned on the server to a fixed list of tags with no attributes but table spans (epub_markdown.clean_html).
-        dangerouslySetInnerHTML={{ __html: html }}
+        dangerouslySetInnerHTML={htmlProp(htmlCache.current, html)}
       />
     );
   };

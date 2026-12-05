@@ -51,3 +51,18 @@ export function linkTarget<T extends { index: number }>(
   if (!chapter) return null;
   return { chapter, block: blockValue && /^\d+$/.test(blockValue) ? Number(blockValue) : null };
 }
+
+/**
+ * The `dangerouslySetInnerHTML` value for a block: the same object for the same HTML. React rewrites a block's
+ * HTML whenever it gets a new object, even an equal one, and a rewrite drops the reader's text selection (and the
+ * highlights drawn on it) on every redraw (found 2026-12-05: highlighting an EPUB paragraph failed).
+ */
+export function htmlProp(cache: Map<string, { __html: string }>, html: string): { __html: string } {
+  let prop = cache.get(html);
+  if (!prop) {
+    if (cache.size > 5000) cache.clear();
+    prop = { __html: html };
+    cache.set(html, prop);
+  }
+  return prop;
+}
