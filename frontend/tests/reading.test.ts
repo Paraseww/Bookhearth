@@ -182,3 +182,27 @@ test('ring follows the current spot: it drops when rereading and shows done at t
   assert.equal(ringProgress({ best: 44.6 }), 45);
   assert.equal(ringProgress(undefined), null);
 });
+
+test('a listening spot keeps where the spoken word sits in its block', async () => {
+  const { parseSpots } = await import('../src/lib/reading.ts');
+  const spot = { chapter_id: 'c', para: 3, snippet: '', percent: 1, at: 1, audio_s: 9 };
+  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, audio: { ...spot, word: 37 } } })).b.audio?.word, 37);
+  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, audio: { ...spot, word: -2 } } })).b.audio?.word, undefined);
+});
+
+test('the word at a place in a block: whole word, nothing on a space or past the end', async () => {
+  const { wordAround } = await import('../src/lib/reading.ts');
+  const text = 'Men and women, not only…';
+  assert.deepEqual(wordAround(text, 8), { start: 8, end: 13 });
+  assert.deepEqual(wordAround(text, 10), { start: 8, end: 13 });
+  assert.deepEqual(wordAround(text, 0), { start: 0, end: 3 });
+  assert.equal(wordAround(text, 3), null);
+  assert.equal(wordAround(text, 99), null);
+  assert.deepEqual(wordAround("don't stop", 0), { start: 0, end: 5 });
+});
+
+test('a word saved at its opening quote mark still finds the word', async () => {
+  const { wordAround } = await import('../src/lib/reading.ts');
+  assert.deepEqual(wordAround('He said “Men are', 8), { start: 9, end: 12 });
+  assert.deepEqual(wordAround('(Darcy)', 0), { start: 1, end: 6 });
+});

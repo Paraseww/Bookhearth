@@ -23,6 +23,8 @@ export interface Spot {
   at: number;
   /** Second in the chapter's audio (listening spots only). */
   audio_s?: number;
+  /** Listening spots: where the spoken word starts in the block's shown text (its text nodes, in order). */
+  word?: number;
 }
 
 export type SpotKind = 'tick' | 'audio' | 'here';
@@ -63,7 +65,23 @@ function parseSpot(v: unknown): Spot | undefined {
     at: r.at as number,
   };
   if (num(r.audio_s) && (r.audio_s as number) >= 0) spot.audio_s = r.audio_s as number;
+  if (Number.isInteger(r.word) && (r.word as number) >= 0) spot.word = r.word as number;
   return spot;
+}
+
+/** The whole word at a place in a block's text (letters, digits, inner ' and -), stepping over an opening quote;
+ * null on a space or past the end. */
+export function wordAround(text: string, at: number): { start: number; end: number } | null {
+  const isWord = (c: string | undefined) => !!c && /[\p{L}\p{N}'’\-]/u.test(c);
+  if (at < 0 || at >= text.length) return null;
+  // A word saved at its opening quote or bracket: step onto its first letter.
+  for (let i = 0; i < 3 && at < text.length && !isWord(text[at]) && !/\s/.test(text[at]); i++) at++;
+  if (!isWord(text[at])) return null;
+  let start = at;
+  let end = at;
+  while (start > 0 && isWord(text[start - 1])) start--;
+  while (end < text.length && isWord(text[end])) end++;
+  return { start, end };
 }
 
 export function parseTombstone(v: unknown): Tombstone | undefined {

@@ -17,7 +17,7 @@ import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
 import { onTime } from '@/lib/playbackClock';
-import { paraFraction, snippetOf } from '@/lib/reading';
+import { paraFraction, snippetOf, wordAround } from '@/lib/reading';
 import { ReadingSpotTracker, type SpotCandidate } from '@/lib/readingSpot';
 import type { Highlight, HighlightColor } from '@/lib/highlights';
 import { usePageHighlights } from './usePageHighlights';
@@ -41,13 +41,13 @@ interface ReaderCanvasProps {
   /** Click on the margin tick of a block: mark it, or remove its mark when it has one. */
   onTick?: (para: number) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
-  glow?: { para: number; key: number } | null;
+  glow?: { para: number; key: number; word?: number } | null;
   /** Called once the glow has been shown. */
   onGlowDone?: () => void;
   /** When each word of the loaded narration is spoken (read-along); null when there is none for this chapter. */
   words?: Word[] | null;
-  /** The block holding the sentence being spoken, whenever it changes (the exact listening spot). */
-  onSpokenBlock?: (block: number) => void;
+  /** The block being spoken and where the spoken word starts in its text, whenever the word changes. */
+  onSpokenBlock?: (block: number, word: number) => void;
   /** The block near the top of the screen, reported once scrolling has stopped for a moment (where the reader is now). */
   onReadingSpot?: (chapterId: string, spot: SpotCandidate) => void;
   /** A contents link in an EPUB chapter was chosen: its `data-echo-chapter` and `data-echo-block` values
@@ -70,6 +70,35 @@ function highlights(): { set(name: string, h: unknown): void; delete(name: strin
   return reg && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? reg : null;
 }
 const HighlightCtor = () => (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
+
+/** Continue: the word where listening stopped, marked inside its glowing block (user, 2026-12-05). */
+function markResumeWord(block: HTMLElement, at: number | undefined) {
+  const reg = highlights();
+  reg?.delete('echo-resume-word');
+  if (!reg || at === undefined) return;
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) nodes.push(n);
+  const w = wordAround(nodes.map((n) => n.data).join(''), at);
+  if (!w) return;
+  const point = (off: number): [Text, number] | null => {
+    for (const n of nodes) {
+      if (off <= n.data.length) return [n, off];
+      off -= n.data.length;
+    }
+    return null;
+  };
+  const a = point(w.start);
+  const b = point(w.end);
+  if (!a || !b) return;
+  const range = new Range();
+  range.setStart(a[0], a[1]);
+  range.setEnd(b[0], b[1]);
+  const h = new (HighlightCtor())(range) as { priority: number };
+  h.priority = 2; // over the reader's own highlights and the read-along tint
+  reg.set('echo-resume-word', h);
+}
+const clearResumeWord = () => highlights()?.delete('echo-resume-word');
 
 function clearHighlights() {
   const reg = highlights();
@@ -272,8 +301,18 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     el.classList.add('echo-spot-glow');
     const done = () => el.classList.remove('echo-spot-glow');
     el.addEventListener('animationend', done, { once: true });
+    markResumeWord(el, glow.word);
     onGlowDone?.();
   });
+  // The marked word stays until the voice plays again or another chapter opens.
+  React.useEffect(
+    () =>
+      onTime((_ms, playing) => {
+        if (playing) clearResumeWord();
+      }),
+    [],
+  );
+  React.useEffect(() => clearResumeWord, [chapterId]);
 
   // ---- Read-along: the spoken sentence and word are highlighted; the page follows the voice. ----
   const indexRef = React.useRef<ReadAlongIndex | null>(null);
@@ -283,6 +322,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   spokenBlockCb.current = onSpokenBlock;
   const sentenceRange = React.useRef<Range | null>(null);
   const indexKey = React.useRef<{ words: Word[] | null; text: string }>({ words: null, text: '' });
+  /** Where each page word starts in its block's text (for the listening spot). */
+  const tokenOffs = React.useRef<number[]>([]);
 
   // Line the spoken words up with the page's words, again whenever the narration or the shown text changes.
   React.useEffect(() => {
@@ -300,16 +341,21 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     if (!root || !words || words.length === 0) return;
     const tokens: PageWord[] = [];
     const raws: string[] = [];
+    const offs: number[] = [];
     for (const blockEl of root.querySelectorAll<HTMLElement>('[data-para]')) {
       const block = Number(blockEl.dataset.para);
       const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
+      let before = 0;
       for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
         for (const t of tokenize(n.data)) {
           tokens.push({ node: n, start: t.start, end: t.end, block });
           raws.push(t.raw);
+          offs.push(before + t.start);
         }
+        before += n.data.length;
       }
     }
+    tokenOffs.current = offs;
     const map = fillForward(alignWords(words.map((w) => normWord(w[2])), raws.map(normWord)));
     const sentence = sentenceIds(raws, tokens.map((t) => t.block));
     const first: number[] = [];
@@ -359,6 +405,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       word.setStart(tok.node, tok.start);
       word.setEnd(tok.node, tok.end);
       reg.set('echo-word', new H(word));
+      spokenBlockCb.current?.(tok.block, tokenOffs.current[page] ?? 0);
       const sid = index.sentence[page];
       if (sid === lastSentence) return;
       lastSentence = sid;
@@ -369,7 +416,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       sentence.setEnd(b.node, b.end);
       reg.set('echo-sentence', new H(sentence));
       sentenceRange.current = sentence;
-      spokenBlockCb.current?.(tok.block);
       // Keep the sentence in the middle band of the screen, between the top bar and the audio bar.
       const box = sentence.getBoundingClientRect();
       const bandTop = 90;

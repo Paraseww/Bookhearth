@@ -213,3 +213,11 @@ def test_bad_chapter_note_bubbles_dropped_and_cut():
     assert clean({})["chapter_notes"] == [] and clean({})["cn_removed"] == []
     many = clean({"chapter_notes": [_cn(f"cn-{i:08d}", at=i) for i in range(2001)]})
     assert len(many["chapter_notes"]) == 2000
+
+
+def test_listening_spot_keeps_the_spoken_words_place():
+    a = {"audio": _spot(at=50, audio_s=12, word=37)}
+    assert clean(a)["audio"]["word"] == 37
+    assert "word" not in clean({"audio": _spot(at=50, word=-1)})["audio"]
+    assert "word" not in clean({"audio": _spot(at=50, word="x")})["audio"]
+    assert merge(a, {})["audio"]["word"] == 37

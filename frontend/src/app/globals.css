@@ -275,6 +275,12 @@ body {
 /* Read-along: the sentence being spoken gets a soft gold tint, the spoken word a stronger one. */
 ::highlight(echo-sentence) { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
 ::highlight(echo-word) { background-color: color-mix(in srgb, var(--accent) 42%, transparent); }
+/* Continue: the word where listening stopped, inside its glowing paragraph. */
+::highlight(echo-resume-word) {
+  background-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 3px;
+}
 
 /* Equations are pictures cut from the page: black ink on a transparent background. Night turns the ink light. */
 :root[data-theme='dark'] .echo-formula { filter: invert(1); }

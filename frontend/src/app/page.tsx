@@ -130,12 +130,12 @@ export default function Home() {
   const [shownParas, setShownParas] = useState<{ chapterId: string; paras: string[] } | null>(null);
   // Continue: the spot to scroll to (and glow), and the second to start that chapter's audio at.
   // `html`: a block of the chapter's own EPUB HTML (a contents link), so wait for that HTML before scrolling.
-  const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number; html?: boolean } | null>(null);
+  const [goTo, setGoTo] = useState<{ chapterId: string; para: number; snippet: string; key: number; html?: boolean; word?: number } | null>(null);
   const [audioStart, setAudioStart] = useState<{ chapterId: string; seconds: number } | null>(null);
   const goToKey = useRef(0);
   // Read-along: the word timings of the loaded narration, and the block whose sentence is being spoken.
   const [readAlong, setReadAlong] = useState<{ audioUrl: string; chapterId: string; words: Word[] } | null>(null);
-  const spokenBlock = useRef<{ chapterId: string; block: number } | null>(null);
+  const spokenBlock = useRef<{ chapterId: string; block: number; word: number } | null>(null);
 
   // Where the reader stopped, saved on the account too (readingSync): the browser copy shows at once, the account's
   // merged copy replaces it when it arrives, and every later change of a book is sent (one request per book at a time).
@@ -671,8 +671,8 @@ export default function Home() {
   };
 
   const handleSpokenBlock = useCallback(
-    (block: number) => {
-      if (activeChapterIdRef.current) spokenBlock.current = { chapterId: activeChapterIdRef.current, block };
+    (block: number, word: number) => {
+      if (activeChapterIdRef.current) spokenBlock.current = { chapterId: activeChapterIdRef.current, block, word };
     },
     [],
   );
@@ -776,6 +776,8 @@ export default function Home() {
         percent,
         at: Date.now(),
         ...(ended ? {} : { audio_s: Math.floor(seconds) }),
+        // The spoken word, when read-along knows it (not an estimate).
+        ...(!ended && spoken && spoken.chapterId === activeChapterId && spoken.block === para ? { word: spoken.word } : {}),
       }),
     );
   };
@@ -787,7 +789,9 @@ export default function Home() {
     void handleOpenBook(book, target?.spot.chapter_id);
     if (target) {
       const { spot, kind } = target;
-      setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current });
+      // A listening spot also points at the word where the voice stopped.
+      const word = kind === 'audio' ? spot.word : undefined;
+      setGoTo({ chapterId: spot.chapter_id, para: spot.para, snippet: spot.snippet, key: ++goToKey.current, word });
       // The audio picks up where listening stopped in that chapter, whichever spot (mark, scroll, audio) is newest.
       const audioAt = kind === 'audio' && spot.audio_s ? spot.audio_s : resumeAudioAt(spots[book.id], spot.chapter_id);
       setAudioStart(audioAt ? { chapterId: spot.chapter_id, seconds: audioAt } : null);
@@ -801,7 +805,9 @@ export default function Home() {
     if (!goTo || !paras || goTo.chapterId !== activeChapterId) return null;
     if (goTo.html && !activeChapter?.html_blocks?.length) return null;
     const para = findPara(paras, goTo);
-    return para == null ? null : { para, key: goTo.key };
+    if (para == null) return null;
+    // The word's place only holds when the block was found where it was saved (the text did not move).
+    return { para, key: goTo.key, ...(goTo.word !== undefined && para === goTo.para ? { word: goTo.word } : {}) };
   }, [goTo, paras, activeChapterId, activeChapter?.html_blocks]);
 
   const handleOpenBook = async (book: BookMetadata, atChapter?: string) => {

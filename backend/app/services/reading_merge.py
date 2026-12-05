@@ -48,6 +48,9 @@ def _spot(v: Any) -> Optional[Dict[str, Any]]:
             "percent": min(100.0, max(0.0, float(v["percent"]))), "at": float(v["at"])}
     if _num(v.get("audio_s")) and v["audio_s"] >= 0:
         spot["audio_s"] = float(v["audio_s"])
+    # Where the spoken word sits in its block (listening spots), so Continue can point at it.
+    if isinstance(v.get("word"), int) and not isinstance(v["word"], bool) and 0 <= v["word"] <= 10_000_000:
+        spot["word"] = v["word"]
     return spot
 
 
