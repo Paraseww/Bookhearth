@@ -164,19 +164,20 @@ test('a reading spot is saved, read back and raises the furthest share', async (
   assert.deepEqual(parseSpots(JSON.stringify(s)).b.here, s.b.here);
 });
 
-test('where you are now is the newest of tick, listening and reading spot', async () => {
+test('where you are now: the newest of tick and listening; a later scroll when it reads on past them', async () => {
   const { latestSpot } = await import('../src/lib/reading.ts');
-  const sp = (at: number, percent: number) => ({ chapter_id: 'c', para: 0, snippet: '', percent, at });
-  const entry = { best: 80, marks: [sp(1, 10)], audio: sp(2, 20), here: sp(3, 5) };
+  const sp = (at: number, percent: number, para = 0) => ({ chapter_id: 'c', para, snippet: '', percent, at });
+  const entry = { best: 80, marks: [sp(1, 10)], audio: sp(2, 20), here: sp(3, 25, 4) };
   assert.deepEqual(latestSpot(entry), { spot: entry.here, kind: 'here' });
   assert.equal(latestSpot({ ...entry, audio: sp(4, 20) })?.kind, 'audio');
   assert.equal(latestSpot({ ...entry, marks: [sp(5, 10)] })?.kind, 'tick');
 });
 
-test('ring follows the current spot: it drops when rereading and shows done at the end', async () => {
+test('ring follows the current spot: it drops when rereading by scrolling alone, not after listening; done at the end', async () => {
   const { ringProgress } = await import('../src/lib/reading.ts');
   const sp = (at: number, percent: number) => ({ chapter_id: 'c', para: 0, snippet: '', percent, at });
-  assert.equal(ringProgress({ best: 80, audio: sp(1, 60), here: sp(3, 20) }), 20);
+  assert.equal(ringProgress({ best: 80, audio: sp(1, 60), here: sp(3, 20) }), 60);
+  assert.equal(ringProgress({ best: 80, here: sp(3, 20) }), 20);
   assert.equal(ringProgress({ best: 80, here: sp(3, 99.6) }), 'done');
   assert.equal(ringProgress({ best: 99.8, here: sp(3, 10) }), 10);
   assert.equal(ringProgress({ best: 44.6 }), 45);
@@ -213,4 +214,35 @@ test('an older reading spot never replaces a newer one', async () => {
   const s = setHereSpot({}, 'b', spot(5, 200));
   assert.equal(setHereSpot(s, 'b', spot(2, 100)).b.here?.para, 5);
   assert.equal(setHereSpot(s, 'b', spot(9, 300)).b.here?.para, 9);
+});
+
+// ---- Which spot Continue opens (user, 2026-12-06): marks and listening by newest; scrolling only when ahead ----
+
+const at = (chapter_id: string, para: number, percent: number, t: number) => ({ chapter_id, para, snippet: '', percent, at: t });
+
+test('scrolling back after listening keeps the listening spot', async () => {
+  const { latestSpot } = await import('../src/lib/reading.ts');
+  const entry = { best: 30, audio: at('c3', 10, 30, 100), here: at('c2', 4, 20, 200) };
+  assert.equal(latestSpot(entry)?.kind, 'audio');
+  // Same chapter, above (or on) the spoken paragraph: still the listening spot.
+  assert.equal(latestSpot({ ...entry, here: at('c3', 6, 28, 200) })?.kind, 'audio');
+  assert.equal(latestSpot({ ...entry, here: at('c3', 10, 30, 200) })?.kind, 'audio');
+});
+
+test('reading on past the listening spot or a mark: where the scrolling stopped', async () => {
+  const { latestSpot } = await import('../src/lib/reading.ts');
+  assert.equal(latestSpot({ best: 50, audio: at('c3', 10, 30, 100), here: at('c5', 2, 50, 200) })?.kind, 'here');
+  assert.equal(latestSpot({ best: 31, audio: at('c3', 10, 30, 100), here: at('c3', 12, 31, 200) })?.kind, 'here');
+  const mark = at('c4', 8, 40, 100);
+  assert.equal(latestSpot({ best: 40, marks: [mark], here: at('c4', 3, 38, 200) })?.kind, 'tick');
+  assert.equal(latestSpot({ best: 41, marks: [mark], here: at('c4', 9, 41, 200) })?.kind, 'here');
+});
+
+test('marks and listening: the newest wins; scrolling alone: where it stopped', async () => {
+  const { latestSpot } = await import('../src/lib/reading.ts');
+  assert.equal(latestSpot({ best: 40, marks: [at('c4', 8, 40, 300)], audio: at('c3', 10, 30, 100) })?.kind, 'tick');
+  assert.equal(latestSpot({ best: 40, marks: [at('c4', 8, 40, 100)], audio: at('c3', 10, 30, 300) })?.kind, 'audio');
+  assert.equal(latestSpot({ best: 20, here: at('c2', 4, 20, 200) })?.kind, 'here');
+  // A scroll older than the listening spot never wins, even if it lies ahead.
+  assert.equal(latestSpot({ best: 50, audio: at('c3', 10, 30, 300), here: at('c5', 2, 50, 200) })?.kind, 'audio');
 });

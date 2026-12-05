@@ -1,7 +1,7 @@
 /**
  * Where the reader stopped inside a book: the marks they placed ("I stopped here", all kept and shown), the spot
- * Echo saved while listening, and the block on screen while reading (`here`, saved when scrolling stops). The newest of
- * them is where the reader is now: Continue goes there and the shelf's ring shows its share (user, 2026-12-05, like
+ * Echo saved while listening, and the block on screen while reading (`here`, saved when scrolling stops). Where the
+ * reader is now (see `latestSpot`): Continue goes there and the shelf's ring shows its share (user, 2026-12-05, like
  * Kindle). `best` is the furthest share ever reached, kept but not shown.
  */
 import { readAnnotations, type ChapterBubble, type ChapterNote, type Highlight, type HighlightTombstone } from './highlights.ts';
@@ -174,16 +174,26 @@ export function bumpBest(all: Spots, bookId: string, percent: number): Spots {
   return { ...all, [bookId]: { ...prev, best: Math.max(prev?.best ?? 0, percent) } };
 }
 
-/** Where the reader is now: the newest of their newest mark, the listening spot and the reading spot. */
+/**
+ * Where the reader is now (Continue and the ring): the newer of their newest mark and the listening spot; the reading
+ * spot only when it came later and lies further on (user, 2026-12-06: "listening matters"), or when it is all there is.
+ */
 export function latestSpot(entry: BookSpots | undefined): { spot: Spot; kind: SpotKind } | null {
-  const options: { spot: Spot | undefined; kind: SpotKind }[] = [
-    { spot: newestMark(entry), kind: 'tick' },
-    { spot: entry?.audio, kind: 'audio' },
-    { spot: entry?.here, kind: 'here' },
-  ];
-  let out: { spot: Spot; kind: SpotKind } | null = null;
-  for (const o of options) if (o.spot && (!out || o.spot.at > out.spot.at)) out = { spot: o.spot, kind: o.kind };
-  return out;
+  // Marks and listening: the newest of the two (user, 2026-12-06).
+  const mark = newestMark(entry);
+  const audio = entry?.audio;
+  const anchor: { spot: Spot; kind: SpotKind } | null =
+    mark && (!audio || mark.at > audio.at) ? { spot: mark, kind: 'tick' } : audio ? { spot: audio, kind: 'audio' } : null;
+  const here = entry?.here;
+  if (!here) return anchor;
+  // Scrolling counts only when it came later and reads on past that spot: looking back never moves Continue.
+  if (!anchor || (here.at > anchor.spot.at && isAhead(here, anchor.spot))) return { spot: here, kind: 'here' };
+  return anchor;
+}
+
+/** Whether a spot lies further on in the book: a later block in the same chapter, else a larger share of the book. */
+function isAhead(a: Spot, b: Spot): boolean {
+  return a.chapter_id === b.chapter_id ? a.para > b.para : a.percent > b.percent;
 }
 
 /**
