@@ -51,6 +51,8 @@ def _spot(v: Any) -> Optional[Dict[str, Any]]:
     # Where the spoken word sits in its block (listening spots), so Continue can point at it.
     if isinstance(v.get("word"), int) and not isinstance(v["word"], bool) and 0 <= v["word"] <= 10_000_000:
         spot["word"] = v["word"]
+    if v.get("done") is True:  # listened to the chapter's end: Continue goes on to the next chapter
+        spot["done"] = True
     return spot
 
 

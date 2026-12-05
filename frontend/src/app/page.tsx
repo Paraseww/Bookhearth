@@ -24,7 +24,8 @@ import {
   removeMark,
   setListenSpot,
   setHereSpot,
-  latestSpot,
+  chapterSpot,
+  nextChapterAfter,
   findPara,
   paraFraction,
   parseSpots,
@@ -287,9 +288,9 @@ export default function Home() {
   // How far the reader is shows on each cover (its progress ring), with the chapter and share on hover.
   const shelfProgress = useMemo(() => {
     const out: Record<string, number | 'done' | null> = {};
-    for (const b of libraryBooks) out[b.id] = ringProgress(spots[b.id]);
+    for (const b of libraryBooks) out[b.id] = ringProgress(spots[b.id], lastChapters[b.id]);
     return out;
-  }, [libraryBooks, spots]);
+  }, [libraryBooks, spots, lastChapters]);
   const shelfHints = useMemo(() => {
     const out: Record<string, string> = {};
     for (const b of libraryBooks) {
@@ -660,13 +661,14 @@ export default function Home() {
     setLibraryBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
   };
 
-  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false, atChapter?: string) => {
+  const showBook = (book: BookMetadata, bookChapters: Chapter[], resume = false, atChapter?: string, after = false) => {
     setActiveBook(book);
     setChapters(bookChapters);
     // Reopen the saved chapter when there is one; else the first real chapter, not the cover or contents page.
     const saved = resume ? lastChapters[book.book_id] : undefined;
-    const startId =
-      atChapter && bookChapters.some((c) => c.id === atChapter) ? atChapter : resumeChapterId(saved, bookChapters);
+    // `after`: the chapter was listened to its end, so the next one opens (the last one stays when there is none).
+    const at = atChapter && after ? (nextChapterAfter(bookChapters, atChapter) ?? atChapter) : atChapter;
+    const startId = at && bookChapters.some((c) => c.id === at) ? at : resumeChapterId(saved, bookChapters);
     setActiveChapter(bookChapters.find((c) => c.id === startId) ?? null);
   };
 
@@ -732,7 +734,7 @@ export default function Home() {
     if (isPlaying && listenPos && listenPos.chapterId === activeChapterId) {
       return progressFooter(chapters, activeChapterId, { seconds: listenPos.seconds, duration: listenPos.duration });
     }
-    const now = latestSpot(spots[bookId])?.spot;
+    const now = chapterSpot(spots[bookId], activeChapterId)?.spot;
     let fraction = 0;
     if (now && now.chapter_id === activeChapterId && paras && paras.length > 0) {
       const shown = findPara(paras, now);
@@ -790,7 +792,7 @@ export default function Home() {
         snippet: snippetOf(paras[para]),
         percent,
         at: Date.now(),
-        ...(ended ? {} : { audio_s: Math.floor(seconds) }),
+        ...(ended ? { done: true } : { audio_s: Math.floor(seconds) }),
         // The spoken word, when read-along knows it (not an estimate).
         ...(!ended && spoken && spoken.chapterId === activeChapterId && spoken.block === para ? { word: spoken.word } : {}),
       }),
@@ -800,9 +802,11 @@ export default function Home() {
   // Continue: open the book at the newest tick or listening spot (when there is one), else at the last chapter's top.
   const handleContinue = (book: BookMetadata) => {
     const target = resumeSpot(spots[book.id], lastChapters[book.id]);
+    // Listened to the chapter's end: the next chapter opens at its top.
+    const finished = target?.kind === 'audio' && !!target.spot.done;
     // Open first: switching chapters in the book already open clears the scroll target, which is set after it.
-    void handleOpenBook(book, target?.spot.chapter_id);
-    if (target) {
+    void handleOpenBook(book, target?.spot.chapter_id, finished);
+    if (target && !finished) {
       const { spot, kind } = target;
       // A listening spot also points at the word where the voice stopped.
       const word = kind === 'audio' ? spot.word : undefined;
@@ -823,9 +827,10 @@ export default function Home() {
     return { para, key: goTo.key, resume: goTo.resume, ...(goTo.word !== undefined && para === goTo.para ? { word: goTo.word } : {}) };
   }, [goTo, paras, activeChapterId, activeChapter?.html_blocks]);
 
-  const handleOpenBook = async (book: BookMetadata, atChapter?: string) => {
+  const handleOpenBook = async (book: BookMetadata, atChapter?: string, after = false) => {
     if (book.id === activeBook?.id && chapters.length > 0) {
-      const at = atChapter ? chapters.find((c) => c.id === atChapter) : undefined;
+      const target = atChapter && after ? (nextChapterAfter(chapters, atChapter) ?? atChapter) : atChapter;
+      const at = target ? chapters.find((c) => c.id === target) : undefined;
       if (at && at.id !== activeChapterId) handleSelectChapter(at);
       setCurrentView('reader');
       return;
@@ -840,7 +845,7 @@ export default function Home() {
     try {
       const res = await getBook(book.id);
       if (token !== openBookSeq.current) return;
-      showBook(res.book, res.chapters, true, atChapter);
+      showBook(res.book, res.chapters, true, atChapter, after);
       addToLibrary(res.book);
     } catch (err) {
       if (token !== openBookSeq.current) return;

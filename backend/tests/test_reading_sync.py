@@ -221,3 +221,8 @@ def test_listening_spot_keeps_the_spoken_words_place():
     assert "word" not in clean({"audio": _spot(at=50, word=-1)})["audio"]
     assert "word" not in clean({"audio": _spot(at=50, word="x")})["audio"]
     assert merge(a, {})["audio"]["word"] == 37
+
+
+def test_listening_spot_keeps_done():
+    assert clean({"audio": _spot(at=50, done=True)})["audio"]["done"] is True
+    assert "done" not in clean({"audio": _spot(at=50, done="yes")})["audio"]

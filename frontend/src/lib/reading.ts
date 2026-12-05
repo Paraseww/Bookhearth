@@ -25,6 +25,8 @@ export interface Spot {
   audio_s?: number;
   /** Listening spots: where the spoken word starts in the block's shown text (its text nodes, in order). */
   word?: number;
+  /** Listening spots: the voice reached the chapter's end (Continue goes on to the next chapter). */
+  done?: boolean;
 }
 
 export type SpotKind = 'tick' | 'audio' | 'here';
@@ -66,6 +68,7 @@ function parseSpot(v: unknown): Spot | undefined {
   };
   if (num(r.audio_s) && (r.audio_s as number) >= 0) spot.audio_s = r.audio_s as number;
   if (Number.isInteger(r.word) && (r.word as number) >= 0) spot.word = r.word as number;
+  if (r.done === true) spot.done = true;
   return spot;
 }
 
@@ -175,31 +178,45 @@ export function bumpBest(all: Spots, bookId: string, percent: number): Spots {
 }
 
 /**
- * Where the reader is now (Continue and the ring), user 2026-12-06: the newer of their newest mark and the listening
- * spot; where scrolling stopped only when the book has neither (scrolling is never mixed with marks or listening).
+ * Where the reader stopped inside one chapter (user, 2026-12-06): the newer of the chapter's newest mark and the
+ * listening spot there; where scrolling stopped there only when the chapter has neither (never mixed with them).
  */
-export function latestSpot(entry: BookSpots | undefined): { spot: Spot; kind: SpotKind } | null {
-  // Marks and listening: the newest of the two (user, 2026-12-06).
-  const mark = newestMark(entry);
-  const audio = entry?.audio;
-  const anchor: { spot: Spot; kind: SpotKind } | null =
-    mark && (!audio || mark.at > audio.at) ? { spot: mark, kind: 'tick' } : audio ? { spot: audio, kind: 'audio' } : null;
-  // Scrolling is the bookmark only for a book with no mark and no listening spot: never mixed with them.
-  if (anchor) return anchor;
-  return entry?.here ? { spot: entry.here, kind: 'here' } : null;
+export function chapterSpot(entry: BookSpots | undefined, chapterId: string): { spot: Spot; kind: SpotKind } | null {
+  let mark: Spot | undefined;
+  for (const m of entry?.marks ?? []) if (m.chapter_id === chapterId && (!mark || m.at > mark.at)) mark = m;
+  const audio = entry?.audio?.chapter_id === chapterId ? entry.audio : undefined;
+  if (mark && (!audio || mark.at > audio.at)) return { spot: mark, kind: 'tick' };
+  if (audio) return { spot: audio, kind: 'audio' };
+  return entry?.here?.chapter_id === chapterId ? { spot: entry.here, kind: 'here' } : null;
 }
 
 /**
- * Where Continue goes inside the book: the newest spot, when it lies in the last opened chapter or is newer than that
- * opening. Otherwise null (the last opened chapter opens at its top).
+ * Where the reader is now (Continue and the ring): the spot in the chapter they were last in. That is the last opened
+ * chapter, unless something was done later in another one (on another device); without a last chapter, the chapter
+ * of the newest spot. Null: the chapter has no spot yet (it opens at its top).
  */
+export function latestSpot(
+  entry: BookSpots | undefined,
+  last?: { chapter_id: string; at: number },
+): { spot: Spot; kind: SpotKind } | null {
+  let newest: Spot | undefined;
+  for (const s of [...(entry?.marks ?? []), entry?.audio, entry?.here]) if (s && (!newest || s.at > newest.at)) newest = s;
+  const chapterId = last && !(newest && newest.at > last.at) ? last.chapter_id : newest?.chapter_id;
+  return chapterId ? chapterSpot(entry, chapterId) : null;
+}
+
+/** Where Continue goes inside the book (see `latestSpot`). */
 export function resumeSpot(
   entry: BookSpots | undefined,
   last: { chapter_id: string; at: number } | undefined,
 ): { spot: Spot; kind: SpotKind } | null {
-  const latest = latestSpot(entry);
-  if (!latest || !last) return latest;
-  return latest.spot.chapter_id === last.chapter_id || latest.spot.at >= last.at ? latest : null;
+  return latestSpot(entry, last);
+}
+
+/** The chapter after this one in reading order (a chapter listened to the end leads there), or null. */
+export function nextChapterAfter(chapters: { id: string }[], chapterId: string): string | null {
+  const i = chapters.findIndex((c) => c.id === chapterId);
+  return i >= 0 && i + 1 < chapters.length ? chapters[i + 1].id : null;
 }
 
 export function snippetOf(text: string): string {
@@ -279,10 +296,13 @@ export function showsRibbon(entry: { best: number } | undefined): boolean {
 
 
 /** What the shelf's progress ring shows: null for a book not started, the whole percent where the reader is now, or 'done'. */
-export function ringProgress(entry: BookSpots | undefined): number | 'done' | null {
+export function ringProgress(
+  entry: BookSpots | undefined,
+  last?: { chapter_id: string; at: number },
+): number | 'done' | null {
   if (!entry) return null;
-  // Where the reader is now (it drops when they go back to reread); a book only opened has no spot yet.
-  const now = latestSpot(entry)?.spot.percent ?? entry.best;
+  // Where the reader is now (the same spot Continue goes to); a book only opened has no spot yet.
+  const now = latestSpot(entry, last)?.spot.percent ?? entry.best;
   if (now >= FINISHED_PERCENT) return 'done';
   return Math.min(99, Math.round(now));
 }
