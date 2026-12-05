@@ -1164,6 +1164,9 @@ export default function Home() {
           if (bookId) updateSpots((prev) => setChapterNote(prev, bookId, chapterId, text));
         }}
         highlights={chapterHighlightList}
+        onRemoveHighlight={(id) => {
+          if (bookId) updateSpots((prev) => removeHighlight(prev, bookId, id));
+        }}
         onOpenHighlight={(h, at) => {
           setIsNotesOpen(false);
           setGoTo({ chapterId: h.chapter_id, para: at.from.para, snippet: snippetOf(paras?.[at.from.para] ?? ''), key: ++goToKey.current });

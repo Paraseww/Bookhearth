@@ -18,6 +18,7 @@ interface ReaderNotesDrawerProps {
   /** This chapter's highlights in reading order; `at` null when the words are no longer in the text. */
   highlights: { h: Highlight; at: { from: Place; to: Place } | null }[];
   onOpenHighlight: (h: Highlight, at: { from: Place; to: Place }) => void;
+  onRemoveHighlight: (id: string) => void;
 }
 
 type Tab = 'notes' | 'summary';
@@ -38,6 +39,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   onChapterNoteChange,
   highlights,
   onOpenHighlight,
+  onRemoveHighlight,
 }) => {
   const [tab, setTab] = React.useState<Tab>('notes');
   const [draft, setDraft] = React.useState(chapterNote);
@@ -157,7 +159,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                     );
                     const style = { borderLeftColor: `var(--hl-${h.color})`, background: `color-mix(in srgb, var(--hl-${h.color}) 45%, transparent)` };
                     return (
-                      <li key={h.id}>
+                      <li key={h.id} className="flex items-start gap-1">
+                        <div className="min-w-0 flex-1">
                         {at ? (
                           <button
                             type="button"
@@ -175,6 +178,16 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                             {body}
                           </div>
                         )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveHighlight(h.id)}
+                          aria-label={`Remove highlight: ${h.text.slice(0, 60)}`}
+                          title="Remove"
+                          className="shrink-0 rounded px-2 py-1 text-xs text-muted hover:bg-page hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                        >
+                          Remove
+                        </button>
                       </li>
                     );
                   })}
