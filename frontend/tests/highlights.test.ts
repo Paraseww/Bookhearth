@@ -9,7 +9,6 @@ import {
   placeHighlight,
   removeHighlight,
   selectionAnchor,
-  setChapterNote,
   updateHighlight,
   type Highlight,
 } from '../src/lib/highlights.ts';
@@ -88,17 +87,10 @@ test('add, recolour, note, remove', () => {
   assert.deepEqual(parseSpots(JSON.stringify(s)).b.hl_removed, [{ id: 'hl-00000001', at: 80 }]);
 });
 
-test('chapter note cut at 5,000', () => {
-  const s = setChapterNote({}, 'b', 'c1', 't'.repeat(5001), 9);
-  assert.deepEqual([s.b.notes!.c1.text.length, s.b.notes!.c1.at], [5000, 9]);
-  assert.equal(s.b.best, 0);
-});
-
 test('saved highlights and notes come back; bad ones are dropped; old data is unchanged', () => {
-  const s = setChapterNote(addHighlight({}, 'b', hl()), 'b', 'c1', 'my note', 5);
+  const s = addHighlight({}, 'b', hl());
   const back = parseSpots(JSON.stringify({ b: { ...s.b, highlights: [...s.b.highlights!, { id: 'x', color: 'red' }] } }));
   assert.deepEqual(back.b.highlights, [hl()]);
-  assert.deepEqual(back.b.notes, { c1: { text: 'my note', at: 5 } });
   const old = parseSpots(JSON.stringify({ b: { best: 12 } }));
   assert.deepEqual(old, { b: { best: 12 } });
   assert.equal(parseHighlight({ ...hl(), color: 'purple' }), undefined);
@@ -151,4 +143,55 @@ test('Enter saves a highlight note; Shift+Enter (or typing with an input method)
   assert.equal(savesNote({ key: 'Enter', shiftKey: true, isComposing: false }), false);
   assert.equal(savesNote({ key: 'Enter', shiftKey: false, isComposing: true }), false);
   assert.equal(savesNote({ key: 'a', shiftKey: false, isComposing: false }), false);
+});
+
+
+// ---- Chapter notes as bubbles ----
+
+test('notes on a chapter: added as bubbles in the order written, edited, removed', async () => {
+  const { addChapterNote, updateChapterNote, removeChapterNote, chapterBubbles } = await import('../src/lib/highlights.ts');
+  let s = addChapterNote({}, 'b', 'c1', 'first', 10, 'cn-aaaaaaaa');
+  s = addChapterNote(s, 'b', 'c1', 'second', 20, 'cn-bbbbbbbb');
+  s = addChapterNote(s, 'b', 'c2', 'other chapter', 30, 'cn-cccccccc');
+  assert.equal(addChapterNote(s, 'b', 'c1', '   ', 40), s);
+  s = updateChapterNote(s, 'b', 'cn-aaaaaaaa', 'first, edited', 50);
+  assert.deepEqual(chapterBubbles(s.b.chapter_notes, 'c1').map((n) => [n.text, n.made, n.at]), [
+    ['first, edited', 10, 50],
+    ['second', 20, 20],
+  ]);
+  s = updateChapterNote(s, 'b', 'cn-bbbbbbbb', '  ', 60);
+  s = removeChapterNote(s, 'b', 'cn-cccccccc', 70);
+  assert.deepEqual(s.b.chapter_notes?.map((n) => n.id), ['cn-aaaaaaaa']);
+  assert.deepEqual(s.b.cn_removed, [{ id: 'cn-bbbbbbbb', at: 60 }, { id: 'cn-cccccccc', at: 70 }]);
+  assert.equal(addChapterNote({}, 'b', 'c1', 'x'.repeat(5001), 1).b.chapter_notes![0].text.length, 5000);
+});
+
+test('a chapter holds at most 200 notes', async () => {
+  const { addChapterNote, MAX_CHAPTER_NOTES } = await import('../src/lib/highlights.ts');
+  assert.equal(MAX_CHAPTER_NOTES, 200);
+  let s = {};
+  for (let i = 0; i < 200; i++) s = addChapterNote(s, 'b', 'c1', `n${i}`, i);
+  assert.equal(addChapterNote(s, 'b', 'c1', 'one more', 999), s);
+});
+
+test('an old single chapter note becomes the first bubble, the same on every device', () => {
+  const one = parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: 'quite good', at: 5 } } } }));
+  const two = parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: 'quite good', at: 5 } } } }));
+  assert.equal(one.b.chapter_notes?.length, 1);
+  assert.deepEqual(one.b.chapter_notes, two.b.chapter_notes);
+  const n = one.b.chapter_notes![0];
+  assert.match(n.id, /^cn-[0-9a-f]{16}$/);
+  assert.deepEqual([n.chapter_id, n.text, n.made, n.at], ['c1', 'quite good', 5, 5]);
+  // The old note is retired (an empty, newer copy), so it never comes back after the bubble is removed.
+  assert.deepEqual(one.b.notes, { c1: { text: '', at: 6 } });
+  const removed = parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: 'quite good', at: 5 } }, cn_removed: [{ id: n.id, at: 9 }] } }));
+  assert.equal(removed.b.chapter_notes, undefined);
+  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: '', at: 5 } } } })).b.chapter_notes, undefined);
+});
+
+test('a note shows when it was written', async () => {
+  const { formatNoteTime } = await import('../src/lib/highlights.ts');
+  assert.equal(formatNoteTime(new Date(2026, 11, 5, 23, 40).getTime()), '5 Dec, 11:40 pm');
+  assert.equal(formatNoteTime(new Date(2026, 0, 12, 9, 5).getTime()), '12 Jan, 9:05 am');
+  assert.equal(formatNoteTime(new Date(2026, 0, 12, 0, 0).getTime()), '12 Jan, 12:00 am');
 });

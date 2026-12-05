@@ -3,7 +3,7 @@
 import React from 'react';
 import { StudySummary, Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
-import { MAX_NOTE, type Highlight, type Place } from '@/lib/highlights';
+import { MAX_CHAPTER_NOTES, MAX_NOTE, chapterBubbles, formatNoteTime, savesNote, type ChapterBubble, type Highlight, type Place } from '@/lib/highlights';
 
 interface ReaderNotesDrawerProps {
   isOpen: boolean;
@@ -12,9 +12,11 @@ interface ReaderNotesDrawerProps {
   summary: StudySummary | null;
   isLoadingSummary: boolean;
   onGenerateSummary: () => void;
-  /** The reader's note on this chapter, and its change (saved a moment after typing stops, and on close). */
-  chapterNote: string;
-  onChapterNoteChange: (chapterId: string, text: string) => void;
+  /** The reader's notes on this chapter, one bubble each (any order; shown oldest first). */
+  chapterNotes: ChapterBubble[];
+  onAddNote: (chapterId: string, text: string) => void;
+  onEditNote: (id: string, text: string) => void;
+  onRemoveNote: (id: string) => void;
   /** This chapter's highlights in reading order; `at` null when the words are no longer in the text. */
   highlights: { h: Highlight; at: { from: Place; to: Place } | null }[];
   onOpenHighlight: (h: Highlight, at: { from: Place; to: Place }) => void;
@@ -22,10 +24,82 @@ interface ReaderNotesDrawerProps {
 }
 
 type Tab = 'notes' | 'summary';
-const SAVE_AFTER_MS = 800;
+/** The note box grows with its text up to about six lines, then scrolls. */
+const MAX_BOX_PX = 168;
+
+function grow(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight + 2, MAX_BOX_PX)}px`;
+  el.style.overflowY = el.scrollHeight + 2 > MAX_BOX_PX ? 'auto' : 'hidden';
+}
+
+const keyOf = (e: React.KeyboardEvent) => ({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing });
+
+/** One note bubble: tap to change it (Enter saves, Escape cancels, emptied = removed), × removes it. */
+const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void; onRemove: () => void }> = ({ note, onEdit, onRemove }) => {
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const box = React.useRef<HTMLTextAreaElement>(null);
+  React.useLayoutEffect(() => grow(box.current), [editing]);
+  const save = () => {
+    if (editing !== null && editing !== note.text) onEdit(editing);
+    setEditing(null);
+  };
+  return (
+    <li className="group relative rounded-lg border border-hairline bg-page px-3 py-2">
+      {editing === null ? (
+        <button
+          type="button"
+          onClick={() => setEditing(note.text)}
+          aria-label={`Change note: ${note.text.slice(0, 60)}`}
+          className="block w-full pr-5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        >
+          <span className="block whitespace-pre-wrap break-words leading-relaxed text-ink">{note.text}</span>
+          <span className="mt-1 block text-[11px] text-muted">{formatNoteTime(note.made)}</span>
+        </button>
+      ) : (
+        <textarea
+          ref={box}
+          autoFocus
+          value={editing}
+          maxLength={MAX_NOTE}
+          rows={1}
+          aria-label="Change this note (Enter to save, Escape to cancel)"
+          onChange={(e) => {
+            setEditing(e.target.value.slice(0, MAX_NOTE));
+            grow(e.target);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.nativeEvent.stopPropagation(); // cancels the change only; the Notebook stays open
+              setEditing(null);
+            } else if (savesNote(keyOf(e))) {
+              e.preventDefault();
+              save();
+            }
+          }}
+          onBlur={save}
+          className="block w-full resize-none bg-transparent leading-relaxed text-ink focus:outline-none"
+        />
+      )}
+      {editing === null && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Delete note: ${note.text.slice(0, 60)}`}
+          title="Delete"
+          className="absolute right-1.5 top-1.5 rounded px-1.5 leading-none text-muted hover:bg-paper hover:text-ink outline-offset-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
+    </li>
+  );
+};
 
 /**
- * The Notebook (Notes and Summary) for the open chapter (user, 2026-12-05): the reader's own note on the chapter and their
+ * The Notebook (Notes and Summary) for the open chapter (user, 2026-12-05): the reader's own notes on the chapter (bubbles) and their
  * highlights (tap one to go to it), and the 2-minute summary.
  */
 export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
@@ -35,47 +109,35 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   summary,
   isLoadingSummary,
   onGenerateSummary,
-  chapterNote,
-  onChapterNoteChange,
+  chapterNotes,
+  onAddNote,
+  onEditNote,
+  onRemoveNote,
   highlights,
   onOpenHighlight,
   onRemoveHighlight,
 }) => {
   const [tab, setTab] = React.useState<Tab>('notes');
-  const [draft, setDraft] = React.useState(chapterNote);
-  const pending = React.useRef<{ chapterId: string; text: string } | null>(null);
-  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const save = React.useRef(onChapterNoteChange);
-  save.current = onChapterNoteChange;
-
-  const flush = React.useCallback(() => {
-    clearTimeout(timer.current);
-    if (pending.current) save.current(pending.current.chapterId, pending.current.text);
-    pending.current = null;
-  }, []);
-
-  // A new chapter, or the drawer opening: start from the saved note (anything unsaved is saved first).
   const chapterId = chapter?.id ?? '';
-  React.useEffect(() => {
-    flush();
-    setDraft(chapterNote);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chapterId, isOpen]);
-  React.useEffect(() => flush, [flush]);
+  // What is typed but not yet added stays per chapter while Echo is open.
+  const [drafts, setDrafts] = React.useState<Record<string, string>>({});
+  const draft = drafts[chapterId] ?? '';
+  const box = React.useRef<HTMLTextAreaElement>(null);
+  const list = React.useRef<HTMLUListElement>(null);
+  React.useLayoutEffect(() => grow(box.current), [draft, isOpen, tab]);
 
-  const close = () => {
-    flush();
-    onClose();
-  };
+  const close = onClose;
   useEscapeKey(isOpen, close);
 
   if (!isOpen) return null;
 
-  const typed = (text: string) => {
-    setDraft(text);
-    pending.current = { chapterId, text };
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, SAVE_AFTER_MS);
+  const notes = chapterBubbles(chapterNotes, chapterId);
+  const full = notes.length >= MAX_CHAPTER_NOTES;
+  const add = () => {
+    if (!draft.trim() || full || !chapterId) return;
+    onAddNote(chapterId, draft);
+    setDrafts((d) => ({ ...d, [chapterId]: '' }));
+    requestAnimationFrame(() => list.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }));
   };
 
   const actionButton =
@@ -123,23 +185,43 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
 
         {tab === 'notes' ? (
           <div className="space-y-6 text-sm">
-            <label className="block">
-              <span className={label}>My note on this chapter</span>
+            <section aria-labelledby="chapter-notes-title">
+              <h4 id="chapter-notes-title" className={label}>
+                My notes on this chapter{notes.length ? ` (${notes.length})` : ''}
+              </h4>
+              {notes.length > 0 && (
+                <ul ref={list} className="mb-3 space-y-2">
+                  {notes.map((n) => (
+                    <NoteBubble key={n.id} note={n} onEdit={(text) => onEditNote(n.id, text)} onRemove={() => onRemoveNote(n.id)} />
+                  ))}
+                </ul>
+              )}
               <textarea
+                ref={box}
                 value={draft}
-                onChange={(e) => typed(e.target.value.slice(0, MAX_NOTE))}
-                onBlur={flush}
+                onChange={(e) => {
+                  const text = e.target.value.slice(0, MAX_NOTE);
+                  setDrafts((d) => ({ ...d, [chapterId]: text }));
+                }}
+                onKeyDown={(e) => {
+                  if (savesNote(keyOf(e))) {
+                    e.preventDefault();
+                    add();
+                  }
+                }}
                 maxLength={MAX_NOTE}
-                rows={6}
-                placeholder="Write anything about this chapter…"
-                className="w-full resize-y rounded border border-hairline bg-page p-3 leading-relaxed text-ink placeholder:italic placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                rows={1}
+                disabled={full}
+                aria-label="New note on this chapter (Enter to add, Shift+Enter for a new line)"
+                placeholder={full ? 'This chapter holds 200 notes, the most it can.' : 'Write a note… (Enter to add)'}
+                className="block w-full resize-none rounded border border-hairline bg-page px-3 py-2 leading-relaxed text-ink placeholder:italic placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-60"
               />
               {draft.length > MAX_NOTE - 500 && (
                 <span className="mt-1 block text-right text-xs text-muted">
                   {draft.length} / {MAX_NOTE}
                 </span>
               )}
-            </label>
+            </section>
 
             <section aria-labelledby="highlights-title">
               <h4 id="highlights-title" className={label}>
@@ -170,10 +252,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                         {at ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              flush();
-                              onOpenHighlight(h, at);
-                            }}
+                            onClick={() => onOpenHighlight(h, at)}
                             style={style}
                             className="block w-full rounded-r border-l-4 px-3 py-2 text-left hover:opacity-90 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
                           >

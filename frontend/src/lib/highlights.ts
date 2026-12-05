@@ -42,6 +42,18 @@ export interface ChapterNote {
   text: string;
   at: number;
 }
+/** One note on a chapter, shown as a bubble (user, 2026-12-05): `made` keeps the order, `at` is the last change. */
+export interface ChapterBubble {
+  id: string;
+  chapter_id: string;
+  text: string;
+  made: number;
+  at: number;
+}
+export const MAX_CHAPTER_NOTES = 200;
+const MAX_BUBBLES = 2000;
+const MAX_CN_TOMBSTONES = 200;
+
 export interface HighlightTombstone {
   id: string;
   at: number;
@@ -86,7 +98,29 @@ export function parseNotes(v: unknown): Record<string, ChapterNote> | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Reads the three fields from saved data onto an entry (bad items are dropped, missing fields stay missing). */
+export function parseChapterBubble(v: unknown): ChapterBubble | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const r = v as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !ID.test(r.id) || typeof r.chapter_id !== 'string' || !r.chapter_id) return undefined;
+  if (typeof r.text !== 'string' || !r.text.trim() || !num(r.made) || !num(r.at)) return undefined;
+  return { id: r.id, chapter_id: r.chapter_id, text: r.text.slice(0, MAX_NOTE), made: r.made, at: r.at };
+}
+
+function fnv(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** The bubble an old single chapter note becomes: the same id on every device, so copies merge into one. */
+export function legacyBubbleId(chapterId: string, at: number): string {
+  return `cn-${fnv(chapterId)}${fnv(String(at))}`;
+}
+
+/** Reads the annotation fields from saved data onto an entry (bad items are dropped, missing fields stay missing). */
 export function readAnnotations(r: Record<string, unknown>, entry: BookSpots): void {
   const highlights = (Array.isArray(r.highlights) ? r.highlights : []).map(parseHighlight).filter((h): h is Highlight => !!h);
   if (highlights.length) entry.highlights = highlights;
@@ -94,8 +128,28 @@ export function readAnnotations(r: Record<string, unknown>, entry: BookSpots): v
     .map(parseHighlightTombstone)
     .filter((t): t is HighlightTombstone => !!t);
   if (removed.length) entry.hl_removed = removed;
+  const bubbles = (Array.isArray(r.chapter_notes) ? r.chapter_notes : [])
+    .map(parseChapterBubble)
+    .filter((n): n is ChapterBubble => !!n);
+  const cnRemoved = (Array.isArray(r.cn_removed) ? r.cn_removed : [])
+    .map(parseHighlightTombstone)
+    .filter((t): t is HighlightTombstone => !!t);
   const notes = parseNotes(r.notes);
-  if (notes) entry.notes = notes;
+  // An old single note per chapter becomes a bubble, and is retired with an empty newer copy (sent to the account),
+  // so it never comes back once the bubble is removed or edited.
+  if (notes) {
+    for (const [chapterId, n] of Object.entries(notes)) {
+      if (!n.text.trim()) continue;
+      const id = legacyBubbleId(chapterId, n.at);
+      if (!bubbles.some((b) => b.id === id) && !cnRemoved.some((t) => t.id === id)) {
+        bubbles.push({ id, chapter_id: chapterId, text: n.text, made: n.at, at: n.at });
+      }
+      notes[chapterId] = { text: '', at: n.at + 1 };
+    }
+    entry.notes = notes;
+  }
+  if (bubbles.length) entry.chapter_notes = bubbles;
+  if (cnRemoved.length) entry.cn_removed = cnRemoved;
 }
 
 export function newHighlightId(): string {
@@ -233,19 +287,77 @@ export function removeHighlight(all: Spots, bookId: string, id: string, now: num
   return { ...all, [bookId]: { ...prev, highlights: (prev.highlights ?? []).filter((h) => h.id !== id), hl_removed } };
 }
 
-export function setChapterNote(all: Spots, bookId: string, chapterId: string, text: string, now: number = Date.now()): Spots {
+export function newNoteId(): string {
+  return `cn-${newHighlightId().slice(3)}`;
+}
+
+/** A new note bubble on a chapter (nothing when empty, or when the chapter already holds 200). */
+export function addChapterNote(
+  all: Spots,
+  bookId: string,
+  chapterId: string,
+  text: string,
+  now: number = Date.now(),
+  id: string = newNoteId(),
+): Spots {
   const prev = entryOf(all, bookId);
-  return { ...all, [bookId]: { ...prev, notes: { ...(prev.notes ?? {}), [chapterId]: { text: text.slice(0, MAX_NOTE), at: now } } } };
+  const list = prev.chapter_notes ?? [];
+  if (!text.trim() || list.filter((n) => n.chapter_id === chapterId).length >= MAX_CHAPTER_NOTES) return all;
+  const note: ChapterBubble = { id, chapter_id: chapterId, text: text.slice(0, MAX_NOTE), made: now, at: now };
+  return { ...all, [bookId]: { ...prev, chapter_notes: [...list, note].slice(-MAX_BUBBLES) } };
+}
+
+/** A bubble's new text (emptied means removed); it becomes the newest copy but keeps its place. */
+export function updateChapterNote(all: Spots, bookId: string, id: string, text: string, now: number = Date.now()): Spots {
+  if (!text.trim()) return removeChapterNote(all, bookId, id, now);
+  const prev = entryOf(all, bookId);
+  const chapter_notes = (prev.chapter_notes ?? []).map((n) => (n.id === id ? { ...n, text: text.slice(0, MAX_NOTE), at: now } : n));
+  return { ...all, [bookId]: { ...prev, chapter_notes } };
+}
+
+export function removeChapterNote(all: Spots, bookId: string, id: string, now: number = Date.now()): Spots {
+  const prev = entryOf(all, bookId);
+  const cn_removed = [...(prev.cn_removed ?? []).filter((t) => t.id !== id), { id, at: now }].slice(-MAX_CN_TOMBSTONES);
+  return { ...all, [bookId]: { ...prev, chapter_notes: (prev.chapter_notes ?? []).filter((n) => n.id !== id), cn_removed } };
+}
+
+/** A chapter's bubbles in the order they were written. */
+export function chapterBubbles(all: ChapterBubble[] | undefined, chapterId: string): ChapterBubble[] {
+  return (all ?? []).filter((n) => n.chapter_id === chapterId).sort((a, b) => a.made - b.made || (a.id < b.id ? -1 : 1));
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** When a note was written, in the reader's own time: "5 Dec, 11:40 pm". */
+export function formatNoteTime(ms: number): string {
+  const d = new Date(ms);
+  const h = d.getHours();
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${hour}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
 
 // ---- Merging two copies (same rules as the account) ----
 
 const newer = <T extends { at: number }>(a: T | undefined, b: T): T => (a && a.at >= b.at ? a : b);
 
+type Annotations = {
+  highlights?: Highlight[];
+  hl_removed?: HighlightTombstone[];
+  notes?: Record<string, ChapterNote>;
+  chapter_notes?: ChapterBubble[];
+  cn_removed?: HighlightTombstone[];
+};
+
 export function mergeAnnotations(
-  a: { highlights?: Highlight[]; hl_removed?: HighlightTombstone[]; notes?: Record<string, ChapterNote> },
-  b: { highlights?: Highlight[]; hl_removed?: HighlightTombstone[]; notes?: Record<string, ChapterNote> },
-): { highlights: Highlight[]; hl_removed: HighlightTombstone[]; notes: Record<string, ChapterNote> } {
+  a: Annotations,
+  b: Annotations,
+): {
+  highlights: Highlight[];
+  hl_removed: HighlightTombstone[];
+  notes: Record<string, ChapterNote>;
+  chapter_notes: ChapterBubble[];
+  cn_removed: HighlightTombstone[];
+} {
   const removed = new Map<string, HighlightTombstone>();
   for (const t of [...(a.hl_removed ?? []), ...(b.hl_removed ?? [])]) removed.set(t.id, newer(removed.get(t.id), t));
   const highlights = new Map<string, Highlight>();
@@ -259,7 +371,20 @@ export function mergeAnnotations(
     .slice(-MAX_HIGHLIGHTS);
   const notes: Record<string, ChapterNote> = { ...(a.notes ?? {}) };
   for (const [k, n] of Object.entries(b.notes ?? {})) notes[k] = newer(notes[k], n);
+  const cnRemoved = new Map<string, HighlightTombstone>();
+  for (const t of [...(a.cn_removed ?? []), ...(b.cn_removed ?? [])]) cnRemoved.set(t.id, newer(cnRemoved.get(t.id), t));
+  const bubbles = new Map<string, ChapterBubble>();
+  for (const n of [...(a.chapter_notes ?? []), ...(b.chapter_notes ?? [])]) bubbles.set(n.id, newer(bubbles.get(n.id), n));
+  const keptBubbles = [...bubbles.values()]
+    .filter((n) => {
+      const t = cnRemoved.get(n.id);
+      return !t || n.at > t.at;
+    })
+    .sort((x, y) => x.at - y.at)
+    .slice(-MAX_BUBBLES);
   return {
+    chapter_notes: keptBubbles,
+    cn_removed: [...cnRemoved.values()].sort((x, y) => x.at - y.at).slice(-MAX_CN_TOMBSTONES),
     highlights: kept,
     hl_removed: [...removed.values()].sort((x, y) => x.at - y.at).slice(-MAX_HL_TOMBSTONES),
     notes,

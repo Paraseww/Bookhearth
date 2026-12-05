@@ -35,7 +35,16 @@ import {
   type Spots,
 } from '@/lib/reading';
 import { progressFooter } from '@/lib/timeLeft';
-import { addHighlight, chapterHighlights, removeHighlight, setChapterNote, updateHighlight } from '@/lib/highlights';
+import {
+  addChapterNote,
+  addHighlight,
+  chapterHighlights,
+  removeChapterNote,
+  removeHighlight,
+  updateChapterNote,
+  updateHighlight,
+} from '@/lib/highlights';
+import type { ChapterBubble } from '@/lib/highlights';
 import { resumeAudioAt, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
 import type { Word } from '@/lib/readalong';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
@@ -101,6 +110,8 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 const NO_NOTES: Record<string, string> = {};
+
+const EMPTY_NOTES: ChapterBubble[] = [];
 
 export default function Home() {
   // Navigation: 'library' or 'reader'
@@ -1159,9 +1170,15 @@ export default function Home() {
         summary={chapterSummary}
         isLoadingSummary={isLoadingSummary}
         onGenerateSummary={handleGenerateSummary}
-        chapterNote={(activeChapterId && spots[bookId]?.notes?.[activeChapterId]?.text) || ''}
-        onChapterNoteChange={(chapterId, text) => {
-          if (bookId) updateSpots((prev) => setChapterNote(prev, bookId, chapterId, text));
+        chapterNotes={spots[bookId]?.chapter_notes ?? EMPTY_NOTES}
+        onAddNote={(chapterId, text) => {
+          if (bookId) updateSpots((prev) => addChapterNote(prev, bookId, chapterId, text));
+        }}
+        onEditNote={(id, text) => {
+          if (bookId) updateSpots((prev) => updateChapterNote(prev, bookId, id, text));
+        }}
+        onRemoveNote={(id) => {
+          if (bookId) updateSpots((prev) => removeChapterNote(prev, bookId, id));
         }}
         highlights={chapterHighlightList}
         onRemoveHighlight={(id) => {

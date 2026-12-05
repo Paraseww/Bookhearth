@@ -4,7 +4,7 @@
  * them is where the reader is now: Continue goes there and the shelf's ring shows its share (user, 2026-12-05, like
  * Kindle). `best` is the furthest share ever reached, kept but not shown.
  */
-import { readAnnotations, type ChapterNote, type Highlight, type HighlightTombstone } from './highlights.ts';
+import { readAnnotations, type ChapterBubble, type ChapterNote, type Highlight, type HighlightTombstone } from './highlights.ts';
 
 export const SPOTS_KEY = 'echo_reading_spot_v1';
 
@@ -44,6 +44,9 @@ export interface BookSpots {
   highlights?: Highlight[];
   hl_removed?: HighlightTombstone[];
   notes?: Record<string, ChapterNote>;
+  /** Notes on chapters, one bubble each, and removed ones. */
+  chapter_notes?: ChapterBubble[];
+  cn_removed?: HighlightTombstone[];
 }
 export type Spots = Record<string, BookSpots>;
 

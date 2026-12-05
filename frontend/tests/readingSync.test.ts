@@ -130,24 +130,25 @@ test('the reading spot (here) goes to the account and comes back; the newer copy
 });
 
 test('highlights and chapter notes go to the account, come back and merge like the account does', async () => {
-  const { addHighlight, removeHighlight, setChapterNote, updateHighlight } = await import('../src/lib/highlights.ts');
+  const { addHighlight, removeHighlight, addChapterNote, updateChapterNote, updateHighlight } = await import('../src/lib/highlights.ts');
   const { mergeReading } = await import('../src/lib/readingSync.ts');
   const h = { id: 'hl-00000001', chapter_id: 'c1', from: { para: 1, off: 0 }, to: { para: 1, off: 3 }, text: 'abc', color: 'green' as const, at: 10 };
-  const s = setChapterNote(addHighlight({}, 'b', h), 'b', 'c1', 'note', 20);
+  const s = addChapterNote(addHighlight({}, 'b', h), 'b', 'c1', 'note', 20, 'cn-note0001');
   const sent = toServer(s, {} as LastChapters, 'b');
   assert.deepEqual(sent.highlights, [h]);
-  assert.deepEqual(sent.notes, { c1: { text: 'note', at: 20 } });
+  assert.deepEqual(sent.chapter_notes, [{ id: 'cn-note0001', chapter_id: 'c1', text: 'note', made: 20, at: 20 }]);
   const back = fromServer({ b: sent }, {}, {} as LastChapters);
   assert.deepEqual(back.spots.b.highlights, [h]);
-  assert.deepEqual(back.spots.b.notes, { c1: { text: 'note', at: 20 } });
+  assert.deepEqual(back.spots.b.chapter_notes, sent.chapter_notes);
   const edited = toServer(updateHighlight(s, 'b', h.id, { note: 'later' }, 300), {} as LastChapters, 'b');
   const removed = toServer(removeHighlight(s, 'b', h.id, 200), {} as LastChapters, 'b');
   assert.equal(mergeReading(edited, removed).highlights?.[0]?.note, 'later');
   assert.equal(mergeReading(removed, edited).highlights?.[0]?.note, 'later');
   const removedLater = toServer(removeHighlight(s, 'b', h.id, 400), {} as LastChapters, 'b');
   assert.deepEqual(mergeReading(edited, removedLater).highlights ?? [], []);
-  const newerNote = toServer(setChapterNote(s, 'b', 'c1', 'newer', 30), {} as LastChapters, 'b');
-  assert.equal(mergeReading(newerNote, sent).notes?.c1.text, 'newer');
+  const newerNote = toServer(updateChapterNote(s, 'b', 'cn-note0001', 'newer', 30), {} as LastChapters, 'b');
+  assert.equal(mergeReading(newerNote, sent).chapter_notes?.[0].text, 'newer');
+  assert.equal(mergeReading(sent, newerNote).chapter_notes?.[0].text, 'newer');
 });
 
 test('old data without highlights or notes syncs unchanged', () => {
@@ -178,4 +179,14 @@ test('a book over the account size cap is trimmed before sending, in the account
   assert.ok(readingSizeEstimate({ marks: [], best: 10, removed: [] }) >= '{"marks": [], "best": 10.0, "removed": []}'.length);
   // json.dumps of this copy is 127 characters long (measured with Python).
   assert.ok(readingSizeEstimate({ marks: [spot(1, 1, { snippet: 'éé' })], best: 0, removed: [] }) >= 127);
+});
+
+
+test('note bubbles are trimmed after highlights when a book is over the size cap', async () => {
+  const { fitReading } = await import('../src/lib/readingSync.ts');
+  const note = (i: number) => ({ id: `cn-${String(i).padStart(8, '0')}`, chapter_id: 'c1', text: 'n'.repeat(5000), made: i, at: i });
+  const fit = fitReading({ marks: [], best: 0, removed: [], cn_removed: [{ id: 'cn-gone0001', at: 1 }], chapter_notes: Array.from({ length: 260 }, (_, i) => note(i)) });
+  assert.deepEqual(fit.cn_removed ?? [], []);
+  assert.ok((fit.chapter_notes?.length ?? 0) < 260 && (fit.chapter_notes?.length ?? 0) > 150);
+  assert.equal(fit.chapter_notes?.[fit.chapter_notes.length - 1].id, 'cn-00000259');
 });
