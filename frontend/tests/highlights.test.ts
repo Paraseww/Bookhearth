@@ -91,8 +91,8 @@ test('saved highlights and notes come back; bad ones are dropped; old data is un
   const s = addHighlight({}, 'b', hl());
   const back = parseSpots(JSON.stringify({ b: { ...s.b, highlights: [...s.b.highlights!, { id: 'x', color: 'red' }] } }));
   assert.deepEqual(back.b.highlights, [hl()]);
-  const old = parseSpots(JSON.stringify({ b: { best: 12 } }));
-  assert.deepEqual(old, { b: { best: 12 } });
+  const old = parseSpots(JSON.stringify({ b: {} }));
+  assert.deepEqual(old, { b: {} });
   assert.equal(parseHighlight({ ...hl(), color: 'purple' }), undefined);
 });
 
@@ -175,8 +175,8 @@ test('a chapter holds at most 200 notes', async () => {
 });
 
 test('an old single chapter note becomes the first bubble, the same on every device', () => {
-  const one = parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: 'quite good', at: 5 } } } }));
-  const two = parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: 'quite good', at: 5 } } } }));
+  const one = parseSpots(JSON.stringify({ b: { notes: { c1: { text: 'quite good', at: 5 } } } }));
+  const two = parseSpots(JSON.stringify({ b: { notes: { c1: { text: 'quite good', at: 5 } } } }));
   assert.equal(one.b.chapter_notes?.length, 1);
   assert.deepEqual(one.b.chapter_notes, two.b.chapter_notes);
   const n = one.b.chapter_notes![0];
@@ -184,9 +184,9 @@ test('an old single chapter note becomes the first bubble, the same on every dev
   assert.deepEqual([n.chapter_id, n.text, n.made, n.at], ['c1', 'quite good', 5, 5]);
   // The old note is retired (an empty, newer copy), so it never comes back after the bubble is removed.
   assert.deepEqual(one.b.notes, { c1: { text: '', at: 6 } });
-  const removed = parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: 'quite good', at: 5 } }, cn_removed: [{ id: n.id, at: 9 }] } }));
+  const removed = parseSpots(JSON.stringify({ b: { notes: { c1: { text: 'quite good', at: 5 } }, cn_removed: [{ id: n.id, at: 9 }] } }));
   assert.equal(removed.b.chapter_notes, undefined);
-  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, notes: { c1: { text: '', at: 5 } } } })).b.chapter_notes, undefined);
+  assert.equal(parseSpots(JSON.stringify({ b: { notes: { c1: { text: '', at: 5 } } } })).b.chapter_notes, undefined);
 });
 
 test('a note shows when it was written', async () => {

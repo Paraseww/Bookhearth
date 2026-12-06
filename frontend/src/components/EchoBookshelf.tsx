@@ -25,6 +25,10 @@ interface EchoBookshelfProps {
   /** Which books show the bookmark ribbon (started, not finished). */
   /** The progress ring per book (null: not started). */
   progress: Record<string, number | 'done' | null>;
+  /** The order books stand in (book ids; `shelfOrder`): reading first, then new, then finished. Default: `books`. */
+  order?: string[];
+  /** "Read again" in a finished book's menu. */
+  onReadAgain?: (book: BookMetadata) => void;
   continueBook: { book: BookMetadata; label: string } | null;
   onContinue: () => void;
   /** The page colour in use, and how to pick another (shared with the reader's Aa panel). */
@@ -98,6 +102,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   onContinue,
   hints,
   progress,
+  order,
+  onReadAgain,
   theme,
   onPickTheme,
 }) => {
@@ -246,6 +252,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           hitW={width}
           onOpen={() => onOpenBook(book)}
           onRemove={() => setConfirmId(book.id)}
+          onReadAgain={onReadAgain && progress[book.id] === 'done' ? () => onReadAgain(book) : undefined}
           hint={hints[book.id]}
           progress={progress[book.id] ?? null}
         />
@@ -259,7 +266,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   // Each slot's entrance starts STAGGER_MS after the one before, counted across the whole shelf.
   let n = 0;
   const delay = () => Math.min(n++ * STAGGER_MS, STAGGER_CAP_MS);
-  const ledges: PlankSlot[][] = chunkShelf(books.map((b) => b.id), perLedge).map((ids) =>
+  // Colours above follow the library's order (they never change when a book moves); places follow `order`.
+  const shown = order ? [...order.filter((id) => byId.has(id)), ...books.map((b) => b.id).filter((id) => !order.includes(id))] : books.map((b) => b.id);
+  const ledges: PlankSlot[][] = chunkShelf(shown, perLedge).map((ids) =>
     ids.map((id, i) => ({ ...slotFor(id, i === ids.length - 1), delay: delay() })),
   );
   const addSlot: PlankSlot = { key: 'add', kind: 'add', width: w, book: addSpot, note: addNote, delay: delay() };

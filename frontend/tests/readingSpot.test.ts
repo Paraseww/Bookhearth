@@ -44,9 +44,9 @@ test('no reading spot while this chapter\'s audio plays (the page follows the vo
 
 test('Continue resumes the audio where listening stopped in that chapter, whatever spot is newest', () => {
   const audio = { chapter_id: 'c2', para: 20, snippet: '', percent: 40, at: 1, audio_s: 315 };
-  assert.equal(resumeAudioAt({ best: 40, audio }, 'c2'), 315);
-  assert.equal(resumeAudioAt({ best: 40, audio }, 'c3'), null);
-  assert.equal(resumeAudioAt({ best: 40, audio: { ...audio, audio_s: undefined } }, 'c2'), null);
+  assert.equal(resumeAudioAt({ audio }, 'c2'), 315);
+  assert.equal(resumeAudioAt({ audio }, 'c3'), null);
+  assert.equal(resumeAudioAt({ audio: { ...audio, audio_s: undefined } }, 'c2'), null);
   assert.equal(resumeAudioAt(undefined, 'c2'), null);
 });
 
@@ -107,9 +107,9 @@ test('play goes on where listening stopped in that chapter (marks are no longer 
   const { playStart } = await import('../src/lib/readingSpot.ts');
   const sp = (chapter_id: string, para: number, at: number, extra = {}) => ({ chapter_id, para, snippet: `b${para}`, percent: 1, at, ...extra });
   const audio = sp('c2', 20, 100, { audio_s: 315 });
-  assert.deepEqual(playStart({ best: 1, audio }, 'c2'), { seconds: 315 });
-  assert.deepEqual(playStart({ best: 1, audio, marks: [sp('c2', 7, 200)] }, 'c2'), { seconds: 315 });
-  assert.equal(playStart({ best: 1, marks: [sp('c2', 4, 10)] }, 'c2'), null);
-  assert.equal(playStart({ best: 1, audio }, 'c9'), null);
+  assert.deepEqual(playStart({ audio }, 'c2'), { seconds: 315 });
+  assert.deepEqual(playStart({ audio, marks: [sp('c2', 7, 200)] }, 'c2'), { seconds: 315 });
+  assert.equal(playStart({ marks: [sp('c2', 4, 10)] }, 'c2'), null);
+  assert.equal(playStart({ audio }, 'c9'), null);
   assert.equal(playStart(undefined, 'c2'), null);
 });

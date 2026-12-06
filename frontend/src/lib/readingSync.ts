@@ -13,7 +13,7 @@ export interface BookReading {
   marks: Spot[];
   audio?: Spot;
   here?: Spot;
-  best: number;
+  restart?: number;
   removed: Tombstone[];
   last_chapter?: LastChapters[string];
   highlights?: Highlight[];
@@ -26,7 +26,8 @@ export interface BookReading {
 /** One book's copy as the account stores it. */
 export function toServer(spots: Spots, last: LastChapters, bookId: string): BookReading {
   const entry = spots[bookId];
-  const out: BookReading = { marks: entry?.marks ?? [], best: entry?.best ?? 0, removed: entry?.removed ?? [] };
+  const out: BookReading = { marks: entry?.marks ?? [], removed: entry?.removed ?? [] };
+  if (entry?.restart) out.restart = entry.restart;
   if (entry?.audio) out.audio = entry.audio;
   if (entry?.here) out.here = entry.here;
   if (entry?.highlights?.length) out.highlights = entry.highlights;
@@ -112,7 +113,8 @@ export function fromServer(
     if (!data || typeof data !== 'object') continue;
     const marks = (Array.isArray(data.marks) ? data.marks : []).map(parseSpot).filter((m): m is Spot => !!m);
     const removed = (Array.isArray(data.removed) ? data.removed : []).map(parseTombstone).filter((t): t is Tombstone => !!t);
-    const entry: BookSpots = { best: typeof data.best === 'number' ? data.best : 0 };
+    const entry: BookSpots = {};
+    if (typeof data.restart === 'number' && Number.isFinite(data.restart) && data.restart > 0) entry.restart = data.restart;
     if (marks.length) entry.marks = marks.sort((a, b) => a.at - b.at);
     if (removed.length) entry.removed = removed;
     const audio = parseSpot(data.audio);
@@ -201,16 +203,20 @@ export function mergeReading(a: BookReading, b: BookReading): BookReading {
       return !t || s.at > t.at;
     })
     .sort((x, y) => x.at - y.at);
+  // Read again (restart): places saved before it are dropped, so an older copy (another device) never brings the
+  // old place back.
+  const restart = Math.max(a.restart ?? 0, b.restart ?? 0);
+  const fresh = <T extends { at: number }>(x: T | undefined) => (x && x.at >= restart ? x : undefined);
   const out: BookReading = {
     marks: kept,
-    best: Math.max(a.best ?? 0, b.best ?? 0),
     removed: [...removed.values()].sort((x, y) => x.at - y.at).slice(-200),
   };
-  const audio = newer(a.audio, b.audio);
+  if (restart) out.restart = restart;
+  const audio = newer(fresh(a.audio), fresh(b.audio));
   if (audio) out.audio = audio;
-  const here = newer(a.here, b.here);
+  const here = newer(fresh(a.here), fresh(b.here));
   if (here) out.here = here;
-  const last = newer(a.last_chapter, b.last_chapter);
+  const last = newer(fresh(a.last_chapter), fresh(b.last_chapter));
   if (last) out.last_chapter = last;
   const ann = mergeAnnotations(a, b);
   if (ann.highlights.length) out.highlights = ann.highlights;

@@ -2,7 +2,7 @@
  * Where the reader stopped inside a book: the marks they placed ("I stopped here", all kept and shown), the spot
  * Echo saved while listening, and the block on screen while reading (`here`, saved when scrolling stops). Where the
  * reader is now (see `latestSpot`): Continue goes there and the shelf's ring shows its share (user, 2026-12-05, like
- * Kindle). `best` is the furthest share ever reached, kept but not shown.
+ * Kindle). Only where the reader is now counts: no furthest point is kept (user, 2026-12-06).
  */
 import { readAnnotations, type ChapterBubble, type ChapterNote, type Highlight, type HighlightTombstone } from './highlights.ts';
 
@@ -42,7 +42,8 @@ export interface BookSpots {
   audio?: Spot;
   /** The block near the top of the screen while reading, saved when scrolling stops. */
   here?: Spot;
-  best: number;
+  /** When the reader chose "Read again" (ms): progress saved before it no longer counts, on any device. */
+  restart?: number;
   removed?: Tombstone[];
   /** The reader's highlights, removed highlights and notes per chapter (`highlights.ts`). */
   highlights?: Highlight[];
@@ -106,9 +107,8 @@ export function parseSpots(raw: string | null): Spots {
     for (const [id, e] of Object.entries(v as Record<string, unknown>)) {
       if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
       const r = e as Record<string, unknown>;
-      const entry: BookSpots = {
-        best: typeof r.best === 'number' && Number.isFinite(r.best) ? Math.min(100, Math.max(0, r.best)) : 0,
-      };
+      const entry: BookSpots = {};
+      if (typeof r.restart === 'number' && Number.isFinite(r.restart) && r.restart > 0) entry.restart = r.restart;
       // An older save kept a single `tick`.
       const marks = (Array.isArray(r.marks) ? r.marks : [r.tick]).map(parseSpot).filter((m): m is Spot => !!m);
       const audio = parseSpot(r.audio);
@@ -129,24 +129,23 @@ export function parseSpots(raw: string | null): Spots {
 
 const sameBlock = (m: Spot, chapterId: string, para: number) => m.chapter_id === chapterId && m.para === para;
 
-/** Saves the listening spot; the book's furthest share goes up with it. */
+/** Saves the listening spot. */
 export function setListenSpot(all: Spots, bookId: string, spot: Spot): Spots {
-  const prev = all[bookId] ?? { best: 0 };
-  return { ...all, [bookId]: { ...prev, audio: spot, best: Math.max(prev.best, spot.percent) } };
+  return { ...all, [bookId]: { ...all[bookId], audio: spot } };
 }
 
-/** Saves the reading spot (the block on screen); the book's furthest share goes up with it. */
+/** Saves the reading spot (the block on screen). */
 export function setHereSpot(all: Spots, bookId: string, spot: Spot): Spots {
-  const prev = all[bookId] ?? { best: 0 };
+  const prev = all[bookId] ?? {};
   if (prev.here && prev.here.at > spot.at) return all; // spots carry when they happened: the newer one stays
-  return { ...all, [bookId]: { ...prev, here: spot, best: Math.max(prev.best, spot.percent) } };
+  return { ...all, [bookId]: { ...prev, here: spot } };
 }
 
 /** Adds a mark (it becomes the newest); earlier marks stay. */
 export function addMark(all: Spots, bookId: string, spot: Spot): Spots {
-  const prev = all[bookId] ?? { best: 0 };
+  const prev = all[bookId] ?? {};
   const marks = (prev.marks ?? []).filter((m) => !sameBlock(m, spot.chapter_id, spot.para));
-  const next: BookSpots = { ...prev, marks: [...marks, spot], best: Math.max(prev.best, spot.percent) };
+  const next: BookSpots = { ...prev, marks: [...marks, spot] };
   const removed = (prev.removed ?? []).filter((t) => !(t.chapter_id === spot.chapter_id && t.para === spot.para));
   if (removed.length) next.removed = removed;
   else delete next.removed;
@@ -170,12 +169,6 @@ export function newestMark(entry: BookSpots | undefined): Spot | undefined {
   return marks.reduce<Spot | undefined>((a, m) => (!a || m.at >= a.at ? m : a), undefined);
 }
 
-/** Raises the furthest share reached (opening a chapter reaches its start). */
-export function bumpBest(all: Spots, bookId: string, percent: number): Spots {
-  const prev = all[bookId];
-  if (prev && percent <= prev.best) return all;
-  return { ...all, [bookId]: { ...prev, best: Math.max(prev?.best ?? 0, percent) } };
-}
 
 /**
  * Where the reader stopped inside one chapter (user, 2026-12-06): the listening spot there; where scrolling stopped
@@ -278,28 +271,53 @@ export function bookPercent(chapters: Section[], chapterId: string, fraction: nu
   return 0;
 }
 
-/** Under a book on the shelf: "New" (never opened), "45% read" or "✓ Finished". */
-export function progressNote(entry: { best: number } | undefined, opened: boolean): string {
-  if (!entry && !opened) return 'New';
-  const best = entry?.best ?? 0;
-  if (best >= FINISHED_PERCENT) return '✓ Finished';
-  return `${Math.round(best)}% read`;
+/**
+ * The order books stand on the shelf (user, 2026-12-06): books being read first, the latest opened leftmost; then
+ * books not opened yet, in the library's order; then finished ones, the latest opened first. Colours stay with
+ * each book whatever its place.
+ */
+export function shelfOrder(
+  ids: string[],
+  spots: Spots,
+  last: Record<string, { chapter_id: string; at: number } | undefined>,
+): string[] {
+  const opened = (id: string) => last[id]?.at ?? 0;
+  const byLatest = (a: string, b: string) => opened(b) - opened(a);
+  // Finished is what the cover's ring shows (where the reader is now), never the furthest point once reached:
+  // opening the last chapter once does not finish a book.
+  const finished = (id: string) => ringProgress(spots[id], last[id]) === 'done';
+  const started = (id: string) => !!spots[id] || !!last[id];
+  const reading = ids.filter((id) => started(id) && !finished(id)).sort(byLatest);
+  const fresh = ids.filter((id) => !started(id));
+  const done = ids.filter(finished).sort(byLatest);
+  return [...reading, ...fresh, ...done];
 }
 
-/** Whether the bookmark ribbon shows: the book is started and not finished (the shelf note says how far). */
-export function showsRibbon(entry: { best: number } | undefined): boolean {
-  return !!entry && entry.best < FINISHED_PERCENT;
+/** Read again: the book's place and progress are cleared (highlights, notes and summaries stay); it opens at the start. */
+export function readAgain<L>(
+  spots: Spots,
+  last: Record<string, L>,
+  bookId: string,
+  now: number = Date.now(),
+): { spots: Spots; lastChapters: Record<string, L> } {
+  const rest: BookSpots = { ...spots[bookId] };
+  delete rest.audio;
+  delete rest.here;
+  const lastChapters = { ...last };
+  delete lastChapters[bookId];
+  return { spots: { ...spots, [bookId]: { ...rest, restart: now } }, lastChapters };
 }
 
 
-/** What the shelf's progress ring shows: null for a book not started, the whole percent where the reader is now, or 'done'. */
+
+/** What the shelf's progress ring shows: null for a book never opened, the whole percent where the reader is now, or 'done'. */
 export function ringProgress(
   entry: BookSpots | undefined,
   last?: { chapter_id: string; at: number },
 ): number | 'done' | null {
-  if (!entry) return null;
-  // Where the reader is now (the same spot Continue goes to); a book only opened has no spot yet.
-  const now = latestSpot(entry, last)?.spot.percent ?? entry.best;
+  if (!entry && !last) return null;
+  // Where the reader is now (the same spot Continue goes to); a book only opened has no spot yet: 0%.
+  const now = (entry && latestSpot(entry, last)?.spot.percent) ?? 0;
   if (now >= FINISHED_PERCENT) return 'done';
   return Math.min(99, Math.round(now));
 }

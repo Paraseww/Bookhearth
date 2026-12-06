@@ -18,7 +18,6 @@ import {
   SPOTS_KEY,
   audioPara,
   bookPercent,
-  bumpBest,
   setListenSpot,
   setHereSpot,
   chapterSpot,
@@ -27,6 +26,8 @@ import {
   paraFraction,
   parseSpots,
   resumeSpot,
+  readAgain,
+  shelfOrder,
   ringProgress,
   hintWithProgress,
   snippetOf,
@@ -272,11 +273,6 @@ export default function Home() {
     if (!bookId || !activeChapterId) return;
     const list = chaptersRef.current;
     if (!list.some((c) => c.id === activeChapterId)) return;
-    // Only real chapters count: opening the notes or index at the back is not reading to the end.
-    const opened = list.find((c) => c.id === activeChapterId);
-    if (opened && (opened.kind == null || opened.kind === 'chapter')) {
-      updateSpots((prev) => bumpBest(prev, bookId, bookPercent(list, activeChapterId, 0)));
-    }
     setLastChapters((prev) => {
       const next = recordChapter(prev, bookId, list, activeChapterId);
       try {
@@ -302,6 +298,11 @@ export default function Home() {
     }
     return out;
   }, [libraryBooks, lastChapters, shelfProgress]);
+
+  const shelfOrderIds = useMemo(
+    () => shelfOrder(libraryBooks.map((b) => b.id), spots, lastChapters),
+    [libraryBooks, spots, lastChapters],
+  );
 
   const continueBook = useMemo(() => {
     const id = latestEntry(lastChapters, libraryBooks.map((b) => b.book_id));
@@ -795,9 +796,13 @@ export default function Home() {
     return { para, key: goTo.key, resume: goTo.resume, ...(goTo.word !== undefined && para === goTo.para ? { word: goTo.word } : {}) };
   }, [goTo, paras, activeChapterId, activeChapter?.html_blocks]);
 
-  const handleOpenBook = async (book: BookMetadata, atChapter?: string, after = false) => {
+  const handleOpenBook = async (book: BookMetadata, atChapter?: string, after = false, fromStart = false) => {
     if (book.id === activeBook?.id && chapters.length > 0) {
-      const target = atChapter && after ? (nextChapterAfter(chapters, atChapter) ?? atChapter) : atChapter;
+      const target = fromStart
+        ? (resumeChapterId(undefined, chapters) ?? undefined)
+        : atChapter && after
+          ? (nextChapterAfter(chapters, atChapter) ?? atChapter)
+          : atChapter;
       const at = target ? chapters.find((c) => c.id === target) : undefined;
       if (at && at.id !== activeChapterId) handleSelectChapter(at);
       setCurrentView('reader');
@@ -813,7 +818,7 @@ export default function Home() {
     try {
       const res = await getBook(book.id);
       if (token !== openBookSeq.current) return;
-      showBook(res.book, res.chapters, true, atChapter, after);
+      showBook(res.book, res.chapters, !fromStart, atChapter, after);
       addToLibrary(res.book);
     } catch (err) {
       if (token !== openBookSeq.current) return;
@@ -821,6 +826,24 @@ export default function Home() {
       setActiveBook(null);
       setCurrentView('library');
     }
+  };
+
+  // Read again (a finished book): its place and progress are cleared on every device (highlights, notes and
+  // summaries stay), and it opens at the first chapter.
+  const handleReadAgain = (book: BookMetadata) => {
+    const next = readAgain(spotsRef.current, lastChaptersRef.current, book.id);
+    spotsRef.current = next.spots;
+    lastChaptersRef.current = next.lastChapters;
+    updateSpots(() => next.spots);
+    setLastChapters(next.lastChapters);
+    try {
+      localStorage.setItem(LAST_CHAPTER_KEY, JSON.stringify(next.lastChapters));
+    } catch {
+      // ignore storage failures
+    }
+    setGoTo(null);
+    setAudioStart(null);
+    void handleOpenBook(book, undefined, false, true);
   };
 
   const handleDeleteBook = async (book: BookMetadata) => {
@@ -1125,6 +1148,8 @@ export default function Home() {
         /* The Bookshelf View */
         <EchoBookshelf
           books={libraryBooks}
+          order={shelfOrderIds}
+          onReadAgain={handleReadAgain}
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
