@@ -9,9 +9,10 @@ import re
 from typing import Any, Dict, Optional
 
 SUMMARY_VERSION = 1
-# About two minutes read aloud (~150 words a minute): the summary, then three short key points.
-SUMMARY_MAX_WORDS = 240
-POINT_MAX_WORDS = 25
+# About two minutes read aloud (~150 words a minute): a summary of about 250 words, then three one-sentence key
+# points. Text is never cut (that would drop the ending); a summary far over the target is rewritten shorter once.
+SUMMARY_TARGET_WORDS = 250
+SHORTEN_ABOVE_WORDS = 400
 MAX_POINTS = 3
 
 _SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]*$")
@@ -49,34 +50,13 @@ def write_summary(path: str, data: Dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def trim_words(text: str, limit: int) -> str:
-    """The text cut to at most `limit` words: at the last sentence end within it, else at a word with "…".
-    Paragraph breaks are kept."""
-    tokens = re.findall(r"\S+|\s+", text.strip())
-    words = [t for t in tokens if not t.isspace()]
-    if len(words) <= limit:
-        return text.strip()
-    kept, count, last_end = [], 0, None
-    for tok in tokens:
-        if not tok.isspace():
-            count += 1
-            if count > limit:
-                break
-        kept.append(tok)
-        if not tok.isspace() and _SENTENCE_END.search(tok):
-            last_end = len(kept)
-    if last_end:
-        return "".join(kept[:last_end]).strip()
-    return "".join(kept).strip() + "…"
-
-
 def fit_summary(data: Dict[str, Any]) -> Dict[str, Any]:
     points = [p.strip() for p in data.get("key_takeaways") or [] if p and p.strip()][:MAX_POINTS]
-    return {
-        **data,
-        "quick_summary": trim_words(data.get("quick_summary") or "", SUMMARY_MAX_WORDS),
-        "key_takeaways": [trim_words(p, POINT_MAX_WORDS) for p in points],
-    }
+    return {**data, "key_takeaways": points}
+
+
+def needs_shortening(data: Dict[str, Any]) -> bool:
+    return len((data.get("quick_summary") or "").split()) > SHORTEN_ABOVE_WORDS
 
 
 def spoken_summary(data: Dict[str, Any]) -> str:

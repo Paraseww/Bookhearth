@@ -127,11 +127,10 @@ def test_no_saved_summary_is_404(client, book):
 
 def test_summary_is_made_once_then_saved(client, book, monkeypatch):
     calls = []
-    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: calls.append(a) or _summary(400))
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: calls.append(a) or _summary(300))
     first = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
     assert first.status_code == 200, first.text
     body = first.json()
-    assert len(body["quick_summary"].split()) <= 240
     assert body["key_takeaways"] == ["One.", "Two.", "Three."]
     again = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
     assert again.json()["quick_summary"] == body["quick_summary"]
@@ -167,3 +166,27 @@ def test_listen_to_the_saved_summary(client, book, monkeypatch):
     assert seen["chapter_id"] == f"{CHAPTER_ID}_summary"
     assert seen["text"] == "word word word word word.\n\nKey points.\n\nOne.\n\nTwo.\n\nThree."
     assert res.json()["audio_url"] == "/api/audio/f.mp3"
+
+
+def test_a_summary_far_too_long_is_rewritten_shorter_once(client, book, monkeypatch):
+    asked = []
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: _summary(600))
+    monkeypatch.setattr(deps.llm_service, "shorten_summary",
+                        lambda title, text, words: asked.append((title, len(text.split()), words)) or "Short and whole. The end.")
+    res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert res.json()["quick_summary"] == "Short and whole. The end."
+    assert asked == [("Chapter One", 600, 250)]
+    assert client.get(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary").json()["quick_summary"] == "Short and whole. The end."
+
+
+def test_if_shortening_fails_the_long_summary_is_kept_whole(client, book, monkeypatch):
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: _summary(600))
+    monkeypatch.setattr(deps.llm_service, "shorten_summary", lambda *a: None)
+    res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert len(res.json()["quick_summary"].split()) == 600
+
+
+def test_a_summary_near_the_target_is_not_sent_back(client, book, monkeypatch):
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: _summary(320))
+    monkeypatch.setattr(deps.llm_service, "shorten_summary", lambda *a: (_ for _ in ()).throw(AssertionError("called")))
+    assert client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary").status_code == 200

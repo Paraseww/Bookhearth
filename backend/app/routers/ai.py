@@ -109,10 +109,16 @@ def chapter_summary(book_id: str, chapter_id: str, user: User = Depends(current_
     if saved:
         return ChapterSummaryResponse(**saved, ai_enhanced=True)
     text_to_summarize = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
-    result = ai_for_user(user.id).summarize_chapter(chapter.title, text_to_summarize)
+    ai = ai_for_user(user.id)
+    result = ai.summarize_chapter(chapter.title, text_to_summarize)
     response = _build(ChapterSummaryResponse, result)
     if response.quick_summary and not response.error:
         fitted = summary_store.fit_summary(response.model_dump())
+        if summary_store.needs_shortening(fitted):
+            # Far over two minutes: Claude rewrites it shorter once; if that fails, the long one is kept whole.
+            shorter = ai.shorten_summary(chapter.title, fitted["quick_summary"], summary_store.SUMMARY_TARGET_WORDS)
+            if shorter and len(shorter.split()) < len(fitted["quick_summary"].split()):
+                fitted["quick_summary"] = shorter
         summary_store.write_summary(path, fitted)
         response = ChapterSummaryResponse(**fitted)
     return response
