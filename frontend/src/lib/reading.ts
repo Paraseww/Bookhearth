@@ -298,11 +298,13 @@ export function progressNote(entry: { best: number } | undefined, opened: boolea
 export function shelfOrder(
   ids: string[],
   spots: Spots,
-  last: Record<string, { at: number } | undefined>,
+  last: Record<string, { chapter_id: string; at: number } | undefined>,
 ): string[] {
   const opened = (id: string) => last[id]?.at ?? 0;
   const byLatest = (a: string, b: string) => opened(b) - opened(a);
-  const finished = (id: string) => (spots[id]?.best ?? 0) >= FINISHED_PERCENT;
+  // Finished is what the cover's ring shows (where the reader is now), never the furthest point once reached:
+  // opening the last chapter once does not finish a book.
+  const finished = (id: string) => ringProgress(spots[id], last[id]) === 'done';
   const started = (id: string) => !!spots[id] || !!last[id];
   const reading = ids.filter((id) => started(id) && !finished(id)).sort(byLatest);
   const fresh = ids.filter((id) => !started(id));

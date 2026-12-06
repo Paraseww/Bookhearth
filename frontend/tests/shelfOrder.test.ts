@@ -62,3 +62,15 @@ test('the restart time travels to and from the account', async () => {
   const back = fromServer({ bk: { marks: [], removed: [], best: 0, restart: 1000 } }, {}, {});
   assert.equal(back.spots.bk.restart, 1000);
 });
+
+test('a book once opened at its end but read now at 8% is not finished: the order follows the ring', async () => {
+  const { shelfOrder, ringProgress } = await import('../src/lib/reading.ts');
+  const spots = {
+    pride: { best: 99.7, here: { ...spot('c3', 50), percent: 8 } },
+    mars: { best: 72, here: { ...spot('c3', 900), percent: 11 } },
+    done: { best: 100, audio: { ...spot('c61', 800), percent: 100 } },
+  };
+  const lastChapters = { pride: last('c3', 60), mars: last('c3', 950), done: last('c61', 990) };
+  assert.equal(ringProgress(spots.pride, lastChapters.pride), 8);
+  assert.deepEqual(shelfOrder(['done', 'pride', 'mars'], spots, lastChapters), ['mars', 'pride', 'done']);
+});
