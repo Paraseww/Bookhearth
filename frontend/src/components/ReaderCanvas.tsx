@@ -143,6 +143,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const htmlCache = React.useRef(new Map<string, { __html: string }>());
   // The block under the pointer (or last tapped): its margin tick button shows at `top`.
   const [hover, setHover] = React.useState<{ para: number; top: number } | null>(null);
+  // The ▶ stays a moment after the pointer leaves the text, so it can be reached without hurrying.
+  const hideTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keepHover = () => clearTimeout(hideTimer.current);
+  const hideHoverSoon = () => {
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setHover(null), 600);
+  };
+  React.useEffect(() => () => clearTimeout(hideTimer.current), []);
   const chapterId = chapter?.id ?? '';
 
   // A new chapter: no tick button left over at an old position, and no glow left on a reused block.
@@ -933,9 +941,13 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
       <article
         ref={articleRef}
-        onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
+        onPointerMove={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          keepHover();
+          pointAt(e);
+        }}
         onPointerDown={pointAt}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && hideHoverSoon()}
         onClick={(e) => {
           // Buttons (the margin tick) and links keep their own clicks.
           if (openLink(e) || (e.target as HTMLElement).closest?.('button, a')) return;
@@ -1169,11 +1181,25 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             }}
             aria-label="Listen from here"
             title="Listen from here"
-            className="echo-tick-button absolute -left-8 flex h-6 w-7 items-center justify-center rounded-full font-sans text-[11px] leading-none text-line opacity-70 hover:bg-page hover:text-accent hover:opacity-100 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+            onPointerEnter={keepHover}
+            onPointerLeave={hideHoverSoon}
+            // A large target that reaches right up to the text (its right padding is clickable too), so there is no
+            // gap to cross on the way from the words.
+            // Wide screens: in the margin, right up to the text. Phones (no margin): a pill just above the paragraph.
+            className="echo-tick-button group absolute flex items-center font-sans outline-none max-sm:left-0 max-sm:-translate-y-full max-sm:pb-1.5 sm:right-full sm:py-1 sm:pl-1 sm:pr-2.5"
             // marginTop 0: the article's paragraph spacing would push it down.
-            style={{ top: hover.top + 2, marginTop: 0 }}
+            style={{ top: hover.top - 4, marginTop: 0 }}
           >
-            <span aria-hidden="true">▶</span>
+            <span className="flex items-center rounded-full border border-line bg-paper text-accent group-hover:border-accent group-hover:bg-accent group-hover:text-paper group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--ink)] max-sm:pr-3.5">
+              <span className="grid h-9 w-9 place-items-center">
+                <svg aria-hidden="true" viewBox="0 0 12 12" className="ml-0.5 h-3.5 w-3.5">
+                  <path d="M2.5 1.5v9l8-4.5z" fill="currentColor" />
+                </svg>
+              </span>
+              <span aria-hidden="true" className="font-serif text-sm sm:hidden">
+                Listen from here
+              </span>
+            </span>
           </button>
         )}
       </article>
