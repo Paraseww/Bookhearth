@@ -3,13 +3,18 @@ import assert from 'node:assert/strict';
 import { ringProgress, hintWithProgress } from '../src/lib/reading.ts';
 import { coverTitleBox, bookSize, estimateTitleLines, TITLE_LINE_HEIGHT, TITLE_RESCUE_MIN_PX, RING_SHARE } from '../src/lib/shelf.ts';
 
-test('no ring for a book not started; the share read while reading; done at the end', () => {
+test('no ring for a book never opened; where the reader is now; done only at the real end', () => {
+  const at = (percent: number) => ({ chapter_id: 'c1', para: 1, snippet: 's', percent, at: 10 });
+  const opened = { chapter_id: 'c1', at: 5 };
   assert.equal(ringProgress(undefined), null);
-  assert.equal(ringProgress({ best: 0 }), 0);
-  assert.equal(ringProgress({ best: 44.6 }), 45);
-  assert.equal(ringProgress({ best: 99.2 }), 99);
-  assert.equal(ringProgress({ best: 99.6 }), 'done');
-  assert.equal(ringProgress({ best: 100 }), 'done');
+  // Opened, nothing read or heard yet: 0%.
+  assert.equal(ringProgress(undefined, opened), 0);
+  assert.equal(ringProgress({}, opened), 0);
+  assert.equal(ringProgress({ here: at(44.6) }, opened), 45);
+  assert.equal(ringProgress({ here: at(99.2) }, opened), 99);
+  assert.equal(ringProgress({ audio: at(99.6) }, opened), 'done');
+  // A furthest point saved by an older Echo is ignored: it never finishes a book.
+  assert.equal(ringProgress({} as never, opened), 0);
 });
 
 test('the hover text names the chapter and the share read', () => {

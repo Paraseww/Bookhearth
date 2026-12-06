@@ -5,7 +5,6 @@ import {
   audioPara,
   bookPercent,
   addMark,
-  bumpBest,
   newestMark,
   removeMark,
   setListenSpot,
@@ -13,9 +12,7 @@ import {
   latestSpot,
   paraFraction,
   parseSpots,
-  progressNote,
   resumeSpot,
-  showsRibbon,
   snippetOf,
   type Spot,
 } from '../src/lib/reading.ts';
@@ -44,7 +41,7 @@ test('garbage storage gives no spots', () => {
   assert.deepEqual(parseSpots(null), {});
   assert.deepEqual(parseSpots('x'), {});
   assert.deepEqual(parseSpots('[1]'), {});
-  assert.deepEqual(parseSpots('{"a":{"marks":[{"para":"x"}]}}'), { a: { best: 0 } });
+  assert.deepEqual(parseSpots('{"a":{"marks":[{"para":"x"}]}}'), { a: {} });
 });
 
 test('spots round-trip through storage', () => {
@@ -52,13 +49,6 @@ test('spots round-trip through storage', () => {
   assert.deepEqual(parseSpots(JSON.stringify(all)), all);
 });
 
-test('a spot raises best, never lowers it', () => {
-  let all = setListenSpot({}, 'bk', spot({ percent: 60 }));
-  all = addMark(all, 'bk', spot({ percent: 20, at: 200 }));
-  assert.equal(all.bk.best, 60);
-  assert.equal(bumpBest(all, 'bk', 10).bk.best, 60);
-  assert.equal(bumpBest(all, 'bk', 70).bk.best, 70);
-});
 
 test('marks are all kept; removing one keeps the others and the listening spot', () => {
   let all = setListenSpot({}, 'bk', spot());
@@ -81,7 +71,7 @@ test('marking the same block again makes it the newest, not a second mark', () =
 });
 
 test('an old single tick in storage becomes a mark', () => {
-  const raw = JSON.stringify({ bk: { tick: spot(), best: 10 } });
+  const raw = JSON.stringify({ bk: { tick: spot() } });
   assert.equal(parseSpots(raw).bk.marks?.length, 1);
 });
 
@@ -126,24 +116,11 @@ test('audio time maps to the paragraph by text share', () => {
   assert.equal(audioPara(paras, 5, 0), 0);
 });
 
-test('shelf note: New, percent read, finished', () => {
-  assert.equal(progressNote(undefined, false), 'New');
-  assert.equal(progressNote(undefined, true), '0% read');
-  assert.equal(progressNote({ best: 44.6 }, true), '45% read');
-  assert.equal(progressNote({ best: 99.6 }, true), '✓ Finished');
-});
 
-test('ribbon only for started, unfinished books', () => {
-  assert.equal(showsRibbon(undefined), false);
-  assert.equal(showsRibbon({ best: 0 }), true);
-  assert.equal(showsRibbon({ best: 50 }), true);
-  assert.equal(showsRibbon({ best: 99.6 }), false);
-});
 
-test('a reading spot is saved, read back and raises the furthest share', async () => {
+test('a reading spot is saved and read back', async () => {
   const { setHereSpot, parseSpots } = await import('../src/lib/reading.ts');
   const s = setHereSpot({}, 'b', { chapter_id: 'c2', para: 4, snippet: 'x', percent: 33, at: 10 });
-  assert.equal(s.b.best, 33);
   assert.deepEqual(parseSpots(JSON.stringify(s)).b.here, s.b.here);
 });
 
@@ -151,19 +128,19 @@ test('a reading spot is saved, read back and raises the furthest share', async (
 test('ring follows the current spot: it drops when rereading by scrolling alone, not after listening; done at the end', async () => {
   const { ringProgress } = await import('../src/lib/reading.ts');
   const sp = (at: number, percent: number) => ({ chapter_id: 'c', para: 0, snippet: '', percent, at });
-  assert.equal(ringProgress({ best: 80, audio: sp(1, 60), here: sp(3, 20) }), 60);
-  assert.equal(ringProgress({ best: 80, here: sp(3, 20) }), 20);
-  assert.equal(ringProgress({ best: 80, here: sp(3, 99.6) }), 'done');
-  assert.equal(ringProgress({ best: 99.8, here: sp(3, 10) }), 10);
-  assert.equal(ringProgress({ best: 44.6 }), 45);
+  assert.equal(ringProgress({ audio: sp(1, 60), here: sp(3, 20) }), 60);
+  assert.equal(ringProgress({ here: sp(3, 20) }), 20);
+  assert.equal(ringProgress({ here: sp(3, 99.6) }), 'done');
+  assert.equal(ringProgress({ here: sp(3, 10) }), 10);
+  assert.equal(ringProgress({}), 0); // opened, nothing read or heard yet
   assert.equal(ringProgress(undefined), null);
 });
 
 test('a listening spot keeps where the spoken word sits in its block', async () => {
   const { parseSpots } = await import('../src/lib/reading.ts');
   const spot = { chapter_id: 'c', para: 3, snippet: '', percent: 1, at: 1, audio_s: 9 };
-  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, audio: { ...spot, word: 37 } } })).b.audio?.word, 37);
-  assert.equal(parseSpots(JSON.stringify({ b: { best: 0, audio: { ...spot, word: -2 } } })).b.audio?.word, undefined);
+  assert.equal(parseSpots(JSON.stringify({ b: { audio: { ...spot, word: 37 } } })).b.audio?.word, 37);
+  assert.equal(parseSpots(JSON.stringify({ b: { audio: { ...spot, word: -2 } } })).b.audio?.word, undefined);
 });
 
 test('the word at a place in a block: whole word, nothing on a space or past the end', async () => {
@@ -208,7 +185,7 @@ const sp2 = (chapter_id: string, para: number, at: number, extra = {}) => ({ cha
 
 test('a spot made after the last opening (another device) points at its own chapter', async () => {
   const { resumeSpot } = await import('../src/lib/reading.ts');
-  const entry = { best: 1, audio: sp2('c9', 5, 600), here: sp2('c4', 2, 300) };
+  const entry = { audio: sp2('c9', 5, 600), here: sp2('c4', 2, 300) };
   assert.equal(resumeSpot(entry, { chapter_id: 'c4', at: 250 })?.spot.chapter_id, 'c9');
   assert.equal(resumeSpot(entry, undefined)?.spot.chapter_id, 'c9');
 });
@@ -216,7 +193,7 @@ test('a spot made after the last opening (another device) points at its own chap
 
 test('a listening spot at the end of its chapter says to go on to the next chapter', async () => {
   const { parseSpots, nextChapterAfter } = await import('../src/lib/reading.ts');
-  const done = parseSpots(JSON.stringify({ b: { best: 1, audio: { ...sp2('c3', 30, 100), done: true } } })).b.audio;
+  const done = parseSpots(JSON.stringify({ b: { audio: { ...sp2('c3', 30, 100), done: true } } })).b.audio;
   assert.equal(done?.done, true);
   const chapters = [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }, { id: 'c4' }];
   assert.equal(nextChapterAfter(chapters, 'c3'), 'c4');
@@ -228,13 +205,13 @@ test('a listening spot at the end of its chapter says to go on to the next chapt
 
 test('in a chapter that was listened to, the listening spot; scrolling there does not count', async () => {
   const { resumeSpot } = await import('../src/lib/reading.ts');
-  const entry = { best: 1, audio: sp2('c3', 10, 100), here: sp2('c3', 40, 200) };
+  const entry = { audio: sp2('c3', 10, 100), here: sp2('c3', 40, 200) };
   assert.equal(resumeSpot(entry, { chapter_id: 'c3', at: 50 })?.kind, 'audio');
 });
 
 test('a chapter only read: where the scrolling stopped; just opened: its top', async () => {
   const { resumeSpot, latestSpot } = await import('../src/lib/reading.ts');
-  const entry = { best: 1, audio: sp2('c2', 10, 100), here: sp2('c8', 22, 300) };
+  const entry = { audio: sp2('c2', 10, 100), here: sp2('c8', 22, 300) };
   assert.deepEqual(resumeSpot(entry, { chapter_id: 'c8', at: 250 }), { spot: entry.here, kind: 'here' });
   assert.equal(latestSpot(entry, { chapter_id: 'c8', at: 250 })?.spot.para, 22);
   assert.equal(resumeSpot({ ...entry, here: undefined }, { chapter_id: 'c8', at: 250 }), null);
@@ -242,11 +219,11 @@ test('a chapter only read: where the scrolling stopped; just opened: its top', a
 
 test('marks saved before are ignored everywhere', async () => {
   const { resumeSpot, chapterSpot } = await import('../src/lib/reading.ts');
-  const entry = { best: 1, marks: [sp2('c3', 6, 900)], audio: sp2('c3', 10, 100), here: sp2('c5', 2, 50) };
+  const entry = { marks: [sp2('c3', 6, 900)], audio: sp2('c3', 10, 100), here: sp2('c5', 2, 50) };
   assert.equal(chapterSpot(entry, 'c3')?.kind, 'audio');
   assert.equal(resumeSpot(entry, { chapter_id: 'c3', at: 50 })?.spot.para, 10);
   // Only a mark in the chapter: it opens at its top.
-  assert.equal(chapterSpot({ best: 1, marks: [sp2('c4', 6, 900)] }, 'c4'), null);
+  assert.equal(chapterSpot({ marks: [sp2('c4', 6, 900)] }, 'c4'), null);
   // A mark does not pick the chapter either.
-  assert.equal(resumeSpot({ best: 1, marks: [sp2('c9', 1, 900)], here: sp2('c5', 2, 50) }, undefined)?.spot.chapter_id, 'c5');
+  assert.equal(resumeSpot({ marks: [sp2('c9', 1, 900)], here: sp2('c5', 2, 50) }, undefined)?.spot.chapter_id, 'c5');
 });

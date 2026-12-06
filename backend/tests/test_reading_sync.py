@@ -19,7 +19,7 @@ def test_marks_union_newest_wins():
     b = {"marks": [_spot(para=2, at=30, percent=12), _spot(para=4, at=40)], "best": 9}
     m = merge(a, b)
     assert [(s["para"], s["at"]) for s in m["marks"]] == [(1, 10), (2, 30), (4, 40)]
-    assert m["best"] == 9
+    assert "best" not in m
 
 
 def test_tombstone_beats_older_mark():
@@ -56,7 +56,7 @@ def test_newer_audio_and_last_chapter_win():
 def test_clean_drops_bad_data_and_caps():
     data = clean({"marks": [_spot(), {"para": "x"}, "junk"], "best": 250, "audio": {"nope": 1},
                   "removed": [{"chapter_id": "c", "para": i, "at": i} for i in range(MAX_TOMBSTONES + 50)]})
-    assert len(data["marks"]) == 1 and data["best"] == 100 and "audio" not in data
+    assert len(data["marks"]) == 1 and "best" not in data and "audio" not in data
     assert len(data["removed"]) == MAX_TOMBSTONES and data["removed"][-1]["at"] == MAX_TOMBSTONES + 49
     big = clean({"marks": [_spot(para=i, at=i) | {"snippet": "x" * 40} for i in range(5000)]})
     import json
@@ -93,16 +93,16 @@ def test_sync_and_put_round_trip(shelf, user_client, sample_pdf):
                                                   "audio": _spot(at=30, audio_s=7), "best": 6})
     assert put.status_code == 200
     again = c.post("/api/reading/sync", json={"books": {}}).json()["books"][book_id]
-    assert again["marks"] == [] and again["audio"]["audio_s"] == 7 and again["best"] == 6
+    assert again["marks"] == [] and again["audio"]["audio_s"] == 7 and "best" not in again
 
 
 def test_reading_is_private(shelf, user_client, sample_pdf):
     a, b = user_client("a@example.com"), user_client("b@example.com")
     book_id, _ = _upload(a, sample_pdf)
-    assert b.put(f"/api/reading/{book_id}", json={"best": 50}).status_code == 404
-    synced = b.post("/api/reading/sync", json={"books": {book_id: {"best": 50}}}).json()["books"]
+    assert b.put(f"/api/reading/{book_id}", json={"here": _spot()}).status_code == 404
+    synced = b.post("/api/reading/sync", json={"books": {book_id: {"here": _spot()}}}).json()["books"]
     assert book_id not in synced
-    assert a.post("/api/reading/sync", json={"books": {}}).json()["books"].get(book_id, {}).get("best", 0) == 0
+    assert "here" not in a.post("/api/reading/sync", json={"books": {}}).json()["books"].get(book_id, {})
 
 
 def test_deleting_a_book_deletes_its_marks(shelf, user_client, sample_pdf):
@@ -129,7 +129,7 @@ def test_absurd_data_is_cleaned_quickly_not_a_crash():
     started = time.time()
     data = clean(huge)
     assert time.time() - started < 2
-    assert data["best"] == 0.0 and len(data["removed"]) <= MAX_TOMBSTONES
+    assert "best" not in data and len(data["removed"]) <= MAX_TOMBSTONES
 
 
 def _hl(id="hl-one-1", at=100.0, **extra):
@@ -237,13 +237,12 @@ def test_read_again_progress_before_the_restart_never_comes_back():
               "last_chapter": _last(70.0)}
     restarted = {"marks": [], "removed": [], "best": 3.0, "restart": 1000.0, "here": _spot("c1", at=1100.0)}
     for out in (merge(before, restarted), merge(restarted, before)):
-        assert out["best"] == 3.0
         assert out["restart"] == 1000.0
         assert "audio" not in out
         assert out["here"]["chapter_id"] == "c1"
         assert "last_chapter" not in out
     later = merge({**restarted, "best": 40.0}, {**restarted, "best": 12.0, "audio": _spot("c3", at=1200.0)})
-    assert later["best"] == 40.0 and later["audio"]["chapter_id"] == "c3"
+    assert later["audio"]["chapter_id"] == "c3"
     assert "restart" not in merge(before, {**before, "best": 20.0})
 
 
@@ -251,3 +250,8 @@ def test_restart_must_be_a_sane_time():
     assert clean({"best": 1, "restart": 1000.0})["restart"] == 1000.0
     for bad in (-5, "soon", float("nan"), True, 1e17):
         assert "restart" not in clean({"best": 1, "restart": bad})
+
+
+def test_the_furthest_point_is_no_longer_kept():
+    assert "best" not in clean({"best": 99.7, "here": _spot()})
+    assert "best" not in merge({"best": 100.0}, {"best": 3.0, "restart": 1000.0})

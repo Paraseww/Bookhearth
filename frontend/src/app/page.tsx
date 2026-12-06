@@ -18,7 +18,6 @@ import {
   SPOTS_KEY,
   audioPara,
   bookPercent,
-  bumpBest,
   setListenSpot,
   setHereSpot,
   chapterSpot,
@@ -268,11 +267,6 @@ export default function Home() {
     if (!bookId || !activeChapterId) return;
     const list = chaptersRef.current;
     if (!list.some((c) => c.id === activeChapterId)) return;
-    // Only real chapters count: opening the notes or index at the back is not reading to the end.
-    const opened = list.find((c) => c.id === activeChapterId);
-    if (opened && (opened.kind == null || opened.kind === 'chapter')) {
-      updateSpots((prev) => bumpBest(prev, bookId, bookPercent(list, activeChapterId, 0)));
-    }
     setLastChapters((prev) => {
       const next = recordChapter(prev, bookId, list, activeChapterId);
       try {

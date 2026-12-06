@@ -250,7 +250,7 @@ export function chapterHighlights(
 
 // ---- Changes ----
 
-const entryOf = (all: Spots, bookId: string): BookSpots => all[bookId] ?? { best: 0 };
+const entryOf = (all: Spots, bookId: string): BookSpots => all[bookId] ?? {};
 
 export function addHighlight(all: Spots, bookId: string, h: Highlight): Spots {
   const prev = entryOf(all, bookId);

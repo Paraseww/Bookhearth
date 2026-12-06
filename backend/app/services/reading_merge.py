@@ -1,8 +1,8 @@
 """Where a reader stopped in a book, merged across devices.
 
 One book's reading data: the reader's marks (``marks``), the listening spot (``audio``), the spot on screen
-while reading (``here``), the furthest share
-of the book reached (``best``), highlights and their removals (``highlights``, ``hl_removed``), chapter
+while reading (``here``), when the reader chose "Read again" (``restart``; places saved before it no longer count; no
+furthest share is kept), highlights and their removals (``highlights``, ``hl_removed``), chapter
 notes (``notes``), marks removed (``removed``, with the time: a removal beats an older copy of
 the mark still on another device) and the chapter opened last (``last_chapter``). The same shapes as the
 reader keeps in the browser (``frontend/src/lib/reading.ts`` and ``shelf.ts``).
@@ -145,8 +145,8 @@ def clean(data: Any) -> Dict[str, Any]:
     raw_cn_removed = data.get("cn_removed")[-MAX_CN_TOMBSTONES * 2:] if isinstance(data.get("cn_removed"), list) else []
     cn_removed = sorted([t for t in (_hl_tombstone(v) for v in raw_cn_removed) if t],
                         key=lambda t: t["at"])[-MAX_CN_TOMBSTONES:]
+    # No furthest point is kept (user, 2026-12-06): one sent by an older Echo is dropped here.
     out: Dict[str, Any] = {"marks": sorted(marks, key=lambda s: s["at"]),
-                           "best": min(100.0, max(0.0, float(data["best"]))) if _num(data.get("best")) else 0.0,
                            "removed": removed, "highlights": highlights, "hl_removed": hl_removed,
                            "notes": _notes(data.get("notes")), "chapter_notes": chapter_notes,
                            "cn_removed": cn_removed}
@@ -198,17 +198,14 @@ def merge(a: Any, b: Any) -> Dict[str, Any]:
         key = (s["chapter_id"], s["para"])
         marks[key] = _newer(marks.get(key), s)
     kept: List[Dict] = [s for key, s in marks.items() if key not in removed or s["at"] > removed[key]["at"]]
-    # Read again (restart): the furthest share counts only from copies that know the newest restart, and places
-    # saved before it are dropped, so an older copy never brings the old progress back (mirrors readingSync.ts).
+    # Read again (restart): places saved before it are dropped, so an older copy never brings the old place back
+    # (mirrors readingSync.ts).
     restart = max(a.get("restart", 0.0), b.get("restart", 0.0))
-
-    def best(x: Dict[str, Any]) -> float:
-        return x["best"] if x.get("restart", 0.0) == restart else 0.0
 
     def fresh(x: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         return x if x and x["at"] >= restart else None
 
-    out: Dict[str, Any] = {"marks": kept, "best": max(best(a), best(b)), "removed": list(removed.values())}
+    out: Dict[str, Any] = {"marks": kept, "removed": list(removed.values())}
     if restart:
         out["restart"] = restart
     audio = _newer(fresh(a.get("audio")), fresh(b.get("audio")))
