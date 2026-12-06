@@ -9,8 +9,9 @@ from starlette.concurrency import run_in_threadpool
 
 from app.auth import current_user, owns_audio_file, owns_path_book
 from app.config import AUDIO_DIR
-from app.deps import get_chapter_source_text, require_ai, resolve_book_chapter, tts_service
+from app.deps import docling_service, get_chapter_source_text, require_ai, resolve_book_chapter, tts_service
 from app.models import SynthesizeRequest, SynthesizeResponse, VoicesResponse
+from app.services import summary_store
 from app.services.tts_service import DEFAULT_VOICE, words_path
 
 router = APIRouter(tags=["audio"])
@@ -106,6 +107,29 @@ async def synthesize_chapter_audio(
             text=text_to_speak,
             voice=voice,
             speed=request_data.speed or 1.0,
+        )
+        return SynthesizeResponse(**result)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Voice synthesis error: {str(e)}") from e
+
+
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/summary/synthesize", response_model=SynthesizeResponse, dependencies=[Depends(current_user), Depends(owns_path_book)])
+async def synthesize_summary_audio(book_id: str, chapter_id: str, req: Optional[SynthesizeRequest] = None):
+    """The narrator reads the chapter's saved summary and its key points (cached like chapter audio)."""
+    request_data = req or SynthesizeRequest()
+    voice = request_data.voice or DEFAULT_VOICE
+    if not tts_service.is_supported_voice(voice):
+        raise HTTPException(status_code=400, detail=f"Unsupported voice: {voice}")
+    _, chapter = await run_in_threadpool(resolve_book_chapter, book_id, chapter_id)
+    saved = summary_store.read_summary(summary_store.summary_path(docling_service.cache_dir, book_id, chapter.id))
+    if not saved:
+        raise HTTPException(status_code=404, detail="No summary yet")
+    try:
+        result = await tts_service.synthesize_chapter(
+            book_id=book_id, chapter_id=f"{chapter.id}_summary", text=summary_store.spoken_summary(saved),
+            voice=voice, speed=request_data.speed or 1.0,
         )
         return SynthesizeResponse(**result)
     except ValueError as e:

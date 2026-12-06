@@ -311,3 +311,26 @@ def test_anthropic_dispatch_sends_no_temperature(monkeypatch):
     assert sent["url"] == "https://api.anthropic.com/v1/messages"
     assert "temperature" not in sent["body"]
     assert sent["headers"]["anthropic-version"] == "2023-06-01"
+
+
+def test_summary_prompt_asks_for_about_250_words(configured, monkeypatch):
+    fake = _install(monkeypatch, lambda *_: json.dumps({"quick_summary": "S", "key_takeaways": [], "discussion_question": ""}))
+    configured.summarize_chapter("Ch", "short text")
+    assert "about 250 words" in fake.calls[0]["user_prompt"]
+
+
+def test_shorten_summary_keeps_the_ending_and_returns_plain_text(configured, monkeypatch):
+    fake = _install(monkeypatch, lambda *_: "  A shorter whole summary.  ")
+    assert configured.shorten_summary("Ch", "long " * 600, 250) == "A shorter whole summary."
+    prompt = fake.calls[0]["user_prompt"]
+    assert "about 250 words" in prompt and "ending" in prompt
+    assert fake.calls[0].get("json_mode") is False
+
+
+def test_shorten_summary_failure_gives_none(configured, monkeypatch):
+    def boom(*_):
+        raise RuntimeError("limit")
+    _install(monkeypatch, boom)
+    assert configured.shorten_summary("Ch", "long text", 250) is None
+    _install(monkeypatch, lambda *_: "   ")
+    assert configured.shorten_summary("Ch", "long text", 250) is None

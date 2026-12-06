@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from app.services import epub_ingest
 from app.deps import (
+    docling_service,
     get_chapter_source_text,
     get_or_create_cast,
     ai_for_user,
@@ -21,6 +22,7 @@ from app.deps import (
 )
 from app.accounts import User
 from app.auth import current_user
+from app.services import summary_store
 from app.models import (
     CastingResponse,
     ChapterSummaryResponse,
@@ -99,11 +101,37 @@ def clean_script(book_id: str, chapter_id: str, user: User = Depends(current_use
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse, dependencies=[Depends(require_ai)])
 def chapter_summary(book_id: str, chapter_id: str, user: User = Depends(current_user)):  # noqa: B008
-    """Pillar 4: Study Companion - Generates 2-minute summary & takeaways with selected LLM."""
+    """The chapter's 2-minute summary: the saved one, else made once with Claude, trimmed to about two minutes and
+    saved (a failed one is not saved)."""
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    path = summary_store.summary_path(docling_service.cache_dir, book_id, chapter.id)
+    saved = summary_store.read_summary(path)
+    if saved:
+        return ChapterSummaryResponse(**saved, ai_enhanced=True)
     text_to_summarize = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
-    result = ai_for_user(user.id).summarize_chapter(chapter.title, text_to_summarize)
-    return _build(ChapterSummaryResponse, result)
+    ai = ai_for_user(user.id)
+    result = ai.summarize_chapter(chapter.title, text_to_summarize)
+    response = _build(ChapterSummaryResponse, result)
+    if response.quick_summary and not response.error:
+        fitted = summary_store.fit_summary(response.model_dump())
+        if summary_store.needs_shortening(fitted):
+            # Far over two minutes: Claude rewrites it shorter once; if that fails, the long one is kept whole.
+            shorter = ai.shorten_summary(chapter.title, fitted["quick_summary"], summary_store.SUMMARY_TARGET_WORDS)
+            if shorter and len(shorter.split()) < len(fitted["quick_summary"].split()):
+                fitted["quick_summary"] = shorter
+        summary_store.write_summary(path, fitted)
+        response = ChapterSummaryResponse(**fitted)
+    return response
+
+
+@router.get("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse)
+def saved_chapter_summary(book_id: str, chapter_id: str):
+    """The chapter's saved summary (no Claude); 404 when none was made yet."""
+    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    saved = summary_store.read_summary(summary_store.summary_path(docling_service.cache_dir, book_id, chapter.id))
+    if not saved:
+        raise HTTPException(status_code=404, detail="No summary yet")
+    return ChapterSummaryResponse(**saved, ai_enhanced=True)
 
 
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue", response_model=CastingResponse, dependencies=[Depends(require_ai)])

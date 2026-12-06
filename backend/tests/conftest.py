@@ -241,3 +241,14 @@ def sample_pdf(tmp_path):
     make_sample_pdf(str(path))
     return str(path)
 
+
+
+@pytest.fixture(autouse=True)
+def _no_saved_summaries_between_tests():
+    """Saved chapter summaries live in the shared cache folder: never let one test's summary answer another's."""
+    import glob
+
+    from app import deps
+    yield
+    for path in glob.glob(os.path.join(deps.docling_service.cache_dir, "*.summary.json")):
+        os.remove(path)

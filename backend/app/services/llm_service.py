@@ -1539,11 +1539,11 @@ CHAPTER: {chapter_title}
 
 Return valid JSON with this schema:
 {{
-  "quick_summary": "Engaging 2-to-3 paragraph executive summary suitable to be read aloud in 2 minutes.",
+  "quick_summary": "An engaging summary in 2-3 short paragraphs, about 250 words (never more than 300), written to be read aloud, covering the main idea, how the chapter develops it and how it ends.",
   "key_takeaways": [
-    "First crucial insight",
-    "Second crucial insight",
-    "Third crucial insight"
+    "First crucial insight, one sentence of at most 20 words",
+    "Second crucial insight, one sentence of at most 20 words",
+    "Third crucial insight, one sentence of at most 20 words"
   ],
   "discussion_question": "One thought-provoking question to test comprehension."
 }}"""
@@ -1559,6 +1559,24 @@ Return valid JSON with this schema:
             return _fallback("Failed to parse JSON summary from model.")
         data.update({"ai_enhanced": True, "provider": pid, "model": routed_model, "error": None})
         return data
+
+    def shorten_summary(self, chapter_title: str, summary: str, target_words: int) -> Optional[str]:
+        """A summary that came back far too long, rewritten whole at about `target_words`; None when that fails."""
+        if not self.is_configured():
+            return None
+        routed_model = self.resolve_model_for_task("summary", self.active_provider_id)
+        sys_prompt = "You are a careful editor. Output plain text only, no JSON, no headings."
+        user_prompt = (
+            f"CHAPTER: {chapter_title}\n\nSUMMARY:\n{summary}\n\n"
+            f"Rewrite this summary in about {target_words} words, in 2-3 short paragraphs to be read aloud. "
+            "Keep the main ideas and keep the ending: say how the chapter ends or concludes. Add nothing new."
+        )
+        try:
+            text = self._complete(routed_model, sys_prompt, user_prompt, json_mode=False).strip()
+        except Exception as e:
+            logger.error(f"Shortening the summary failed: {e}")
+            return None
+        return text or None
 
     # ==============================================================
     # Pillar 3: Casting Director

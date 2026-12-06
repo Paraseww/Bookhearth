@@ -66,6 +66,9 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/fixes/prepare"),
     ("GET", "/api/books/{book_id}/formulas/{name}"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/extract-again"),
+    # Saved 2-minute summaries and their narration (2026-12-06)
+    ("GET", "/api/books/{book_id}/chapters/{chapter_id}/summary"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/summary/synthesize"),
 }
 
 BOOK_ID = "routes_book"
