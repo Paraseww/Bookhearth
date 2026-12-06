@@ -23,6 +23,9 @@ interface ReaderNotesDrawerProps {
   summary: StudySummary | null;
   isLoadingSummary: boolean;
   onGenerateSummary: () => void;
+  /** The summary read aloud by the narrator voice. */
+  summaryListen: 'idle' | 'loading' | 'playing' | 'paused';
+  onListenSummary: () => void;
   /** The reader's notes on this chapter, one bubble each (any order; shown oldest first). */
   chapterNotes: ChapterBubble[];
   onAddNote: (chapterId: string, text: string) => void;
@@ -182,6 +185,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   summary,
   isLoadingSummary,
   onGenerateSummary,
+  summaryListen,
+  onListenSummary,
   chapterNotes,
   onAddNote,
   onEditNote,
@@ -380,11 +385,24 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
           </div>
         ) : (
           <div className="text-sm">
-            <button type="button" onClick={onGenerateSummary} disabled={isLoadingSummary} className={`${actionButton} mb-5 w-full`}>
-              {isLoadingSummary ? 'Summarizing…' : '2-minute summary'}
-            </button>
             {summary ? (
               <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={onListenSummary}
+                  disabled={summaryListen === 'loading'}
+                  aria-pressed={summaryListen === 'playing'}
+                  className={`${actionButton} flex w-full items-center justify-center gap-2`}
+                >
+                  <span aria-hidden="true" className="text-accent">{summaryListen === 'playing' ? '❚❚' : '▶'}</span>
+                  {summaryListen === 'loading'
+                    ? 'Preparing the voice…'
+                    : summaryListen === 'playing'
+                      ? 'Pause'
+                      : summaryListen === 'paused'
+                        ? 'Go on listening'
+                        : 'Listen (about 2 minutes)'}
+                </button>
                 <div className={card}>
                   <span className={label}>Summary</span>
                   <p className="leading-relaxed">{summary.quick_summary}</p>
@@ -407,7 +425,15 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                 )}
               </div>
             ) : (
-              <p className="mt-2 text-center leading-relaxed text-muted">A short summary of this chapter, with its key points.</p>
+              <>
+                <button type="button" onClick={onGenerateSummary} disabled={isLoadingSummary} className={`${actionButton} mb-5 w-full`}>
+                  {isLoadingSummary ? 'Summarizing…' : '2-minute summary'}
+                </button>
+                <p className="mt-2 text-center leading-relaxed text-muted">
+                  A short summary of this chapter, with its key points. Made once, then kept, so you can read or listen
+                  to it any time.
+                </p>
+              </>
             )}
           </div>
         )}

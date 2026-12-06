@@ -111,3 +111,59 @@ def test_refine_metadata_coerces_types(client, book, configured, monkeypatch):
     assert book["metadata"].title == "Real Title"
     assert book["metadata"].genre == "3"
     assert saves == [1]
+
+
+# ---- Saved 2-minute summaries (2026-12-06) ----
+
+def _summary(n_words=10):
+    return {"quick_summary": " ".join(["word"] * n_words) + ".", "key_takeaways": ["One.", "Two.", "Three.", "Four."],
+            "discussion_question": "Why?", "ai_enhanced": True, "error": None}
+
+
+def test_no_saved_summary_is_404(client, book):
+    res = client.get(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert res.status_code == 404
+
+
+def test_summary_is_made_once_then_saved(client, book, monkeypatch):
+    calls = []
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: calls.append(a) or _summary(400))
+    first = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert len(body["quick_summary"].split()) <= 240
+    assert body["key_takeaways"] == ["One.", "Two.", "Three."]
+    again = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert again.json()["quick_summary"] == body["quick_summary"]
+    assert len(calls) == 1
+    shown = client.get(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert shown.status_code == 200 and shown.json()["key_takeaways"] == ["One.", "Two.", "Three."]
+
+
+def test_a_failed_summary_is_not_saved(client, book, monkeypatch):
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: {
+        "quick_summary": "", "key_takeaways": [], "discussion_question": "", "ai_enhanced": False, "error": "limit"})
+    res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert res.json()["error"] == "limit"
+    assert client.get(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary").status_code == 404
+
+
+def test_listen_to_the_saved_summary(client, book, monkeypatch):
+    seen = {}
+
+    async def fake_tts(**kw):
+        seen.update(kw)
+        return {"success": True, "cached": False, "filename": "f.mp3", "audio_url": "/api/audio/f.mp3",
+                "words_url": None, "voice": kw["voice"], "speed": 1.0, "file_size_bytes": 1,
+                "estimated_duration_seconds": 1.0, "chapter_id": kw["chapter_id"], "book_id": kw["book_id"]}
+
+    monkeypatch.setattr(deps.tts_service, "synthesize_chapter", fake_tts)
+    url = f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary/synthesize"
+    assert client.post(url, json={}).status_code == 404
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: _summary(5))
+    client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    res = client.post(url, json={})
+    assert res.status_code == 200, res.text
+    assert seen["chapter_id"] == f"{CHAPTER_ID}_summary"
+    assert seen["text"] == "word word word word word.\n\nKey points.\n\nOne.\n\nTwo.\n\nThree."
+    assert res.json()["audio_url"] == "/api/audio/f.mp3"

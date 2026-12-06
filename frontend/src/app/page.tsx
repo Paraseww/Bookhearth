@@ -88,6 +88,8 @@ import {
   getWordTimings,
   cinematicSynthesize,
   getSummary,
+  getSavedSummary,
+  synthesizeSummary,
   enhanceChapterLayout,
   focusAgent,
   getAgentState,
@@ -227,6 +229,10 @@ export default function Home() {
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
+  // The summary read aloud, in its own player: it pauses the chapter voice and never moves the listening bookmark.
+  const summaryAudio = useRef<HTMLAudioElement | null>(null);
+  const summaryAudioFor = useRef<string | null>(null);
+  const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
   // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:all`.
@@ -507,6 +513,9 @@ export default function Home() {
     setAudioUrl(null);
     setIsPlaying(false);
     setChapterSummary(null);
+    summaryAudio.current?.pause();
+    summaryAudioFor.current = null;
+    setSummaryListen('idle');
   };
 
   // Real-time polling for background chapter extraction status
@@ -1019,6 +1028,52 @@ export default function Home() {
     }
   };
 
+  // A summary made before shows at once (no Claude).
+  useEffect(() => {
+    if (!bookId || !activeChapterId) return;
+    const seq = summarySeq.current;
+    const chapterId = activeChapterId;
+    getSavedSummary(bookId, chapterId)
+      .then((saved) => {
+        if (!saved || seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
+        setChapterSummary((now) => now ?? saved);
+      })
+      .catch(() => {});
+  }, [bookId, activeChapterId]);
+
+  // The chapter voice starting pauses the summary.
+  useEffect(() => {
+    if (isPlaying && summaryListen === 'playing') summaryAudio.current?.pause();
+  }, [isPlaying, summaryListen]);
+
+  const handleListenSummary = async () => {
+    const a = summaryAudio.current;
+    if (!a || !bookId || !activeChapterId) return;
+    if (summaryListen === 'playing') {
+      a.pause();
+      return;
+    }
+    setIsPlaying(false);
+    if (summaryAudioFor.current === activeChapterId && a.src) {
+      void a.play().catch(() => setSummaryListen('paused'));
+      return;
+    }
+    const chapterId = activeChapterId;
+    const seq = summarySeq.current;
+    setSummaryListen('loading');
+    try {
+      const res = await synthesizeSummary(bookId, chapterId, selectedVoice);
+      if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
+      summaryAudioFor.current = chapterId;
+      a.src = res.audio_url;
+      await a.play();
+    } catch (err) {
+      if (seq !== summarySeq.current) return;
+      setSummaryListen('idle');
+      setErrorMessage(errorText(err, 'The summary could not be read aloud'));
+    }
+  };
+
   const handleGenerateSummary = async () => {
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
@@ -1180,6 +1235,15 @@ export default function Home() {
         onChange={handleUpdateDisplaySettings}
       />
 
+      <audio
+        ref={summaryAudio}
+        preload="none"
+        onPlay={() => setSummaryListen('playing')}
+        onPause={() => setSummaryListen((s) => (s === 'playing' ? 'paused' : s))}
+        onEnded={() => setSummaryListen('idle')}
+        className="hidden"
+      />
+
       {/* Study Companion Notes Drawer */}
       <ReaderNotesDrawer
         isOpen={isNotesOpen}
@@ -1188,6 +1252,8 @@ export default function Home() {
         summary={chapterSummary}
         isLoadingSummary={isLoadingSummary}
         onGenerateSummary={handleGenerateSummary}
+        summaryListen={summaryListen}
+        onListenSummary={handleListenSummary}
         chapterNotes={spots[bookId]?.chapter_notes ?? EMPTY_NOTES}
         onAddNote={(chapterId, text) => {
           if (bookId) updateSpots((prev) => addChapterNote(prev, bookId, chapterId, text));

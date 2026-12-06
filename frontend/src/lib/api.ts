@@ -193,6 +193,28 @@ export function getSummary(bookId: string, chapterId: string): Promise<StudySumm
   return postJson<StudySummary>(`${bookPath(bookId, chapterId)}/summary`);
 }
 
+/** The chapter's saved summary (no Claude), or null when none was made yet. */
+export async function getSavedSummary(bookId: string, chapterId: string): Promise<StudySummary | null> {
+  const res = await fetch(apiUrl(`${bookPath(bookId, chapterId)}/summary`), { credentials: 'include' });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    let detail: string | null = null;
+    try {
+      detail = extractDetail(await res.json());
+    } catch {
+      // Non-JSON error body
+    }
+    if (isSignedOutError(res.status)) signedOutHandler?.();
+    throw new Error(detail || res.statusText || `Request failed (${res.status})`);
+  }
+  return (await res.json()) as StudySummary;
+}
+
+/** The narrator reads the saved summary and its key points. */
+export function synthesizeSummary(bookId: string, chapterId: string, voice: string): Promise<SynthesizeResponse> {
+  return postJson<SynthesizeResponse>(`${bookPath(bookId, chapterId)}/summary/synthesize`, { voice });
+}
+
 export function getCastAssignment(
   bookId: string,
   chapterId: string,

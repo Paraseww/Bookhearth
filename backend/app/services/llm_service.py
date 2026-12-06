@@ -1539,11 +1539,11 @@ CHAPTER: {chapter_title}
 
 Return valid JSON with this schema:
 {{
-  "quick_summary": "Engaging 2-to-3 paragraph executive summary suitable to be read aloud in 2 minutes.",
+  "quick_summary": "An engaging summary in 2 short paragraphs, about 200 words and never more than 220, written to be read aloud.",
   "key_takeaways": [
-    "First crucial insight",
-    "Second crucial insight",
-    "Third crucial insight"
+    "First crucial insight, one sentence of at most 20 words",
+    "Second crucial insight, one sentence of at most 20 words",
+    "Third crucial insight, one sentence of at most 20 words"
   ],
   "discussion_question": "One thought-provoking question to test comprehension."
 }}"""
