@@ -18,10 +18,7 @@ import {
   SPOTS_KEY,
   audioPara,
   bookPercent,
-  addMark,
   bumpBest,
-  newestMark,
-  removeMark,
   setListenSpot,
   setHereSpot,
   chapterSpot,
@@ -304,10 +301,8 @@ export default function Home() {
     const id = latestEntry(lastChapters, libraryBooks.map((b) => b.book_id));
     const book = id ? libraryBooks.find((b) => b.book_id === id) : undefined;
     if (!book || !id) return null;
-    const label = continueLabel(lastChapters[id]);
-    const marked = resumeSpot(spots[id], lastChapters[id])?.kind === 'tick';
-    return { book, label: marked ? (label ? `${label} · ✓ your mark` : '✓ your mark') : label };
-  }, [libraryBooks, lastChapters, spots]);
+    return { book, label: continueLabel(lastChapters[id]) };
+  }, [libraryBooks, lastChapters]);
 
   // Per-operation request sequence numbers. A response is applied only if its
   // sequence number is still the latest one for that operation.
@@ -695,23 +690,6 @@ export default function Home() {
   // The open chapter's blocks, once the reader has shown them.
   const paras = shownParas && shownParas.chapterId === activeChapterId ? shownParas.paras : null;
 
-  // The marks in the open chapter, as shown block indices (re-found by their first words), and the book's newest one.
-  const chapterMarks = useMemo(() => {
-    const out = new Map<number, number>(); // shown block -> saved index
-    let newest: number | null = null;
-    const entry = spots[bookId];
-    if (!paras || !activeChapterId) return { out, newest };
-    const top = newestMark(entry);
-    for (const m of entry?.marks ?? []) {
-      if (m.chapter_id !== activeChapterId) continue;
-      const shown = findPara(paras, m);
-      if (shown == null) continue;
-      out.set(shown, m.para);
-      if (m === top) newest = shown;
-    }
-    return { out, newest };
-  }, [spots, bookId, paras, activeChapterId]);
-  const markParas = useMemo(() => [...chapterMarks.out.keys()], [chapterMarks]);
   // This chapter's highlights in reading order, placed on the blocks as shown (Notes drawer and the page).
   // Places are counted in the text the reader shows in each block (reported by the reader).
   const [blockTexts, setBlockTexts] = useState<{ chapterId: string; texts: string[] } | null>(null);
@@ -742,25 +720,6 @@ export default function Home() {
     }
     return progressFooter(chapters, activeChapterId, { fraction });
   }, [activeChapterId, chapters, isPlaying, listenPos, spots, bookId, paras]);
-
-  // One click marks a block; a click on a marked block removes that mark. Other marks stay.
-  const handleTick = (para: number) => {
-    if (!bookId || !activeChapterId || !paras || para >= paras.length) return;
-    const saved = chapterMarks.out.get(para);
-    if (saved !== undefined) {
-      updateSpots((prev) => removeMark(prev, bookId, activeChapterId, saved));
-      return;
-    }
-    const percent = bookPercent(chapters, activeChapterId, paraFraction(paras, para));
-    updateSpots((prev) =>
-      addMark(prev, bookId, { chapter_id: activeChapterId, para, snippet: snippetOf(paras[para]), percent, at: Date.now() }),
-    );
-    // This chapter's voice is loaded and paused: it moves to the mark, so play goes on from there (never while playing).
-    if (audioUrl && !isPlaying && readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId) {
-      const ms = blockStartMs(readAlong.words, paras, para);
-      if (ms != null) setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, ms / 1000 - 0.15) });
-    }
-  };
 
   // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
   // sent as the chapter closes, so the chapter is checked against this book, not against the open one). Not while
@@ -962,7 +921,8 @@ export default function Home() {
 
   const runSynthesis = async (
     synth: (bId: string, chapterId: string) => Promise<{ audio_url: string; words_url?: string | null }>,
-    fallbackError: string
+    fallbackError: string,
+    fromPara?: number,
   ) => {
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
@@ -972,20 +932,19 @@ export default function Home() {
     try {
       const res = await synth(bookId, chapterId);
       if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
-      // Where the voice starts: the newer of this chapter's newest mark (its block, found with the word timings) and
-      // where listening stopped here (user, 2026-12-06: a mark is linked with the audio).
-      const start = playStart(spotsRef.current[bookId], chapterId);
+      // Where the voice starts: the block the reader chose (Listen from here, found with the word timings), else
+      // where listening stopped in this chapter.
       let startWords: Word[] | null = null;
-      if (start && 'mark' in start && res.words_url) {
+      if (fromPara !== undefined && res.words_url) {
         startWords = await getWordTimings(res.words_url).catch(() => null);
         if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
       }
       let seconds: number | null = null;
-      if (start && 'seconds' in start) seconds = start.seconds;
-      else if (start && 'mark' in start && startWords && paras) {
-        const block = findPara(paras, start.mark);
-        const ms = block == null ? null : blockStartMs(startWords, paras, block);
-        if (ms != null) seconds = Math.max(0, ms / 1000 - 0.15);
+      if (fromPara !== undefined) {
+        const ms = startWords && paras ? blockStartMs(startWords, paras, fromPara) : null;
+        if (ms != null) seconds = Math.max(0.01, ms / 1000 - 0.15);
+      } else {
+        seconds = playStart(spotsRef.current[bookId], chapterId)?.seconds ?? null;
       }
       setAudioStart(seconds ? { chapterId, seconds } : null);
       setAudioUrl(res.audio_url);
@@ -1007,17 +966,36 @@ export default function Home() {
     }
   };
 
-  const handlePlayNarrator = () =>
+  const handlePlayNarrator = (fromPara?: number) =>
     runSynthesis(
       (bId, chId) => synthesizeChapter(bId, chId, selectedVoice, 1.0, useCleanScript),
-      'Speech synthesis failed'
+      'Speech synthesis failed',
+      fromPara,
     );
 
-  const handlePlayCinematic = (voiceOverrides: Record<string, string> = {}) =>
+  const handlePlayCinematic = (voiceOverrides: Record<string, string> = {}, fromPara?: number) =>
     runSynthesis(
       (bId, chId) => cinematicSynthesize(bId, chId, voiceOverrides, 1.0, selectedVoice),
-      'Character voices failed to play'
+      'Character voices failed to play',
+      fromPara,
     );
+
+  // Listen from here (user, 2026-12-06): the voice reads from the start of the chosen block. Loaded audio jumps there
+  // (exactly with the word timings, else by the block's share of the chapter); otherwise the audio is made first.
+  const handleListenFrom = (para: number) => {
+    if (!activeChapterId || !paras || para >= paras.length) return;
+    if (!audioUrl) {
+      if (playbackMode === 'cinematic') handlePlayCinematic({}, para);
+      else handlePlayNarrator(para);
+      return;
+    }
+    const words = readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId ? readAlong.words : null;
+    const ms = words ? blockStartMs(words, paras, para) : null;
+    const duration = listenPos && listenPos.chapterId === activeChapterId ? listenPos.duration : 0;
+    const seconds = ms != null ? ms / 1000 - 0.15 : (para > 0 ? paraFraction(paras, para - 1) : 0) * duration;
+    setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, seconds) });
+    setIsPlaying(true);
+  };
 
   const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
     if (newMode === playbackMode) return;
@@ -1133,9 +1111,7 @@ export default function Home() {
             isAiConfigured
             fixingKeys={fixingKeys}
             onParagraphs={handleParagraphs}
-            markParas={markParas}
-            newestMark={chapterMarks.newest}
-            onTick={handleTick}
+            onListenFrom={handleListenFrom}
             glow={glow}
             onGlowDone={() => setGoTo(null)}
             words={

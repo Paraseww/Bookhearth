@@ -178,14 +178,11 @@ export function bumpBest(all: Spots, bookId: string, percent: number): Spots {
 }
 
 /**
- * Where the reader stopped inside one chapter (user, 2026-12-06): the newer of the chapter's newest mark and the
- * listening spot there; where scrolling stopped there only when the chapter has neither (never mixed with them).
+ * Where the reader stopped inside one chapter (user, 2026-12-06): the listening spot there; where scrolling stopped
+ * there only when the chapter was not listened to. Manual marks are no longer used (stored ones are ignored).
  */
 export function chapterSpot(entry: BookSpots | undefined, chapterId: string): { spot: Spot; kind: SpotKind } | null {
-  let mark: Spot | undefined;
-  for (const m of entry?.marks ?? []) if (m.chapter_id === chapterId && (!mark || m.at > mark.at)) mark = m;
   const audio = entry?.audio?.chapter_id === chapterId ? entry.audio : undefined;
-  if (mark && (!audio || mark.at > audio.at)) return { spot: mark, kind: 'tick' };
   if (audio) return { spot: audio, kind: 'audio' };
   return entry?.here?.chapter_id === chapterId ? { spot: entry.here, kind: 'here' } : null;
 }
@@ -200,7 +197,7 @@ export function latestSpot(
   last?: { chapter_id: string; at: number },
 ): { spot: Spot; kind: SpotKind } | null {
   let newest: Spot | undefined;
-  for (const s of [...(entry?.marks ?? []), entry?.audio, entry?.here]) if (s && (!newest || s.at > newest.at)) newest = s;
+  for (const s of [entry?.audio, entry?.here]) if (s && (!newest || s.at > newest.at)) newest = s;
   const chapterId = last && !(newest && newest.at > last.at) ? last.chapter_id : newest?.chapter_id;
   return chapterId ? chapterSpot(entry, chapterId) : null;
 }
