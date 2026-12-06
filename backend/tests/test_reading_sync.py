@@ -226,3 +226,28 @@ def test_listening_spot_keeps_the_spoken_words_place():
 def test_listening_spot_keeps_done():
     assert clean({"audio": _spot(at=50, done=True)})["audio"]["done"] is True
     assert "done" not in clean({"audio": _spot(at=50, done="yes")})["audio"]
+
+
+def _last(at, ch="c9"):
+    return {"chapter_id": ch, "n": 9, "m": 9, "at": at}
+
+
+def test_read_again_progress_before_the_restart_never_comes_back():
+    before = {"marks": [], "removed": [], "best": 100.0, "audio": _spot("c9", at=50.0), "here": _spot("c9", at=60.0),
+              "last_chapter": _last(70.0)}
+    restarted = {"marks": [], "removed": [], "best": 3.0, "restart": 1000.0, "here": _spot("c1", at=1100.0)}
+    for out in (merge(before, restarted), merge(restarted, before)):
+        assert out["best"] == 3.0
+        assert out["restart"] == 1000.0
+        assert "audio" not in out
+        assert out["here"]["chapter_id"] == "c1"
+        assert "last_chapter" not in out
+    later = merge({**restarted, "best": 40.0}, {**restarted, "best": 12.0, "audio": _spot("c3", at=1200.0)})
+    assert later["best"] == 40.0 and later["audio"]["chapter_id"] == "c3"
+    assert "restart" not in merge(before, {**before, "best": 20.0})
+
+
+def test_restart_must_be_a_sane_time():
+    assert clean({"best": 1, "restart": 1000.0})["restart"] == 1000.0
+    for bad in (-5, "soon", float("nan"), True, 1e17):
+        assert "restart" not in clean({"best": 1, "restart": bad})

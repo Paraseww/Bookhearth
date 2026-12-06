@@ -150,6 +150,8 @@ def clean(data: Any) -> Dict[str, Any]:
                            "removed": removed, "highlights": highlights, "hl_removed": hl_removed,
                            "notes": _notes(data.get("notes")), "chapter_notes": chapter_notes,
                            "cn_removed": cn_removed}
+    if _num(data.get("restart")) and data["restart"] > 0:
+        out["restart"] = float(data["restart"])
     audio = _spot(data.get("audio"))
     if audio:
         out["audio"] = audio
@@ -196,11 +198,23 @@ def merge(a: Any, b: Any) -> Dict[str, Any]:
         key = (s["chapter_id"], s["para"])
         marks[key] = _newer(marks.get(key), s)
     kept: List[Dict] = [s for key, s in marks.items() if key not in removed or s["at"] > removed[key]["at"]]
-    out: Dict[str, Any] = {"marks": kept, "best": max(a["best"], b["best"]), "removed": list(removed.values())}
-    audio = _newer(a.get("audio"), b.get("audio"))
+    # Read again (restart): the furthest share counts only from copies that know the newest restart, and places
+    # saved before it are dropped, so an older copy never brings the old progress back (mirrors readingSync.ts).
+    restart = max(a.get("restart", 0.0), b.get("restart", 0.0))
+
+    def best(x: Dict[str, Any]) -> float:
+        return x["best"] if x.get("restart", 0.0) == restart else 0.0
+
+    def fresh(x: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        return x if x and x["at"] >= restart else None
+
+    out: Dict[str, Any] = {"marks": kept, "best": max(best(a), best(b)), "removed": list(removed.values())}
+    if restart:
+        out["restart"] = restart
+    audio = _newer(fresh(a.get("audio")), fresh(b.get("audio")))
     if audio:
         out["audio"] = audio
-    here = _newer(a.get("here"), b.get("here"))
+    here = _newer(fresh(a.get("here")), fresh(b.get("here")))
     if here:
         out["here"] = here
     hl_removed: Dict[str, Dict] = {}
@@ -225,7 +239,7 @@ def merge(a: Any, b: Any) -> Dict[str, Any]:
     for key, note in b["notes"].items():
         notes[key] = _newer(notes.get(key), note)
     out["notes"] = notes
-    last = _newer(a.get("last_chapter"), b.get("last_chapter"))
+    last = _newer(fresh(a.get("last_chapter")), fresh(b.get("last_chapter")))
     if last:
         out["last_chapter"] = last
     return clean(out)

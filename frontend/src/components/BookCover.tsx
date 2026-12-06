@@ -88,8 +88,14 @@ function useShrinkToFit(
   }, [ref, text, startPx, minPx]);
 }
 
-/** The "⋯" button and its one-item "Remove" menu; closes on outside click or Escape. */
-const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void; className: string }> = ({ bookId, title, onRemove, className }) => {
+/** The "⋯" button and its menu ("Read again" on a finished book, and "Remove"); closes on outside click or Escape. */
+const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void; onReadAgain?: () => void; className: string }> = ({
+  bookId,
+  title,
+  onRemove,
+  onReadAgain,
+  className,
+}) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -122,7 +128,19 @@ const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void
         ⋯
       </button>
       {open && (
-        <div className="absolute top-7 left-0 rounded border border-hairline bg-paper py-1 min-w-[96px]">
+        <div className="absolute top-7 left-0 rounded border border-hairline bg-paper py-1 min-w-[112px]">
+          {onReadAgain && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onReadAgain();
+              }}
+              className="w-full whitespace-nowrap px-3 py-1.5 text-left text-xs font-serif text-ink hover:bg-page"
+            >
+              Read again
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -151,6 +169,8 @@ interface BookCoverProps {
   hitW: number;
   onOpen: () => void;
   onRemove: () => void;
+  /** Finished books: start again from the first chapter (highlights and notes stay). */
+  onReadAgain?: () => void;
   /** Hover text: where the reader is ("Chapter 2 of 9"). */
   hint?: string;
   /** The progress ring: null for a book not started, else the whole percent read or 'done'. */
@@ -215,7 +235,7 @@ const pct = (f: number) => `${f * 100}%`;
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, hint, progress = null }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, onReadAgain, hint, progress = null }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, displayAuthor(book.author));
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
@@ -337,7 +357,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
         </span>
       </span>
       {/* Top-left of the visible part, so the next book never covers it. */}
-      <RemoveMenu bookId={book.id} title={title} onRemove={onRemove} className="-top-2 left-1" />
+      <RemoveMenu bookId={book.id} title={title} onRemove={onRemove} onReadAgain={onReadAgain} className="-top-2 left-1" />
     </div>
   );
 };

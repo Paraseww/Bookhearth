@@ -43,6 +43,8 @@ export interface BookSpots {
   /** The block near the top of the screen while reading, saved when scrolling stops. */
   here?: Spot;
   best: number;
+  /** When the reader chose "Read again" (ms): progress saved before it no longer counts, on any device. */
+  restart?: number;
   removed?: Tombstone[];
   /** The reader's highlights, removed highlights and notes per chapter (`highlights.ts`). */
   highlights?: Highlight[];
@@ -109,6 +111,7 @@ export function parseSpots(raw: string | null): Spots {
       const entry: BookSpots = {
         best: typeof r.best === 'number' && Number.isFinite(r.best) ? Math.min(100, Math.max(0, r.best)) : 0,
       };
+      if (typeof r.restart === 'number' && Number.isFinite(r.restart) && r.restart > 0) entry.restart = r.restart;
       // An older save kept a single `tick`.
       const marks = (Array.isArray(r.marks) ? r.marks : [r.tick]).map(parseSpot).filter((m): m is Spot => !!m);
       const audio = parseSpot(r.audio);
@@ -287,6 +290,41 @@ export function progressNote(entry: { best: number } | undefined, opened: boolea
 }
 
 /** Whether the bookmark ribbon shows: the book is started and not finished (the shelf note says how far). */
+/**
+ * The order books stand on the shelf (user, 2026-12-06): books being read first, the latest opened leftmost; then
+ * books not opened yet, in the library's order; then finished ones, the latest opened first. Colours stay with
+ * each book whatever its place.
+ */
+export function shelfOrder(
+  ids: string[],
+  spots: Spots,
+  last: Record<string, { at: number } | undefined>,
+): string[] {
+  const opened = (id: string) => last[id]?.at ?? 0;
+  const byLatest = (a: string, b: string) => opened(b) - opened(a);
+  const finished = (id: string) => (spots[id]?.best ?? 0) >= FINISHED_PERCENT;
+  const started = (id: string) => !!spots[id] || !!last[id];
+  const reading = ids.filter((id) => started(id) && !finished(id)).sort(byLatest);
+  const fresh = ids.filter((id) => !started(id));
+  const done = ids.filter(finished).sort(byLatest);
+  return [...reading, ...fresh, ...done];
+}
+
+/** Read again: the book's place and progress are cleared (highlights, notes and summaries stay); it opens at the start. */
+export function readAgain<L>(
+  spots: Spots,
+  last: Record<string, L>,
+  bookId: string,
+  now: number = Date.now(),
+): { spots: Spots; lastChapters: Record<string, L> } {
+  const rest: BookSpots = { ...(spots[bookId] ?? { best: 0 }) };
+  delete rest.audio;
+  delete rest.here;
+  const lastChapters = { ...last };
+  delete lastChapters[bookId];
+  return { spots: { ...spots, [bookId]: { ...rest, best: 0, restart: now } }, lastChapters };
+}
+
 export function showsRibbon(entry: { best: number } | undefined): boolean {
   return !!entry && entry.best < FINISHED_PERCENT;
 }
