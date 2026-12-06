@@ -35,11 +35,8 @@ interface ReaderCanvasProps {
   fixingKeys?: Set<string>;
   /** The blocks as shown (one per `data-para` index), reported when they change. */
   onParagraphs?: (chapterId: string, paras: string[]) => void;
-  /** Blocks the reader marked in this chapter, and the book's newest mark when it is in this chapter. */
-  markParas?: number[];
-  newestMark?: number | null;
-  /** Click on the margin tick of a block: mark it, or remove its mark when it has one. */
-  onTick?: (para: number) => void;
+  /** Click on a block's margin ▶: the voice reads from the start of that block (user, 2026-12-06). */
+  onListenFrom?: (para: number) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
   glow?: { para: number; key: number; word?: number; resume?: boolean } | null;
   /** Called once the glow has been shown. */
@@ -115,7 +112,6 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-const NO_MARKS: number[] = [];
 const NO_HIGHLIGHTS: Highlight[] = [];
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
@@ -127,9 +123,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   isEnhancingLayout = false,
   fixingKeys,
   onParagraphs,
-  markParas = NO_MARKS,
-  newestMark = null,
-  onTick,
+  onListenFrom,
   glow = null,
   onGlowDone,
   words = null,
@@ -149,6 +143,14 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const htmlCache = React.useRef(new Map<string, { __html: string }>());
   // The block under the pointer (or last tapped): its margin tick button shows at `top`.
   const [hover, setHover] = React.useState<{ para: number; top: number } | null>(null);
+  // The ▶ stays a moment after the pointer leaves the text, so it can be reached without hurrying.
+  const hideTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keepHover = () => clearTimeout(hideTimer.current);
+  const hideHoverSoon = () => {
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setHover(null), 600);
+  };
+  React.useEffect(() => () => clearTimeout(hideTimer.current), []);
   const chapterId = chapter?.id ?? '';
 
   // A new chapter: no tick button left over at an old position, and no glow left on a reused block.
@@ -288,16 +290,6 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     return true;
   };
 
-  // Marks live on the blocks themselves (CSS draws the gold bar and tick), so they follow the text when it reflows.
-  React.useEffect(() => {
-    const root = articleRef.current;
-    if (!root) return;
-    for (const el of root.querySelectorAll('[data-echo-mark]')) el.removeAttribute('data-echo-mark');
-    for (const p of markParas) {
-      root.querySelector(`[data-para="${p}"]`)?.setAttribute('data-echo-mark', p === newestMark ? 'newest' : 'older');
-    }
-  });
-  const marked = hover ? markParas.includes(hover.para) : false;
 
   // Continue: bring the saved block to the middle of the screen and let it glow for a moment.
   React.useEffect(() => {
@@ -480,7 +472,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   }
 
   const pointAt = (e: React.PointerEvent<HTMLElement>) => {
-    if (!onTick) return;
+    if (!onListenFrom) return;
     const target = (e.target as HTMLElement).closest<HTMLElement>('[data-para]');
     const root = articleRef.current;
     if (!target || !root || !root.contains(target)) return;
@@ -949,9 +941,13 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
       <article
         ref={articleRef}
-        onPointerMove={(e) => e.pointerType === 'mouse' && pointAt(e)}
+        onPointerMove={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          keepHover();
+          pointAt(e);
+        }}
         onPointerDown={pointAt}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && hideHoverSoon()}
         onClick={(e) => {
           // Buttons (the margin tick) and links keep their own clicks.
           if (openLink(e) || (e.target as HTMLElement).closest?.('button, a')) return;
@@ -1176,33 +1172,34 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           );
         })
         )}
-        {onTick && hover && hover.para < fusedParagraphs.length && (
+        {onListenFrom && hover && hover.para < parasRef.current.length && (
           <button
             type="button"
             onClick={() => {
               spotMarked.current?.();
-              onTick(hover.para);
+              onListenFrom(hover.para);
             }}
-            aria-label={marked ? 'Remove this mark' : 'Mark: I stopped here'}
-            aria-pressed={marked}
-            title={marked ? 'Remove this mark' : 'Mark: I stopped here'}
-            className={`echo-tick-button absolute flex h-6 items-center font-sans leading-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
-              marked
-                ? 'gap-1 whitespace-nowrap rounded-full border border-line bg-paper px-2 text-xs text-ink hover:border-ink'
-                : '-left-8 w-8 justify-start pl-1 rounded text-line opacity-60 hover:opacity-100 hover:text-accent'
-            }`}
-            // marginTop 0: the article's paragraph spacing would push it down. The Remove pill ends at the text's
-            // edge (no gap), so the pointer never leaves the article on the way to it.
-            style={{ top: hover.top + 2, marginTop: 0, fontSize: marked ? undefined : 15, right: marked ? '100%' : undefined }}
+            aria-label="Listen from here"
+            title="Listen from here"
+            onPointerEnter={keepHover}
+            onPointerLeave={hideHoverSoon}
+            // A large target that reaches right up to the text (its right padding is clickable too), so there is no
+            // gap to cross on the way from the words.
+            // Wide screens: in the margin, right up to the text. Phones (no margin): a pill just above the paragraph.
+            className="echo-tick-button group absolute flex items-center font-sans outline-none max-sm:left-0 max-sm:-translate-y-full max-sm:pb-1.5 sm:right-full sm:py-1 sm:pl-1 sm:pr-2.5"
+            // marginTop 0: the article's paragraph spacing would push it down.
+            style={{ top: hover.top - 4, marginTop: 0 }}
           >
-            {marked ? (
-              <>
-                <span aria-hidden="true">✕</span>
-                <span className="hidden sm:inline">Remove</span>
-              </>
-            ) : (
-              '✓'
-            )}
+            <span className="flex items-center rounded-full border border-line bg-paper text-accent group-hover:border-accent group-hover:bg-accent group-hover:text-paper group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--ink)] max-sm:pr-3.5">
+              <span className="grid h-9 w-9 place-items-center">
+                <svg aria-hidden="true" viewBox="0 0 12 12" className="ml-0.5 h-3.5 w-3.5">
+                  <path d="M2.5 1.5v9l8-4.5z" fill="currentColor" />
+                </svg>
+              </span>
+              <span aria-hidden="true" className="font-serif text-sm sm:hidden">
+                Listen from here
+              </span>
+            </span>
           </button>
         )}
       </article>
