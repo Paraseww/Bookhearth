@@ -16,3 +16,8 @@ if sys.platform == "win32":
             except Exception:
                 pass
             os.environ["PATH"] = _dp + os.pathsep + os.environ.get("PATH", "")
+
+# Docling and Echo must take the same pdfium lock (see pdfium_lock.py).
+from app.services.pdfium_lock import share_pdfium_lock  # noqa: E402
+
+share_pdfium_lock()

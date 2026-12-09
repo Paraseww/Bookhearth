@@ -9,14 +9,15 @@ blur); anything else is rendered at ``RENDER_DPI``. pdfium is not thread-safe: e
 here happens in the calling thread, under one lock.
 """
 import logging
-import threading
 from typing import Any, Dict, Iterator, List, Tuple
+
+from app.services.pdfium_lock import PDFIUM_LOCK
 
 logger = logging.getLogger(__name__)
 
 RENDER_DPI = 300  # pages that are not a single picture: a usual scanning resolution for OCR
 
-_pdfium_lock = threading.RLock()  # pdfium is not thread-safe: every use of it holds this (re-entrant)
+_pdfium_lock = PDFIUM_LOCK  # pdfium is not thread-safe: every use of it holds this (re-entrant, shared with Docling)
 
 
 def scanned_pages(context: Dict[str, Any]) -> List[int]:
