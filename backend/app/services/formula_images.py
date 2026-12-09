@@ -122,6 +122,13 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
             page = provs[0].page_no
             try:
                 box = _top_left(pdf_path, page + page_offset, provs[0].bbox)
+                # A piece Docling gave a box per part on this page (a chart's two headers read as one
+                # line): the picture takes in every part, or the later ones are cut off.
+                for prov in provs[1:]:
+                    if box is not None and prov.page_no == page:
+                        part = _top_left(pdf_path, page + page_offset, prov.bbox)
+                        if part is not None:
+                            box = _union(box, part)
             except Exception as e:  # a broken page: leave the equation out, as before
                 logger.warning(f"Could not read page {page + page_offset} for an equation: {e}")
                 continue

@@ -190,3 +190,37 @@ def test_a_table_that_cannot_be_cut_keeps_its_text(tmp_path):
     write = fi.formula_writer("bk", str(bad), page_offset=0, out_dir=str(tmp_path), doc=d)
     md = structured_markdown(d, formula=write)
     assert "Alice" in md and "echo:figure" not in md
+
+
+def test_a_chart_header_read_as_one_piece_with_two_boxes_is_all_in_the_picture(tmp_path, monkeypatch):
+    """Mars p81: "Women Need To Receive" and "Men Need To Receive" are one piece with a box per column.
+    Every box of a piece belongs in the chart's picture, not only the first, or the right header is cut off."""
+    from app.services import docling_export
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((100, 160), "Women Need To Receive", fontsize=11)
+    page.insert_text((350, 160), "Men Need To Receive Here", fontsize=11)
+    page.insert_text((100, 180), "1. Caring", fontsize=11)
+    page.insert_text((300, 180), "1. Trust", fontsize=11)
+    pdf = tmp_path / "chart.pdf"
+    doc.save(str(pdf))
+
+    d = DoclingDocument(name="t")
+    header = d.add_text(label=DocItemLabel.TEXT, text="Women Need To Receive Men Need To Receive Here",
+                        prov=_prov(150, 163, 100, 225))
+    header.prov.append(ProvenanceItem(page_no=1, bbox=_box(150, 163, 350, 480), charspan=(22, 46)))
+    cells = [d.add_text(label=DocItemLabel.TEXT, text=t, prov=_prov(170, 183, left, left + 45))
+             for t, left in (("1. Caring", 100), ("1. Trust", 300))]
+    refs = [header.self_ref] + [c.self_ref for c in cells]
+    monkeypatch.setattr(docling_export, "chart_tables", lambda doc, label_of, text_in: (
+        {refs[0]: "| Women Need To Receive | Men Need To Receive Here |\n|-|-|\n| 1. Caring | 1. Trust |"}, set(refs)))
+    out = tmp_path / "out"
+    out.mkdir()
+    write = fi.formula_writer("bk", str(pdf), page_offset=0, out_dir=str(out), doc=d)
+    blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
+    assert len(blocks) == 1
+    name, kind = fi.parse_figure(blocks[0])
+    assert kind == "chart"
+    (_page, box, _marker), = write.regions
+    assert box[2] >= 470  # reaches the end of the right header, which starts right of every cell below
