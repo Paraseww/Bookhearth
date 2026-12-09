@@ -13,7 +13,7 @@ items and writes each kind on purpose:
 - headings, lists, tables, captions, formulas and code keep their markdown form.
 """
 import re
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from docling_core.types.doc import ContentLayer, CoordOrigin, DocItemLabel, DoclingDocument, GroupLabel
 
@@ -33,6 +33,51 @@ _DIGITS = re.compile(r"\d+")
 # A line starting "# " (a hash and a space) is a code comment; written as a paragraph it would be a heading.
 _COMMENT_LINE = re.compile(r"^#{1,6}\s")
 _BULLET_START = re.compile(r"^[•▪●◦‣∙]\s+")
+
+
+# A caption naming a figure ("Figure 2.1: State diagram.", "Fig. 3").
+_FIGURE_CAPTION = re.compile(r"^(Figure|Fig\.?)\s*[0-9IVXLC]", re.IGNORECASE)
+# The figure's labels sit at most this far (points) above its caption (a frame or axes may lie between).
+FIGURE_GAP = 48.0
+# Text ending like this is a sentence, never a figure's labels.
+_SENTENCE_END = re.compile(r"[.!?:;\"\u201d]$")
+
+
+def _bottom_left(item: Any, doc: DoclingDocument) -> Optional[Tuple[int, Any]]:
+    provs = getattr(item, "prov", None) or []
+    if not provs:
+        return None
+    prov = provs[0]
+    page = doc.pages.get(prov.page_no)
+    if page is None and prov.bbox.coord_origin != CoordOrigin.BOTTOMLEFT:
+        return None
+    return prov.page_no, prov.bbox.to_bottom_left_origin(page.size.height if page is not None else 0.0)
+
+
+def _figure_bodies(ordered: List[Any], labels: Dict[str, DocItemLabel], doc: DoclingDocument) -> Set[str]:
+    """Pieces that are a figure Docling did not see as a picture: right above a "Figure N" caption that
+    has no picture, Docling read the figure's labels as code or text (Think Python's state diagrams on
+    Windows). Shown as text they are a jumble; they are cut from the page as a picture instead."""
+    bodies: Set[str] = set()
+    body_labels = (DocItemLabel.CODE, DocItemLabel.TEXT, DocItemLabel.PARAGRAPH)
+    previous = None  # the last piece of the body (not a page header or footer) before the current one
+    for item in ordered:
+        label = labels.get(getattr(item, "self_ref", ""), getattr(item, "label", None))
+        if label in (DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER):
+            continue
+        text = (getattr(item, "text", "") or "").strip()
+        if (label == DocItemLabel.CAPTION and _FIGURE_CAPTION.match(text) and previous is not None
+                and not _inside_figure(item, doc)):
+            prev_label = labels.get(getattr(previous, "self_ref", ""), getattr(previous, "label", None))
+            cap, body = _bottom_left(item, doc), _bottom_left(previous, doc)
+            prev_text = (getattr(previous, "text", "") or "").strip()
+            sentence = prev_label != DocItemLabel.CODE and _SENTENCE_END.search(prev_text) is not None
+            if (prev_label in body_labels and not sentence and not _inside_figure(previous, doc) and cap and body
+                    and cap[0] == body[0] and 0 <= body[1].b - cap[1].t <= FIGURE_GAP
+                    and body[1].l < cap[1].r and body[1].r > cap[1].l):
+                bodies.add(previous.self_ref)
+        previous = item
+    return bodies
 
 
 def _pages(item) -> List[int]:
@@ -268,7 +313,9 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         pending.append(item)
 
     walk = [item for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer), traverse_pictures=True)]
-    for item in _page_top_headings_first(walk, labels):
+    ordered = list(_page_top_headings_first(walk, labels))
+    figure_bodies = _figure_bodies(ordered, labels, doc) if formula else set()
+    for item in ordered:
         ref = getattr(item, "self_ref", "")
         item_label = labels.get(ref, getattr(item, "label", None))
         if item_label != DocItemLabel.CAPTION and _inside_figure(item, doc):
@@ -277,7 +324,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         if formula and not furniture and item_label == DocItemLabel.FORMULA and not (getattr(item, "text", "") or "").strip():
             queue(item, "formula")
             continue
-        if formula and not furniture and item_label == DocItemLabel.PICTURE:
+        if formula and not furniture and (item_label == DocItemLabel.PICTURE or ref in figure_bodies):
             queue(item, "picture")
             continue
         if formula and not furniture and item_label == DocItemLabel.TABLE and ref not in chart_members:
