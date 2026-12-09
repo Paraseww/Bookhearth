@@ -362,3 +362,12 @@ def test_code_line_joined_over_a_page_break_is_not_split(tmp_path, pdf):
 
     path, doc = _joined_across_pages(tmp_path, pdf, ">>> os.path.isdir('memo.txt')")
     assert split_titles(doc, path) == 0
+
+
+def test_one_word_joined_over_a_page_break_is_not_split(tmp_path, pdf):
+    """Think Python p140: a code result 'True' ends the page and Docling joined it to the next page's
+    paragraph; one word is never taken for a title."""
+    from app.services.heading_check import split_titles
+
+    path, doc = _joined_across_pages(tmp_path, pdf, "True")
+    assert split_titles(doc, path) == 0

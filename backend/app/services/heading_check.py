@@ -206,7 +206,7 @@ def _stands_out(inside: List[_Char], text: str, style: _PageStyle) -> bool:
     ) <= CENTRED_SLACK * width
 
 
-# A piece of text may be a title Docling joined to the next page's paragraph when it is this short, starts
+# A piece of text may be a title Docling joined to the next page's paragraph when it has 2 to this many words, starts
 # with a capital and does not end like a sentence or look like code.
 TITLE_MAX_WORDS = 12
 _SENTENCE_END = re.compile(r"[.!?,;:\"\u201d]$")
@@ -218,7 +218,7 @@ ONE_LINE = 1.6
 
 def _maybe_title(text: str) -> bool:
     text = text.strip()
-    return (bool(text) and len(text.split()) <= TITLE_MAX_WORDS and not _SENTENCE_END.search(text)
+    return (2 <= len(text.split()) <= TITLE_MAX_WORDS and not _SENTENCE_END.search(text)
             and not _CODE_CHARS.search(text) and text[0].isupper())
 
 
