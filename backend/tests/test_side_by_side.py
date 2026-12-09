@@ -101,6 +101,47 @@ def test_chart_cells_with_a_bar_are_escaped():
     assert "| Says / means | Hears |" in structured_markdown(doc)
 
 
+def test_chart_whose_headers_both_wrap_at_different_heights_is_one_table():
+    """Page 140 of "Men Are from Mars" as pdfium reads it (Windows): each header in two pieces, the
+    second lines at different heights (379 and 372). A line between two rows, under its own cell, is
+    that cell wrapping, though the other column's cell has already ended at its height."""
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _body(doc, "The following chart shows how men and women deny their true feelings.", 500)
+    _add(doc, "WAYS WE COVER UP OUR REAL FEELINGS", (181, 414), 424, 415, DocItemLabel.SECTION_HEADER)
+    _add(doc, "How Men Hide Their Pain", (119, 247), 394, 386, DocItemLabel.SECTION_HEADER)
+    _add(doc, "(This process is generally unconscious)", (86, 281), 379, 368, DocItemLabel.SECTION_HEADER)
+    _add(doc, "Men may use anger to avoid sadness.", LEFT, 357, 323, marker="1.")
+    _add(doc, "How Women Hide their Pain", (303, 445), 394, 386, DocItemLabel.SECTION_HEADER)
+    _add(doc, "(This process is generally unconscious)", (314, 509), 372, 361, DocItemLabel.SECTION_HEADER)
+    _add(doc, "Women may use worry to avoid anger.", RIGHT, 357, 320, marker="1.")
+    _add(doc, "Men may use indifference to avoid anger.", LEFT, 317, 280, marker="2.")
+    _add(doc, "Women may fall into confusion.", RIGHT, 317, 293, marker="2.")
+    _add(doc, "HEALING NEGATIVE FEELINGS", (58, 234), 72, 64, DocItemLabel.SECTION_HEADER)
+
+    assert _paragraphs(structured_markdown(doc))[2:4] == [
+        "| How Men Hide Their Pain (This process is generally unconscious) "
+        "| How Women Hide their Pain (This process is generally unconscious) |\n"
+        "| --- | --- |\n"
+        "| 1. Men may use anger to avoid sadness. | 1. Women may use worry to avoid anger. |\n"
+        "| 2. Men may use indifference to avoid anger. | 2. Women may fall into confusion. |",
+        "## HEALING NEGATIVE FEELINGS",
+    ]
+
+
+def test_a_lone_line_below_the_last_row_still_ends_the_chart():
+    """A short line under one column after the last row is not a wrapped cell: no row follows it."""
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _add(doc, "Men may use confidence.", LEFT, 141, 130, marker="7.")
+    _add(doc, "Women may use happiness.", RIGHT, 141, 130, marker="7.")
+    _add(doc, "Men may use aggression.", LEFT, 114, 103, marker="8.")
+    _add(doc, "Women may use love.", RIGHT, 114, 103, marker="8.")
+    _add(doc, "A note on the left after the chart.", (75, 250), 95, 85, DocItemLabel.TEXT)
+    blocks = _paragraphs(structured_markdown(doc))
+    assert blocks[-1] == "A note on the left after the chart."
+
+
 def test_heading_just_below_the_chart_is_not_part_of_it():
     """'HEALING NEGATIVE FEELINGS' sits 19 pt under the last row: below both columns, so after the chart."""
     doc = DoclingDocument(name="t")
