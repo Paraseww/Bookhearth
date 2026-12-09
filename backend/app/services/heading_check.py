@@ -206,16 +206,20 @@ def _stands_out(inside: List[_Char], text: str, style: _PageStyle) -> bool:
     ) <= CENTRED_SLACK * width
 
 
-# A text piece may be a title Docling missed when it is this short and does not end like a sentence.
+# A piece of text may be a title Docling joined to the next page's paragraph when it is this short, starts
+# with a capital and does not end like a sentence or look like code.
 TITLE_MAX_WORDS = 12
 _SENTENCE_END = re.compile(r"[.!?,;:\"\u201d]$")
+# Characters of code or addresses, never in a title (">>> os.path.isdir('memo.txt')", an email).
+_CODE_CHARS = re.compile(r"[<>=()\[\]{}@_/\\'`]")
 # A piece no taller than this many letter heights is one line.
 ONE_LINE = 1.6
 
 
 def _maybe_title(text: str) -> bool:
     text = text.strip()
-    return bool(text) and len(text.split()) <= TITLE_MAX_WORDS and not _SENTENCE_END.search(text)
+    return (bool(text) and len(text.split()) <= TITLE_MAX_WORDS and not _SENTENCE_END.search(text)
+            and not _CODE_CHARS.search(text) and text[0].isupper())
 
 
 def _is_running_header(text: str, page_no: int, pdf: _Pdf, other_headers: Dict[int, List[str]],
@@ -265,10 +269,6 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
     candidates: List[Tuple[object, DocItemLabel]] = []
     for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer)):
         label = getattr(item, "label", None)
-        if label == DocItemLabel.TEXT and _maybe_title(getattr(item, "text", "") or ""):
-            if len(getattr(item, "prov", None) or []) == 1:
-                candidates.append((item, label))
-            continue
         if label not in (DocItemLabel.SECTION_HEADER, DocItemLabel.PAGE_HEADER):
             continue
         provs = getattr(item, "prov", None) or []
@@ -297,13 +297,7 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
         inside = _chars_in(chars, prov.bbox.to_bottom_left_origin(page.size.height))
         if sum(1 for c in inside if c.ch.isalpha()) < MIN_LETTERS or any(c.bad for c in inside):
             continue
-        if label == DocItemLabel.TEXT:
-            # A centred title on one line that Docling called text: at a page foot it would be glued onto
-            # the next page's first paragraph.
-            box = prov.bbox.to_bottom_left_origin(page.size.height)
-            if box.t - box.b <= ONE_LINE * style.height and _stands_out(inside, text, style):
-                fixes[item.self_ref] = DocItemLabel.SECTION_HEADER
-        elif label == DocItemLabel.SECTION_HEADER:
+        if label == DocItemLabel.SECTION_HEADER:
             if not _stands_out(inside, text, style):
                 fixes[item.self_ref] = DocItemLabel.TEXT
         elif not _is_running_header(text, pdf_page, pdf, headers, headings):

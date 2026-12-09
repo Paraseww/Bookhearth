@@ -184,12 +184,13 @@ def test_page_header_repeating_a_heading_nearby_is_dropped(tmp_path, pdf):
     assert "## 8.4 String slices" in md
 
 
-def test_centred_one_line_title_read_as_text_is_a_heading(tmp_path, pdf):
-    """Mars p126 (Windows reader): Docling called the centred title "A Love Letter About Forgetfulness"
-    plain text, and at the page foot it was glued onto the next page's paragraph."""
+def test_centred_short_text_mid_page_stays_text(tmp_path, pdf):
+    """Docling's text label on a centred short line is kept: in Think Python these are code lines
+    (">>> os.path.isdir('memo.txt')", "True"), in BERT the authors. Only a title Docling joined to the
+    next page's paragraph is split back off (split_titles)."""
     (p,) = _new(pdf)
-    p.body().line("A Love Letter About Forgetfulness", DocItemLabel.TEXT, centred=True)
-    assert "## A Love Letter About Forgetfulness" in _markdown(*build(tmp_path, [p]))
+    p.body().line("Google AI Language", DocItemLabel.TEXT, centred=True).body()
+    assert "## Google" not in _markdown(*build(tmp_path, [p]))
 
 
 def test_centred_sentence_read_as_text_stays_text(tmp_path, pdf):
@@ -354,3 +355,10 @@ def test_left_aligned_line_joined_over_a_page_break_stays_joined(tmp_path, pdf):
     path, doc = _joined_across_pages(tmp_path, pdf, "and so the story goes on", centred=False)
     assert split_titles(doc, path) == 0
     assert "## and so" not in _markdown(path, doc)
+
+
+def test_code_line_joined_over_a_page_break_is_not_split(tmp_path, pdf):
+    from app.services.heading_check import split_titles
+
+    path, doc = _joined_across_pages(tmp_path, pdf, ">>> os.path.isdir('memo.txt')")
+    assert split_titles(doc, path) == 0
