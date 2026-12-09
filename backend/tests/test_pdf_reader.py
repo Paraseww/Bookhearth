@@ -112,3 +112,87 @@ def test_converter_keeps_docling_default_when_it_loads(fresh_reader, tmp_path):
     converter = _REAL_GET_CONVERTER(DoclingService(storage_dir=str(tmp_path)))
     assert converter.format_to_options[InputFormat.PDF].backend is not PyPdfiumDocumentBackend
     assert ds.pdf_reader_backend() is None
+
+
+def _waits_for_pdfium_lock(work) -> bool:
+    """True when ``work()`` cannot finish while another thread holds the shared pdfium lock."""
+    import threading
+
+    from app.services.pdfium_lock import PDFIUM_LOCK
+
+    held, release, done = threading.Event(), threading.Event(), threading.Event()
+
+    def holder():
+        with PDFIUM_LOCK:
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    held.wait(5)
+    w = threading.Thread(target=lambda: (work(), done.set()))
+    w.start()
+    finished_early = done.wait(0.5)
+    release.set()
+    t.join(5)
+    w.join(5)
+    return not finished_early and done.is_set()
+
+
+def _one_page_pdf(tmp_path):
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Hello heading", fontsize=14)
+    path = tmp_path / "one.pdf"
+    doc.save(str(path))
+    return str(path)
+
+
+def test_heading_check_reads_the_pdf_under_the_shared_lock(tmp_path):
+    """pdfium is not thread-safe: on Windows Docling reads with pdfium in other threads at the same time,
+    and an unlocked read crashed the library (0xc000001d), after which every chapter failed to open."""
+    from app.services.heading_check import _Pdf
+
+    path = _one_page_pdf(tmp_path)
+
+    def work():
+        pdf = _Pdf(path)
+        pdf.chars(1)
+        pdf.top_lines(1)
+        pdf.close()
+
+    assert _waits_for_pdfium_lock(work)
+
+
+def test_ocr_piece_reader_renders_under_the_shared_lock(tmp_path):
+    from app.services.ocr_patch import PieceReader
+
+    path = _one_page_pdf(tmp_path)
+
+    def work():
+        reader = PieceReader(path)
+        reader._render(1)
+        reader.close()
+
+    assert _waits_for_pdfium_lock(work)
+
+
+def test_text_layer_checks_read_the_pdf_under_the_shared_lock(tmp_path):
+    from app.services.text_layer import pages_needing_ocr, pages_with_broken_text
+
+    path = _one_page_pdf(tmp_path)
+    assert _waits_for_pdfium_lock(lambda: pages_with_broken_text(path))
+    assert _waits_for_pdfium_lock(lambda: pages_needing_ocr(path))
+
+
+def test_scanned_page_render_is_under_the_shared_lock(tmp_path):
+    import pypdfium2
+
+    from app.services.scanned_layout import _render
+
+    pdf = pypdfium2.PdfDocument(_one_page_pdf(tmp_path))
+    try:
+        assert _waits_for_pdfium_lock(lambda: _render(pdf, 1, 1.0))
+    finally:
+        pdf.close()

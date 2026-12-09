@@ -30,6 +30,8 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
 
 from app.services.text_layer import _SCRAMBLED
 
+from app.services.pdfium_lock import PDFIUM_LOCK
+
 logger = logging.getLogger("echo.heading_check")
 
 # Share of a line's letters that must be in another font for the line to stand
@@ -83,17 +85,25 @@ class _Pdf:
     def __init__(self, path: str):
         import pypdfium2
 
-        self.pdf = pypdfium2.PdfDocument(path)
+        with PDFIUM_LOCK:
+            self.pdf = pypdfium2.PdfDocument(path)
         self._chars: Dict[int, Optional[List[_Char]]] = {}
         self._tops: Dict[int, List[str]] = {}
 
     def close(self) -> None:
-        self.pdf.close()
+        with PDFIUM_LOCK:
+            self.pdf.close()
 
     def chars(self, page_no: int) -> Optional[List[_Char]]:
         """Letters on a page (1-based), or None when the page has no usable text."""
         if page_no in self._chars:
             return self._chars[page_no]
+        with PDFIUM_LOCK:  # pdfium is not thread-safe; Docling may be reading with it in another thread
+            result = self._read_chars(page_no)
+        self._chars[page_no] = result
+        return result
+
+    def _read_chars(self, page_no: int) -> Optional[List[_Char]]:
         result: Optional[List[_Char]] = None
         if 1 <= page_no <= len(self.pdf):
             import ctypes
@@ -118,7 +128,6 @@ class _Pdf:
                     result.append(_Char(x0, y0, x1, y1, y1 - y0, font, ch, bad))
             tp.close()
             page.close()
-        self._chars[page_no] = result
         return result
 
     def top_lines(self, page_no: int) -> List[str]:
@@ -127,11 +136,12 @@ class _Pdf:
             return self._tops[page_no]
         lines: List[str] = []
         if 1 <= page_no <= len(self.pdf):
-            page = self.pdf[page_no - 1]
-            tp = page.get_textpage()
-            text = tp.get_text_range()
-            tp.close()
-            page.close()
+            with PDFIUM_LOCK:
+                page = self.pdf[page_no - 1]
+                tp = page.get_textpage()
+                text = tp.get_text_range()
+                tp.close()
+                page.close()
             for raw in re.split(r"[\r\n]+", text):
                 norm = _norm(raw)
                 if norm:

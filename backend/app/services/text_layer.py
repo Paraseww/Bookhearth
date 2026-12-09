@@ -15,6 +15,8 @@ from typing import List, Optional, Tuple
 import pypdfium2
 import pypdfium2.raw as pdfium_c
 
+from app.services.pdfium_lock import PDFIUM_LOCK
+
 logger = logging.getLogger("echo.text_layer")
 
 # Fewer non-space characters than this counts as "no text" (stray page numbers, marks).
@@ -50,28 +52,29 @@ def ocr_runs(first_page: int, last_page: int, broken: List[int]) -> List[Tuple[i
 
 def pages_with_broken_text(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[int]:
     """1-based page numbers in the range whose stored text is scrambled (see module notes)."""
-    try:
-        doc = pypdfium2.PdfDocument(pdf_path)
-    except (pypdfium2.PdfiumError, OSError) as e:
-        logger.warning(f"Could not check {pdf_path} for scrambled text: {e}")
-        return []
-    try:
-        last = min(last_page or len(doc), len(doc))
-        found = []
-        for number in range(max(1, first_page), last + 1):
-            page = doc[number - 1]
-            try:
-                textpage = page.get_textpage()
+    with PDFIUM_LOCK:  # pdfium is not thread-safe; Docling may be reading with it in another thread
+        try:
+            doc = pypdfium2.PdfDocument(pdf_path)
+        except (pypdfium2.PdfiumError, OSError) as e:
+            logger.warning(f"Could not check {pdf_path} for scrambled text: {e}")
+            return []
+        try:
+            last = min(last_page or len(doc), len(doc))
+            found = []
+            for number in range(max(1, first_page), last + 1):
+                page = doc[number - 1]
                 try:
-                    if is_scrambled_text(textpage.get_text_range()):
-                        found.append(number)
+                    textpage = page.get_textpage()
+                    try:
+                        if is_scrambled_text(textpage.get_text_range()):
+                            found.append(number)
+                    finally:
+                        textpage.close()
                 finally:
-                    textpage.close()
-            finally:
-                page.close()
-        return found
-    finally:
-        doc.close()
+                    page.close()
+            return found
+        finally:
+            doc.close()
 
 
 def pages_needing_ocr(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[int]:
@@ -80,29 +83,30 @@ def pages_needing_ocr(pdf_path: str, first_page: int = 1, last_page: Optional[in
     Blank pages (no text, no picture) are skipped: there is nothing to recognise.
     An unreadable PDF returns ``[]``; extraction then reports its own error.
     """
-    try:
-        doc = pypdfium2.PdfDocument(pdf_path)
-    except (pypdfium2.PdfiumError, OSError) as e:
-        logger.warning(f"Could not check {pdf_path} for scanned pages: {e}")
-        return []
-    try:
-        last = min(last_page or len(doc), len(doc))
-        found = []
-        for number in range(max(1, first_page), last + 1):
-            page = doc[number - 1]
-            try:
-                textpage = page.get_textpage()
+    with PDFIUM_LOCK:  # pdfium is not thread-safe; Docling may be reading with it in another thread
+        try:
+            doc = pypdfium2.PdfDocument(pdf_path)
+        except (pypdfium2.PdfiumError, OSError) as e:
+            logger.warning(f"Could not check {pdf_path} for scanned pages: {e}")
+            return []
+        try:
+            last = min(last_page or len(doc), len(doc))
+            found = []
+            for number in range(max(1, first_page), last + 1):
+                page = doc[number - 1]
                 try:
-                    chars = len("".join(textpage.get_text_range().split()))
+                    textpage = page.get_textpage()
+                    try:
+                        chars = len("".join(textpage.get_text_range().split()))
+                    finally:
+                        textpage.close()
+                    if chars < MIN_TEXT_CHARS and _has_picture(page):
+                        found.append(number)
                 finally:
-                    textpage.close()
-                if chars < MIN_TEXT_CHARS and _has_picture(page):
-                    found.append(number)
-            finally:
-                page.close()
-        return found
-    finally:
-        doc.close()
+                    page.close()
+            return found
+        finally:
+            doc.close()
 
 
 def _has_picture(page) -> bool:

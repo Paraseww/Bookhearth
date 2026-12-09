@@ -17,6 +17,8 @@ from docling_core.types.doc import DocItemLabel, DoclingDocument
 
 from app.services.text_layer import _SCRAMBLED
 
+from app.services.pdfium_lock import PDFIUM_LOCK
+
 logger = logging.getLogger("echo.ocr_patch")
 
 # Page render size for reading pieces: small type needs about 3x to read well.
@@ -117,7 +119,8 @@ class PieceReader:
     def __init__(self, pdf_path: str, scale: float = READ_SCALE):
         import pypdfium2
 
-        self.pdf = pypdfium2.PdfDocument(pdf_path)
+        with PDFIUM_LOCK:
+            self.pdf = pypdfium2.PdfDocument(pdf_path)
         self.scale = scale
         self._page_no: Optional[int] = None
         self._image = None
@@ -125,19 +128,22 @@ class PieceReader:
 
     def close(self) -> None:
         self._image = None
-        self.pdf.close()
+        with PDFIUM_LOCK:
+            self.pdf.close()
 
     def _render(self, page_no: int) -> None:
         import numpy as np
 
         if self._page_no == page_no:
             return
-        page = self.pdf[page_no - 1]
-        try:
-            self._height = page.get_height()
-            self._image = np.array(page.render(scale=self.scale).to_pil().convert("RGB"))
-        finally:
-            page.close()
+        with PDFIUM_LOCK:  # pdfium is not thread-safe; Docling may be reading with it in another thread
+            page = self.pdf[page_no - 1]
+            try:
+                self._height = page.get_height()
+                image = page.render(scale=self.scale).to_pil().convert("RGB")
+            finally:
+                page.close()
+        self._image = np.array(image)
         self._page_no = page_no
 
     def __call__(self, page_no: int, box: Box) -> str:

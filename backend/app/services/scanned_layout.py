@@ -20,6 +20,8 @@ import threading
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Sequence, Tuple
 
+from app.services.pdfium_lock import PDFIUM_LOCK
+
 logger = logging.getLogger(__name__)
 
 # A heading line is at least this much taller than the book's usual line.
@@ -134,11 +136,13 @@ def _engine(kind: str):
 def _render(pdf, page: int, scale: float):
     import numpy as np
 
-    pdf_page = pdf[page - 1]
-    try:
-        return np.array(pdf_page.render(scale=scale).to_pil().convert("RGB"))
-    finally:
-        pdf_page.close()
+    with PDFIUM_LOCK:  # pdfium is not thread-safe; Docling may be reading with it in another thread
+        pdf_page = pdf[page - 1]
+        try:
+            image = pdf_page.render(scale=scale).to_pil().convert("RGB")
+        finally:
+            pdf_page.close()
+    return np.array(image)
 
 
 def _detect_lines(image) -> List[TextLine]:
@@ -166,7 +170,8 @@ def ocr_section_lines(pdf_path: str, pages: Sequence[int]) -> Dict[int, List[str
     try:
         import pypdfium2
 
-        pdf = pypdfium2.PdfDocument(pdf_path)
+        with PDFIUM_LOCK:
+            pdf = pypdfium2.PdfDocument(pdf_path)
     except Exception as e:
         logger.warning(f"Could not open {pdf_path} to find scanned chapter headings: {e}")
         return {}
@@ -190,4 +195,5 @@ def ocr_section_lines(pdf_path: str, pages: Sequence[int]) -> Dict[int, List[str
         logger.warning(f"OCR for chapter detection failed on {pdf_path}: {e}")
         return {}
     finally:
-        pdf.close()
+        with PDFIUM_LOCK:
+            pdf.close()
