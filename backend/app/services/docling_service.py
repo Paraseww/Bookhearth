@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import types
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.contents_layout import contents_only, rebuild_contents
@@ -21,6 +22,36 @@ from app.services.text_layer import pages_needing_ocr, pages_with_broken_text
 from app.services.chapter_detector import apply_chapter_heading, clean_text, trim_to_markers
 
 logger = logging.getLogger(__name__)
+
+_READER_ENV = "ECHO_PDF_READER"
+
+
+@lru_cache(maxsize=1)
+def pdf_reader_backend() -> Optional[type]:
+    """The PDF reader Docling should use: ``None`` for its own (docling-parse), else pypdfium2's.
+
+    Windows Smart App Control blocks docling-parse's native file on many PCs. Docling's pypdfium2
+    reader still gives the full layout (pictures, contents pages, tables), so it is used instead of
+    falling back to plain text. ``ECHO_PDF_READER=pypdfium2`` or ``docling-parse`` forces a reader.
+    """
+    forced = (os.environ.get(_READER_ENV) or "").strip().lower()
+    if forced not in ("", "pypdfium2", "docling-parse"):
+        logger.warning(f"{_READER_ENV}={forced!r} is not 'pypdfium2' or 'docling-parse': ignoring it.")
+        forced = ""
+    if forced == "docling-parse":
+        return None
+    if not forced:
+        try:
+            import docling_parse.pdf_parsers  # noqa: F401
+            return None
+        except (ImportError, OSError) as e:
+            logger.warning(f"docling-parse cannot load ({e}): Docling reads PDFs with pypdfium2.")
+    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+
+    from app.services.pdfium_lock import share_pdfium_lock
+
+    share_pdfium_lock()  # its module was just imported: it must take Echo's pdfium lock
+    return PyPdfiumDocumentBackend
 
 # Shimming regex and pypdfium2 before importing docling / transformers to prevent
 # Windows Defender / Smart App Control / WDAC policies from blocking unsigned binary extensions.
@@ -570,9 +601,10 @@ class DoclingService:
                     pipeline_options = PdfPipelineOptions(do_ocr=ocr or full_page, do_table_structure=True)
                     if full_page:
                         pipeline_options.ocr_options.force_full_page_ocr = True
-                    format_options = {
-                        InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options)
-                    }
+                    reader = pdf_reader_backend()
+                    pdf_option = (PdfFormatOption(pipeline_options=pipeline_options, backend=reader) if reader
+                                  else PdfFormatOption(pipeline_options=pipeline_options))
+                    format_options = {InputFormat.PDF: pdf_option}
                     setattr(self, attr, DocumentConverter(format_options=format_options))
                     logger.info(f"Docling DocumentConverter ready (do_ocr={ocr}).")
         return getattr(self, attr)
