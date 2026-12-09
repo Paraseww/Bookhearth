@@ -101,19 +101,31 @@ def test_page_picture_size_matches_docling_parse(tmp_path):
         assert img.size == (math.ceil(size.width * scale), math.ceil(size.height * scale))
 
 
-def test_page_picture_is_drawn_directly_at_scale(tmp_path, monkeypatch):
+def test_page_picture_is_drawn_large_and_shrunk_by_averaging(tmp_path, monkeypatch):
+    """Drawn at 4x and shrunk by averaging, the picture is closest to docling-parse's, and Docling's
+    layout model labels pages the same (a scanned book's "Chapter 3", Mars p81's title and chart)."""
     import pypdfium2 as pdfium
+    from PIL import Image
 
-    scales = []
-    real = pdfium.PdfPage.render
+    scales, filters = [], []
+    real_render, real_resize = pdfium.PdfPage.render, Image.Image.resize
 
-    def spy(self, *a, **k):
+    def render(self, *a, **k):
         scales.append(k.get("scale"))
-        return real(self, *a, **k)
+        return real_render(self, *a, **k)
 
-    monkeypatch.setattr(pdfium.PdfPage, "render", spy)
-    _page(_pdf(tmp_path, [])).get_page_image(scale=2.0)
-    assert scales == [2.0]
+    def resize(self, size, resample=None, *a, **k):
+        filters.append(resample)
+        return real_resize(self, size, resample, *a, **k)
+
+    monkeypatch.setattr(pdfium.PdfPage, "render", render)
+    monkeypatch.setattr(Image.Image, "resize", resize)
+    page = _page(_pdf(tmp_path, []))
+    page.get_page_image(scale=1.0)
+    page.get_page_image(scale=2.0)
+    page.get_page_image(scale=5.0)
+    assert scales == [4.0, 4.0, 5.0]
+    assert filters == [Image.BOX, Image.BOX]
 
 
 def test_page_picture_crop(tmp_path):

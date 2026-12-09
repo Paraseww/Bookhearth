@@ -7,6 +7,7 @@ sees one wide line of body text, so the header is kept as text and the chart is 
 docling-parse splits such runs at the gap; this reader does the same, so both readers give the same
 layout.
 """
+import math
 from typing import List, Optional, Tuple
 
 from PIL import Image
@@ -32,6 +33,9 @@ GAP_FACTOR = 1.0
 # space between ("Here ,", "' a '"). Pieces may sit up to this many times the line's height above or
 # below each other.
 ATTACH_FACTOR = 0.35
+
+# Page pictures are drawn at least this large and averaged down to the size Docling asks for.
+DRAW_SCALE = 4.0
 
 Box = Tuple[float, float, float, float]  # (left, bottom, right, top), display frame, bottom-left origin
 
@@ -62,25 +66,31 @@ class EchoPdfiumPageBackend(PyPdfiumPageBackend):
 
 
     def get_page_image(self, scale: float = 1, cropbox: Optional[BoundingBox] = None) -> Image.Image:
-        """The page drawn straight at ``scale``, as docling-parse draws it.
+        """The page drawn at ``DRAW_SCALE`` (or ``scale`` when larger) and shrunk to ``scale`` by averaging.
 
-        Docling's own pypdfium2 reader draws at 1.5x and shrinks the picture, which blurs it and makes it a
-        pixel smaller. Docling's layout model then reads some pages differently (a two-line title as two
-        headings, a chart's first row as a page footer). Drawn directly, the picture is closer to
-        docling-parse's and the labels match.
+        Docling's layout model reads this picture. Docling's own pypdfium2 reader draws at 1.5x and
+        shrinks with a blurring filter, a pixel smaller than docling-parse's; drawn straight at small
+        scale, a scanned page keeps its noise. Either way the model read some pages differently (a two-line
+        title as two headings, a chart's first row as a page footer, a scanned book's "Chapter 3" missed).
+        Averaged down from 4x, the picture is closest to docling-parse's and the labels match.
         """
         size = self.get_size()
         if cropbox is None:
             crop = (0, 0, 0, 0)
+            width, height = size.width, size.height
         else:
             pad = cropbox.to_bottom_left_origin(size.height).model_copy()
             pad.r = size.width - pad.r
             pad.t = size.height - pad.t
             crop = pad.as_tuple()
+            width, height = cropbox.width, cropbox.height
+        draw = max(scale, DRAW_SCALE)
         with PDFIUM_LOCK:
-            bitmap = self._require_page().render(scale=scale, rotation=0, crop=crop)
+            bitmap = self._require_page().render(scale=draw, rotation=0, crop=crop)
             image = bitmap.to_pil().copy()
             bitmap.close()
+        if draw != scale:
+            image = image.resize((math.ceil(width * scale), math.ceil(height * scale)), Image.BOX)
         return image
 
 
