@@ -46,12 +46,11 @@ def pdf_reader_backend() -> Optional[type]:
             return None
         except (ImportError, OSError) as e:
             logger.warning(f"docling-parse cannot load ({e}): Docling reads PDFs with pypdfium2.")
-    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
-
     from app.services.pdfium_lock import share_pdfium_lock
+    from app.services.pdfium_reader import EchoPdfiumBackend
 
-    share_pdfium_lock()  # its module was just imported: it must take Echo's pdfium lock
-    return PyPdfiumDocumentBackend
+    share_pdfium_lock()  # Docling's pypdfium2 module was just imported: it must take Echo's pdfium lock
+    return EchoPdfiumBackend
 
 # Shimming regex and pypdfium2 before importing docling / transformers to prevent
 # Windows Defender / Smart App Control / WDAC policies from blocking unsigned binary extensions.

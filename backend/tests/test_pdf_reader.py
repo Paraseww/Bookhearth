@@ -65,7 +65,7 @@ def test_reader_default_when_docling_parse_loads(fresh_reader):
 
 
 def test_reader_pdfium_when_blocked(fresh_reader, monkeypatch):
-    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+    from app.services.pdfium_reader import EchoPdfiumBackend as PyPdfiumDocumentBackend
 
     _block_docling_parse(monkeypatch)
     assert pdf_reader_backend() is PyPdfiumDocumentBackend
@@ -73,7 +73,7 @@ def test_reader_pdfium_when_blocked(fresh_reader, monkeypatch):
 
 @pytest.mark.parametrize("value", ["pypdfium2", " PyPdfium2 "])
 def test_reader_env_forces_pdfium(fresh_reader, monkeypatch, value):
-    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+    from app.services.pdfium_reader import EchoPdfiumBackend as PyPdfiumDocumentBackend
 
     monkeypatch.setenv("ECHO_PDF_READER", value)
     assert pdf_reader_backend() is PyPdfiumDocumentBackend
@@ -93,7 +93,7 @@ def test_reader_env_typo_is_ignored(fresh_reader, monkeypatch, caplog):
 
 
 def test_converter_gets_pdfium_backend_when_blocked(fresh_reader, monkeypatch, tmp_path):
-    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+    from app.services.pdfium_reader import EchoPdfiumBackend as PyPdfiumDocumentBackend
     from docling.datamodel.base_models import InputFormat
     import docling.document_converter  # noqa: F401  (loaded before the block: Docling remembers a failed import)
 
@@ -105,7 +105,7 @@ def test_converter_gets_pdfium_backend_when_blocked(fresh_reader, monkeypatch, t
 
 
 def test_converter_keeps_docling_default_when_it_loads(fresh_reader, tmp_path):
-    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+    from app.services.pdfium_reader import EchoPdfiumBackend as PyPdfiumDocumentBackend
     from docling.datamodel.base_models import InputFormat
 
     pytest.importorskip("docling_parse.pdf_parsers")
