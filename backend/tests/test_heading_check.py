@@ -171,6 +171,55 @@ def test_one_off_centred_line_at_page_top_is_a_heading(tmp_path, pdf):
     assert "## MINI LOVE LETTERS" in _markdown(*build(tmp_path, pages))
 
 
+def test_page_header_repeating_a_heading_nearby_is_dropped(tmp_path, pdf):
+    """Think Python: each page's header names its section ("8.4. String slices  73"), so a short section's
+    header is on one page only. It repeats the real heading close by, so it is a running header, not a
+    second heading ("## 8.4. String slices" then "## 8.4 String slices")."""
+    pages = _new(pdf, 3)
+    pages[0].body().line("8.4 String slices", DocItemLabel.SECTION_HEADER, font=BOLD, size=14).body()
+    pages[1].line("8.4. String slices   73", DocItemLabel.PAGE_HEADER, centred=True, y=50).body()
+    pages[2].body()
+    md = _markdown(*build(tmp_path, pages))
+    assert md.count("String slices") == 1
+    assert "## 8.4 String slices" in md
+
+
+def test_centred_short_text_mid_page_stays_text(tmp_path, pdf):
+    """Docling's text label on a centred short line is kept: in Think Python these are code lines
+    (">>> os.path.isdir('memo.txt')", "True"), in BERT the authors. Only a title Docling joined to the
+    next page's paragraph is split back off (split_titles)."""
+    (p,) = _new(pdf)
+    p.body().line("Google AI Language", DocItemLabel.TEXT, centred=True).body()
+    assert "## Google" not in _markdown(*build(tmp_path, [p]))
+
+
+def test_centred_sentence_read_as_text_stays_text(tmp_path, pdf):
+    (p,) = _new(pdf)
+    p.body().line("We all forget things now and then.", DocItemLabel.TEXT, centred=True).body()
+    md = _markdown(*build(tmp_path, [p]))
+    assert "## We all" not in md and "We all forget things now and then." in md
+
+
+def test_centred_two_line_text_stays_text(tmp_path, pdf):
+    """A centred piece of two lines (a verse, an address) is not a one-line title."""
+    (p,) = _new(pdf)
+    p.body()
+    top = p.y
+    p.line("Roses are red and violets blue", centred=True).line("Sugar is sweet and so are you", centred=True)
+    _first, _second = p.items[-2], p.items[-1]
+    box = BoundingBox(l=min(_first[2].l, _second[2].l), t=_first[2].t, r=max(_first[2].r, _second[2].r),
+                      b=_second[2].b, coord_origin=CoordOrigin.BOTTOMLEFT)
+    p.items[-2:] = [(DocItemLabel.TEXT, "Roses are red and violets blue Sugar is sweet and so are you", box)]
+    assert top < p.y
+    assert "## Roses" not in _markdown(*build(tmp_path, [p]))
+
+
+def test_short_left_aligned_text_stays_text(tmp_path, pdf):
+    (p,) = _new(pdf)
+    p.body().line("A Love Letter About Forgetfulness", DocItemLabel.TEXT).body()
+    assert "## A Love Letter" not in _markdown(*build(tmp_path, [p]))
+
+
 def test_page_number_header_is_dropped(tmp_path, pdf):
     pages = _new(pdf, 2)
     pages[0].body()
@@ -268,3 +317,57 @@ def test_page_with_a_scrambled_piece_still_checks_its_clean_headings():
     fixes = _label_fixes(doc, _FakePdf(chars), 0)
     assert fixes.get(dear.self_ref) == DocItemLabel.TEXT
     assert garbled.self_ref not in fixes  # its letters can't be trusted: Docling's guess stands
+
+
+def _joined_across_pages(tmp_path, pdf, title, centred=True):
+    """Page 1 ends with ``title``; page 2 starts with a paragraph. Docling joined them into one text
+    item with a box on each page (it joins text over a page break when the first part has no full stop)."""
+    p1, p2 = _new(pdf, 2)
+    p1.body().line(title, DocItemLabel.TEXT, centred=centred)
+    p2.line("When Tom napped longer than he had planned, his wife was furious.", DocItemLabel.TEXT, y=90)
+    path, doc = build(tmp_path, [p1, p2])
+    first, second = doc.texts[-2], doc.texts[-1]
+    rest = second.text
+    joined = f"{title} {rest}"
+    first.text = first.orig = joined
+    first.prov[0].charspan = (0, len(title))
+    first.prov.append(ProvenanceItem(page_no=2, bbox=second.prov[0].bbox, charspan=(len(title) + 1, len(joined))))
+    doc.delete_items(node_items=[second])
+    return path, doc
+
+
+def test_title_docling_joined_to_the_next_pages_paragraph_is_split_back(tmp_path, pdf):
+    """Mars p126-127 (Windows reader): "A Love Letter About Forgetfulness" ends page 126 and was joined
+    to page 127's first paragraph."""
+    from app.services.heading_check import split_titles
+
+    path, doc = _joined_across_pages(tmp_path, pdf, "A Love Letter About Forgetfulness")
+    assert split_titles(doc, path) == 1
+    blocks = [b for b in _markdown(path, doc).split("\n\n") if b.strip()]
+    i = blocks.index("## A Love Letter About Forgetfulness")
+    assert blocks[i + 1] == "When Tom napped longer than he had planned, his wife was furious."
+
+
+def test_left_aligned_line_joined_over_a_page_break_stays_joined(tmp_path, pdf):
+    """An ordinary sentence running over the page break is one paragraph."""
+    from app.services.heading_check import split_titles
+
+    path, doc = _joined_across_pages(tmp_path, pdf, "and so the story goes on", centred=False)
+    assert split_titles(doc, path) == 0
+    assert "## and so" not in _markdown(path, doc)
+
+
+def test_code_line_joined_over_a_page_break_is_not_split(tmp_path, pdf):
+    from app.services.heading_check import split_titles
+
+    path, doc = _joined_across_pages(tmp_path, pdf, ">>> os.path.isdir('memo.txt')")
+    assert split_titles(doc, path) == 0
+
+
+def test_one_word_joined_over_a_page_break_is_not_split(tmp_path, pdf):
+    """Think Python p140: a code result 'True' ends the page and Docling joined it to the next page's
+    paragraph; one word is never taken for a title."""
+    from app.services.heading_check import split_titles
+
+    path, doc = _joined_across_pages(tmp_path, pdf, "True")
+    assert split_titles(doc, path) == 0

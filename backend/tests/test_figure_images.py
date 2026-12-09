@@ -190,3 +190,119 @@ def test_a_table_that_cannot_be_cut_keeps_its_text(tmp_path):
     write = fi.formula_writer("bk", str(bad), page_offset=0, out_dir=str(tmp_path), doc=d)
     md = structured_markdown(d, formula=write)
     assert "Alice" in md and "echo:figure" not in md
+
+
+def test_a_chart_header_read_as_one_piece_with_two_boxes_is_all_in_the_picture(tmp_path, monkeypatch):
+    """Mars p81: "Women Need To Receive" and "Men Need To Receive" are one piece with a box per column.
+    Every box of a piece belongs in the chart's picture, not only the first, or the right header is cut off."""
+    from app.services import docling_export
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((100, 160), "Women Need To Receive", fontsize=11)
+    page.insert_text((350, 160), "Men Need To Receive Here", fontsize=11)
+    page.insert_text((100, 180), "1. Caring", fontsize=11)
+    page.insert_text((300, 180), "1. Trust", fontsize=11)
+    pdf = tmp_path / "chart.pdf"
+    doc.save(str(pdf))
+
+    d = DoclingDocument(name="t")
+    header = d.add_text(label=DocItemLabel.TEXT, text="Women Need To Receive Men Need To Receive Here",
+                        prov=_prov(150, 163, 100, 225))
+    header.prov.append(ProvenanceItem(page_no=1, bbox=_box(150, 163, 350, 480), charspan=(22, 46)))
+    cells = [d.add_text(label=DocItemLabel.TEXT, text=t, prov=_prov(170, 183, left, left + 45))
+             for t, left in (("1. Caring", 100), ("1. Trust", 300))]
+    refs = [header.self_ref] + [c.self_ref for c in cells]
+    monkeypatch.setattr(docling_export, "chart_tables", lambda doc, label_of, text_in: (
+        {refs[0]: "| Women Need To Receive | Men Need To Receive Here |\n|-|-|\n| 1. Caring | 1. Trust |"}, set(refs)))
+    out = tmp_path / "out"
+    out.mkdir()
+    write = fi.formula_writer("bk", str(pdf), page_offset=0, out_dir=str(out), doc=d)
+    blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
+    assert len(blocks) == 1
+    name, kind = fi.parse_figure(blocks[0])
+    assert kind == "chart"
+    (_page, box, _marker), = write.regions
+    assert box[2] >= 470  # reaches the end of the right header, which starts right of every cell below
+
+
+def _diagram_pdf(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((72, 100), "A common way to represent variables on paper is a state diagram.", fontsize=11)
+    page.draw_rect(pymupdf.Rect(150, 130, 450, 200), color=(0, 0, 0), width=1)  # the diagram's frame
+    page.insert_text((160, 150), "message -> 'And now for something completely different'", fontsize=9)
+    page.insert_text((160, 170), "n -> 17", fontsize=9)
+    page.insert_text((250, 225), "Figure 2.1: State diagram.", fontsize=9)
+    page.insert_text((72, 260), "Text after the figure.", fontsize=11)
+    path = tmp_path / "diagram.pdf"
+    doc.save(str(path))
+    return str(path)
+
+
+def _diagram_doc(body_label):
+    d = DoclingDocument(name="t")
+    d.add_text(label=DocItemLabel.TEXT, text="A common way to represent variables on paper is a state diagram.",
+               prov=_prov(90, 103, 72, 420))
+    d.add_text(label=body_label, text="message -> 'And now for something completely different' n -> 17",
+               prov=_prov(140, 175, 158, 445))
+    d.add_text(label=DocItemLabel.CAPTION, text="Figure 2.1: State diagram.", prov=_prov(216, 228, 248, 370))
+    d.add_text(label=DocItemLabel.TEXT, text="Text after the figure.", prov=_prov(250, 263, 72, 300))
+    return d
+
+
+def test_a_figure_docling_read_as_code_is_shown_as_a_picture(tmp_path):
+    """Think Python p31 (Windows reader): Docling missed the state diagram as a picture and read its labels
+    as code. A 'Figure N' caption with no picture above it: the piece right above is the figure."""
+    out = tmp_path / "out"
+    out.mkdir()
+    d = _diagram_doc(DocItemLabel.CODE)
+    write = fi.formula_writer("bk", _diagram_pdf(tmp_path), page_offset=0, out_dir=str(out), doc=d)
+    blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
+    assert blocks[0].startswith("A common way")
+    name, kind = fi.parse_figure(blocks[1])
+    assert kind == "picture"
+    assert blocks[2] == "*Figure 2.1: State diagram.*"
+    assert blocks[3] == "Text after the figure."
+    assert "message" not in "\n".join(blocks[2:])
+    w, h = Image.open(out / name).size
+    assert w >= 280 * fi.SCALE and h >= 30 * fi.SCALE
+
+
+def test_a_figure_docling_read_as_text_is_shown_as_a_picture(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    d = _diagram_doc(DocItemLabel.TEXT)
+    write = fi.formula_writer("bk", _diagram_pdf(tmp_path), page_offset=0, out_dir=str(out), doc=d)
+    blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
+    assert fi.parse_figure(blocks[1])[1] == "picture"
+
+
+def test_a_paragraph_far_above_a_lone_caption_stays_text(tmp_path):
+    """Only a piece right above the caption is the figure; a paragraph further up is never cut."""
+    out = tmp_path / "out"
+    out.mkdir()
+    d = DoclingDocument(name="t")
+    d.add_text(label=DocItemLabel.TEXT, text="A paragraph well above the caption.", prov=_prov(90, 103, 72, 420))
+    d.add_text(label=DocItemLabel.CAPTION, text="Figure 2.1: State diagram.", prov=_prov(216, 228, 248, 370))
+    write = fi.formula_writer("bk", _diagram_pdf(tmp_path), page_offset=0, out_dir=str(out), doc=d)
+    blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
+    assert blocks == ["A paragraph well above the caption.", "*Figure 2.1: State diagram.*"]
+
+
+def test_without_a_picture_writer_the_figure_text_stays():
+    d = _diagram_doc(DocItemLabel.CODE)
+    assert "message" in structured_markdown(d)
+
+
+def test_a_sentence_right_above_a_lone_caption_stays_text(tmp_path):
+    """A paragraph ending like a sentence is never a figure's labels, however close to the caption."""
+    out = tmp_path / "out"
+    out.mkdir()
+    d = DoclingDocument(name="t")
+    d.add_text(label=DocItemLabel.TEXT, text="The diagram below shows each variable and its value.",
+               prov=_prov(180, 193, 72, 420))
+    d.add_text(label=DocItemLabel.CAPTION, text="Figure 2.1: State diagram.", prov=_prov(216, 228, 248, 370))
+    write = fi.formula_writer("bk", _diagram_pdf(tmp_path), page_offset=0, out_dir=str(out), doc=d)
+    blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
+    assert blocks == ["The diagram below shows each variable and its value.", "*Figure 2.1: State diagram.*"]

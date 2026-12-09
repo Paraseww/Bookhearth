@@ -29,14 +29,17 @@ def merge_boxes(boxes: List[Box], gap: float = MERGE_GAP_PT) -> List[Box]:
 
 
 def _page_area(pdf_path: str, page: int) -> float:
-    import pymupdf
+    import pypdfium2 as pdfium
 
-    doc = pymupdf.open(pdf_path)
-    try:
-        rect = doc[page - 1].rect
-        return float(rect.width * rect.height)
-    finally:
-        doc.close()
+    from app.services.pdfium_lock import PDFIUM_LOCK
+
+    with PDFIUM_LOCK:
+        doc = pdfium.PdfDocument(pdf_path)
+        try:
+            width, height = doc[page - 1].get_size()
+            return float(width * height)
+        finally:
+            doc.close()
 
 
 def plan_pages(spot_pieces: Dict[str, Dict[str, Any]], pdf_path: str) -> List[Dict[str, Any]]:

@@ -30,6 +30,8 @@ from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
 
 from app.services.text_layer import _SCRAMBLED
 
+from app.services.pdfium_lock import PDFIUM_LOCK
+
 logger = logging.getLogger("echo.heading_check")
 
 # Share of a line's letters that must be in another font for the line to stand
@@ -83,17 +85,25 @@ class _Pdf:
     def __init__(self, path: str):
         import pypdfium2
 
-        self.pdf = pypdfium2.PdfDocument(path)
+        with PDFIUM_LOCK:
+            self.pdf = pypdfium2.PdfDocument(path)
         self._chars: Dict[int, Optional[List[_Char]]] = {}
         self._tops: Dict[int, List[str]] = {}
 
     def close(self) -> None:
-        self.pdf.close()
+        with PDFIUM_LOCK:
+            self.pdf.close()
 
     def chars(self, page_no: int) -> Optional[List[_Char]]:
         """Letters on a page (1-based), or None when the page has no usable text."""
         if page_no in self._chars:
             return self._chars[page_no]
+        with PDFIUM_LOCK:  # pdfium is not thread-safe; Docling may be reading with it in another thread
+            result = self._read_chars(page_no)
+        self._chars[page_no] = result
+        return result
+
+    def _read_chars(self, page_no: int) -> Optional[List[_Char]]:
         result: Optional[List[_Char]] = None
         if 1 <= page_no <= len(self.pdf):
             import ctypes
@@ -118,7 +128,6 @@ class _Pdf:
                     result.append(_Char(x0, y0, x1, y1, y1 - y0, font, ch, bad))
             tp.close()
             page.close()
-        self._chars[page_no] = result
         return result
 
     def top_lines(self, page_no: int) -> List[str]:
@@ -127,11 +136,12 @@ class _Pdf:
             return self._tops[page_no]
         lines: List[str] = []
         if 1 <= page_no <= len(self.pdf):
-            page = self.pdf[page_no - 1]
-            tp = page.get_textpage()
-            text = tp.get_text_range()
-            tp.close()
-            page.close()
+            with PDFIUM_LOCK:
+                page = self.pdf[page_no - 1]
+                tp = page.get_textpage()
+                text = tp.get_text_range()
+                tp.close()
+                page.close()
             for raw in re.split(r"[\r\n]+", text):
                 norm = _norm(raw)
                 if norm:
@@ -196,13 +206,33 @@ def _stands_out(inside: List[_Char], text: str, style: _PageStyle) -> bool:
     ) <= CENTRED_SLACK * width
 
 
-def _is_running_header(text: str, page_no: int, pdf: _Pdf, other_headers: Dict[int, List[str]]) -> bool:
+# A piece of text may be a title Docling joined to the next page's paragraph when it has 2 to this many words, starts
+# with a capital and does not end like a sentence or look like code.
+TITLE_MAX_WORDS = 12
+_SENTENCE_END = re.compile(r"[.!?,;:\"\u201d]$")
+# Characters of code or addresses, never in a title (">>> os.path.isdir('memo.txt')", an email).
+_CODE_CHARS = re.compile(r"[<>=()\[\]{}@_/\\'`]")
+# A piece no taller than this many letter heights is one line.
+ONE_LINE = 1.6
+
+
+def _maybe_title(text: str) -> bool:
+    text = text.strip()
+    return (2 <= len(text.split()) <= TITLE_MAX_WORDS and not _SENTENCE_END.search(text)
+            and not _CODE_CHARS.search(text) and text[0].isupper())
+
+
+def _is_running_header(text: str, page_no: int, pdf: _Pdf, other_headers: Dict[int, List[str]],
+                       headings: Optional[Dict[int, List[str]]] = None) -> bool:
     if _NUMBER_ONLY.match(text):
         return True
     norm = _norm(text)
     if not norm:
         return True
     for p in range(page_no - NEARBY_PAGES, page_no + NEARBY_PAGES + 1):
+        # The section's own heading close by: a header naming the section it is in (Think Python).
+        if headings and norm in headings.get(p, []):
+            return True
         if p == page_no:
             continue
         if norm in other_headers.get(p, []) or norm in pdf.top_lines(p):
@@ -235,12 +265,16 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
     fixes: Dict[str, DocItemLabel] = {}
     styles: Dict[int, Optional[_PageStyle]] = {}
     headers: Dict[int, List[str]] = {}
+    headings: Dict[int, List[str]] = {}  # PDF page -> normalised text of the headings Docling found there
     candidates: List[Tuple[object, DocItemLabel]] = []
     for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer)):
         label = getattr(item, "label", None)
         if label not in (DocItemLabel.SECTION_HEADER, DocItemLabel.PAGE_HEADER):
             continue
         provs = getattr(item, "prov", None) or []
+        if label == DocItemLabel.SECTION_HEADER:
+            for prov in provs:
+                headings.setdefault(prov.page_no + offset, []).append(_norm(getattr(item, "text", "") or ""))
         if len(provs) != 1:
             continue
         if label == DocItemLabel.PAGE_HEADER:
@@ -266,6 +300,66 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
         if label == DocItemLabel.SECTION_HEADER:
             if not _stands_out(inside, text, style):
                 fixes[item.self_ref] = DocItemLabel.TEXT
-        elif not _is_running_header(text, pdf_page, pdf, headers):
+        elif not _is_running_header(text, pdf_page, pdf, headers, headings):
             fixes[item.self_ref] = DocItemLabel.SECTION_HEADER if _stands_out(inside, text, style) else DocItemLabel.TEXT
     return fixes
+
+
+def split_titles(doc: DoclingDocument, pdf_path: str, page_offset: int = 0) -> int:
+    """Splits titles Docling joined to the next page's first paragraph; returns how many.
+
+    Docling joins text over a page break when the first part has no full stop. A centred one-line title
+    at a page foot that Docling called text (the Windows reader, Mars p126) thus became the start of the
+    next page's paragraph. Each such title is put back as a heading of its own, in place, before the
+    rest. Any failure leaves the document as it is.
+    """
+    try:
+        pdf = _Pdf(pdf_path)
+    except Exception as e:
+        logger.warning(f"Could not open {pdf_path} to check joined titles: {e}")
+        return 0
+    split = 0
+    try:
+        styles: Dict[int, Optional[_PageStyle]] = {}
+        for item, _ in list(doc.iterate_items()):
+            if getattr(item, "label", None) != DocItemLabel.TEXT:
+                continue
+            provs = list(getattr(item, "prov", None) or [])
+            if len(provs) < 2 or provs[1].page_no <= provs[0].page_no or not provs[0].charspan:
+                continue
+            text = getattr(item, "text", "") or ""
+            start, end = provs[0].charspan
+            title = text[start:end].strip()
+            rest = text[end:].strip()
+            page = doc.pages.get(provs[0].page_no)
+            if not _maybe_title(title) or not rest or page is None:
+                continue
+            pdf_page = provs[0].page_no + page_offset
+            chars = pdf.chars(pdf_page)
+            if not chars:
+                continue
+            if pdf_page not in styles:
+                styles[pdf_page] = _page_style(chars, doc, provs[0].page_no, page.size)
+            style = styles[pdf_page]
+            box = provs[0].bbox.to_bottom_left_origin(page.size.height)
+            inside = _chars_in(chars, box)
+            if (style is None or sum(1 for c in inside if c.ch.isalpha()) < MIN_LETTERS or any(c.bad for c in inside)
+                    or box.t - box.b > ONE_LINE * style.height or not _stands_out(inside, title, style)):
+                continue
+            doc.insert_heading(sibling=item, text=title, orig=title, level=1, prov=provs[0].model_copy(), after=False)
+            cut = len(text) - len(text[end:].lstrip())
+            moved = []
+            for prov in provs[1:]:
+                p = prov.model_copy()
+                if p.charspan:
+                    p.charspan = (max(0, p.charspan[0] - cut), max(0, p.charspan[1] - cut))
+                moved.append(p)
+            item.text = rest
+            item.orig = rest
+            item.prov = moved
+            split += 1
+    except Exception as e:
+        logger.warning(f"Checking joined titles failed: {e}")
+    finally:
+        pdf.close()
+    return split

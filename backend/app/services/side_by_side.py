@@ -223,8 +223,13 @@ def _chart(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float] = N
     rows: List[Row] = []
     starts: List[float] = []
     aligned = 0
+
+    def has_partner(piece: _Piece, side: int) -> bool:
+        return any(abs(o.top - piece.top) <= ROW_TOLERANCE for k, col in enumerate(by_col) if k != side for o in col)
+
+    row_tops = [p.top for p, k in run if has_partner(p, k)]
     for piece, side in sorted(run, key=lambda pk: -pk[0].top):
-        partner = any(abs(o.top - piece.top) <= ROW_TOLERANCE for k, col in enumerate(by_col) if k != side for o in col)
+        partner = has_partner(piece, side)
         if rows and abs(starts[-1] - piece.top) <= ROW_TOLERANCE and not rows[-1][side]:
             rows[-1][side].append(piece)  # another cell of a row already started
             continue
@@ -241,6 +246,11 @@ def _chart(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float] = N
         beside = min(p.bottom for p in others) - ROW_TOLERANCE if others else cell[-1].bottom - MAX_GAP if cell else None
         if cell and piece.top >= beside:
             cell.append(piece)  # carries on the cell above (a wrapped line)
+            continue
+        # Between two rows, right under its own cell: the cell wraps, though the other columns' cells
+        # have ended at its height (both headers in two lines, their second lines at different heights).
+        if cell and any(t < piece.top - ROW_TOLERANCE for t in row_tops) and cell[-1].bottom - piece.top <= MAX_GAP:
+            cell.append(piece)
             continue
         if rows:
             break  # below the chart: it has ended
