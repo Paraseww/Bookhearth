@@ -170,3 +170,26 @@ def test_pieces_with_a_space_between_them_stay_apart():
     cells = [_cell("if", 100.0, 580.0, 105.0, 586.0), _cell("x", 108.5, 580.0, 112.0, 584.0)]
     out = _attach(cells, 792.0, _page_text(chars))
     assert [c.text for c in out] == ["if", "x"]
+
+
+def test_a_huge_page_is_drawn_no_larger_than_the_pixel_cap(tmp_path, monkeypatch):
+    """An A0 poster (2384 x 3370 pt) at 4x would be ~130 million pixels (~1 GB with the copy) while
+    holding the pdfium lock; the drawing scale is capped so a page stays under DRAW_MAX_PIXELS."""
+
+    import pypdfium2 as pdfium
+
+    from app.services.pdfium_reader import DRAW_MAX_PIXELS
+
+    scales = []
+    real = pdfium.PdfPage.render
+
+    def spy(self, *a, **k):
+        scales.append(k.get("scale"))
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(pdfium.PdfPage, "render", spy)
+    page = _page(_pdf(tmp_path, [], size=(2384, 3370)))
+    img = page.get_page_image(scale=1.0)
+    assert scales[0] * scales[0] * 2384 * 3370 <= DRAW_MAX_PIXELS
+    assert img.size == (2384, 3370)
+    assert DRAW_MAX_PIXELS >= 4 * 4 * 612 * 792  # an ordinary book page is still drawn at 4x

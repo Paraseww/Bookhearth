@@ -36,6 +36,8 @@ ATTACH_FACTOR = 0.35
 
 # Page pictures are drawn at least this large and averaged down to the size Docling asks for.
 DRAW_SCALE = 4.0
+# ...but never past this many pixels (a poster or map sheet at 4x would take about 1 GB while holding the lock).
+DRAW_MAX_PIXELS = 40_000_000
 
 Box = Tuple[float, float, float, float]  # (left, bottom, right, top), display frame, bottom-left origin
 
@@ -84,7 +86,8 @@ class EchoPdfiumPageBackend(PyPdfiumPageBackend):
             pad.t = size.height - pad.t
             crop = pad.as_tuple()
             width, height = cropbox.width, cropbox.height
-        draw = max(scale, DRAW_SCALE)
+        cap = math.sqrt(DRAW_MAX_PIXELS / max(1.0, width * height))
+        draw = max(scale, min(DRAW_SCALE, cap))
         with PDFIUM_LOCK:
             bitmap = self._require_page().render(scale=draw, rotation=0, crop=crop)
             image = bitmap.to_pil().copy()
