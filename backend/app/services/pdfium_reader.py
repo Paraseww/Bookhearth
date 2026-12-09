@@ -7,7 +7,9 @@ sees one wide line of body text, so the header is kept as text and the chart is 
 docling-parse splits such runs at the gap; this reader does the same, so both readers give the same
 layout.
 """
-from typing import List, Tuple
+from typing import List, Optional, Tuple
+
+from PIL import Image
 
 from docling.backend.pypdfium2_backend import (
     PyPdfiumDocumentBackend,
@@ -56,6 +58,29 @@ class EchoPdfiumPageBackend(PyPdfiumPageBackend):
         for index, cell in enumerate(out, 1):
             cell.index = index
         return out
+
+
+    def get_page_image(self, scale: float = 1, cropbox: Optional[BoundingBox] = None) -> Image.Image:
+        """The page drawn straight at ``scale``, as docling-parse draws it.
+
+        Docling's own pypdfium2 reader draws at 1.5x and shrinks the picture, which blurs it and makes it a
+        pixel smaller. Docling's layout model then reads some pages differently (a two-line title as two
+        headings, a chart's first row as a page footer). Drawn directly, the picture is closer to
+        docling-parse's and the labels match.
+        """
+        size = self.get_size()
+        if cropbox is None:
+            crop = (0, 0, 0, 0)
+        else:
+            pad = cropbox.to_bottom_left_origin(size.height).model_copy()
+            pad.r = size.width - pad.r
+            pad.t = size.height - pad.t
+            crop = pad.as_tuple()
+        with PDFIUM_LOCK:
+            bitmap = self._require_page().render(scale=scale, rotation=0, crop=crop)
+            image = bitmap.to_pil().copy()
+            bitmap.close()
+        return image
 
 
 class EchoPdfiumBackend(PyPdfiumDocumentBackend):
