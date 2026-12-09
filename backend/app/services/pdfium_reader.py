@@ -26,10 +26,11 @@ from app.services.pdfium_lock import PDFIUM_LOCK
 # A gap wider than this many times the line's height splits it. Docling's own pypdfium2 reader joins
 # pieces closer than 1.0 x height, so a split piece is never joined back.
 GAP_FACTOR = 1.0
-# A piece starting closer than this many times the line's height after the previous one, and overlapping
-# its height, is part of the same word: a comma or full stop set a little lower, a subscript. Docling's
-# own joining needs both pieces' tops and bottoms to line up, so it leaves these apart and later writes
-# them with a space between ("Here ,").
+# Two neighbouring pieces with no space between them in the PDF's own text are one word: a comma or full
+# stop set a little lower, a subscript, a quote mark whose thin ink leaves a gap. Docling's own joining
+# needs both pieces' tops and bottoms to line up, so it leaves these apart and later writes them with a
+# space between ("Here ,", "' a '"). Pieces may sit up to this many times the line's height above or
+# below each other.
 ATTACH_FACTOR = 0.35
 
 Box = Tuple[float, float, float, float]  # (left, bottom, right, top), display frame, bottom-left origin
@@ -145,7 +146,7 @@ def _attach(cells: List[TextCell], page_height: float, text_in) -> List[TextCell
 
 
 def _join(a: TextCell, b: TextCell, page_height: float, text_in):
-    """``a`` and ``b`` as one piece when ``b`` sits right after ``a`` on its line, else None."""
+    """``a`` and ``b`` as one piece when ``b`` follows ``a`` on its line with no space between them, else None."""
     p = a.rect.to_bounding_box().to_bottom_left_origin(page_height)
     q = b.rect.to_bounding_box().to_bottom_left_origin(page_height)
     if (p.t - p.b) <= 0 or (q.t - q.b) <= 0:
@@ -153,15 +154,12 @@ def _join(a: TextCell, b: TextCell, page_height: float, text_in):
     height = max(p.t - p.b, q.t - q.b)
     overlap = min(p.t, q.t) - max(p.b, q.b)
     gap = q.l - p.r
-    # A small vertical gap is allowed: a full stop set lower can sit just below the word's letters.
-    if overlap < -ATTACH_FACTOR * height or not (-0.5 * height <= gap <= ATTACH_FACTOR * height):
+    if overlap < -ATTACH_FACTOR * height or not (-0.5 * height <= gap <= GAP_FACTOR * height):
         return None
-    if (p.t - p.b) > (p.r - p.l) and (q.t - q.b) > (q.r - q.l) and len(a.text.strip()) > 1 and len(b.text.strip()) > 1:
-        return None  # both run up the page (a turned page): not this rule's case
     box: Box = (min(p.l, q.l), min(p.b, q.b), max(p.r, q.r), max(p.t, q.t))
     text = text_in(box)
-    if not text.strip():
-        return None
+    if text.strip() != a.text.strip() + b.text.strip():
+        return None  # a space between them in the PDF (or other text inside the box): separate words
     merged = BoundingBox(l=box[0], b=box[1], r=box[2], t=box[3], coord_origin=CoordOrigin.BOTTOMLEFT)
     return TextCell(index=a.index, text=text, orig=text, from_ocr=False,
                     rect=BoundingRectangle.from_bounding_box(merged.to_top_left_origin(page_height)))

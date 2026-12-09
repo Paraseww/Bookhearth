@@ -123,3 +123,38 @@ def test_page_picture_crop(tmp_path):
     box = BoundingBox(l=100, t=100, r=300, b=250, coord_origin=CoordOrigin.TOPLEFT)
     img = page.get_page_image(scale=2.0, cropbox=box)
     assert abs(img.size[0] - 400) <= 1 and abs(img.size[1] - 300) <= 1
+
+
+def _cell(text, left, b, r, t, page_height=792.0):
+    from docling_core.types.doc import BoundingBox, CoordOrigin
+    from docling_core.types.doc.page import BoundingRectangle, TextCell
+
+    box = BoundingBox(l=left, b=b, r=r, t=t, coord_origin=CoordOrigin.BOTTOMLEFT).to_top_left_origin(page_height)
+    return TextCell(index=0, text=text, orig=text, from_ocr=False, rect=BoundingRectangle.from_bounding_box(box))
+
+
+def _page_text(chars):
+    """``text_in`` over ``(char, left, right)`` on one line: the chars whose centre is in the box, as pdfium joins them."""
+    def text_in(box):
+        return "".join(c for c, left, r in chars if box[0] <= (left + r) / 2 <= box[2])
+    return text_in
+
+
+def test_pieces_with_no_space_between_them_are_one_word():
+    """Think Python p64: ``'a':`` in a code font; the quotes' ink is thin, so pdfium returns four pieces
+    with gaps between them although the PDF has no space there."""
+    from app.services.pdfium_reader import _attach
+
+    chars = [("'", 156.4, 157.3), ("a", 160.1, 164.7), ("'", 166.9, 167.8), (":", 171.9, 173.2)]
+    cells = [_cell(c, left, 583.5 if c == "'" else 580.2, r, 586.4 if c == "'" else 584.6) for c, left, r in chars]
+    out = _attach(cells, 792.0, _page_text(chars))
+    assert [c.text for c in out] == ["'a':"]
+
+
+def test_pieces_with_a_space_between_them_stay_apart():
+    from app.services.pdfium_reader import _attach
+
+    chars = [("i", 100.0, 102.0), ("f", 102.5, 105.0), (" ", 105.0, 108.0), ("x", 108.5, 112.0)]
+    cells = [_cell("if", 100.0, 580.0, 105.0, 586.0), _cell("x", 108.5, 580.0, 112.0, 584.0)]
+    out = _attach(cells, 792.0, _page_text(chars))
+    assert [c.text for c in out] == ["if", "x"]
