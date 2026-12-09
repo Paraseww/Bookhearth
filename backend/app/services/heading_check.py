@@ -206,13 +206,17 @@ def _stands_out(inside: List[_Char], text: str, style: _PageStyle) -> bool:
     ) <= CENTRED_SLACK * width
 
 
-def _is_running_header(text: str, page_no: int, pdf: _Pdf, other_headers: Dict[int, List[str]]) -> bool:
+def _is_running_header(text: str, page_no: int, pdf: _Pdf, other_headers: Dict[int, List[str]],
+                       headings: Optional[Dict[int, List[str]]] = None) -> bool:
     if _NUMBER_ONLY.match(text):
         return True
     norm = _norm(text)
     if not norm:
         return True
     for p in range(page_no - NEARBY_PAGES, page_no + NEARBY_PAGES + 1):
+        # The section's own heading close by: a header naming the section it is in (Think Python).
+        if headings and norm in headings.get(p, []):
+            return True
         if p == page_no:
             continue
         if norm in other_headers.get(p, []) or norm in pdf.top_lines(p):
@@ -245,12 +249,16 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
     fixes: Dict[str, DocItemLabel] = {}
     styles: Dict[int, Optional[_PageStyle]] = {}
     headers: Dict[int, List[str]] = {}
+    headings: Dict[int, List[str]] = {}  # PDF page -> normalised text of the headings Docling found there
     candidates: List[Tuple[object, DocItemLabel]] = []
     for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer)):
         label = getattr(item, "label", None)
         if label not in (DocItemLabel.SECTION_HEADER, DocItemLabel.PAGE_HEADER):
             continue
         provs = getattr(item, "prov", None) or []
+        if label == DocItemLabel.SECTION_HEADER:
+            for prov in provs:
+                headings.setdefault(prov.page_no + offset, []).append(_norm(getattr(item, "text", "") or ""))
         if len(provs) != 1:
             continue
         if label == DocItemLabel.PAGE_HEADER:
@@ -276,6 +284,6 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
         if label == DocItemLabel.SECTION_HEADER:
             if not _stands_out(inside, text, style):
                 fixes[item.self_ref] = DocItemLabel.TEXT
-        elif not _is_running_header(text, pdf_page, pdf, headers):
+        elif not _is_running_header(text, pdf_page, pdf, headers, headings):
             fixes[item.self_ref] = DocItemLabel.SECTION_HEADER if _stands_out(inside, text, style) else DocItemLabel.TEXT
     return fixes

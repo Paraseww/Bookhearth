@@ -171,6 +171,19 @@ def test_one_off_centred_line_at_page_top_is_a_heading(tmp_path, pdf):
     assert "## MINI LOVE LETTERS" in _markdown(*build(tmp_path, pages))
 
 
+def test_page_header_repeating_a_heading_nearby_is_dropped(tmp_path, pdf):
+    """Think Python: each page's header names its section ("8.4. String slices  73"), so a short section's
+    header is on one page only. It repeats the real heading close by, so it is a running header, not a
+    second heading ("## 8.4. String slices" then "## 8.4 String slices")."""
+    pages = _new(pdf, 3)
+    pages[0].body().line("8.4 String slices", DocItemLabel.SECTION_HEADER, font=BOLD, size=14).body()
+    pages[1].line("8.4. String slices   73", DocItemLabel.PAGE_HEADER, centred=True, y=50).body()
+    pages[2].body()
+    md = _markdown(*build(tmp_path, pages))
+    assert md.count("String slices") == 1
+    assert "## 8.4 String slices" in md
+
+
 def test_page_number_header_is_dropped(tmp_path, pdf):
     pages = _new(pdf, 2)
     pages[0].body()
