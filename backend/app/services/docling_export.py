@@ -30,6 +30,8 @@ _LOWER_START = re.compile(r"^[a-z]")
 _HYPHENATED = re.compile(r"[A-Za-z]-$")
 _DIGITS = re.compile(r"\d+")
 # A printed bullet sign at the start of a piece: it is a bulleted list item.
+# A line starting "# " (a hash and a space) is a code comment; written as a paragraph it would be a heading.
+_COMMENT_LINE = re.compile(r"^#{1,6}\s")
 _BULLET_START = re.compile(r"^[•▪●◦‣∙]\s+")
 
 
@@ -219,9 +221,12 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
     chart_last = False  # the last block written is a chart table
     chart_page: Optional[int] = None  # the page of the last chart written
 
+    comment_code = False  # the last block is a code comment read as text: the code right after joins it
+
     def add(block: str) -> None:
-        nonlocal paragraph, chart_last
+        nonlocal paragraph, chart_last, comment_code
         chart_last = False
+        comment_code = False
         flush_list()
         paragraph = None
         if block.strip():
@@ -323,6 +328,8 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         text = (getattr(item, "text", "") or "").strip()
         pages = _pages(item)
 
+        if label in _PARAGRAPH and _COMMENT_LINE.match(text):
+            label = DocItemLabel.CODE  # "# inside class Hand:": a code comment; written as text it is a heading
         if label in _PARAGRAPH and _BULLET_START.match(text):
             label = DocItemLabel.LIST_ITEM  # Docling called a bulleted line plain text
         if label == DocItemLabel.LIST_ITEM:
@@ -390,7 +397,12 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         elif label == DocItemLabel.FORMULA:
             add(f"$${text}$$" if text else "")
         elif label == DocItemLabel.CODE:
-            add(f"```\n{text}\n```" if text else "")
+            if comment_code and text and blocks:
+                blocks[-1] = blocks[-1].removesuffix("\n```") + f"\n{text}\n```"  # the code under its comment
+                comment_code = False
+            else:
+                add(f"```\n{text}\n```" if text else "")
+                comment_code = bool(text) and _COMMENT_LINE.match(text) is not None and "\n" not in text
         else:
             add(text)  # any other labelled text: keep the words as a plain paragraph
 

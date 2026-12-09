@@ -301,3 +301,30 @@ def test_heading_beside_text_at_the_same_height_stays_where_it_is():
     _at(doc, "Left column text that starts at the top.", 19, 729, 600)
     _at(doc, "Side heading", 19, 729, 716, DocItemLabel.SECTION_HEADER)
     assert _paragraphs(structured_markdown(doc)) == ["Left column text that starts at the top.", "## Side heading"]
+
+
+def test_a_text_line_starting_with_a_hash_joins_the_code_after_it():
+    """Think Python p198: '# inside class Hand:' read as text, then its code. Written as it was, the
+    line became a big heading; it is the code's first line (a Python comment)."""
+    doc = DoclingDocument(name="t")
+    _text(doc, "If we provide an init method in the Hand class, it overrides the one in the Deck class:")
+    _text(doc, "# inside class Hand:")
+    _text(doc, "def __init__(self, label=''): self.cards = []", label=DocItemLabel.CODE)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "If we provide an init method in the Hand class, it overrides the one in the Deck class:",
+        "```\n# inside class Hand:\ndef __init__(self, label=''): self.cards = []\n```",
+    ]
+
+
+def test_a_text_line_starting_with_a_hash_on_its_own_is_code():
+    doc = DoclingDocument(name="t")
+    _text(doc, "Before.")
+    _text(doc, "# a comment line")
+    _text(doc, "After.")
+    assert _paragraphs(structured_markdown(doc)) == ["Before.", "```\n# a comment line\n```", "After."]
+
+
+def test_a_hash_without_a_space_stays_text():
+    doc = DoclingDocument(name="t")
+    _text(doc, "#1 on the list of best sellers.")
+    assert _paragraphs(structured_markdown(doc)) == ["#1 on the list of best sellers."]
