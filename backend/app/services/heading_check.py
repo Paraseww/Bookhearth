@@ -206,6 +206,18 @@ def _stands_out(inside: List[_Char], text: str, style: _PageStyle) -> bool:
     ) <= CENTRED_SLACK * width
 
 
+# A text piece may be a title Docling missed when it is this short and does not end like a sentence.
+TITLE_MAX_WORDS = 12
+_SENTENCE_END = re.compile(r"[.!?,;:\"\u201d]$")
+# A piece no taller than this many letter heights is one line.
+ONE_LINE = 1.6
+
+
+def _maybe_title(text: str) -> bool:
+    text = text.strip()
+    return bool(text) and len(text.split()) <= TITLE_MAX_WORDS and not _SENTENCE_END.search(text)
+
+
 def _is_running_header(text: str, page_no: int, pdf: _Pdf, other_headers: Dict[int, List[str]],
                        headings: Optional[Dict[int, List[str]]] = None) -> bool:
     if _NUMBER_ONLY.match(text):
@@ -253,6 +265,10 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
     candidates: List[Tuple[object, DocItemLabel]] = []
     for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer)):
         label = getattr(item, "label", None)
+        if label == DocItemLabel.TEXT and _maybe_title(getattr(item, "text", "") or ""):
+            if len(getattr(item, "prov", None) or []) == 1:
+                candidates.append((item, label))
+            continue
         if label not in (DocItemLabel.SECTION_HEADER, DocItemLabel.PAGE_HEADER):
             continue
         provs = getattr(item, "prov", None) or []
@@ -281,9 +297,75 @@ def _label_fixes(doc: DoclingDocument, pdf: _Pdf, offset: int) -> Dict[str, DocI
         inside = _chars_in(chars, prov.bbox.to_bottom_left_origin(page.size.height))
         if sum(1 for c in inside if c.ch.isalpha()) < MIN_LETTERS or any(c.bad for c in inside):
             continue
-        if label == DocItemLabel.SECTION_HEADER:
+        if label == DocItemLabel.TEXT:
+            # A centred title on one line that Docling called text: at a page foot it would be glued onto
+            # the next page's first paragraph.
+            box = prov.bbox.to_bottom_left_origin(page.size.height)
+            if box.t - box.b <= ONE_LINE * style.height and _stands_out(inside, text, style):
+                fixes[item.self_ref] = DocItemLabel.SECTION_HEADER
+        elif label == DocItemLabel.SECTION_HEADER:
             if not _stands_out(inside, text, style):
                 fixes[item.self_ref] = DocItemLabel.TEXT
         elif not _is_running_header(text, pdf_page, pdf, headers, headings):
             fixes[item.self_ref] = DocItemLabel.SECTION_HEADER if _stands_out(inside, text, style) else DocItemLabel.TEXT
     return fixes
+
+
+def split_titles(doc: DoclingDocument, pdf_path: str, page_offset: int = 0) -> int:
+    """Splits titles Docling joined to the next page's first paragraph; returns how many.
+
+    Docling joins text over a page break when the first part has no full stop. A centred one-line title
+    at a page foot that Docling called text (the Windows reader, Mars p126) thus became the start of the
+    next page's paragraph. Each such title is put back as a heading of its own, in place, before the
+    rest. Any failure leaves the document as it is.
+    """
+    try:
+        pdf = _Pdf(pdf_path)
+    except Exception as e:
+        logger.warning(f"Could not open {pdf_path} to check joined titles: {e}")
+        return 0
+    split = 0
+    try:
+        styles: Dict[int, Optional[_PageStyle]] = {}
+        for item, _ in list(doc.iterate_items()):
+            if getattr(item, "label", None) != DocItemLabel.TEXT:
+                continue
+            provs = list(getattr(item, "prov", None) or [])
+            if len(provs) < 2 or provs[1].page_no <= provs[0].page_no or not provs[0].charspan:
+                continue
+            text = getattr(item, "text", "") or ""
+            start, end = provs[0].charspan
+            title = text[start:end].strip()
+            rest = text[end:].strip()
+            page = doc.pages.get(provs[0].page_no)
+            if not _maybe_title(title) or not rest or page is None:
+                continue
+            pdf_page = provs[0].page_no + page_offset
+            chars = pdf.chars(pdf_page)
+            if not chars:
+                continue
+            if pdf_page not in styles:
+                styles[pdf_page] = _page_style(chars, doc, provs[0].page_no, page.size)
+            style = styles[pdf_page]
+            box = provs[0].bbox.to_bottom_left_origin(page.size.height)
+            inside = _chars_in(chars, box)
+            if (style is None or sum(1 for c in inside if c.ch.isalpha()) < MIN_LETTERS or any(c.bad for c in inside)
+                    or box.t - box.b > ONE_LINE * style.height or not _stands_out(inside, title, style)):
+                continue
+            doc.insert_heading(sibling=item, text=title, orig=title, level=1, prov=provs[0].model_copy(), after=False)
+            cut = len(text) - len(text[end:].lstrip())
+            moved = []
+            for prov in provs[1:]:
+                p = prov.model_copy()
+                if p.charspan:
+                    p.charspan = (max(0, p.charspan[0] - cut), max(0, p.charspan[1] - cut))
+                moved.append(p)
+            item.text = rest
+            item.orig = rest
+            item.prov = moved
+            split += 1
+    except Exception as e:
+        logger.warning(f"Checking joined titles failed: {e}")
+    finally:
+        pdf.close()
+    return split

@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
 from app.services.formula_images import formula_writer
-from app.services.heading_check import label_fixes
+from app.services.heading_check import label_fixes, split_titles
 from app.services.ocr_patch import PieceReader, patch_scrambled
 from app.services.finding.spots import blocks_with_spans
 from app.services.fixing.layout_fix import Edit, apply_edit as layout_apply_edit
@@ -648,6 +648,7 @@ class DoclingService:
         # Docling numbers pages as in the PDF; map them back if it ever starts at 1.
         offset = p_from - min(doc.pages) if doc.pages else 0
         formula = formula_writer(book_id, pdf_path, offset, self.cache_dir, doc=doc) if book_id else None
+        split_titles(doc, pdf_path, page_offset=offset)  # a page-foot title Docling joined to the next page's text
         md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset),
                                  formula=formula)
         self._last_regions = list(getattr(formula, "regions", []) or [])
