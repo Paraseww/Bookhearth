@@ -8,7 +8,10 @@ import threading
 import time
 import types
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from app import config
 
 from app.services.contents_layout import contents_only, rebuild_contents
 from app.services.docling_export import structured_markdown
@@ -51,6 +54,35 @@ def pdf_reader_backend() -> Optional[type]:
 
     share_pdfium_lock()  # Docling's pypdfium2 module was just imported: it must take Echo's pdfium lock
     return EchoPdfiumBackend
+
+# Docling's models that Echo uses: page layout, table structure and RapidOCR. Folder names are
+# the ones docling.utils.model_downloader writes.
+MODEL_FOLDERS = ("docling-project--docling-layout-heron", "docling-project--docling-models", "RapidOcr")
+
+
+def models_complete(folder: Path) -> bool:
+    """True when every model folder Echo needs is there and holds files."""
+    return all((folder / name).is_dir() and any(p.is_file() for p in (folder / name).rglob("*"))
+               for name in MODEL_FOLDERS)
+
+
+@lru_cache(maxsize=1)
+def docling_models_dir() -> Optional[Path]:
+    """Echo's own models folder when it holds every model, else ``None`` (Docling downloads them).
+
+    With the folder, Docling never goes online: reading PDFs works without the internet.
+    """
+    folder = Path(config.MODELS_DIR)
+    if models_complete(folder):
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        logger.info(f"Docling reads its models from {folder} (no internet needed).")
+        return folder
+    logger.warning(
+        f"Docling models not found in {folder}: Docling will download them when first needed. "
+        "Run backend/scripts/download_models.py to read PDFs without the internet."
+    )
+    return None
+
 
 # Shimming regex and pypdfium2 before importing docling / transformers to prevent
 # Windows Defender / Smart App Control / WDAC policies from blocking unsigned binary extensions.
@@ -597,7 +629,8 @@ class DoclingService:
                     from docling.document_converter import DocumentConverter, PdfFormatOption
 
                     # TableFormer table reconstruction stays on either way.
-                    pipeline_options = PdfPipelineOptions(do_ocr=ocr or full_page, do_table_structure=True)
+                    pipeline_options = PdfPipelineOptions(do_ocr=ocr or full_page, do_table_structure=True,
+                                                          artifacts_path=docling_models_dir())
                     if full_page:
                         pipeline_options.ocr_options.force_full_page_ocr = True
                     reader = pdf_reader_backend()

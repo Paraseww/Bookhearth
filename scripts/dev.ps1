@@ -1,7 +1,7 @@
 <#
 Echo developer helper for Windows PowerShell.
 
-  scripts\dev.ps1 setup [-CpuTorch]  create backend\.venv, install Python deps, npm ci
+  scripts\dev.ps1 setup [-CpuTorch]  create backend\.venv, install Python deps, Docling models, npm ci
   scripts\dev.ps1 backend            FastAPI with --reload on http://127.0.0.1:8080 (or ECHO_PORT)
   scripts\dev.ps1 frontend           Next.js dev server on http://localhost:3000 (talks to the backend)
   scripts\dev.ps1 build              export the frontend to frontend\out (served by the backend)
@@ -75,6 +75,8 @@ switch ($Command) {
             Assert-LastExit "torch install"
         }
         & $VenvPython -m pip install -r backend\requirements-dev.txt; Assert-LastExit "pip install"
+        # Docling's models (~570 MB, skipped when already there): after this, PDFs are read offline.
+        & $VenvPython backend\scripts\download_models.py; Assert-LastExit "Docling models download"
         Invoke-Npm @("ci")
     }
     "backend" {
