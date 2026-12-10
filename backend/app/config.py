@@ -19,6 +19,10 @@ UPLOAD_DIR = os.path.join(STORAGE_DIR, "uploads")
 AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
 FRONTEND_OUT_DIR = os.path.join(PROJECT_ROOT, "frontend", "out")
 
+# Docling's layout, table and OCR models (filled by scripts/download_models.py). When the folder
+# holds them, PDFs are read without the internet; the desktop app ships this folder.
+MODELS_DIR = os.environ.get("ECHO_MODELS_DIR") or os.path.join(BASE_DIR, "models")
+
 # Port the backend listens on. The dev scripts read the same setting.
 PORT: int = int(os.environ.get("ECHO_PORT") or "8080")
 
