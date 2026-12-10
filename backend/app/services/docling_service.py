@@ -60,6 +60,12 @@ def pdf_reader_backend() -> Optional[type]:
 MODEL_FOLDERS = ("docling-project--docling-layout-heron", "docling-project--docling-models", "RapidOcr")
 
 
+def models_complete(folder: Path) -> bool:
+    """True when every model folder Echo needs is there and holds files."""
+    return all((folder / name).is_dir() and any(p.is_file() for p in (folder / name).rglob("*"))
+               for name in MODEL_FOLDERS)
+
+
 @lru_cache(maxsize=1)
 def docling_models_dir() -> Optional[Path]:
     """Echo's own models folder when it holds every model, else ``None`` (Docling downloads them).
@@ -67,8 +73,7 @@ def docling_models_dir() -> Optional[Path]:
     With the folder, Docling never goes online: reading PDFs works without the internet.
     """
     folder = Path(config.MODELS_DIR)
-    if all((folder / name).is_dir() and any(p.is_file() for p in (folder / name).rglob("*"))
-           for name in MODEL_FOLDERS):
+    if models_complete(folder):
         os.environ["HF_HUB_OFFLINE"] = "1"
         logger.info(f"Docling reads its models from {folder} (no internet needed).")
         return folder

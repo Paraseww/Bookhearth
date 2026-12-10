@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Echo developer helper for Linux, macOS and WSL.
 #
-#   scripts/dev.sh setup [--cpu-torch]  create backend/.venv, install Python deps, npm ci
+#   scripts/dev.sh setup [--cpu-torch]  create backend/.venv, install Python deps, Docling models, npm ci
 #   scripts/dev.sh backend              FastAPI with --reload on http://127.0.0.1:8080 (or ECHO_PORT)
 #   scripts/dev.sh frontend             Next.js dev server on http://localhost:3000 (talks to the backend)
 #   scripts/dev.sh build                export the frontend to frontend/out (served by the backend)
@@ -75,6 +75,8 @@ cmd_setup() {
     "$py" -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
   fi
   "$py" -m pip install -r backend/requirements-dev.txt
+  # Docling's models (~570 MB, skipped when already there): after this, PDFs are read offline.
+  "$py" backend/scripts/download_models.py
   run_npm ci
 }
 

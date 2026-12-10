@@ -44,14 +44,14 @@ The storage folder is never cleaned up automatically. Delete files from it by ha
 
 - Python 3.12
 - Node.js 20 or newer (CI uses 22)
-- Several GB of free disk space. `docling` pulls in PyTorch and downloads layout models on first use.
+- Several GB of free disk space. `docling` pulls in PyTorch, and setup downloads its models (about 570 MB) into `backend/models`.
 
 ## Setup
 
 Linux, macOS or WSL:
 
 ```bash
-scripts/dev.sh setup              # creates backend/.venv, pip install, npm ci
+scripts/dev.sh setup              # creates backend/.venv, pip install, Docling models, npm ci
 scripts/dev.sh setup --cpu-torch  # same, but installs the CPU-only PyTorch build first (recommended on Linux without a GPU)
 cp .env.example .env              # optional: only needed to change server settings
 ```
@@ -65,7 +65,9 @@ Copy-Item .env.example .env
 
 If PowerShell blocks scripts, use `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev.ps1 <command>`. The `start_*.bat` files already do this.
 
-Manual setup, if you prefer: create a venv in `backend/.venv`, then run `pip install -r backend/requirements-dev.txt` (or `requirements.txt` for runtime only) and `npm ci` in `frontend/`.
+Manual setup, if you prefer: create a venv in `backend/.venv`, then run `pip install -r backend/requirements-dev.txt` (or `requirements.txt` for runtime only), `python backend/scripts/download_models.py` and `npm ci` in `frontend/`.
+
+Setup needs the internet once. After that only Claude does: PDFs are read with the models in `backend/models` (set `ECHO_MODELS_DIR` to keep them elsewhere), and the fonts ship with the frontend. Without that folder, Docling downloads its models the first time it reads a PDF.
 
 ## Running
 

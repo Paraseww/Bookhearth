@@ -71,3 +71,14 @@ def test_models_dir_setting(monkeypatch):
         importlib.reload(config)
     assert config.MODELS_DIR == os.path.join(config.BASE_DIR, "models")
     assert docling_service.config is config
+
+
+def test_models_complete(tmp_path):
+    from app.services.docling_service import models_complete
+
+    assert not models_complete(tmp_path)
+    _fill(tmp_path)
+    assert models_complete(tmp_path)
+    for f in (tmp_path / MODEL_FOLDERS[-1]).iterdir():
+        f.unlink()
+    assert not models_complete(tmp_path)
