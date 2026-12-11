@@ -1,4 +1,6 @@
 import os
+import numpy as np
+import json
 import unittest
 import pytest
 from fastapi.testclient import TestClient
@@ -64,14 +66,9 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         voices = self.tts.get_supported_voices()
         voice_ids = [v["id"] for v in voices]
 
-        # PRD Section 5.3 mandatory voices
-        self.assertIn("en-US-ChristopherNeural", voice_ids)
-        self.assertIn("en-US-JennyNeural", voice_ids)
-        self.assertIn("en-US-GuyNeural", voice_ids)
-        self.assertIn("en-GB-RyanNeural", voice_ids)
-        self.assertIn("en-GB-SoniaNeural", voice_ids)
-
-        self.assertEqual(DEFAULT_VOICE, "en-US-ChristopherNeural")
+        # Readers choose the narrator as Female or Male (2026-12-11).
+        self.assertEqual(voice_ids, ["af_heart", "am_michael"])
+        self.assertEqual(DEFAULT_VOICE, "af_heart")
 
         for v in voices:
             self.assertTrue(v["name"])
@@ -79,29 +76,17 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
             self.assertTrue(v["locale"])
             self.assertTrue(v["description"])
 
-    def test_speed_to_rate_str(self):
-        """Verifies speed-to-rate conversions and boundary clamping."""
-        self.assertEqual(self.tts.speed_to_rate_str(1.0), "+0%")
-        self.assertEqual(self.tts.speed_to_rate_str(1.25), "+25%")
-        self.assertEqual(self.tts.speed_to_rate_str(1.5), "+50%")
-        self.assertEqual(self.tts.speed_to_rate_str(2.0), "+100%")
-        self.assertEqual(self.tts.speed_to_rate_str(0.75), "-25%")
-
-        # Boundary clamping tests
-        self.assertEqual(self.tts.speed_to_rate_str(0.1), "-50%")  # clamped to 0.5
-        self.assertEqual(self.tts.speed_to_rate_str(4.0), "+150%") # clamped to 2.5
-
     def test_deterministic_cache_key_generation(self):
         """Verifies hash key consistency and variance on input changes."""
         text1 = "This is a chapter about astrophysics and black holes."
         text1_extra_spaces = "  This is a   chapter about astrophysics   and black holes.  "
         text2 = "A completely different chapter on marine biology."
 
-        key1 = self.tts.generate_cache_key(text1, "en-US-ChristopherNeural", 1.0)
-        key1_variant = self.tts.generate_cache_key(text1_extra_spaces, "en-US-ChristopherNeural", 1.0)
-        key1_diff_voice = self.tts.generate_cache_key(text1, "en-US-JennyNeural", 1.0)
-        key1_diff_speed = self.tts.generate_cache_key(text1, "en-US-ChristopherNeural", 1.25)
-        key2 = self.tts.generate_cache_key(text2, "en-US-ChristopherNeural", 1.0)
+        key1 = self.tts.generate_cache_key(text1, "am_michael", 1.0)
+        key1_variant = self.tts.generate_cache_key(text1_extra_spaces, "am_michael", 1.0)
+        key1_diff_voice = self.tts.generate_cache_key(text1, "af_bella", 1.0)
+        key1_diff_speed = self.tts.generate_cache_key(text1, "am_michael", 1.25)
+        key2 = self.tts.generate_cache_key(text2, "am_michael", 1.0)
 
         # Whitespace normalization yields same key
         self.assertEqual(key1, key1_variant)
@@ -143,8 +128,8 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         data = response.json()
         self.assertIn("voices", data)
         self.assertIn("default_voice", data)
-        self.assertEqual(data["default_voice"], "en-US-ChristopherNeural")
-        self.assertGreaterEqual(len(data["voices"]), 5)
+        self.assertEqual(data["default_voice"], "af_heart")
+        self.assertEqual(len(data["voices"]), 2)
 
     def test_http_range_audio_streaming(self):
         """
@@ -221,7 +206,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
 
     def test_deterministic_audio_caching_instant_hit(self):
         """Verifies that pre-cached audio files return immediately with cached=True."""
-        voice = "en-US-ChristopherNeural"
+        voice = "am_michael"
         speed = 1.0
         text = self.test_clean_script
 
@@ -271,7 +256,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         
         # 1. Clean script present: cache filename should match clean script
         clean_filename, clean_filepath = self.tts.get_cache_filepath(
-            self.test_book_id, self.test_chapter_id, self.test_clean_script, "en-US-JennyNeural", 1.0
+            self.test_book_id, self.test_chapter_id, self.test_clean_script, "af_bella", 1.0
         )
         with open(clean_filepath, "wb") as f:
             f.write(b"CLEAN_SCRIPT_AUDIO_BYTES")
@@ -281,7 +266,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         try:
             res_clean = self.client.post(
                 f"/api/books/{self.test_book_id}/chapters/{self.test_chapter_id}/synthesize",
-                json={"voice": "en-US-JennyNeural", "use_clean_script": True}
+                json={"voice": "af_bella", "use_clean_script": True}
             )
             self.assertEqual(res_clean.status_code, 200)
             self.assertTrue(res_clean.json()["cached"])
@@ -292,7 +277,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
 
         # 2. When use_clean_script=False: cache filename should match raw text
         raw_filename, raw_filepath = self.tts.get_cache_filepath(
-            self.test_book_id, self.test_chapter_id, self.test_raw_text, "en-US-JennyNeural", 1.0
+            self.test_book_id, self.test_chapter_id, self.test_raw_text, "af_bella", 1.0
         )
         with open(raw_filepath, "wb") as f:
             f.write(b"RAW_TEXT_AUDIO_BYTES")
@@ -302,7 +287,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         try:
             res_raw = self.client.post(
                 f"/api/books/{self.test_book_id}/chapters/{self.test_chapter_id}/synthesize",
-                json={"voice": "en-US-JennyNeural", "use_clean_script": False}
+                json={"voice": "af_bella", "use_clean_script": False}
             )
             self.assertEqual(res_raw.status_code, 200)
             self.assertTrue(res_raw.json()["cached"])
@@ -334,10 +319,10 @@ def _long_text(paragraphs: int = 6) -> str:
 
 
 def _fake_engine(delay_for=None):
-    """AsyncMock standing in for edge-tts: returns the chunk text as bytes."""
-    async def _fake(text, voice, rate):
+    """AsyncMock standing in for Kokoro: 0.1 s of sound, one word = the chunk's text."""
+    async def _fake(text, voice):
         await asyncio.sleep(delay_for(text) if delay_for else 0.01)
-        return f"<{text}>".encode("utf-8"), []
+        return np.full(2400, 0.1, dtype=np.float32), [[0, 80, text]]
     return AsyncMock(side_effect=_fake)
 
 
@@ -375,9 +360,9 @@ def test_chunk_order_preserved_under_concurrency(tmp_path, monkeypatch):
     )
 
     result = asyncio.run(tts.synthesize_chapter("b1", "c1", text))
-    with open(os.path.join(tmp_path, result["filename"]), "rb") as f:
-        data = f.read()
-    assert data == b"".join(f"<{c}>".encode("utf-8") for c in chunks)
+    with open(os.path.join(tmp_path, result["filename"] + ".words.json")) as f:
+        data = json.load(f)
+    assert [w[2] for w in data["words"]] == chunks
     assert sorted(os.listdir(tmp_path)) == sorted([result["filename"], result["filename"] + ".words.json"])
 
 
@@ -385,15 +370,15 @@ def test_failed_synthesis_leaves_no_files(tmp_path, monkeypatch):
     tts = TTSService(audio_dir=str(tmp_path), concurrency=2)
     calls = {"n": 0}
 
-    async def _flaky(text, voice, rate):
+    async def _flaky(text, voice):
         calls["n"] += 1
         if calls["n"] == 2:
-            raise RuntimeError("edge-tts down")
+            raise RuntimeError("voice down")
         await asyncio.sleep(0.01)
-        return b"x", []
+        return np.full(2400, 0.1, dtype=np.float32), []
 
     monkeypatch.setattr(tts, "synthesize_chunk", _flaky)
-    with pytest.raises(RuntimeError, match="edge-tts down"):
+    with pytest.raises(RuntimeError, match="voice down"):
         asyncio.run(tts.synthesize_chapter("b1", "c1", _long_text()))
     assert os.listdir(tmp_path) == []
 
@@ -444,3 +429,14 @@ def test_prepare_text_keeps_bracketed_captions(tmp_path):
     tts = TTSService(audio_dir=str(tmp_path))
     out = tts.prepare_text_for_speech("[Illustration: Old Map]")
     assert "Illustration" in out and "Old Map" in out
+
+
+@pytest.mark.parametrize("raw, spoken", [
+    ("How dumb!—Huh, glad!—It's you.", "How dumb!—Huh, glad!—It's you."),
+    ("Six weeks now--for spavins.", "Six weeks now—for spavins."),
+    ("He stopped—\nthen ran.", "He stopped— then ran."),  # a dash at a line end is not a cut word
+    ("From 1840–1850, a well-known vet.", "From 1840-1850, a well-known vet."),
+    ("The differ-\nences remain.", "The differences remain."),
+])
+def test_long_dashes_stay_long(tmp_path, raw, spoken):
+    assert TTSService(audio_dir=str(tmp_path)).prepare_text_for_speech(raw) == spoken

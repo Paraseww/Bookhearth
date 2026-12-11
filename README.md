@@ -1,6 +1,6 @@
 # Echo: PDF to audiobook
 
-Echo turns PDF books into audiobooks on your own machine. You upload a PDF, Echo splits it into chapters, and you listen in a reader that highlights the text. Speech comes from Microsoft Edge neural voices through `edge-tts`. An optional LLM provider adds a few extras: better chapter detection, a cleaned-up narration script, chapter summaries, and a "cinematic" mode with a separate voice for each character.
+Echo turns PDF books into audiobooks on your own machine. You upload a PDF, Echo splits it into chapters, and you listen in a reader that highlights the text. Speech is made on your own computer by the [Kokoro](https://github.com/hexgrad/kokoro) voice model (Female or Male narrator), so listening needs no internet; `backend/scripts/download_models.py` sets the voices up once. An optional LLM provider adds a few extras: better chapter detection, a cleaned-up narration script, chapter summaries, and a "cinematic" mode with a separate voice for each character.
 
 It is a local, single-user app. **There is no authentication, so do not expose it to a network** (see [Security](#security)).
 
@@ -17,7 +17,7 @@ backend/    FastAPI app (Python 3.12)
                      cinematic (cast + multi-voice synthesis), ai (LLM tasks),
                      settings (provider, model, keys)
   app/services/      pdf_service (chapter extraction), docling_service (layout -> Markdown),
-                     tts_service (edge-tts), cinematic_service, llm_service (multi-provider
+                     tts_service (Kokoro voices), cinematic_service, llm_service (multi-provider
                      gateway), structure_agent (LLM table-of-contents detection)
   tests/             pytest suite (fully offline, see "Tests")
 scripts/    dev.sh (Linux/macOS/WSL) and dev.ps1 (Windows)
@@ -44,14 +44,14 @@ The storage folder is never cleaned up automatically. Delete files from it by ha
 
 - Python 3.12
 - Node.js 20 or newer (CI uses 22)
-- Several GB of free disk space. `docling` pulls in PyTorch, and setup downloads its models (about 570 MB) into `backend/models`.
+- Several GB of free disk space. `docling` pulls in PyTorch, and setup downloads the Docling models (about 570 MB) and makes the Kokoro voices (about 330 MB) into `backend/models`.
 
 ## Setup
 
 Linux, macOS or WSL:
 
 ```bash
-scripts/dev.sh setup              # creates backend/.venv, pip install, Docling models, npm ci
+scripts/dev.sh setup              # creates backend/.venv, pip install, models and voices, npm ci
 scripts/dev.sh setup --cpu-torch  # same, but installs the CPU-only PyTorch build first (recommended on Linux without a GPU)
 cp .env.example .env              # optional: only needed to change server settings
 ```
@@ -162,9 +162,10 @@ Default models: `gemini-3.8-flash`, `claude-opus-5-5` (Anthropic; `claude-sonnet
 | `ECHO_PUBLIC_URL` | `http://localhost:<ECHO_PORT>` | Where browsers reach the backend; Google redirects to `<this>/api/auth/google/callback`. An `https` URL turns on secure cookies. |
 | `ECHO_FRONTEND_URL` | `ECHO_PUBLIC_URL` | Where people land after signing in. |
 | `ECHO_MAX_UPLOAD_MB` | `200` | Upload size limit. |
-| `ECHO_TTS_CONCURRENCY` | `4` | Number of parallel edge-tts requests while synthesizing a chapter. |
+| `ECHO_TTS_CONCURRENCY` | `1` | Speech jobs at a time (Kokoro already uses every CPU core). |
+| `ECHO_ESPEAK` | system `espeak-ng` | The espeak-ng program used to pronounce unknown words (run as a separate program). |
 
-**Playback speed:** the synthesize endpoints take a `speed` value from 0.5 to 2.0, which is baked into the generated audio. The UI always asks for `speed=1.0` and changes speed in the browser with `playbackRate`, so changing speed never re-synthesizes. API clients can still request other speeds.
+**Playback speed:** speech is always recorded at normal speed; the UI changes speed in the browser with `playbackRate`. The synthesize endpoints still accept a `speed` value (0.5 to 2.0), which only keeps separate cached files.
 
 ## Tests
 
@@ -178,7 +179,7 @@ The suite is isolated from your real setup. `backend/tests/conftest.py` does the
 - sets `ECHO_LOAD_DOTENV=0`
 - points `ECHO_ENV_FILE` and `ECHO_STORAGE_DIR` at a temporary directory
 - removes all provider key variables from the environment
-- blocks network access (LLM calls, edge-tts, httpx and non-loopback sockets)
+- blocks network access (LLM calls, httpx and non-loopback sockets) and the real Kokoro voices
 - disables Docling conversion and prefetch
 
 It also hashes the real `.env` and `backend/.env` and fails the session if either changes. Tests never make paid API calls and never write to `backend/storage`.

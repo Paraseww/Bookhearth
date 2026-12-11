@@ -32,8 +32,8 @@ def test_httpx_and_sockets_blocked():
         s.close()
 
 
-def test_edge_tts_blocked():
-    import edge_tts
+def test_real_voices_blocked(tmp_path):
+    from app.services.tts_service import TTSService
 
-    with pytest.raises(RuntimeError, match="network disabled"):
-        edge_tts.Communicate(text="hi", voice="en-US-JennyNeural")
+    with pytest.raises(RuntimeError, match="real voices disabled"):
+        _ = TTSService(audio_dir=str(tmp_path)).speaker

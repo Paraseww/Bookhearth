@@ -2,24 +2,24 @@ import os
 import re
 import hashlib
 from typing import List, Dict, Any, Optional, Tuple
-from app.services.tts_service import TTSService, DEFAULT_VOICE, SUPPORTED_VOICES, SUPPORTED_VOICE_IDS
+from app.services.tts_service import TTSService, TURN_GAP_S
+from app.services.voices import (
+    ALL_VOICE_IDS as SUPPORTED_VOICE_IDS,
+    DEFAULT_VOICE,
+    FEMALE_CHARACTER_VOICES,
+    MALE_CHARACTER_VOICES,
+    voice_name,
+)
 
-# Voice casting pools categorized by gender and timbre
-MALE_CAST_VOICES = [
-    {"id": "en-US-GuyNeural", "name": "Guy (Modern Casual)", "locale": "en-US", "style": "Natural & Modern"},
-    {"id": "en-GB-RyanNeural", "name": "Ryan (British Classic)", "locale": "en-GB", "style": "Refined British Classic"},
-    {"id": "en-US-ChristopherNeural", "name": "Christopher (Authoritative)", "locale": "en-US", "style": "Deep & Authoritative"}
-]
+# Casting pools, best-graded first. A neutral character alternates women's and men's voices.
+MALE_CAST_VOICES = MALE_CHARACTER_VOICES
+FEMALE_CAST_VOICES = FEMALE_CHARACTER_VOICES
+NEUTRAL_CAST_VOICES = [v for pair in zip(FEMALE_CHARACTER_VOICES, MALE_CHARACTER_VOICES, strict=True) for v in pair]
 
-FEMALE_CAST_VOICES = [
-    {"id": "en-US-JennyNeural", "name": "Jenny (Warm Storyteller)", "locale": "en-US", "style": "Warm & Expressive"},
-    {"id": "en-GB-SoniaNeural", "name": "Sonia (British Narrator)", "locale": "en-GB", "style": "Eloquent British Female"}
-]
 
-NEUTRAL_CAST_VOICES = [
-    {"id": "en-US-ChristopherNeural", "name": "Christopher (Authoritative)", "locale": "en-US", "style": "Authoritative Narrator"},
-    {"id": "en-US-JennyNeural", "name": "Jenny (Warm Storyteller)", "locale": "en-US", "style": "Warm Narrator"}
-]
+def _pool(voices: List[Dict[str, str]], narrator_voice: str) -> List[Dict[str, str]]:
+    """The pool without the narrator's own voice (a character never sounds like the narrator)."""
+    return [v for v in voices if v["id"] != narrator_voice] or voices
 
 
 class CinematicService:
@@ -93,13 +93,16 @@ class CinematicService:
 
             # Rotate through gender pool
             if gender == "male":
-                voice = MALE_CAST_VOICES[male_idx % len(MALE_CAST_VOICES)]
+                pool = _pool(MALE_CAST_VOICES, narrator_voice)
+                voice = pool[male_idx % len(pool)]
                 male_idx += 1
             elif gender == "female":
-                voice = FEMALE_CAST_VOICES[female_idx % len(FEMALE_CAST_VOICES)]
+                pool = _pool(FEMALE_CAST_VOICES, narrator_voice)
+                voice = pool[female_idx % len(pool)]
                 female_idx += 1
             else:
-                voice = NEUTRAL_CAST_VOICES[neutral_idx % len(NEUTRAL_CAST_VOICES)]
+                pool = _pool(NEUTRAL_CAST_VOICES, narrator_voice)
+                voice = pool[neutral_idx % len(pool)]
                 neutral_idx += 1
 
             assigned[raw_name] = {
@@ -112,10 +115,7 @@ class CinematicService:
         return assigned
 
     def _resolve_voice_name(self, voice_id: str) -> str:
-        for v in SUPPORTED_VOICES:
-            if v["id"] == voice_id:
-                return v["name"]
-        return voice_id
+        return voice_name(voice_id)
 
     def generate_cinematic_cache_key(
         self,
@@ -132,7 +132,7 @@ class CinematicService:
             normalized_text = re.sub(r"\s+", " ", text).strip()
             content_parts.append(f"{speaker}:{voice}:{normalized_text}")
 
-        raw_key = f"cinematic:v3:{speed:.2f}:" + "||".join(content_parts)
+        raw_key = f"cinematic:v4-kokoro:{speed:.2f}:" + "||".join(content_parts)
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
 
     def get_cinematic_cache_filepath(
@@ -204,7 +204,7 @@ class CinematicService:
             jobs = self.build_synthesis_jobs(segments, character_voices)
             if not jobs:
                 raise ValueError("Dialogue segments contain no speakable text.")
-            cached = await self.tts.synthesize_and_store(filepath, jobs, self.tts.speed_to_rate_str(speed))
+            cached = await self.tts.synthesize_and_store(filepath, jobs, TURN_GAP_S)
 
         return {
             "success": True,

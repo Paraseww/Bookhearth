@@ -13,7 +13,8 @@ from app.models import (
     DialogueSegment,
     VoiceInfo,
 )
-from app.services.tts_service import DEFAULT_VOICE, SUPPORTED_VOICES
+from app.services.kokoro.engine import VoicesNotReady
+from app.services.voices import ALL_VOICES, ALL_VOICE_IDS, DEFAULT_VOICE, resolve_voice
 
 router = APIRouter(tags=["cinematic"])
 
@@ -24,24 +25,22 @@ NARRATOR_ALIASES = ("narrator", "narration", "speaker")
 
 
 def _require_supported_voice(voice_id: Optional[str]) -> str:
-    try:
-        return cinematic_service.validate_voice(voice_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+    """Any requested narrator becomes a Kokoro voice (old Edge ids by gender), never a 400."""
+    return resolve_voice(voice_id)
 
 
 def _validate_overrides(overrides: Optional[Dict[str, str]]) -> Dict[str, str]:
     overrides = overrides or {}
     if len(overrides) > MAX_VOICE_OVERRIDES:
         raise HTTPException(status_code=400, detail=f"Too many voice overrides (max {MAX_VOICE_OVERRIDES})")
-    for name, voice_id in overrides.items():
+    for name in overrides:
         if len(name) > MAX_OVERRIDE_NAME_CHARS:
             raise HTTPException(
                 status_code=400,
                 detail=f"Character name too long in voice overrides (max {MAX_OVERRIDE_NAME_CHARS} characters)",
             )
-        _require_supported_voice(voice_id)
-    return overrides
+    # Overrides naming a voice Echo no longer has (old Edge ids) are dropped: that character is cast automatically.
+    return {name: vid for name, vid in overrides.items() if vid in ALL_VOICE_IDS}
 
 
 def _clean_segments(raw_segments: Any) -> List[Dict[str, str]]:
@@ -120,7 +119,7 @@ def get_chapter_cast_assignment(
         total_segments=len(segments),
         characters=characters,
         segments=[DialogueSegment(**seg) for seg in segments],
-        available_voices=[VoiceInfo(**v) for v in SUPPORTED_VOICES],
+        available_voices=[VoiceInfo(**v) for v in ALL_VOICES],
     )
 
 
@@ -183,6 +182,8 @@ async def synthesize_cinematic_chapter_audio(
             characters_count=characters_count,
         )
         return CinematicSynthesizeResponse(**result)
+    except VoicesNotReady as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:

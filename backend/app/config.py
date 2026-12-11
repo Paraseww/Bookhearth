@@ -2,7 +2,8 @@
 import logging
 import os
 import secrets
-from typing import List
+import shutil
+from typing import List, Optional
 
 from app.services.llm_service import load_env_files
 
@@ -22,6 +23,21 @@ FRONTEND_OUT_DIR = os.path.join(PROJECT_ROOT, "frontend", "out")
 # Docling's layout, table and OCR models (filled by scripts/download_models.py). When the folder
 # holds them, PDFs are read without the internet; the desktop app ships this folder.
 MODELS_DIR = os.environ.get("ECHO_MODELS_DIR") or os.path.join(BASE_DIR, "models")
+
+# Kokoro voices (filled by scripts/download_models.py).
+KOKORO_DIR = os.path.join(MODELS_DIR, "kokoro")
+
+
+def espeak_path(models_dir: str = MODELS_DIR) -> Optional[str]:
+    """espeak-ng, run as a separate program for words Kokoro doesn't know: ``ECHO_ESPEAK``, else the copy setup
+    put in the models folder (Windows), else the system's ``espeak-ng``; None when there is none."""
+    if os.environ.get("ECHO_ESPEAK"):
+        return os.environ["ECHO_ESPEAK"]
+    bundled = os.path.join(models_dir, "espeak-ng", "espeak-ng.exe")
+    if os.path.isfile(bundled):
+        return bundled
+    return shutil.which("espeak-ng")
+
 
 # Port the backend listens on. The dev scripts read the same setting.
 PORT: int = int(os.environ.get("ECHO_PORT") or "8080")
@@ -58,7 +74,7 @@ CORS_ORIGINS: List[str] = _parse_origins(os.environ.get("ECHO_CORS_ORIGINS", _DE
 
 MAX_UPLOAD_BYTES: int = int(os.environ.get("ECHO_MAX_UPLOAD_MB", "200")) * 1024 * 1024
 
-TTS_CONCURRENCY: int = int(os.environ.get("ECHO_TTS_CONCURRENCY", "4"))
+TTS_CONCURRENCY: int = int(os.environ.get("ECHO_TTS_CONCURRENCY", "1"))  # Kokoro uses every CPU core itself
 
 # Claude as a finder (the summary check in the agent's find step). Off by default: Claude works
 # only on spots the free detectors caught. Set ECHO_SUMMARY_FINDER=1 to turn it on.

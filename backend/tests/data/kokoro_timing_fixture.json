@@ -1,0 +1,323 @@
+{
+ "text": "“Why,” said the Doctor in 1840, “the 3rd parrot—Polynesia—sang to Dab-Dab.”",
+ "chunks": [
+  {
+   "tokens": [
+    {
+     "text": "“",
+     "phonemes": "“",
+     "whitespace": false
+    },
+    {
+     "text": "Why",
+     "phonemes": "wˌI",
+     "whitespace": false
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": false
+    },
+    {
+     "text": "”",
+     "phonemes": "”",
+     "whitespace": true
+    },
+    {
+     "text": "said",
+     "phonemes": "sˈɛd",
+     "whitespace": true
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": true
+    },
+    {
+     "text": "Doctor",
+     "phonemes": "dˈɑktəɹ",
+     "whitespace": true
+    },
+    {
+     "text": "in",
+     "phonemes": "ɪn",
+     "whitespace": true
+    },
+    {
+     "text": "1840",
+     "phonemes": "ˌAtˈin fˈɔɹTi",
+     "whitespace": false
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": true
+    },
+    {
+     "text": "“",
+     "phonemes": "“",
+     "whitespace": false
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": true
+    },
+    {
+     "text": "3rd",
+     "phonemes": "θˈɜɹd",
+     "whitespace": true
+    },
+    {
+     "text": "parrot",
+     "phonemes": "pˈɛɹət",
+     "whitespace": false
+    },
+    {
+     "text": "—",
+     "phonemes": "—",
+     "whitespace": false
+    },
+    {
+     "text": "Polynesia",
+     "phonemes": "pˌɑlənˈiʒə",
+     "whitespace": false
+    },
+    {
+     "text": "—",
+     "phonemes": "—",
+     "whitespace": false
+    },
+    {
+     "text": "sang",
+     "phonemes": "sˈæŋ",
+     "whitespace": true
+    },
+    {
+     "text": "to",
+     "phonemes": "tə",
+     "whitespace": true
+    },
+    {
+     "text": "Dab-Dab",
+     "phonemes": "dˌæbdˈæb",
+     "whitespace": false
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": false
+    },
+    {
+     "text": "”",
+     "phonemes": "”",
+     "whitespace": false
+    }
+   ],
+   "durations": [
+    13,
+    3,
+    2,
+    6,
+    6,
+    3,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    3,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    2,
+    2,
+    3,
+    3,
+    2,
+    2,
+    2,
+    2,
+    1,
+    2,
+    2,
+    2,
+    4,
+    14,
+    4,
+    2,
+    1,
+    1,
+    2,
+    3,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    3,
+    2,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    3,
+    3,
+    4,
+    7,
+    5,
+    2,
+    3,
+    2,
+    2,
+    2,
+    1,
+    1,
+    2,
+    1,
+    2,
+    2,
+    3,
+    2,
+    5,
+    3,
+    11,
+    7,
+    2,
+    1
+   ],
+   "times": [
+    [
+     "“",
+     0.25,
+     0.325
+    ],
+    [
+     "Why",
+     0.325,
+     0.675
+    ],
+    [
+     ",",
+     0.675,
+     0.75
+    ],
+    [
+     "”",
+     0.75,
+     0.8
+    ],
+    [
+     "said",
+     0.8,
+     0.9375
+    ],
+    [
+     "the",
+     0.9375,
+     1.025
+    ],
+    [
+     "Doctor",
+     1.025,
+     1.45
+    ],
+    [
+     "in",
+     1.45,
+     1.55
+    ],
+    [
+     "1840",
+     1.55,
+     2.6
+    ],
+    [
+     ",",
+     2.6,
+     2.725
+    ],
+    [
+     "“",
+     2.725,
+     2.775
+    ],
+    [
+     "the",
+     2.775,
+     2.8875
+    ],
+    [
+     "3rd",
+     2.8875,
+     3.175
+    ],
+    [
+     "parrot",
+     3.175,
+     3.5
+    ],
+    [
+     "—",
+     3.5,
+     3.55
+    ],
+    [
+     "Polynesia",
+     3.55,
+     4.275
+    ],
+    [
+     "—",
+     4.275,
+     4.4
+    ],
+    [
+     "sang",
+     4.4,
+     4.65
+    ],
+    [
+     "to",
+     4.65,
+     4.75
+    ],
+    [
+     "Dab-Dab",
+     4.75,
+     5.5
+    ],
+    [
+     ".",
+     5.5,
+     5.675
+    ],
+    [
+     "”",
+     5.675,
+     5.725
+    ]
+   ],
+   "phonemes": "“wˌI,” sˈɛd ðə dˈɑktəɹ ɪn ˌAtˈin fˈɔɹTi, “ðə θˈɜɹd pˈɛɹət—pˌɑlənˈiʒə—sˈæŋ tə dˌæbdˈæb.”"
+  }
+ ]
+}

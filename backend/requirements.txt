@@ -5,7 +5,18 @@ opentelemetry-api>=1.44,<1.46  # pulled in by FastAPI; 1.46 changed get_logger; 
 uvicorn[standard]>=0.54.0,<1.0
 python-multipart>=0.0.32,<1.0
 pydantic>=2.14.2,<3.0
-edge-tts>=7.3.1,<8.0
+# Kokoro voices: text to phonemes (misaki WITHOUT its [en] extra, which would pull in GPL phonemizer and
+# espeakng-loader). spaCy and friends pinned to the set Windows Smart App Control loads (2026-12-10).
+misaki>=0.9.4,<1.0
+spacy==3.8.7
+thinc==8.3.4
+blis==1.2.0
+preshed==3.0.10
+num2words>=0.5.13,<1.0
+# Runs the Kokoro voice model (an ONNX file).
+onnxruntime>=1.20,<2.0
+# Chapter audio as MP3 (libsndfile inside the wheel).
+soundfile>=0.13,<1.0
 google-genai>=2.34.0,<3.0
 python-dotenv>=1.2.4,<2.0
 httpx>=0.28.1,<1.0

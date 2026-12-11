@@ -218,7 +218,7 @@ export default function Home() {
   const [authChecked, setAuthChecked] = useState(false);
   const [notice, setNotice] = useState<'failed' | 'not_set_up' | null>(null);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
-  const [selectedVoice, setSelectedVoice] = useState<string>('en-US-ChristopherNeural');
+  const [selectedVoice, setSelectedVoice] = useState<string>('af_heart');
 
   // Drawers & Modals
   const [isTocOpen, setIsTocOpen] = useState(false);
