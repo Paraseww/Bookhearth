@@ -128,3 +128,22 @@ def test_real_sentence(tmp_path):
     with open(words_path(path)) as f:
         words = [w[2] for w in json.load(f)["words"]]
     assert words == ["The", "parrot", "Polynesia", "stopped", "singing"]
+
+
+@pytest.mark.kokoro
+def test_long_dash_is_never_glued_into_a_word(tmp_path):
+    from app.services.kokoro.g2p import Phonemizer, spacy_model_dir
+
+    model = spacy_model_dir(config.KOKORO_DIR)
+    if model is None:
+        pytest.skip("voices not set up (run scripts/download_models.py)")
+    asked = []
+
+    def fallback(token):
+        asked.append(token.text)
+        return "a", 2
+
+    text = TTSService(audio_dir=str(tmp_path)).prepare_text_for_speech(
+        "“Is it hot yet?’—in bird-language. How dumb!—Huh, glad!—It’s a horse—“only” you.")
+    Phonemizer(model, fallback).tokens(text)
+    assert asked == []

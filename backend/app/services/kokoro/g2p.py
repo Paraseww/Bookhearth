@@ -6,6 +6,7 @@ program, see espeak.py). Never imports ``misaki.espeak`` (it would load GPL code
 """
 import glob
 import os
+import re
 from typing import Callable, List, Optional
 
 from app.services.kokoro.timing import Token
@@ -38,5 +39,7 @@ class Phonemizer:
         text = text.replace("﻿", "").strip()
         if not text:
             return []
+        # spaCy leaves a long dash glued between a quote mark and a word (yet?'—in): spaced, it always splits.
+        text = re.sub(r"\s*\u2014\s*", " \u2014 ", text).strip()
         _, tokens = self._g2p(text)
         return [Token(t.text, t.phonemes or "", bool(t.whitespace)) for t in tokens]

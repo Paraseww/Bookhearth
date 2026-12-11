@@ -255,7 +255,10 @@ class TTSService:
         # Normalize replacement character (common PDF encoding glitch for dashes)
         t = t.replace('\ufffd', ' - ')
         # Normalize dashes/hyphens
-        t = re.sub(r'[-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]+', '-', t)
+        # A long dash (or typed --) is a pause between words, never a hyphen: it stays a long dash.
+        t = re.sub(r'(?<=[^\s|-])--(?=[^\s|-])', '\u2014', t)
+        t = re.sub(r'[\u2014\u2015]+', '\u2014', t)
+        t = re.sub(r'[-\u2010\u2011\u2012\u2013\u2212]+', '-', t)
         # De-hyphenate line wraps: 'word-\nwrap' -> 'wordwrap'
         t = re.sub(r'(\b[a-zA-Z]+)-\s*\n\s*([a-zA-Z]+\b)', r'\1\2', t)
 

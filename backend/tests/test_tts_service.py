@@ -429,3 +429,14 @@ def test_prepare_text_keeps_bracketed_captions(tmp_path):
     tts = TTSService(audio_dir=str(tmp_path))
     out = tts.prepare_text_for_speech("[Illustration: Old Map]")
     assert "Illustration" in out and "Old Map" in out
+
+
+@pytest.mark.parametrize("raw, spoken", [
+    ("How dumb!—Huh, glad!—It's you.", "How dumb!—Huh, glad!—It's you."),
+    ("Six weeks now--for spavins.", "Six weeks now—for spavins."),
+    ("He stopped—\nthen ran.", "He stopped— then ran."),  # a dash at a line end is not a cut word
+    ("From 1840–1850, a well-known vet.", "From 1840-1850, a well-known vet."),
+    ("The differ-\nences remain.", "The differences remain."),
+])
+def test_long_dashes_stay_long(tmp_path, raw, spoken):
+    assert TTSService(audio_dir=str(tmp_path)).prepare_text_for_speech(raw) == spoken
