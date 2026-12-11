@@ -1,5 +1,8 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "kokoro: uses the real Kokoro voice folder; skipped until scripts/download_models.py has made it",
+]
 pythonpath = ["."]
 # No "-q" here: combined with a "-q" on the command line it becomes "-qq",
 # which hides the pass/fail summary line.
