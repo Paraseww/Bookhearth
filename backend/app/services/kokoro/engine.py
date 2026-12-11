@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
+from app.services.kokoro.full_speed import ask_for_full_speed
 from app.services.kokoro.g2p import Phonemizer, spacy_model_dir
 from app.services.kokoro.timing import chunk_tokens, phonemes_of, word_times
 from app.services.voices import ALL_VOICE_IDS
@@ -64,6 +65,7 @@ class KokoroEngine:
         if self._session is None:
             import onnxruntime as ort
 
+            ask_for_full_speed()
             self._session = ort.InferenceSession(str(self.folder / ONNX_NAME), providers=["CPUExecutionProvider"])
         return self._session
 

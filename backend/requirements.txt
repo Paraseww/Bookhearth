@@ -13,6 +13,8 @@ thinc==8.3.4
 blis==1.2.0
 preshed==3.0.10
 num2words>=0.5.13,<1.0
+# Runs the Kokoro voice model (an ONNX file).
+onnxruntime>=1.20,<2.0
 # Chapter audio as MP3 (libsndfile inside the wheel).
 soundfile>=0.13,<1.0
 google-genai>=2.34.0,<3.0
