@@ -3,6 +3,7 @@ import re
 import uuid
 import hashlib
 import asyncio
+import threading
 import weakref
 import json
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -80,6 +81,7 @@ class TTSService:
         self.voice_map = {vid: True for vid in ALL_VOICE_IDS}
         self.concurrency = max(1, int(concurrency))
         self._speaker: Optional[Speaker] = None
+        self._speaker_lock = threading.Lock()
         # asyncio primitives belong to one event loop; keep one set per running loop
         # so the singleton works under uvicorn, TestClient portals and asyncio.run alike.
         self._locks_by_loop: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[str, asyncio.Lock]]" = (
@@ -479,9 +481,10 @@ class TTSService:
 
     @property
     def speaker(self) -> Speaker:
-        if self._speaker is None:
-            self._speaker = self._load_speaker()
-        return self._speaker
+        with self._speaker_lock:
+            if self._speaker is None:
+                self._speaker = self._load_speaker()
+            return self._speaker
 
     def speak_text(self, text: str, voice: str) -> SpokenChunk:
         """Speaks text paragraph by paragraph with the pauses between them. Blocking (CPU-bound)."""
@@ -599,8 +602,8 @@ class TTSService:
                 return True
             parts = await self.synthesize_jobs(jobs)
             samples, words = self.join_parts(parts, gap_s)
-            if not len(samples):
-                raise RuntimeError("Speech engine returned no audio.")
+            if not samples.any():
+                raise ValueError("There are no words to read aloud here.")
             audio = await asyncio.to_thread(encode_mp3, samples)
             # Timings first: the audio file appearing is what marks the pair as ready. Old audio made before
             # read-along goes first, so new timings never end up beside it.

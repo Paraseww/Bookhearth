@@ -138,9 +138,12 @@ def main(folder: str = config.KOKORO_DIR) -> None:
     root = Path(folder)
     if voices_complete(root):
         print(f"Voices already in {root}.")
-        return
-    build(root)
-    print(f"Voices ready in {root}: Echo speaks without the internet.")
+    else:
+        build(root)
+        print(f"Voices ready in {root}: Echo speaks without the internet.")
+    if not config.espeak_path():
+        print("espeak-ng is not installed, so unknown names are spelled out letter by letter. "
+              "On Linux: sudo apt install espeak-ng")
 
 
 if __name__ == "__main__":

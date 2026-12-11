@@ -150,7 +150,7 @@ def test_synthesize_uses_raw_text_when_clean_script_disabled(client, book, monke
 
 async def _words_engine(text, voice):
     words = text.split()
-    return np.zeros(2400 * len(words), dtype=np.float32), [[i * 100, i * 100 + 80, w] for i, w in enumerate(words)]
+    return np.full(2400 * len(words), 0.1, dtype=np.float32), [[i * 100, i * 100 + 80, w] for i, w in enumerate(words)]
 
 
 def test_words_route_serves_timings_to_the_owner_only(client, book, monkeypatch):

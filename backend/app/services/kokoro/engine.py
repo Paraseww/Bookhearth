@@ -13,7 +13,7 @@ import numpy as np
 
 from app.services.kokoro.full_speed import ask_for_full_speed
 from app.services.kokoro.g2p import Phonemizer, spacy_model_dir
-from app.services.kokoro.timing import chunk_tokens, phonemes_of, word_times
+from app.services.kokoro.timing import Token, chunk_tokens, phonemes_of, word_times
 from app.services.voices import ALL_VOICE_IDS
 
 FOLDER_VERSION = "1"
@@ -93,8 +93,24 @@ class Speaker:
 
     def __init__(self, engine: KokoroEngine, phonemizer: Phonemizer):
         self.engine, self.phonemizer = engine, phonemizer
+        self._lock = threading.Lock()  # spaCy, misaki and the espeak cache are not thread-safe
+
+    @staticmethod
+    def _audible(tokens: List[Token]) -> List[Token]:
+        """Only tokens with a sound: a silent symbol (a bullet, §) would put every later word's time off."""
+        out: List[Token] = []
+        for t in tokens:
+            if t.phonemes:
+                out.append(t)
+            elif out and t.whitespace:
+                out[-1].whitespace = True
+        return out
 
     def speak_paragraph(self, text: str, voice: str) -> Tuple[np.ndarray, List[list]]:
+        with self._lock:
+            return self._speak_paragraph(text, voice)
+
+    def _speak_paragraph(self, text: str, voice: str) -> Tuple[np.ndarray, List[list]]:
         parts: List[np.ndarray] = []
         words: List[list] = []
         offset = 0
@@ -103,7 +119,7 @@ class Speaker:
         if vocab:  # one duration per known phoneme: unknown ones would shift every later word
             for t in tokens:
                 t.phonemes = "".join(p for p in t.phonemes if p in vocab)
-        for chunk in chunk_tokens(tokens):
+        for chunk in chunk_tokens(self._audible(tokens)):
             samples, durations = self.engine.speak(phonemes_of(chunk), voice)
             shift = offset / SAMPLE_RATE
             words += [[round((s + shift) * 1000), round((e + shift) * 1000), w]
