@@ -1,0 +1,2 @@
+# Only for setup (scripts/setup_voices.py makes the Kokoro ONNX file); the app itself does not need these.
+onnx>=1.20,<2

@@ -16,7 +16,7 @@ filterwarnings = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = [".venv", "storage"]
+extend-exclude = [".venv", "storage", "scripts/kokoro_model"]
 
 [tool.ruff.lint]
 # Gating in CI (`ruff check backend`).
