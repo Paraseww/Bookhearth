@@ -8,6 +8,8 @@ import json
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 import edge_tts
 
+from app.services.voices import ALL_VOICE_IDS, DEFAULT_VOICE, NARRATOR_VOICES, resolve_voice  # noqa: F401
+
 # One spoken word for read-along highlighting: [start_ms, end_ms, text].
 Word = List[Any]
 # What the speech engine gives for one chunk: its MP3 bytes and its word timings.
@@ -22,52 +24,9 @@ def words_path(audio_path: str) -> str:
     """The word-timings file kept next to an audio file."""
     return f"{audio_path}.words.json"
 
-# Supported Neural Voices matching PRD specifications
-SUPPORTED_VOICES: List[Dict[str, str]] = [
-    {
-        "id": "en-US-ChristopherNeural",
-        "name": "Christopher (Authoritative)",
-        "gender": "Male",
-        "locale": "en-US",
-        "style": "Deep & Authoritative",
-        "description": "Deep, calm, and authoritative — ideal for non-fiction, textbooks, academic papers, and essays."
-    },
-    {
-        "id": "en-US-JennyNeural",
-        "name": "Jenny (Warm Storyteller)",
-        "gender": "Female",
-        "locale": "en-US",
-        "style": "Warm & Expressive",
-        "description": "Warm, engaging, and expressive — ideal for fiction, memoirs, and descriptive narratives."
-    },
-    {
-        "id": "en-US-GuyNeural",
-        "name": "Guy (Modern Casual)",
-        "gender": "Male",
-        "locale": "en-US",
-        "style": "Natural & Modern",
-        "description": "Clear, friendly, and natural conversational delivery — great for contemporary books and articles."
-    },
-    {
-        "id": "en-GB-RyanNeural",
-        "name": "Ryan (British Classic)",
-        "gender": "Male",
-        "locale": "en-GB",
-        "style": "Refined British Classic",
-        "description": "Refined British accent with classic audiobook cadence and dignified delivery."
-    },
-    {
-        "id": "en-GB-SoniaNeural",
-        "name": "Sonia (British Narrator)",
-        "gender": "Female",
-        "locale": "en-GB",
-        "style": "Eloquent British Female",
-        "description": "Eloquent, crisp British female voice suited for literary fiction, classics, and history."
-    }
-]
-
-DEFAULT_VOICE = "en-US-ChristopherNeural"
-SUPPORTED_VOICE_IDS = frozenset(v["id"] for v in SUPPORTED_VOICES)
+# Voices (Kokoro): narrators Female/Male for the voice list, every Kokoro voice accepted for synthesis.
+SUPPORTED_VOICES: List[Dict[str, str]] = NARRATOR_VOICES
+SUPPORTED_VOICE_IDS = ALL_VOICE_IDS
 DEFAULT_TTS_CONCURRENCY = 4
 
 # Markdown / HTML artefacts emitted by Docling that must never be read aloud.
@@ -98,7 +57,7 @@ class TTSService:
         self.audio_dir = audio_dir
         os.makedirs(self.audio_dir, exist_ok=True)
         self.voices = SUPPORTED_VOICES
-        self.voice_map = {v["id"]: v for v in SUPPORTED_VOICES}
+        self.voice_map = {vid: True for vid in ALL_VOICE_IDS}
         self.concurrency = max(1, int(concurrency))
         # asyncio primitives belong to one event loop; keep one set per running loop
         # so the singleton works under uvicorn, TestClient portals and asyncio.run alike.
@@ -627,7 +586,7 @@ class TTSService:
         if not prepared_text.strip():
             raise ValueError("No text provided for audio synthesis.")
 
-        selected_voice = voice if self.is_supported_voice(voice) else DEFAULT_VOICE
+        selected_voice = resolve_voice(voice)
         rate_str = self.speed_to_rate_str(speed)
 
         filename, filepath = self.get_cache_filepath(book_id, chapter_id, prepared_text, selected_voice, speed)

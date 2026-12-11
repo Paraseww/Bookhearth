@@ -64,14 +64,9 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         voices = self.tts.get_supported_voices()
         voice_ids = [v["id"] for v in voices]
 
-        # PRD Section 5.3 mandatory voices
-        self.assertIn("en-US-ChristopherNeural", voice_ids)
-        self.assertIn("en-US-JennyNeural", voice_ids)
-        self.assertIn("en-US-GuyNeural", voice_ids)
-        self.assertIn("en-GB-RyanNeural", voice_ids)
-        self.assertIn("en-GB-SoniaNeural", voice_ids)
-
-        self.assertEqual(DEFAULT_VOICE, "en-US-ChristopherNeural")
+        # Readers choose the narrator as Female or Male (2026-12-11).
+        self.assertEqual(voice_ids, ["af_heart", "am_michael"])
+        self.assertEqual(DEFAULT_VOICE, "af_heart")
 
         for v in voices:
             self.assertTrue(v["name"])
@@ -97,11 +92,11 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         text1_extra_spaces = "  This is a   chapter about astrophysics   and black holes.  "
         text2 = "A completely different chapter on marine biology."
 
-        key1 = self.tts.generate_cache_key(text1, "en-US-ChristopherNeural", 1.0)
-        key1_variant = self.tts.generate_cache_key(text1_extra_spaces, "en-US-ChristopherNeural", 1.0)
-        key1_diff_voice = self.tts.generate_cache_key(text1, "en-US-JennyNeural", 1.0)
-        key1_diff_speed = self.tts.generate_cache_key(text1, "en-US-ChristopherNeural", 1.25)
-        key2 = self.tts.generate_cache_key(text2, "en-US-ChristopherNeural", 1.0)
+        key1 = self.tts.generate_cache_key(text1, "am_michael", 1.0)
+        key1_variant = self.tts.generate_cache_key(text1_extra_spaces, "am_michael", 1.0)
+        key1_diff_voice = self.tts.generate_cache_key(text1, "af_bella", 1.0)
+        key1_diff_speed = self.tts.generate_cache_key(text1, "am_michael", 1.25)
+        key2 = self.tts.generate_cache_key(text2, "am_michael", 1.0)
 
         # Whitespace normalization yields same key
         self.assertEqual(key1, key1_variant)
@@ -143,8 +138,8 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         data = response.json()
         self.assertIn("voices", data)
         self.assertIn("default_voice", data)
-        self.assertEqual(data["default_voice"], "en-US-ChristopherNeural")
-        self.assertGreaterEqual(len(data["voices"]), 5)
+        self.assertEqual(data["default_voice"], "af_heart")
+        self.assertEqual(len(data["voices"]), 2)
 
     def test_http_range_audio_streaming(self):
         """
@@ -221,7 +216,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
 
     def test_deterministic_audio_caching_instant_hit(self):
         """Verifies that pre-cached audio files return immediately with cached=True."""
-        voice = "en-US-ChristopherNeural"
+        voice = "am_michael"
         speed = 1.0
         text = self.test_clean_script
 
@@ -271,7 +266,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         
         # 1. Clean script present: cache filename should match clean script
         clean_filename, clean_filepath = self.tts.get_cache_filepath(
-            self.test_book_id, self.test_chapter_id, self.test_clean_script, "en-US-JennyNeural", 1.0
+            self.test_book_id, self.test_chapter_id, self.test_clean_script, "af_bella", 1.0
         )
         with open(clean_filepath, "wb") as f:
             f.write(b"CLEAN_SCRIPT_AUDIO_BYTES")
@@ -281,7 +276,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         try:
             res_clean = self.client.post(
                 f"/api/books/{self.test_book_id}/chapters/{self.test_chapter_id}/synthesize",
-                json={"voice": "en-US-JennyNeural", "use_clean_script": True}
+                json={"voice": "af_bella", "use_clean_script": True}
             )
             self.assertEqual(res_clean.status_code, 200)
             self.assertTrue(res_clean.json()["cached"])
@@ -292,7 +287,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
 
         # 2. When use_clean_script=False: cache filename should match raw text
         raw_filename, raw_filepath = self.tts.get_cache_filepath(
-            self.test_book_id, self.test_chapter_id, self.test_raw_text, "en-US-JennyNeural", 1.0
+            self.test_book_id, self.test_chapter_id, self.test_raw_text, "af_bella", 1.0
         )
         with open(raw_filepath, "wb") as f:
             f.write(b"RAW_TEXT_AUDIO_BYTES")
@@ -302,7 +297,7 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
         try:
             res_raw = self.client.post(
                 f"/api/books/{self.test_book_id}/chapters/{self.test_chapter_id}/synthesize",
-                json={"voice": "en-US-JennyNeural", "use_clean_script": False}
+                json={"voice": "af_bella", "use_clean_script": False}
             )
             self.assertEqual(res_raw.status_code, 200)
             self.assertTrue(res_raw.json()["cached"])

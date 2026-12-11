@@ -249,7 +249,7 @@ class VoicesResponse(BaseModel):
     default_voice: str
 
 class SynthesizeRequest(BaseModel):
-    voice: Optional[str] = "en-US-ChristopherNeural"
+    voice: Optional[str] = "af_heart"
     speed: Optional[float] = Field(1.0, ge=0.5, le=2.0)
     use_clean_script: Optional[bool] = True
 
@@ -292,7 +292,7 @@ class CastAssignmentResponse(BaseModel):
     available_voices: List[VoiceInfo]
 
 class CinematicSynthesizeRequest(BaseModel):
-    narrator_voice: Optional[str] = "en-US-ChristopherNeural"
+    narrator_voice: Optional[str] = "af_heart"
     speed: Optional[float] = Field(1.0, ge=0.5, le=2.0)
     voice_overrides: Optional[Dict[str, str]] = None  # character_name -> voice_id
 

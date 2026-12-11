@@ -243,7 +243,7 @@ export function cinematicSynthesize(
   chapterId: string,
   voiceOverrides: Record<string, string> = {},
   speed: number = 1.0,
-  narratorVoice: string = 'en-US-ChristopherNeural'
+  narratorVoice: string = 'af_heart'
 ): Promise<CinematicSynthesizeResponse> {
   return postJson<CinematicSynthesizeResponse>(`${bookPath(bookId, chapterId)}/cinematic-synthesize`, {
     narrator_voice: narratorVoice,

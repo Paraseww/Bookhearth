@@ -12,7 +12,8 @@ from app.config import AUDIO_DIR
 from app.deps import docling_service, get_chapter_source_text, require_ai, resolve_book_chapter, tts_service
 from app.models import SynthesizeRequest, SynthesizeResponse, VoicesResponse
 from app.services import summary_store
-from app.services.tts_service import DEFAULT_VOICE, words_path
+from app.services.tts_service import words_path
+from app.services.voices import DEFAULT_VOICE, resolve_voice
 
 router = APIRouter(tags=["audio"])
 
@@ -89,9 +90,7 @@ async def synthesize_chapter_audio(
     Uses deterministic caching in storage/audio/ for instant re-listening.
     """
     request_data = req or SynthesizeRequest()
-    voice = request_data.voice or DEFAULT_VOICE
-    if not tts_service.is_supported_voice(voice):
-        raise HTTPException(status_code=400, detail=f"Unsupported voice: {voice}")
+    voice = resolve_voice(request_data.voice)
 
     chapter, text_to_speak = await run_in_threadpool(
         _synthesis_text, book_id, chapter_id, bool(request_data.use_clean_script)
@@ -119,9 +118,7 @@ async def synthesize_chapter_audio(
 async def synthesize_summary_audio(book_id: str, chapter_id: str, req: Optional[SynthesizeRequest] = None):
     """The narrator reads the chapter's saved summary and its key points (cached like chapter audio)."""
     request_data = req or SynthesizeRequest()
-    voice = request_data.voice or DEFAULT_VOICE
-    if not tts_service.is_supported_voice(voice):
-        raise HTTPException(status_code=400, detail=f"Unsupported voice: {voice}")
+    voice = resolve_voice(request_data.voice)
     _, chapter = await run_in_threadpool(resolve_book_chapter, book_id, chapter_id)
     saved = summary_store.read_summary(summary_store.summary_path(docling_service.cache_dir, book_id, chapter.id))
     if not saved:
