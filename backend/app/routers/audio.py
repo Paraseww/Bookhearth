@@ -13,6 +13,7 @@ from app.deps import docling_service, get_chapter_source_text, require_ai, resol
 from app.models import SynthesizeRequest, SynthesizeResponse, VoicesResponse
 from app.services import summary_store
 from app.services.tts_service import words_path
+from app.services.kokoro.engine import VoicesNotReady
 from app.services.voices import DEFAULT_VOICE, resolve_voice
 
 router = APIRouter(tags=["audio"])
@@ -85,7 +86,7 @@ async def synthesize_chapter_audio(
     req: Optional[SynthesizeRequest] = None,
 ):
     """
-    Synthesizes speech for the chapter using edge-tts.
+    Speaks the chapter with the Kokoro voices on this computer.
     Prioritizes AI clean script if available, falls back to the full chapter text.
     Uses deterministic caching in storage/audio/ for instant re-listening.
     """
@@ -108,6 +109,8 @@ async def synthesize_chapter_audio(
             speed=request_data.speed or 1.0,
         )
         return SynthesizeResponse(**result)
+    except VoicesNotReady as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
@@ -129,6 +132,8 @@ async def synthesize_summary_audio(book_id: str, chapter_id: str, req: Optional[
             voice=voice, speed=request_data.speed or 1.0,
         )
         return SynthesizeResponse(**result)
+    except VoicesNotReady as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:

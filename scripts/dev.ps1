@@ -74,9 +74,9 @@ switch ($Command) {
             & $VenvPython -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
             Assert-LastExit "torch install"
         }
-        & $VenvPython -m pip install -r backend\requirements-dev.txt; Assert-LastExit "pip install"
+        & $VenvPython -m pip install -r backend\requirements-dev.txt -r backend\requirements-setup.txt; Assert-LastExit "pip install"
         # Docling's models (~570 MB, skipped when already there): after this, PDFs are read offline.
-        & $VenvPython backend\scripts\download_models.py; Assert-LastExit "Docling models download"
+        & $VenvPython backend\scripts\download_models.py; Assert-LastExit "Models download (Docling + Kokoro voices)"
         Invoke-Npm @("ci")
     }
     "backend" {

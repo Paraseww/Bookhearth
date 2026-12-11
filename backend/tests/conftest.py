@@ -99,7 +99,7 @@ def _is_loopback(address):
 
 
 @pytest.fixture(autouse=True)
-def no_network(monkeypatch):
+def no_network(monkeypatch, request):
     """Block outbound calls. Tests needing real behaviour re-patch locally."""
     import httpx
 
@@ -111,11 +111,12 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(llm_service.UniversalAIGateway, "_dispatch_completion", _blocked)
 
-    class _BlockedCommunicate:
-        def __init__(self, *args, **kwargs):
-            raise RuntimeError("network disabled in tests (edge_tts)")
+    # Real Kokoro voices (330 MB, slow) only in tests marked ``kokoro``.
+    if request.node.get_closest_marker("kokoro") is None:
+        def _no_voices(self):
+            raise RuntimeError("real voices disabled in tests (mark the test with kokoro)")
 
-    monkeypatch.setattr(tts_service.edge_tts, "Communicate", _BlockedCommunicate)
+        monkeypatch.setattr(tts_service.TTSService, "_load_speaker", _no_voices)
 
     # TestClient uses its own transport, so patching the real transports is safe.
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _blocked)

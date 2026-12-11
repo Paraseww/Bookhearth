@@ -74,7 +74,7 @@ CORS_ORIGINS: List[str] = _parse_origins(os.environ.get("ECHO_CORS_ORIGINS", _DE
 
 MAX_UPLOAD_BYTES: int = int(os.environ.get("ECHO_MAX_UPLOAD_MB", "200")) * 1024 * 1024
 
-TTS_CONCURRENCY: int = int(os.environ.get("ECHO_TTS_CONCURRENCY", "4"))
+TTS_CONCURRENCY: int = int(os.environ.get("ECHO_TTS_CONCURRENCY", "1"))  # Kokoro uses every CPU core itself
 
 # Claude as a finder (the summary check in the agent's find step). Off by default: Claude works
 # only on spots the free detectors caught. Set ECHO_SUMMARY_FINDER=1 to turn it on.

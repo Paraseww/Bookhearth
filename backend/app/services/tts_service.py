@@ -6,18 +6,39 @@ import asyncio
 import weakref
 import json
 from typing import Any, Dict, Iterable, List, Optional, Tuple
-import edge_tts
 
+import numpy as np
+
+from app import config
+from app.services.kokoro.engine import SAMPLE_RATE, Speaker, load_speaker
 from app.services.voices import ALL_VOICE_IDS, DEFAULT_VOICE, NARRATOR_VOICES, resolve_voice  # noqa: F401
 
 # One spoken word for read-along highlighting: [start_ms, end_ms, text].
 Word = List[Any]
-# What the speech engine gives for one chunk: its MP3 bytes and its word timings.
-SpokenChunk = Tuple[bytes, List[Word]]
-# Edge voices send 48 kbps constant-bitrate MP3: 6 bytes per millisecond. Used to place each chunk's words after the
-# audio of the chunks before it.
-MP3_BYTES_PER_MS = 6
-WORDS_VERSION = 1
+# What the speech engine gives for one chunk: its samples (24 kHz mono float32) and its word timings.
+SpokenChunk = Tuple[np.ndarray, List[Word]]
+# Pauses (user, 2026-12-11): between paragraphs, after a heading line, between speakers' turns.
+PARAGRAPH_GAP_S = 0.35
+HEADING_GAP_S = 0.6
+TURN_GAP_S = 0.25
+MP3_QUALITY = 0.4  # libsndfile VBR quality 0 (best) .. 1: about 64 kbps for speech
+WORDS_VERSION = 2
+
+
+def silence(seconds: float) -> np.ndarray:
+    return np.zeros(int(SAMPLE_RATE * seconds), dtype=np.float32)
+
+
+def encode_mp3(samples: np.ndarray) -> bytes:
+    """One chapter's sound as MP3 bytes."""
+    import io
+
+    import soundfile as sf
+
+    buf = io.BytesIO()
+    sf.write(buf, np.clip(samples, -1.0, 1.0), SAMPLE_RATE, format="MP3", subtype="MPEG_LAYER_III",
+             bitrate_mode="VARIABLE", compression_level=MP3_QUALITY)
+    return buf.getvalue()
 
 
 def words_path(audio_path: str) -> str:
@@ -27,7 +48,7 @@ def words_path(audio_path: str) -> str:
 # Voices (Kokoro): narrators Female/Male for the voice list, every Kokoro voice accepted for synthesis.
 SUPPORTED_VOICES: List[Dict[str, str]] = NARRATOR_VOICES
 SUPPORTED_VOICE_IDS = ALL_VOICE_IDS
-DEFAULT_TTS_CONCURRENCY = 4
+DEFAULT_TTS_CONCURRENCY = 1  # Kokoro uses every CPU core itself
 
 # Markdown / HTML artefacts emitted by Docling that must never be read aloud.
 _MD_FORMULA_RE = re.compile(r"<!-- echo:formula \S+\.png(?: (\S+))? -->")
@@ -45,12 +66,11 @@ _MD_CONTENTS_TAG_RE = re.compile(r'[ \t]*\{\{(?:page:[^}\n]*|group|entry)\}\}')
 
 class TTSService:
     """
-    High-Fidelity Neural Speech Synthesis Service (edge-tts).
+    Speech for chapters, spoken on the user's own computer by Kokoro (services/kokoro).
     Features:
-    - High-quality Microsoft Neural Voices (Christopher, Jenny, Guy, Ryan, Sonia)
+    - Female / Male narrator and character voices; word timings for read-along
     - Smart sentence and paragraph boundary chunking for long chapters
     - Deterministic audio caching with instant sub-millisecond retrieval
-    - Speed/rate scaling (-50% to +100%)
     """
 
     def __init__(self, audio_dir: str, concurrency: int = DEFAULT_TTS_CONCURRENCY):
@@ -59,6 +79,7 @@ class TTSService:
         self.voices = SUPPORTED_VOICES
         self.voice_map = {vid: True for vid in ALL_VOICE_IDS}
         self.concurrency = max(1, int(concurrency))
+        self._speaker: Optional[Speaker] = None
         # asyncio primitives belong to one event loop; keep one set per running loop
         # so the singleton works under uvicorn, TestClient portals and asyncio.run alike.
         self._locks_by_loop: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[str, asyncio.Lock]]" = (
@@ -84,7 +105,7 @@ class TTSService:
 
     @property
     def _sem(self) -> asyncio.Semaphore:
-        """Bounds concurrent edge-tts requests for the running event loop."""
+        """Bounds concurrent speech synthesis for the running event loop."""
         loop = asyncio.get_running_loop()
         sem = self._sems_by_loop.get(loop)
         if sem is None:
@@ -98,13 +119,6 @@ class TTSService:
     def get_supported_voices(self) -> List[Dict[str, str]]:
         """Returns the list of curated high-quality neural voices."""
         return self.voices
-
-    @staticmethod
-    def speed_to_rate_str(speed: float) -> str:
-        """Converts float speed (0.75, 1.0, 1.25, etc.) to edge-tts rate format (e.g., '+25%')."""
-        clamped = max(0.5, min(2.5, float(speed)))
-        percentage = round((clamped - 1.0) * 100)
-        return f"+{percentage}%" if percentage >= 0 else f"{percentage}%"
 
     LIGATURE_MAP = {
         '\ufb00': 'ff',
@@ -143,7 +157,7 @@ class TTSService:
     def generate_cache_key(self, text: str, voice: str, speed: float) -> str:
         """Generates a deterministic SHA-256 hash key for content, voice, and speed."""
         normalized_text = re.sub(r"\s+", " ", text).strip()
-        data = f"v4:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
+        data = f"v5-kokoro:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
         return hashlib.sha256(data).hexdigest()[:16]
 
     def get_cache_filepath(self, book_id: str, chapter_id: str, text: str, voice: str, speed: float) -> Tuple[str, str]:
@@ -456,21 +470,55 @@ class TTSService:
 
         return chunks
 
-    async def synthesize_chunk(self, text: str, voice: str, rate: str) -> SpokenChunk:
-        """Synthesizes one chunk with edge-tts: its audio, and when each word is spoken (for read-along)."""
-        communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, boundary="WordBoundary")
-        audio_bytes = bytearray()
-        words: List[Word] = []
-        async for message in communicate.stream():
-            if message["type"] == "audio":
-                audio_bytes.extend(message["data"])
-            elif message["type"] == "WordBoundary":
-                # Offsets and durations come in 100-nanosecond ticks.
-                start = round(message["offset"] / 10_000)
-                words.append([start, start + round(message["duration"] / 10_000), message["text"]])
-        return bytes(audio_bytes), words
+    def _load_speaker(self) -> Speaker:
+        """The Kokoro voices; raises VoicesNotReady when setup has not been run."""
+        return load_speaker(config.KOKORO_DIR, config.espeak_path())
 
-    async def synthesize_jobs(self, jobs: List[Tuple[str, str]], rate: str) -> List[SpokenChunk]:
+    @property
+    def speaker(self) -> Speaker:
+        if self._speaker is None:
+            self._speaker = self._load_speaker()
+        return self._speaker
+
+    def speak_text(self, text: str, voice: str) -> SpokenChunk:
+        """Speaks text paragraph by paragraph with the pauses between them. Blocking (CPU-bound)."""
+        speaker = self.speaker
+        parts: List[SpokenChunk] = []
+        gap = 0.0
+        for para in re.split(r"\n\s*\n", text):
+            if not para.strip():
+                continue
+            samples, words = speaker.speak_paragraph(para, voice)
+            if parts:
+                parts.append((silence(gap), []))
+            parts.append((samples, words))
+            gap = HEADING_GAP_S if self._is_subheading_line(para) else PARAGRAPH_GAP_S
+        if not parts:
+            return np.zeros(0, dtype=np.float32), []
+        return self.join_parts(parts, gap_s=0.0)
+
+    async def synthesize_chunk(self, text: str, voice: str) -> SpokenChunk:
+        """Speaks one chunk: its sound, and when each written word is spoken (for read-along)."""
+        return await asyncio.to_thread(self.speak_text, text, voice)
+
+    @staticmethod
+    def join_parts(parts: List[SpokenChunk], gap_s: float) -> SpokenChunk:
+        """All parts on one timeline, ``gap_s`` of silence between them; words shift by the real sample counts."""
+        sounds: List[np.ndarray] = []
+        words: List[Word] = []
+        count = 0
+        gap = silence(gap_s)
+        for i, (samples, part_words) in enumerate(parts):
+            if i and len(gap):
+                sounds.append(gap)
+                count += len(gap)
+            shift = round(count * 1000 / SAMPLE_RATE)
+            words.extend([start + shift, end + shift, text] for start, end, text in part_words)
+            sounds.append(samples)
+            count += len(samples)
+        return (np.concatenate(sounds) if sounds else np.zeros(0, dtype=np.float32)), words
+
+    async def synthesize_jobs(self, jobs: List[Tuple[str, str]]) -> List[SpokenChunk]:
         """
         Synthesizes ``(text, voice)`` jobs concurrently (bounded by the TTS semaphore).
         Results come back in job order; on the first failure the remaining jobs are cancelled.
@@ -479,7 +527,7 @@ class TTSService:
 
         async def _run(text: str, voice: str) -> SpokenChunk:
             async with sem:
-                return await self.synthesize_chunk(text, voice, rate)
+                return await self.synthesize_chunk(text, voice)
 
         tasks = [asyncio.ensure_future(_run(text, voice)) for text, voice in jobs]
         try:
@@ -515,16 +563,6 @@ class TTSService:
         """Ready audio: the file and its word timings (audio made before read-along is made again once)."""
         return os.path.isfile(filepath) and os.path.getsize(filepath) > 0 and os.path.isfile(words_path(filepath))
 
-    @staticmethod
-    def join_words(parts: List[SpokenChunk]) -> List[Word]:
-        """All chunks' words on one timeline: each chunk's words shift by the audio length of the chunks before it."""
-        out: List[Word] = []
-        shift = 0
-        for audio, words in parts:
-            out.extend([start + shift, end + shift, text] for start, end, text in words)
-            shift += round(len(audio) / MP3_BYTES_PER_MS)
-        return out
-
     async def write_words(self, filepath: str, words: List[Word]) -> None:
         """Writes the word timings next to the audio file (atomically)."""
         target = words_path(filepath)
@@ -544,7 +582,8 @@ class TTSService:
 
         await asyncio.to_thread(_write)
 
-    async def synthesize_and_store(self, filepath: str, jobs: List[Tuple[str, str]], rate: str) -> bool:
+    async def synthesize_and_store(self, filepath: str, jobs: List[Tuple[str, str]],
+                                   gap_s: float = PARAGRAPH_GAP_S) -> bool:
         """
         Produces ``filepath`` from ``jobs`` unless it already exists. Concurrent callers for the
         same file wait on one lock and reuse the first caller's result.
@@ -555,15 +594,17 @@ class TTSService:
         async with self.lock_for(filepath):
             if self.is_cached(filepath):
                 return True
-            parts = await self.synthesize_jobs(jobs, rate)
-            if not any(audio for audio, _ in parts):
+            parts = await self.synthesize_jobs(jobs)
+            samples, words = self.join_parts(parts, gap_s)
+            if not len(samples):
                 raise RuntimeError("Speech engine returned no audio.")
+            audio = await asyncio.to_thread(encode_mp3, samples)
             # Timings first: the audio file appearing is what marks the pair as ready. Old audio made before
             # read-along goes first, so new timings never end up beside it.
             if os.path.exists(filepath):
                 os.remove(filepath)
-            await self.write_words(filepath, self.join_words(parts))
-            await self.write_atomically(filepath, [audio for audio, _ in parts])
+            await self.write_words(filepath, words)
+            await self.write_atomically(filepath, [audio])
             return False
 
     async def synthesize_chapter(
@@ -587,12 +628,11 @@ class TTSService:
             raise ValueError("No text provided for audio synthesis.")
 
         selected_voice = resolve_voice(voice)
-        rate_str = self.speed_to_rate_str(speed)
 
         filename, filepath = self.get_cache_filepath(book_id, chapter_id, prepared_text, selected_voice, speed)
 
         chunks = self.split_text_into_chunks(prepared_text, max_chunk_chars=2500, prepared=True) or [prepared_text]
-        cached = await self.synthesize_and_store(filepath, [(chunk, selected_voice) for chunk in chunks], rate_str)
+        cached = await self.synthesize_and_store(filepath, [(chunk, selected_voice) for chunk in chunks])
 
         word_count = len(prepared_text.split())
         return {

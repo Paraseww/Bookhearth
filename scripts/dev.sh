@@ -74,7 +74,7 @@ cmd_setup() {
     # and fails with "operator torchvision::nms does not exist", which disables Docling.
     "$py" -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
   fi
-  "$py" -m pip install -r backend/requirements-dev.txt
+  "$py" -m pip install -r backend/requirements-dev.txt -r backend/requirements-setup.txt
   # Docling's models (~570 MB, skipped when already there): after this, PDFs are read offline.
   "$py" backend/scripts/download_models.py
   run_npm ci

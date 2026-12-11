@@ -3,15 +3,17 @@ import asyncio
 import json
 import os
 
+import numpy as np
+
 from app.services.tts_service import TTSService, words_path
 
 
 def _engine(calls):
-    """Stands in for edge-tts: 600 bytes of audio (100 ms at 48 kbps) per word, one timing per word."""
-    async def _fake(text, voice, rate):
+    """Stands in for Kokoro: 0.1 s of sound per word, one timing per word."""
+    async def _fake(text, voice):
         calls.append(text)
         words = text.split()
-        return b"x" * (600 * len(words)), [[i * 100, i * 100 + 80, w] for i, w in enumerate(words)]
+        return np.full(2400 * len(words), 0.1, dtype=np.float32), [[i * 100, i * 100 + 80, w] for i, w in enumerate(words)]
     return _fake
 
 
@@ -24,9 +26,9 @@ def test_timings_saved_and_shifted_per_chunk(tmp_path, monkeypatch):
     path = os.path.join(tmp_path, result["filename"])
     with open(words_path(path)) as f:
         data = json.load(f)
-    assert data["v"] == 1
-    # The second chunk starts after the first chunk's 1200 bytes = 200 ms.
-    assert data["words"] == [[0, 80, "one"], [100, 180, "two"], [200, 280, "three"]]
+    assert data["v"] == 2
+    # The second chunk starts after the first chunk's 0.2 s and a 0.35 s pause.
+    assert data["words"] == [[0, 80, "one"], [100, 180, "two"], [550, 630, "three"]]
     assert result["words_url"] == f"/api/audio/{result['filename']}/words"
 
 

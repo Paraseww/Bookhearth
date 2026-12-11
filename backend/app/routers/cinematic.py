@@ -13,6 +13,7 @@ from app.models import (
     DialogueSegment,
     VoiceInfo,
 )
+from app.services.kokoro.engine import VoicesNotReady
 from app.services.voices import ALL_VOICES, ALL_VOICE_IDS, DEFAULT_VOICE, resolve_voice
 
 router = APIRouter(tags=["cinematic"])
@@ -181,6 +182,8 @@ async def synthesize_cinematic_chapter_audio(
             characters_count=characters_count,
         )
         return CinematicSynthesizeResponse(**result)
+    except VoicesNotReady as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:

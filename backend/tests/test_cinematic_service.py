@@ -4,6 +4,8 @@ import unittest
 import unittest.mock
 import pytest
 from fastapi.testclient import TestClient
+import json
+import numpy as np
 
 
 from app.deps import cinematic_service, store, tts_service
@@ -288,9 +290,9 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
     def test_characters_count_has_no_double_narrator(self):
         captured = {}
 
-        async def fake_synth(text, voice, rate):
+        async def fake_synth(text, voice):
             captured.setdefault("voices", []).append(voice)
-            return b"AUDIO", []
+            return np.full(2400, 0.1, dtype=np.float32), []
 
         with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
             res = self.client.post(self._cinematic_url(), json={"narrator_voice": "af_bella"})
@@ -320,8 +322,8 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
         )
         books_db[self.test_book_id]["cast_cache"][chapter_id] = {"characters": [], "segments": []}
 
-        async def fake_synth(text, voice, rate):
-            return b"AUDIO", []
+        async def fake_synth(text, voice):
+            return np.full(2400, 0.1, dtype=np.float32), []
 
         with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
             res = self.client.post(self._cinematic_url(chapter_id), json={})
@@ -334,20 +336,20 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
                 if os.path.exists(p):
                     os.remove(p)
 
-    def test_cinematic_segments_synthesized_concurrently_in_order(self):
+    def test_cinematic_segments_spoken_one_at_a_time_in_order(self):
         segments = [
             {"speaker": "Narrator", "text": f"Line number {i} of the story."} for i in range(6)
         ]
         voices = {"Narrator": "am_fenrir", "narrator": "am_fenrir"}
         in_flight = {"now": 0, "max": 0}
 
-        async def fake_synth(text, voice, rate):
+        async def fake_synth(text, voice):
             in_flight["now"] += 1
             in_flight["max"] = max(in_flight["max"], in_flight["now"])
             idx = int(text.split()[2])
             await asyncio.sleep(0.002 * (6 - idx))
             in_flight["now"] -= 1
-            return f"[{idx}]".encode(), []
+            return np.full(2400, 0.1, dtype=np.float32), [[0, 80, f"[{idx}]"]]
 
         with unittest.mock.patch.object(self.tts, "synthesize_chunk", side_effect=fake_synth):
             result = asyncio.run(self.cinematic.synthesize_cinematic_chapter(
@@ -355,9 +357,12 @@ class TestChunk5CinematicMultiVoice(unittest.TestCase):
             ))
         path = os.path.join(self.cinematic.audio_dir, result["filename"])
         try:
-            with open(path, "rb") as f:
-                self.assertEqual(f.read(), b"[0][1][2][3][4][5]")
-            self.assertGreater(in_flight["max"], 1)
+            with open(path + ".words.json") as f:
+                words = json.load(f)["words"]
+            self.assertEqual([w[2] for w in words], ["[0]", "[1]", "[2]", "[3]", "[4]", "[5]"])
+            # 0.1 s per turn and 0.25 s between turns (speakers).
+            self.assertEqual([w[0] for w in words], [i * 350 for i in range(6)])
+            self.assertEqual(in_flight["max"], 1)  # Kokoro uses every core: one turn at a time
             self.assertEqual(result["characters_count"], 1)
             leftovers = [p for p in os.listdir(self.cinematic.audio_dir) if p.endswith(".tmp")]
             self.assertEqual(leftovers, [])

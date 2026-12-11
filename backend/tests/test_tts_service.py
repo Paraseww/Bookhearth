@@ -1,4 +1,6 @@
 import os
+import numpy as np
+import json
 import unittest
 import pytest
 from fastapi.testclient import TestClient
@@ -73,18 +75,6 @@ class TestChunk3VoiceSynthesis(unittest.TestCase):
             self.assertIn(v["gender"], ["Male", "Female", "Neutral"])
             self.assertTrue(v["locale"])
             self.assertTrue(v["description"])
-
-    def test_speed_to_rate_str(self):
-        """Verifies speed-to-rate conversions and boundary clamping."""
-        self.assertEqual(self.tts.speed_to_rate_str(1.0), "+0%")
-        self.assertEqual(self.tts.speed_to_rate_str(1.25), "+25%")
-        self.assertEqual(self.tts.speed_to_rate_str(1.5), "+50%")
-        self.assertEqual(self.tts.speed_to_rate_str(2.0), "+100%")
-        self.assertEqual(self.tts.speed_to_rate_str(0.75), "-25%")
-
-        # Boundary clamping tests
-        self.assertEqual(self.tts.speed_to_rate_str(0.1), "-50%")  # clamped to 0.5
-        self.assertEqual(self.tts.speed_to_rate_str(4.0), "+150%") # clamped to 2.5
 
     def test_deterministic_cache_key_generation(self):
         """Verifies hash key consistency and variance on input changes."""
@@ -329,10 +319,10 @@ def _long_text(paragraphs: int = 6) -> str:
 
 
 def _fake_engine(delay_for=None):
-    """AsyncMock standing in for edge-tts: returns the chunk text as bytes."""
-    async def _fake(text, voice, rate):
+    """AsyncMock standing in for Kokoro: 0.1 s of sound, one word = the chunk's text."""
+    async def _fake(text, voice):
         await asyncio.sleep(delay_for(text) if delay_for else 0.01)
-        return f"<{text}>".encode("utf-8"), []
+        return np.full(2400, 0.1, dtype=np.float32), [[0, 80, text]]
     return AsyncMock(side_effect=_fake)
 
 
@@ -370,9 +360,9 @@ def test_chunk_order_preserved_under_concurrency(tmp_path, monkeypatch):
     )
 
     result = asyncio.run(tts.synthesize_chapter("b1", "c1", text))
-    with open(os.path.join(tmp_path, result["filename"]), "rb") as f:
-        data = f.read()
-    assert data == b"".join(f"<{c}>".encode("utf-8") for c in chunks)
+    with open(os.path.join(tmp_path, result["filename"] + ".words.json")) as f:
+        data = json.load(f)
+    assert [w[2] for w in data["words"]] == chunks
     assert sorted(os.listdir(tmp_path)) == sorted([result["filename"], result["filename"] + ".words.json"])
 
 
@@ -380,15 +370,15 @@ def test_failed_synthesis_leaves_no_files(tmp_path, monkeypatch):
     tts = TTSService(audio_dir=str(tmp_path), concurrency=2)
     calls = {"n": 0}
 
-    async def _flaky(text, voice, rate):
+    async def _flaky(text, voice):
         calls["n"] += 1
         if calls["n"] == 2:
-            raise RuntimeError("edge-tts down")
+            raise RuntimeError("voice down")
         await asyncio.sleep(0.01)
-        return b"x", []
+        return np.full(2400, 0.1, dtype=np.float32), []
 
     monkeypatch.setattr(tts, "synthesize_chunk", _flaky)
-    with pytest.raises(RuntimeError, match="edge-tts down"):
+    with pytest.raises(RuntimeError, match="voice down"):
         asyncio.run(tts.synthesize_chapter("b1", "c1", _long_text()))
     assert os.listdir(tmp_path) == []
 

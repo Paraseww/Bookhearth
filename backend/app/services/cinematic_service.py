@@ -2,7 +2,7 @@ import os
 import re
 import hashlib
 from typing import List, Dict, Any, Optional, Tuple
-from app.services.tts_service import TTSService
+from app.services.tts_service import TTSService, TURN_GAP_S
 from app.services.voices import (
     ALL_VOICE_IDS as SUPPORTED_VOICE_IDS,
     DEFAULT_VOICE,
@@ -132,7 +132,7 @@ class CinematicService:
             normalized_text = re.sub(r"\s+", " ", text).strip()
             content_parts.append(f"{speaker}:{voice}:{normalized_text}")
 
-        raw_key = f"cinematic:v3:{speed:.2f}:" + "||".join(content_parts)
+        raw_key = f"cinematic:v4-kokoro:{speed:.2f}:" + "||".join(content_parts)
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
 
     def get_cinematic_cache_filepath(
@@ -204,7 +204,7 @@ class CinematicService:
             jobs = self.build_synthesis_jobs(segments, character_voices)
             if not jobs:
                 raise ValueError("Dialogue segments contain no speakable text.")
-            cached = await self.tts.synthesize_and_store(filepath, jobs, self.tts.speed_to_rate_str(speed))
+            cached = await self.tts.synthesize_and_store(filepath, jobs, TURN_GAP_S)
 
         return {
             "success": True,
