@@ -22,7 +22,9 @@ SpokenChunk = Tuple[np.ndarray, List[Word]]
 PARAGRAPH_GAP_S = 0.35
 HEADING_GAP_S = 0.6
 TURN_GAP_S = 0.25
-MP3_QUALITY = 0.4  # libsndfile VBR quality 0 (best) .. 1: about 64 kbps for speech
+# One data rate (64 kbps) all through: players jump by a straight line from time to bytes, so a varying rate lands
+# seconds away from the words.
+MP3_RATE = 0.63  # libsndfile: 0 = 160 kbps .. 1 = 8 kbps at 24 kHz
 WORDS_VERSION = 2
 
 
@@ -38,7 +40,7 @@ def encode_mp3(samples: np.ndarray) -> bytes:
 
     buf = io.BytesIO()
     sf.write(buf, np.clip(samples, -1.0, 1.0), SAMPLE_RATE, format="MP3", subtype="MPEG_LAYER_III",
-             bitrate_mode="VARIABLE", compression_level=MP3_QUALITY)
+             bitrate_mode="CONSTANT", compression_level=MP3_RATE)
     return buf.getvalue()
 
 
@@ -159,7 +161,7 @@ class TTSService:
     def generate_cache_key(self, text: str, voice: str, speed: float) -> str:
         """Generates a deterministic SHA-256 hash key for content, voice, and speed."""
         normalized_text = re.sub(r"\s+", " ", text).strip()
-        data = f"v5-kokoro:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
+        data = f"v6-kokoro:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
         return hashlib.sha256(data).hexdigest()[:16]
 
     def get_cache_filepath(self, book_id: str, chapter_id: str, text: str, voice: str, speed: float) -> Tuple[str, str]:
