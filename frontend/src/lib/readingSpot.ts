@@ -84,14 +84,11 @@ export function savesReadingSpot(playingChapterId: string | null, chapterId: str
   return playingChapterId !== chapterId;
 }
 
-/** The second to resume the audio at when continuing in this chapter: where listening stopped there, if known. */
-export function resumeAudioAt(entry: BookSpots | undefined, chapterId: string): number | null {
+/**
+ * Where pressing play starts in a chapter: the block where listening stopped there (found again by its first words);
+ * null: the chapter's start (no listening spot there, or it was listened to the end).
+ */
+export function playStart(entry: BookSpots | undefined, chapterId: string): { para: number; snippet: string } | null {
   const a = entry?.audio;
-  return a && a.chapter_id === chapterId && typeof a.audio_s === 'number' ? a.audio_s : null;
-}
-
-/** Where pressing play starts in a chapter: where listening stopped there (its second); null: the start. */
-export function playStart(entry: BookSpots | undefined, chapterId: string): { seconds: number } | null {
-  const a = entry?.audio;
-  return a && a.chapter_id === chapterId && typeof a.audio_s === 'number' ? { seconds: a.audio_s } : null;
+  return a && a.chapter_id === chapterId && !a.done ? { para: a.para, snippet: a.snippet } : null;
 }

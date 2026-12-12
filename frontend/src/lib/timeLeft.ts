@@ -1,7 +1,7 @@
 /**
  * Time left in the chapter and the book, for the reader's footer (user, 2026-12-05: "time left" to motivate, like
  * Kindle, counted from where you are now). Reading time comes from the words after the spot; while the chapter's audio
- * plays, from the audio left plus the later chapters' listening time. Only real chapters count, as for the ring.
+ * plays, from the listening time left in the chapter plus the later chapters' listening time. Only real chapters count, as for the ring.
  */
 import { bookPercent } from './reading.ts';
 
@@ -31,7 +31,8 @@ export function formatBookLeft(min: number): string {
   return `about ${hoursMinutes(Math.round(min))} left in book`;
 }
 
-export type FooterAt = { fraction: number } | { seconds: number; duration: number };
+/** Where the reader is in the chapter (0..1); `listening`: the voice reads it, so time left is listening time. */
+export type FooterAt = { fraction: number; listening?: boolean };
 
 /** The footer's two texts and the book's percent at this spot, or null when the book has no words to count. */
 export function progressFooter(
@@ -43,16 +44,14 @@ export function progressFooter(
   if (idx < 0 || chapters.filter(narrated).reduce((n, c) => n + words(c), 0) === 0) return null;
   const chapter = chapters[idx];
   const later = chapters.slice(idx + 1).filter(narrated);
-  const listening = 'seconds' in at && at.duration > 0;
-  const fraction = listening
-    ? Math.min(1, Math.max(0, at.seconds / at.duration))
-    : Math.min(1, Math.max(0, 'fraction' in at ? at.fraction : 0));
+  const listening = !!at.listening;
+  const fraction = Math.min(1, Math.max(0, at.fraction));
   const percent = Math.round(bookPercent(chapters, chapterId, fraction));
   if (percent >= FINISHED_PERCENT) return { left: 'End of the book', right: 'Finished', percent: 100 };
   let chapterMin: number;
   let laterMin: number;
   if (listening) {
-    chapterMin = Math.max(0, at.duration - at.seconds) / 60;
+    chapterMin = listenMin(chapter) * (1 - fraction);
     laterMin = later.reduce((n, c) => n + listenMin(c), 0);
   } else {
     chapterMin = (words(chapter) * (1 - fraction)) / READING_WPM;

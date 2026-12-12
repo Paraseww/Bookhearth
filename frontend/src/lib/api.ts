@@ -10,7 +10,6 @@ import type {
   CastAssignmentResponse,
   Chapter,
   ChapterFixResponse,
-  CinematicSynthesizeResponse,
   ClaudeEngineStatus,
   ClaudeLoginState,
   CleanScriptResponse,
@@ -226,34 +225,6 @@ export function getCastAssignment(
   return request<CastAssignmentResponse>(`${bookPath(bookId, chapterId)}/cast-assignment?${qs.toString()}`);
 }
 
-export function synthesizeChapter(
-  bookId: string,
-  chapterId: string,
-  voice: string,
-  speed: number,
-  useCleanScript: boolean
-): Promise<SynthesizeResponse> {
-  return postJson<SynthesizeResponse>(`${bookPath(bookId, chapterId)}/synthesize`, {
-    voice,
-    speed,
-    use_clean_script: useCleanScript,
-  });
-}
-
-export function cinematicSynthesize(
-  bookId: string,
-  chapterId: string,
-  voiceOverrides: Record<string, string> = {},
-  speed: number = 1.0,
-  narratorVoice: string = 'af_heart'
-): Promise<CinematicSynthesizeResponse> {
-  return postJson<CinematicSynthesizeResponse>(`${bookPath(bookId, chapterId)}/cinematic-synthesize`, {
-    narrator_voice: narratorVoice,
-    voice_overrides: voiceOverrides,
-    speed,
-  });
-}
-
 export async function getVoices(): Promise<VoiceInfo[]> {
   const data = await request<{ voices?: VoiceInfo[] }>('/api/voices');
   return data.voices || [];
@@ -329,7 +300,7 @@ export function getBookStatus(bookId: string): Promise<BookStatusResponse> {
 }
 
 export function getAudioStreamUrl(filename: string): string {
-  if (filename.startsWith('http://') || filename.startsWith('https://')) {
+  if (filename.startsWith('http://') || filename.startsWith('https://') || filename.startsWith('blob:')) {
     return filename;
   }
   if (filename.startsWith('/api/')) {
@@ -362,13 +333,6 @@ export function prepareFixes(bookId: string, chapterId: string): Promise<Chapter
 export function extractAgain(bookId: string, chapterId: string): Promise<ChapterFixResponse> {
   return postJson<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/extract-again`);
 }
-
-/** When each word of a narration is spoken: [start_ms, end_ms, word] in order. */
-export async function getWordTimings(wordsUrl: string): Promise<[number, number, string][]> {
-  const data = await request<{ v: number; words: [number, number, string][] }>(wordsUrl);
-  return Array.isArray(data.words) ? data.words : [];
-}
-
 
 /** Merges the browser's copy of where the reader stopped (every book) with the account's; returns all of them. */
 export async function syncReading(books: Record<string, BookReading>): Promise<Record<string, BookReading>> {

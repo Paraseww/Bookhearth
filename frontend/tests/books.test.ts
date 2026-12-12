@@ -27,3 +27,15 @@ test('fusesPageBreaks is false only for epub', () => {
   assert.equal(fusesPageBreaks({}), true);
   assert.equal(fusesPageBreaks(null), true);
 });
+
+test('test_next_narrated_chapter_skips_front_matter', async () => {
+  const { nextNarratedChapterId } = await import('../src/lib/books.ts');
+  const chapters = [
+    { id: 'f1', kind: 'front' }, { id: 'c1', kind: 'chapter' }, { id: 'f2', kind: 'front' },
+    { id: 'c2', kind: null }, { id: 'b1', kind: 'back' },
+  ];
+  assert.equal(nextNarratedChapterId(chapters, 'f1'), 'c1');
+  assert.equal(nextNarratedChapterId(chapters, 'c1'), 'c2');
+  assert.equal(nextNarratedChapterId(chapters, 'c2'), null);
+  assert.equal(nextNarratedChapterId(chapters, 'missing'), null);
+});

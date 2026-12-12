@@ -14,3 +14,10 @@ export function isBookFile(name: string): boolean {
   const n = name.toLowerCase();
   return n.endsWith('.pdf') || n.endsWith('.epub');
 }
+
+/** The chapter after this one that the voice reads (front and back matter skipped), or null: made in spare time. */
+export function nextNarratedChapterId(chapters: { id: string; kind?: string | null }[], id: string): string | null {
+  const i = chapters.findIndex((c) => c.id === id);
+  if (i < 0) return null;
+  return chapters.slice(i + 1).find((c) => c.kind == null || c.kind === 'chapter')?.id ?? null;
+}

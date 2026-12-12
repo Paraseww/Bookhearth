@@ -216,3 +216,22 @@ export function blockStartMs(words: Word[], paras: string[], block: number): num
   for (let i = 0; i < map.length; i++) if (map[i] >= 0 && blocks[map[i]] >= block) return words[i][0];
   return null;
 }
+
+/** A seek lands this long before the block's first word, so its start is heard. */
+const LEAD_MS = 150;
+
+/**
+ * Listen from here, while a session plays: seek when the block's first word has arrived (it is inside the made
+ * audio); a new session starting at the block when it lies before the session's start or is not made yet.
+ */
+export function listenFromDecision(
+  words: Word[],
+  paras: string[],
+  block: number,
+  session: { startBlock: number; madeUntilMs: number },
+): { seekMs: number } | { newSession: true } {
+  if (block < session.startBlock) return { newSession: true };
+  const ms = blockStartMs(words, paras, block);
+  if (ms == null || ms > session.madeUntilMs) return { newSession: true };
+  return { seekMs: Math.max(0, ms - LEAD_MS) };
+}
