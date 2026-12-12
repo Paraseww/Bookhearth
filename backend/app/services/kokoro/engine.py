@@ -7,13 +7,13 @@ import json
 import os
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 import numpy as np
 
 from app.services.kokoro.full_speed import ask_for_full_speed
 from app.services.kokoro.g2p import Phonemizer, spacy_model_dir
-from app.services.kokoro.timing import Token, chunk_tokens, phonemes_of, word_times
+from app.services.kokoro.timing import Token, chunk_tokens, first_chunk_size, phonemes_of, word_times
 from app.services.voices import ALL_VOICE_IDS
 
 FOLDER_VERSION = "1"
@@ -107,26 +107,48 @@ class Speaker:
         return out
 
     def speak_paragraph(self, text: str, voice: str) -> Tuple[np.ndarray, List[list]]:
+        """The whole paragraph at once: its chunks joined with no added silence."""
         with self._lock:
-            return self._speak_paragraph(text, voice)
+            return join_chunks(self._speak(chunk, voice) for chunk in self._chunks(text, None))
 
-    def _speak_paragraph(self, text: str, voice: str) -> Tuple[np.ndarray, List[list]]:
-        parts: List[np.ndarray] = []
-        words: List[list] = []
-        offset = 0
+    def speak_chunks(self, text: str, voice: str,
+                     first_limit: Optional[int] = None) -> Iterator[Tuple[np.ndarray, List[list]]]:
+        """One Kokoro chunk at a time, each with its words timed from that chunk's start (ms). With
+        ``first_limit`` the first chunk ends at the first sentence end within that many phonemes, so the
+        voice can start sooner."""
+        with self._lock:  # only the text tools need it; the model has its own lock
+            chunks = self._chunks(text, first_limit)
+        for chunk in chunks:
+            yield self._speak(chunk, voice)
+
+    def _chunks(self, text: str, first_limit: Optional[int]) -> List[List[Token]]:
         tokens = self.phonemizer.tokens(" ".join(text.split()))
         vocab = getattr(self.engine, "vocab", None)
         if vocab:  # one duration per known phoneme: unknown ones would shift every later word
             for t in tokens:
                 t.phonemes = "".join(p for p in t.phonemes if p in vocab)
-        for chunk in chunk_tokens(self._audible(tokens)):
-            samples, durations = self.engine.speak(phonemes_of(chunk), voice)
-            shift = offset / SAMPLE_RATE
-            words += [[round((s + shift) * 1000), round((e + shift) * 1000), w]
-                      for w, s, e in word_times(chunk, durations)]
-            parts.append(samples)
-            offset += len(samples)
-        return (np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)), words
+        tokens = self._audible(tokens)
+        if first_limit is None:
+            return chunk_tokens(tokens)
+        n = first_chunk_size(tokens, first_limit)
+        return [tokens[:n], *chunk_tokens(tokens[n:])] if n else chunk_tokens(tokens)
+
+    def _speak(self, chunk: List[Token], voice: str) -> Tuple[np.ndarray, List[list]]:
+        samples, durations = self.engine.speak(phonemes_of(chunk), voice)
+        return samples, [[round(s * 1000), round(e * 1000), w] for w, s, e in word_times(chunk, durations)]
+
+
+def join_chunks(chunks: Iterable[Tuple[np.ndarray, List[list]]]) -> Tuple[np.ndarray, List[list]]:
+    """Chunks one after another with no added silence; each chunk's words move by the sound before it."""
+    parts: List[np.ndarray] = []
+    words: List[list] = []
+    offset = 0
+    for samples, chunk_words in chunks:
+        shift = offset * 1000 / SAMPLE_RATE
+        words += [[round(s + shift), round(e + shift), w] for s, e, w in chunk_words]
+        parts.append(samples)
+        offset += len(samples)
+    return (np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)), words
 
 
 def load_speaker(folder: Union[str, Path], espeak: Optional[str]) -> Speaker:

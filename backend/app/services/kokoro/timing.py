@@ -68,6 +68,23 @@ def chunk_tokens(tokens: List[Token], limit: int = LIMIT) -> List[List[Token]]:
     return chunks
 
 
+def first_chunk_size(tokens: List[Token], limit: int) -> int:
+    """How many tokens a quick first chunk takes: up to the first sentence end when it fits ``limit``
+    phonemes, else the usual cut at ``limit``. 0 means "chunk as usual" (a single token too long to cut short)."""
+    for i, t in enumerate(tokens):
+        if t.phonemes and t.phonemes in WATERFALL[0]:
+            z = i + 1
+            if z < len(tokens) and tokens[z].phonemes in BUMPS:
+                z += 1
+            if len(phonemes_of(tokens[:z])) <= limit:
+                return z
+            break
+    if not tokens:
+        return 0
+    n = len(chunk_tokens(tokens, limit)[0])
+    return 0 if n == 1 and len(tokens[0].phonemes) > limit else n
+
+
 def word_times(chunk: List[Token], durations: Sequence[int]) -> List[Tuple[str, float, float]]:
     """(written word, start s, end s) for every word with letters or digits (KPipeline.join_timestamps)."""
     pred = [int(d) for d in durations]
