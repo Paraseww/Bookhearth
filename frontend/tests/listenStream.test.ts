@@ -16,8 +16,17 @@ class FakeMedia implements MediaLike {
   ended = 0;
   url() { return 'blob:ms'; }
   async open() {}
-  async append(buf: ArrayBuffer) { this.appended.push(new Uint8Array(buf)[0]); }
+  async append(buf: ArrayBuffer) {
+    const f = this.failAppends.shift();
+    if (f) throw f;
+    this.appended.push(new Uint8Array(buf)[0]);
+  }
   end() { this.ended++; }
+  ahead = 0;
+  disposed = 0;
+  failAppends: Error[] = [];
+  aheadMs() { return this.ahead; }
+  dispose() { this.disposed++; }
 }
 
 const audio = async (url: string) => new Uint8Array([Number(url.split('/').pop())]).buffer as ArrayBuffer;
@@ -113,4 +122,48 @@ test('fallback joins parts', async () => {
   assert.deepEqual(words, [1, 2]);
   assert.equal(states.at(-1), 'done');
   assert.ok(s.url().startsWith('blob:'));
+});
+
+test('cancel disposes the media once', async () => {
+  const { s, media } = make([part(1)]);
+  await settle();
+  s.cancel();
+  s.cancel();
+  assert.equal((media as FakeMedia).disposed, 1);
+});
+
+test('holds next part while far ahead', async () => {
+  const media = new FakeMedia();
+  media.ahead = 700000;
+  let slept = 0;
+  const asked: number[] = [];
+  new ListenStream('sid', {
+    getPart: async (n) => { asked.push(n); return part(n, true); },
+    fetchAudio: audio,
+    heardMs: () => 0,
+    media,
+    sleep: async () => { slept++; if (slept === 3) media.ahead = 1000; },
+  });
+  await settle();
+  assert.equal(slept, 3);
+  assert.deepEqual(asked, [1]);
+});
+
+test('quota error retries same part', async () => {
+  const media = new FakeMedia();
+  media.failAppends = [Object.assign(new Error('q'), { name: 'QuotaExceededError' })];
+  let slept = 0;
+  const s = new ListenStream('sid', {
+    getPart: async (n) => part(n, true),
+    fetchAudio: audio,
+    heardMs: () => 0,
+    media,
+    sleep: async () => { slept++; },
+  });
+  const states: StreamState[] = [];
+  s.onState((x) => states.push(x));
+  await settle();
+  assert.equal(slept, 1);
+  assert.deepEqual(media.appended, [1]);
+  assert.equal(states.at(-1), 'done');
 });

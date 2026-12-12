@@ -412,6 +412,7 @@ export async function getPart(sessionId: string, n: number, heardMs: number): Pr
     { credentials: 'include' },
   );
   if (res.status === 204) return null;
+  if (isSignedOutError(res.status)) signedOutHandler?.();
   if (!res.ok) throw Object.assign(new Error(res.statusText || `Request failed (${res.status})`), { status: res.status });
   return (await res.json()) as PartInfo;
 }
@@ -419,6 +420,7 @@ export async function getPart(sessionId: string, n: number, heardMs: number): Pr
 /** The bytes of one part's MP3. */
 export async function fetchPartAudio(audioUrl: string): Promise<ArrayBuffer> {
   const res = await fetch(apiUrl(audioUrl), { credentials: 'include' });
+  if (isSignedOutError(res.status)) signedOutHandler?.();
   if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
   return res.arrayBuffer();
 }

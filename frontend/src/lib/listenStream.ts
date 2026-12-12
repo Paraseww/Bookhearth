@@ -23,6 +23,10 @@ export interface MediaLike {
   /** Appends one part; resolves after the buffer has taken it (updateend). */
   append(data: ArrayBuffer): Promise<void>;
   end(): void;
+  /** How many ms of audio are buffered beyond the listener. */
+  aheadMs(): number;
+  /** Lets go of the media source and its object URL. */
+  dispose(): void;
 }
 
 export type StreamDeps = {
@@ -31,14 +35,19 @@ export type StreamDeps = {
   heardMs(): number;
   /** null: no MediaSource MP3 here, use the Blob fallback. */
   media: MediaLike | null;
+  /** Waits (ms); tests inject a fast one. */
+  sleep?(ms: number): Promise<void>;
 };
+
+const MAX_AHEAD_MS = 600000;
+const HOLD_MS = 5000;
 
 export function supportsParts(): boolean {
   return typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/mpeg');
 }
 
 /** A MediaLike over a real MediaSource with one 'audio/mpeg' SourceBuffer. */
-export function createMediaSourceMedia(): MediaLike {
+export function createMediaSourceMedia(currentTime: () => number = () => 0): MediaLike {
   const ms = new MediaSource();
   const objectUrl = URL.createObjectURL(ms);
   let sb: SourceBuffer | null = null;
@@ -65,6 +74,19 @@ export function createMediaSourceMedia(): MediaLike {
       }),
     end: () => {
       if (ms.readyState === 'open') ms.endOfStream();
+    },
+    aheadMs: () => {
+      const r = sb?.buffered;
+      if (!r || r.length === 0) return 0;
+      return Math.max(0, (r.end(r.length - 1) - currentTime()) * 1000);
+    },
+    dispose: () => {
+      try {
+        if (ms.readyState === 'open' && !(sb && sb.updating)) ms.endOfStream();
+      } catch {
+        // already closed or in a state that cannot end
+      }
+      URL.revokeObjectURL(objectUrl);
     },
   };
 }
@@ -104,7 +126,14 @@ export class ListenStream {
   }
 
   cancel(): void {
+    if (this.cancelled) return;
     this.cancelled = true;
+    this.deps.media?.dispose();
+    if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return this.deps.sleep ? this.deps.sleep(ms) : new Promise((r) => setTimeout(r, ms));
   }
 
   private setState(s: StreamState): void {
@@ -120,6 +149,8 @@ export class ListenStream {
     try {
       if (media) await media.open();
       for (let n = 1; !this.cancelled; ) {
+        while (media && !this.cancelled && media.aheadMs() > MAX_AHEAD_MS) await this.sleep(HOLD_MS);
+        if (this.cancelled) return;
         const part = await this.deps.getPart(n, this.deps.heardMs());
         if (this.cancelled) return;
         if (!part) {
@@ -128,7 +159,18 @@ export class ListenStream {
         }
         const data = await this.deps.fetchAudio(part.audio_url);
         if (this.cancelled) return;
-        if (media) await media.append(data);
+        if (media) {
+          for (;;) {
+            try {
+              await media.append(data);
+              break;
+            } catch (e) {
+              if ((e as { name?: string })?.name !== 'QuotaExceededError') throw e;
+              await this.sleep(HOLD_MS); // the buffer is full: wait for the listener to move on
+              if (this.cancelled) return;
+            }
+          }
+        }
         else buffers.push(data);
         if (this.cancelled) return;
         this.words = [...this.words, ...part.words];
