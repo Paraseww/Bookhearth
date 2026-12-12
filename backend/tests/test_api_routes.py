@@ -34,6 +34,10 @@ PRE_SPLIT_ROUTES = {
 
 # Routes later work packages are planned to add (see plan.md). Keep this list explicit.
 PLANNED_ADDITIONS = {
+    # Listening sessions: audio made in parts
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/listen"),
+    ("GET", "/api/listen/{session_id}/parts/{n}"),
+    ("GET", "/api/listen/{session_id}/parts/{n}/audio"),
     # Google sign-in
     ("GET", "/api/auth/google/login"),
     ("GET", "/api/auth/google/callback"),

@@ -13,7 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app import deps  # noqa: F401  (creates storage dirs and service singletons)
 from app.auth import current_user, owns_path_book
 from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, SECURE_COOKIES, SESSION_SECRET, SESSIONS_DIR
-from app.routers import ai, audio, auth, books, cinematic, reading, settings
+from app.routers import ai, audio, auth, books, cinematic, listen, reading, settings
 
 
 @contextlib.asynccontextmanager
@@ -58,7 +58,7 @@ app.add_middleware(
     https_only=SECURE_COOKIES,
 )
 
-for _module in (auth, settings, audio):
+for _module in (auth, settings, audio, listen):
     app.include_router(_module.router)
 for _module in (books, ai, cinematic, reading):
     app.include_router(_module.router, dependencies=[Depends(current_user), Depends(owns_path_book)])

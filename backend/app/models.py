@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 class Chapter(BaseModel):
     id: str
@@ -314,3 +314,28 @@ class CinematicSynthesizeResponse(BaseModel):
     error: Optional[str] = None
 
 
+
+
+class ListenRequest(BaseModel):
+    voice: Optional[str] = None
+    mode: Literal["narrator", "cinematic"] = "narrator"
+    voice_overrides: Dict[str, str] = Field(default_factory=dict)
+    from_snippet: str = ""
+    from_fraction: float = 0
+    next_chapter_id: Optional[str] = None
+
+
+class ListenResponse(BaseModel):
+    session_id: str
+    start_unit: int
+    unit_count: int
+    start_fraction: float
+
+
+class PartInfo(BaseModel):
+    n: int
+    audio_url: str
+    words: List[List[Any]]
+    start_ms: int
+    duration_ms: int
+    last: bool
