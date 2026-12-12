@@ -154,12 +154,12 @@ export class ListenStream {
     const buffers: ArrayBuffer[] = [];
     try {
       if (media) await media.open();
-      for (let n = 1; !this.cancelled; ) {
+      for (let n = 0; !this.cancelled; ) {
         let held = 0;
         while (media && !this.cancelled && media.aheadMs() > MAX_AHEAD_MS) {
           await this.sleep(HOLD_MS);
           held += HOLD_MS;
-          if (held >= KEEPALIVE_MS && !this.cancelled && n > 1) {
+          if (held >= KEEPALIVE_MS && !this.cancelled && n > 0) {
             held = 0;
             // The server drops a session nobody asks about: ask for the part we already have (answered at once).
             await this.deps.getPart(n - 1, this.deps.heardMs());
@@ -170,7 +170,7 @@ export class ListenStream {
         const part = await this.deps.getPart(n, media ? this.deps.heardMs() : this.madeUntil);
         if (this.cancelled) return;
         if (!part) {
-          if (n > 1) this.setState('waiting');
+          if (n > 0) this.setState('waiting');
           continue;
         }
         const data = await this.deps.fetchAudio(part.audio_url);

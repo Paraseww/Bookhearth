@@ -6,7 +6,7 @@ const part = (n: number, last = false): PartInfo => ({
   n,
   audio_url: `/a/${n}`,
   words: [[n * 1000, n * 1000 + 500, `w${n}`]],
-  start_ms: (n - 1) * 1000,
+  start_ms: n * 1000,
   duration_ms: 1000,
   last,
 });
@@ -55,28 +55,34 @@ function make(results: Array<PartInfo | null | Error>, media: MediaLike | null =
 }
 
 test('parts appended in order', async () => {
-  const { media, asked } = make([part(1), part(2), part(3, true)]);
+  const { media, asked } = make([part(0), part(1), part(2, true)]);
   await settle();
-  assert.deepEqual((media as FakeMedia).appended, [1, 2, 3]);
-  assert.deepEqual(asked, [1, 2, 3]);
+  assert.deepEqual((media as FakeMedia).appended, [0, 1, 2]);
+  assert.deepEqual(asked, [0, 1, 2]);
+});
+
+test('first part asked is 0', async () => {
+  const { asked } = make([part(0, true)]);
+  await settle();
+  assert.deepEqual(asked, [0]);
 });
 
 test('words grow per part', async () => {
-  const { words, s } = make([part(1), part(2)]);
+  const { words, s } = make([part(0), part(1)]);
   await settle();
   assert.deepEqual(words, [1, 2]);
   assert.equal(s.madeUntilMs(), 2000);
 });
 
 test('waits for next part then plays', async () => {
-  const { states, asked } = make([part(1), null, null, part(2)]);
+  const { states, asked } = make([part(0), null, null, part(1)]);
   await settle();
   assert.deepEqual(states, ['playing', 'waiting', 'playing']);
-  assert.deepEqual(asked.slice(0, 4), [1, 2, 2, 2]);
+  assert.deepEqual(asked.slice(0, 4), [0, 1, 1, 1]);
 });
 
 test('end of stream after last', async () => {
-  const { media, states } = make([part(1), part(2, true)]);
+  const { media, states } = make([part(0), part(1, true)]);
   await settle();
   assert.equal((media as FakeMedia).ended, 1);
   assert.equal(states.at(-1), 'done');
@@ -95,7 +101,7 @@ test('cancel stops appending', async () => {
   s.onWords((w) => words.push(w.length));
   await settle();
   s.cancel();
-  release(part(1));
+  release(part(0));
   await settle();
   assert.deepEqual(media.appended, []);
   assert.deepEqual(words, []);
@@ -116,7 +122,7 @@ test('other failure reports error', async () => {
 });
 
 test('fallback joins parts', async () => {
-  const { s, states, words } = make([part(1), part(2, true)], null);
+  const { s, states, words } = make([part(0), part(1, true)], null);
   assert.equal(s.url(), '');
   await settle();
   assert.deepEqual(words, [1, 2]);
@@ -125,7 +131,7 @@ test('fallback joins parts', async () => {
 });
 
 test('cancel disposes the media once', async () => {
-  const { s, media } = make([part(1)]);
+  const { s, media } = make([part(0)]);
   await settle();
   s.cancel();
   s.cancel();
@@ -146,7 +152,7 @@ test('holds next part while far ahead', async () => {
   });
   await settle();
   assert.equal(slept, 3);
-  assert.deepEqual(asked, [1]);
+  assert.deepEqual(asked, [0]);
 });
 
 test('quota error retries same part', async () => {
@@ -164,7 +170,7 @@ test('quota error retries same part', async () => {
   s.onState((x) => states.push(x));
   await settle();
   assert.equal(slept, 1);
-  assert.deepEqual(media.appended, [1]);
+  assert.deepEqual(media.appended, [0]);
   assert.equal(states.at(-1), 'done');
 });
 
@@ -176,8 +182,8 @@ test('keeps the session alive while holding', async () => {
   const s = new ListenStream('sid', {
     getPart: async (n) => {
       asked.push(n);
-      if (n === 1) media.ahead = 700000; // far ahead once part 1 is in
-      return part(n, n === 2);
+      if (n === 0) media.ahead = 700000; // far ahead once part 1 is in
+      return part(n, n === 1);
     },
     fetchAudio: audio,
     heardMs: () => 0,
@@ -187,8 +193,8 @@ test('keeps the session alive while holding', async () => {
   });
   s.onWords((w) => words.push(w.length));
   await settle();
-  assert.deepEqual(asked, [1, 1, 1, 2]); // keep-alive asks at 30 s and 60 s for the part already received
-  assert.deepEqual(media.appended, [1, 2]);
+  assert.deepEqual(asked, [0, 0, 0, 1]); // keep-alive asks at 30 s and 60 s for the part already received
+  assert.deepEqual(media.appended, [0, 1]);
   assert.deepEqual(words, [1, 2]);
 });
 
@@ -214,7 +220,7 @@ test('a 404 on the keep-alive ask reports gone', async () => {
 test('fallback asks carry the made-until time as heard', async () => {
   const heard: number[] = [];
   const s = new ListenStream('sid', {
-    getPart: async (n, h) => { heard.push(h); return part(n, n === 3); },
+    getPart: async (n, h) => { heard.push(h); return part(n, n === 2); },
     fetchAudio: audio,
     heardMs: () => 0,
     media: null,
