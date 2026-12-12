@@ -305,3 +305,45 @@ def test_worker_loop_makes_parts_until_cancelled(tmp_path):
 
     part, last = run(go())
     assert part.n == 0 and last.last
+
+
+def test_part_times_join_exactly_with_odd_lengths(tmp_path):
+    manager, _ = make(tmp_path, FakeSpeak(chunk_s=0.7371))
+    units = chapter(40, gap=0.35)
+
+    async def go():
+        s = manager.start("ann", "b1", "c1", units, 0, None)
+        while not (s.parts and s.parts[-1].last):
+            assert await manager.step()
+        return s
+
+    s = run(go())
+    for before, after in zip(s.parts, s.parts[1:], strict=False):
+        assert after.start_ms == before.start_ms + before.duration_ms
+    total = sum(p.duration_ms for p in s.parts)
+    assert total == round(40 * (round(SAMPLE_RATE * 0.7371) + round(SAMPLE_RATE * 0.35)) * 1000 / SAMPLE_RATE)
+
+
+def test_spare_skips_cached_units_cheaply_and_briefly(tmp_path):
+    speak = FakeSpeak(chunk_s=100)
+    manager, store = make(tmp_path, speak)
+    following = chapter(200, prefix="next")
+    for u in following[:150]:
+        store.put(u.key, np.zeros(10, dtype=np.float32), [])
+    loads = []
+    real_get = store.get
+    store.get = lambda key: loads.append(key) or real_get(key)
+
+    async def go():
+        s = manager.start("ann", "b1", "c1", chapter(5), 0, lambda: following)
+        await steps_until(manager, s, 2)  # lead 200 s
+        loads.clear()
+        spare_calls = len(speak.calls)
+        assert await manager.step()  # spare: skips cached units, but only a capped number per step
+        assert len(speak.calls) == spare_calls  # no speech yet: still skipping
+        while len(speak.calls) == spare_calls:
+            assert await manager.step()
+        assert speak.calls[-1][0] == following[150].text
+        assert not [k for k in loads if k.startswith("knext")]  # never decoded just to learn it exists
+
+    run(go())

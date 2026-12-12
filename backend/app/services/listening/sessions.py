@@ -32,7 +32,8 @@ PART_MAX_S = 90.0
 SPARE_LEAD_S = 180.0  # made this far ahead of the listener: spare time goes to the next chapter
 IDLE_DROP_S = 60.0
 FILES_KEEP_S = 600.0
-IDLE_WAKE_S = 30.0  # the idle worker still wakes now and then, so cleanup runs
+IDLE_WAKE_S = 30.0
+SPARE_SKIPS_PER_STEP = 50  # cached units of the next chapter passed over in one step (a cheap exists check each)  # the idle worker still wakes now and then, so cleanup runs
 
 Speak = Callable[[str, str, Optional[int]], Iterator[SpokenChunk]]
 
@@ -98,6 +99,18 @@ class Session:
     def notify(self) -> None:
         self._changed.set()
         self._changed = asyncio.Event()
+
+
+def _encode(encoder: StreamEncoder, chunks: List) -> bytes:
+    return b"".join(encoder.add(samples) for samples in chunks)
+
+
+def _write_part(path: str, data: bytes, finish: Optional[StreamEncoder]) -> None:
+    if finish is not None:
+        data += finish.finish()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 class SessionManager:
@@ -237,16 +250,19 @@ class SessionManager:
         pieces = await self._work(s, first_limit=FIRST_LIMIT if first else None)
         if s.stopped:
             return  # replaced or dropped while its chunk was made: the chunk is not used
+        encoded = await asyncio.to_thread(_encode, s._encoder, [samples for samples, _ in pieces])
+        if s.stopped:
+            return
+        s._part_bytes += encoded
         for samples, words in pieces:
             shift = s._made * 1000 / SAMPLE_RATE + ENCODER_DELAY_MS
             s._part_words += [[round(a + shift), round(b + shift), w] for a, b, w in words]
             s._made += len(samples)
-            s._part_bytes += s._encoder.add(samples)
         end = s._index >= len(s.units) and s._it is None
         made = s._made - s._part_start
         target = 1 if not s.parts else SAMPLE_RATE * min(max(s.lead_ms / 1000, PART_MIN_S), PART_MAX_S)
         if end or made >= target:
-            self._close_part(s, last=end)
+            await self._close_part(s, last=end)
 
     async def _open_spare(self, s: Session) -> None:
         """Builds the next chapter's units (lazily, off the event loop) and starts on them."""
@@ -275,19 +291,26 @@ class SessionManager:
         """The next pieces of ``s``'s script: at most one Kokoro chunk, plus the end of the unit before it
         (its gap) or one whole cached unit (with its gap). Finished units go into the store."""
         out: List[SpokenChunk] = []
+        skipped = 0
         while not s.stopped:
             if s._it is None:
                 if s._index >= len(s.units):
                     return out
                 unit = s.units[s._index]
-                cached = await asyncio.to_thread(self.store.get, unit.key)
-                if s.stopped:
-                    break
-                if cached is not None:
-                    s._index += 1
-                    if skip_cached:
+                if skip_cached:  # spare time: only whether it exists matters, never its sound
+                    if await asyncio.to_thread(self.store.has, unit.key):
+                        s._index += 1
+                        skipped += 1
+                        if skipped >= SPARE_SKIPS_PER_STEP:
+                            return out  # back to the worker's choice: a listener may need it
                         continue
-                    return out + [cached, (silence(unit.gap_after_s), [])]
+                else:
+                    cached = await asyncio.to_thread(self.store.get, unit.key)
+                    if s.stopped:
+                        break
+                    if cached is not None:
+                        s._index += 1
+                        return out + [cached, (silence(unit.gap_after_s), [])]
                 s._it, s._pieces = self.speak(unit.text, unit.voice, first_limit), []
             chunk = await asyncio.to_thread(next, s._it, None)
             if s.stopped:
@@ -296,24 +319,27 @@ class SessionManager:
                 s._pieces.append(chunk)
                 return out + [chunk]
             unit = s.units[s._index]
-            samples, words = join_chunks(s._pieces)
-            s._it, s._pieces = None, []
+            pieces, s._it, s._pieces = s._pieces, None, []
             s._index += 1
-            await asyncio.to_thread(self.store.put, unit.key, samples, words)
+            await asyncio.to_thread(self._store_unit, unit.key, pieces)
+            del pieces
             out.append((silence(unit.gap_after_s), []))
         return out
 
-    def _close_part(self, s: Session, last: bool) -> None:
-        data = bytes(s._part_bytes)
-        if last:
-            data += s._encoder.finish()
-            s._encoder = None
+    def _store_unit(self, key: str, pieces: List[SpokenChunk]) -> None:
+        samples, words = join_chunks(pieces)
+        self.store.put(key, samples, words)
+
+    async def _close_part(self, s: Session, last: bool) -> None:
         n = len(s.parts)
         path = os.path.join(self.folder, s.id, f"part-{n}.mp3")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as f:
-            f.write(data)
-        s.parts.append(Part(n, path, s._part_words, _ms(s._part_start), _ms(s._made - s._part_start), last))
+        await asyncio.to_thread(_write_part, path, bytes(s._part_bytes), s._encoder if last else None)
+        if s.stopped:
+            return
+        if last:
+            s._encoder = None
+        start, end = _ms(s._part_start), _ms(s._made)  # so part n+1 starts exactly where part n ends
+        s.parts.append(Part(n, path, s._part_words, start, end - start, last))
         s._part_start, s._part_words, s._part_bytes = s._made, [], bytearray()
         s.done = last
         s.notify()

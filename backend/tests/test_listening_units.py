@@ -173,3 +173,16 @@ def test_stream_encoder_empty_add_and_finish():
     enc = StreamEncoder()
     assert enc.add(np.zeros(0, dtype=np.float32)) == b""
     assert isinstance(enc.finish(), bytes)
+
+
+def test_unit_store_has(tmp_path):
+    store = UnitStore(str(tmp_path))
+    assert not store.has("abc")
+    store.put("abc", np.zeros(100, dtype=np.float32), [])
+    store.put("empty", np.zeros(0, dtype=np.float32), [])
+    assert store.has("abc") and store.has("empty")
+    with open(tmp_path / "half.words.json", "w", encoding="utf-8") as f:
+        json.dump([], f)
+    assert not store.has("half")  # words without the FLAC: not ready
+    os.remove(tmp_path / "abc.words.json")
+    assert not store.has("abc")  # FLAC without words: not ready

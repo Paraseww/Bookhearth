@@ -36,6 +36,10 @@ class UnitStore:
             return None
         return samples.reshape(-1), words
 
+    def has(self, key: str) -> bool:
+        """Whether the unit is ready (words file and FLAC both there), without reading its sound."""
+        return os.path.isfile(self._path(key, ".words.json")) and os.path.isfile(self._path(key, ".flac"))
+
     def put(self, key: str, samples: np.ndarray, words: List[Word]) -> None:
         flac, words_file = self._path(key, ".flac"), self._path(key, ".words.json")
         os.makedirs(self.folder, exist_ok=True)
