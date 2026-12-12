@@ -1,5 +1,8 @@
 """FastAPI application: middleware, static mounts and router wiring."""
+import asyncio
+import contextlib
 import os
+import shutil
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,10 +12,26 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import deps  # noqa: F401  (creates storage dirs and service singletons)
 from app.auth import current_user, owns_path_book
-from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, SECURE_COOKIES, SESSION_SECRET
+from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, SECURE_COOKIES, SESSION_SECRET, SESSIONS_DIR
 from app.routers import ai, audio, auth, books, cinematic, reading, settings
 
+
+@contextlib.asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Starts the listening worker; stops it on shutdown. Sessions live in memory only, so part files left
+    from an earlier run can never be asked for again: they are removed first."""
+    shutil.rmtree(SESSIONS_DIR, ignore_errors=True)
+    worker = asyncio.create_task(deps.listening.run())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Intelligent PDF-to-Audiobook API",
     description=(
         "Universal AI Gateway with OpenMaus-style dynamic model routing, "
