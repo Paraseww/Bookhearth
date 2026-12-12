@@ -2,7 +2,7 @@
 import os
 from typing import Callable, List
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -84,7 +84,7 @@ def _own_session(session_id: str, user: User):
 
 
 @router.get("/api/listen/{session_id}/parts/{n}", response_model=PartInfo)
-async def get_part(session_id: str, n: int, heard_ms: int = 0, user: User = Depends(current_user)):  # noqa: B008
+async def get_part(session_id: str, n: int = Path(ge=0), heard_ms: int = 0, user: User = Depends(current_user)):  # noqa: B008
     session = _own_session(session_id, user)
     try:
         part = await deps.listening.wait_part(session_id, n, heard_ms)
@@ -101,7 +101,7 @@ async def get_part(session_id: str, n: int, heard_ms: int = 0, user: User = Depe
 
 
 @router.get("/api/listen/{session_id}/parts/{n}/audio")
-async def get_part_audio(session_id: str, n: int, user: User = Depends(current_user)):  # noqa: B008
+async def get_part_audio(session_id: str, n: int = Path(ge=0), user: User = Depends(current_user)):  # noqa: B008
     session = _own_session(session_id, user)
     if n < 0 or n >= len(session.parts) or not os.path.exists(session.parts[n].path):
         raise HTTPException(status_code=404, detail="No such part")

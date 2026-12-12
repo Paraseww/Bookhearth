@@ -127,3 +127,9 @@ def test_next_chapter_builds_same_voice_units(manager, client, book):
     session = manager.sessions[res.json()["session_id"]]
     units = session.next_chapter()
     assert [u.text for u in units] == ["Next one.", "And more."] and {u.voice for u in units} == {"am_eric"}
+
+
+def test_negative_part_number_is_rejected(manager, client, book):
+    sid = listen(client, book).json()["session_id"]
+    assert client.get(f"/api/listen/{sid}/parts/-1").status_code == 422
+    assert client.get(f"/api/listen/{sid}/parts/-1/audio").status_code == 422

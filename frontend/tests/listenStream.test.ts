@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ListenStream, type MediaLike, type PartInfo, type StreamState } from '../src/lib/listenStream.ts';
+import { ListenStream, stateForError, type MediaLike, type PartInfo, type StreamState } from '../src/lib/listenStream.ts';
 
 const part = (n: number, last = false): PartInfo => ({
   n,
@@ -166,4 +166,73 @@ test('quota error retries same part', async () => {
   assert.equal(slept, 1);
   assert.deepEqual(media.appended, [1]);
   assert.equal(states.at(-1), 'done');
+});
+
+test('keeps the session alive while holding', async () => {
+  const media = new FakeMedia();
+  const asked: number[] = [];
+  let slept = 0;
+  const words: number[] = [];
+  const s = new ListenStream('sid', {
+    getPart: async (n) => {
+      asked.push(n);
+      if (n === 1) media.ahead = 700000; // far ahead once part 1 is in
+      return part(n, n === 2);
+    },
+    fetchAudio: audio,
+    heardMs: () => 0,
+    media,
+    // 14 holds of 5 s = 70 fake seconds
+    sleep: async () => { if (++slept === 14) media.ahead = 1000; },
+  });
+  s.onWords((w) => words.push(w.length));
+  await settle();
+  assert.deepEqual(asked, [1, 1, 1, 2]); // keep-alive asks at 30 s and 60 s for the part already received
+  assert.deepEqual(media.appended, [1, 2]);
+  assert.deepEqual(words, [1, 2]);
+});
+
+test('a 404 on the keep-alive ask reports gone', async () => {
+  const media = new FakeMedia();
+  const e = Object.assign(new Error('gone'), { status: 404 });
+  let calls = 0;
+  let slept = 0;
+  const s = new ListenStream('sid', {
+    getPart: async (n) => { if (++calls > 1) throw e; media.ahead = 700000; return part(n); },
+    fetchAudio: audio,
+    heardMs: () => 0,
+    media,
+    sleep: async () => { slept++; },
+  });
+  const states: StreamState[] = [];
+  s.onState((x) => states.push(x));
+  await settle();
+  assert.equal(states.at(-1), 'gone');
+  assert.ok(slept >= 6);
+});
+
+test('fallback asks carry the made-until time as heard', async () => {
+  const heard: number[] = [];
+  const s = new ListenStream('sid', {
+    getPart: async (n, h) => { heard.push(h); return part(n, n === 3); },
+    fetchAudio: audio,
+    heardMs: () => 0,
+    media: null,
+  });
+  await settle();
+  assert.deepEqual(heard, [0, 1000, 2000]);
+  assert.equal(s.madeUntilMs(), 3000);
+});
+
+test('a signed-out failure stops quietly, like a gone session', () => {
+  assert.equal(stateForError(401), 'gone');
+  assert.equal(stateForError(404), 'gone');
+  assert.equal(stateForError(500), 'error');
+  assert.equal(stateForError(undefined), 'error');
+});
+
+test('a signed-out poll ends the stream as gone', async () => {
+  const { states } = make([Object.assign(new Error('x'), { status: 401 })]);
+  await settle();
+  assert.equal(states.at(-1), 'gone');
 });

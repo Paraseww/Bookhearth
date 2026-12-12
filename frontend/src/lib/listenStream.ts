@@ -41,6 +41,12 @@ export type StreamDeps = {
 
 const MAX_AHEAD_MS = 600000;
 const HOLD_MS = 5000;
+const KEEPALIVE_MS = 30000;
+
+/** The state a failed ask ends the stream in: a vanished session or a signed-out person stops quietly. */
+export function stateForError(status: number | undefined): StreamState {
+  return status === 404 || status === 401 ? 'gone' : 'error';
+}
 
 export function supportsParts(): boolean {
   return typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/mpeg');
@@ -149,9 +155,19 @@ export class ListenStream {
     try {
       if (media) await media.open();
       for (let n = 1; !this.cancelled; ) {
-        while (media && !this.cancelled && media.aheadMs() > MAX_AHEAD_MS) await this.sleep(HOLD_MS);
+        let held = 0;
+        while (media && !this.cancelled && media.aheadMs() > MAX_AHEAD_MS) {
+          await this.sleep(HOLD_MS);
+          held += HOLD_MS;
+          if (held >= KEEPALIVE_MS && !this.cancelled && n > 1) {
+            held = 0;
+            // The server drops a session nobody asks about: ask for the part we already have (answered at once).
+            await this.deps.getPart(n - 1, this.deps.heardMs());
+          }
+        }
         if (this.cancelled) return;
-        const part = await this.deps.getPart(n, this.deps.heardMs());
+        // Without MediaSource nothing plays until all is made: the listener counts as caught up with what is made.
+        const part = await this.deps.getPart(n, media ? this.deps.heardMs() : this.madeUntil);
         if (this.cancelled) return;
         if (!part) {
           if (n > 1) this.setState('waiting');
@@ -186,7 +202,7 @@ export class ListenStream {
         n += 1;
       }
     } catch (e) {
-      this.setState((e as { status?: number })?.status === 404 ? 'gone' : 'error');
+      this.setState(stateForError((e as { status?: number })?.status));
     }
   }
 }

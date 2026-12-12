@@ -360,8 +360,11 @@ export default function Home() {
       .finally(() => setAuthChecked(true));
   }, []);
 
+  const stopListeningRef = useRef<() => void>(() => {});
+
   // Back to the sign-in screen: forget everything that belonged to the signed-in person.
   const resetSession = useCallback(() => {
+    stopListeningRef.current(); // the voice stops: no polling, no media left open
     setUser(null);
     setCurrentView('library');
     setActiveBook(null);
@@ -523,6 +526,9 @@ export default function Home() {
     setMadeSeconds(null);
     setStreamWaiting(false);
   };
+
+  stopListeningRef.current = stopListening;
+  useEffect(() => () => stopListeningRef.current(), []);
 
   /** Discards in-flight chapter-scoped requests and resets per-chapter UI state. */
   const resetChapterState = () => {

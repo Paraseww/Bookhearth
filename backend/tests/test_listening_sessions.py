@@ -347,3 +347,19 @@ def test_spare_skips_cached_units_cheaply_and_briefly(tmp_path):
         assert not [k for k in loads if k.startswith("knext")]  # never decoded just to learn it exists
 
     run(go())
+
+
+def test_session_kept_by_repeat_asks(tmp_path):
+    clock = Clock()
+    manager, _ = make(tmp_path, clock=clock)
+
+    async def go():
+        s = manager.start("ann", "b1", "c1", chapter(3), 0, None)
+        assert await manager.step()
+        for _ in range(6):  # every 30 s for 3 minutes, for the part already made
+            clock.t += 30
+            assert await manager.wait_part(s.id, 0, 0, timeout_s=0) is not None
+            manager.cleanup()
+        assert s.id in manager.sessions
+
+    run(go())
