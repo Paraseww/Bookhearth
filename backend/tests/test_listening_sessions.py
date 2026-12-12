@@ -363,3 +363,29 @@ def test_session_kept_by_repeat_asks(tmp_path):
         assert s.id in manager.sessions
 
     run(go())
+
+
+def test_short_first_chunks_while_lead_small(tmp_path):
+    speak = FakeSpeak()
+    manager, _ = make(tmp_path, speak)
+    units = [unit("Chapter 4", gap=0.6)] + chapter(40)
+    leads = []
+    plain = speak.__call__
+
+    def watching(text, voice, first_limit):
+        leads.append(session.lead_ms)
+        return plain(text, voice, first_limit)
+
+    manager.speak = watching
+
+    async def go():
+        while not (session.parts and session.parts[-1].last):
+            assert await manager.step()
+
+    session = manager.start("ann", "b1", "c1", units, 0, None)
+    run(go())
+    limits = [c[2] for c in speak.calls]
+    assert limits[0] == 160 and limits[1] == 160  # the heading, then the next paragraph also starts short
+    assert any(lead >= 10000 for lead in leads)
+    for lead, limit in zip(leads, limits, strict=True):
+        assert limit == (160 if lead < 10000 else None)

@@ -27,6 +27,7 @@ from app.services.tts_service import SpokenChunk, Word, silence
 logger = logging.getLogger("echo.listening")
 
 FIRST_LIMIT = 160  # phonemes: part 0 ends at the first sentence end within this many
+FAST_LEAD_S = 10.0  # while the listener is less than this far behind, each new unit starts with a short chunk
 PART_MIN_S = 6.0
 PART_MAX_S = 90.0
 SPARE_LEAD_S = 180.0  # made this far ahead of the listener: spare time goes to the next chapter
@@ -246,8 +247,10 @@ class SessionManager:
             self._fail(s, e)
 
     async def _make(self, s: Session) -> None:
-        first = s._made == 0 and s._index == s.start
-        pieces = await self._work(s, first_limit=FIRST_LIMIT if first else None)
+        # Close to the listener (the start, or a short heading just made): a unit's first chunk is cut at its
+        # first sentence end, so the next sound is ready quickly instead of after a full 510-phoneme chunk.
+        short = s.lead_ms < FAST_LEAD_S * 1000
+        pieces = await self._work(s, first_limit=FIRST_LIMIT if short else None)
         if s.stopped:
             return  # replaced or dropped while its chunk was made: the chunk is not used
         encoded = await asyncio.to_thread(_encode, s._encoder, [samples for samples, _ in pieces])
