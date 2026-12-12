@@ -296,3 +296,10 @@ export interface CastAssignmentResponse {
   segments: DialogueSegment[];
   available_voices: VoiceInfo[];
 }
+
+export interface ListenStartResponse {
+  session_id: string;
+  start_unit: number;
+  unit_count: number;
+  start_fraction: number;
+}

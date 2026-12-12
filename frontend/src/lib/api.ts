@@ -1,6 +1,7 @@
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
 import { isSignedOutError } from './account.ts';
+import type { PartInfo } from './listenStream.ts';
 import type {
   AccountUser,
   BookDetailResponse,
@@ -14,6 +15,7 @@ import type {
   ClaudeLoginState,
   CleanScriptResponse,
   EnhancedLayoutResponse,
+  ListenStartResponse,
   ModelConfigResponse,
   RefineMetadataResponse,
   StudySummary,
@@ -385,4 +387,38 @@ export async function putReading(bookId: string, data: BookReading): Promise<Boo
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
+}
+
+/** Starts a listening session: the chapter made in parts from the paragraph at `from_snippet`. */
+export function startListening(
+  bookId: string,
+  chapterId: string,
+  body: {
+    voice?: string;
+    mode: 'narrator' | 'cinematic';
+    voice_overrides: Record<string, string>;
+    from_snippet: string;
+    from_fraction: number;
+    next_chapter_id?: string | null;
+  },
+): Promise<ListenStartResponse> {
+  return postJson<ListenStartResponse>(`${bookPath(bookId, chapterId)}/listen`, body);
+}
+
+/** One part of a session: null when it is not made yet (ask again); an error with status 404 when the session is gone. */
+export async function getPart(sessionId: string, n: number, heardMs: number): Promise<PartInfo | null> {
+  const res = await fetch(
+    apiUrl(`/api/listen/${encodeURIComponent(sessionId)}/parts/${n}?heard_ms=${Math.max(0, Math.round(heardMs))}`),
+    { credentials: 'include' },
+  );
+  if (res.status === 204) return null;
+  if (!res.ok) throw Object.assign(new Error(res.statusText || `Request failed (${res.status})`), { status: res.status });
+  return (await res.json()) as PartInfo;
+}
+
+/** The bytes of one part's MP3. */
+export async function fetchPartAudio(audioUrl: string): Promise<ArrayBuffer> {
+  const res = await fetch(apiUrl(audioUrl), { credentials: 'include' });
+  if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
+  return res.arrayBuffer();
 }
