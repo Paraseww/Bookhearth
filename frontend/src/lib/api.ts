@@ -1,6 +1,7 @@
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
 import { isSignedOutError } from './account.ts';
+import type { PartInfo } from './listenStream.ts';
 import type {
   AccountUser,
   BookDetailResponse,
@@ -9,11 +10,11 @@ import type {
   CastAssignmentResponse,
   Chapter,
   ChapterFixResponse,
-  CinematicSynthesizeResponse,
   ClaudeEngineStatus,
   ClaudeLoginState,
   CleanScriptResponse,
   EnhancedLayoutResponse,
+  ListenStartResponse,
   ModelConfigResponse,
   RefineMetadataResponse,
   StudySummary,
@@ -224,34 +225,6 @@ export function getCastAssignment(
   return request<CastAssignmentResponse>(`${bookPath(bookId, chapterId)}/cast-assignment?${qs.toString()}`);
 }
 
-export function synthesizeChapter(
-  bookId: string,
-  chapterId: string,
-  voice: string,
-  speed: number,
-  useCleanScript: boolean
-): Promise<SynthesizeResponse> {
-  return postJson<SynthesizeResponse>(`${bookPath(bookId, chapterId)}/synthesize`, {
-    voice,
-    speed,
-    use_clean_script: useCleanScript,
-  });
-}
-
-export function cinematicSynthesize(
-  bookId: string,
-  chapterId: string,
-  voiceOverrides: Record<string, string> = {},
-  speed: number = 1.0,
-  narratorVoice: string = 'af_heart'
-): Promise<CinematicSynthesizeResponse> {
-  return postJson<CinematicSynthesizeResponse>(`${bookPath(bookId, chapterId)}/cinematic-synthesize`, {
-    narrator_voice: narratorVoice,
-    voice_overrides: voiceOverrides,
-    speed,
-  });
-}
-
 export async function getVoices(): Promise<VoiceInfo[]> {
   const data = await request<{ voices?: VoiceInfo[] }>('/api/voices');
   return data.voices || [];
@@ -327,7 +300,7 @@ export function getBookStatus(bookId: string): Promise<BookStatusResponse> {
 }
 
 export function getAudioStreamUrl(filename: string): string {
-  if (filename.startsWith('http://') || filename.startsWith('https://')) {
+  if (filename.startsWith('http://') || filename.startsWith('https://') || filename.startsWith('blob:')) {
     return filename;
   }
   if (filename.startsWith('/api/')) {
@@ -361,13 +334,6 @@ export function extractAgain(bookId: string, chapterId: string): Promise<Chapter
   return postJson<ChapterFixResponse>(`${bookPath(bookId, chapterId)}/extract-again`);
 }
 
-/** When each word of a narration is spoken: [start_ms, end_ms, word] in order. */
-export async function getWordTimings(wordsUrl: string): Promise<[number, number, string][]> {
-  const data = await request<{ v: number; words: [number, number, string][] }>(wordsUrl);
-  return Array.isArray(data.words) ? data.words : [];
-}
-
-
 /** Merges the browser's copy of where the reader stopped (every book) with the account's; returns all of them. */
 export async function syncReading(books: Record<string, BookReading>): Promise<Record<string, BookReading>> {
   const res = await request<{ books: Record<string, BookReading> }>('/api/reading/sync', {
@@ -385,4 +351,40 @@ export async function putReading(bookId: string, data: BookReading): Promise<Boo
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
+}
+
+/** Starts a listening session: the chapter made in parts from the paragraph at `from_snippet`. */
+export function startListening(
+  bookId: string,
+  chapterId: string,
+  body: {
+    voice?: string;
+    mode: 'narrator' | 'cinematic';
+    voice_overrides: Record<string, string>;
+    from_snippet: string;
+    from_fraction: number;
+    next_chapter_id?: string | null;
+  },
+): Promise<ListenStartResponse> {
+  return postJson<ListenStartResponse>(`${bookPath(bookId, chapterId)}/listen`, body);
+}
+
+/** One part of a session: null when it is not made yet (ask again); an error with status 404 when the session is gone. */
+export async function getPart(sessionId: string, n: number, heardMs: number): Promise<PartInfo | null> {
+  const res = await fetch(
+    apiUrl(`/api/listen/${encodeURIComponent(sessionId)}/parts/${n}?heard_ms=${Math.max(0, Math.round(heardMs))}`),
+    { credentials: 'include' },
+  );
+  if (res.status === 204) return null;
+  if (isSignedOutError(res.status)) signedOutHandler?.();
+  if (!res.ok) throw Object.assign(new Error(res.statusText || `Request failed (${res.status})`), { status: res.status });
+  return (await res.json()) as PartInfo;
+}
+
+/** The bytes of one part's MP3. */
+export async function fetchPartAudio(audioUrl: string): Promise<ArrayBuffer> {
+  const res = await fetch(apiUrl(audioUrl), { credentials: 'include' });
+  if (isSignedOutError(res.status)) signedOutHandler?.();
+  if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
+  return res.arrayBuffer();
 }

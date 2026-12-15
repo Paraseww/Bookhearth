@@ -29,14 +29,17 @@ test('reading: the rest of this chapter plus the later chapters, front and back 
   assert.deepEqual(f, { left: '10 min left in chapter', right: '50% · about 20 min left in book', percent: 50 });
 });
 
-test('listening: audio left in this chapter plus the later chapters\' listening time', () => {
-  const f = progressFooter(book, 'c2', { seconds: 600, duration: 1800 });
-  assert.equal(f?.left, '20 min left in chapter');
-  assert.equal(f?.right, '42% · about 35 min left in book');
-});
-
-test('unknown audio length falls back to reading time', () => {
-  assert.deepEqual(progressFooter(book, 'c2', { seconds: 10, duration: 0 }), progressFooter(book, 'c2', { fraction: 0 }));
+test('test_footer_from_fraction_while_listening', () => {
+  // Listening at a quarter of c2: three quarters of its 30 listening minutes, then c3's 15 (back matter left out).
+  const f = progressFooter(book, 'c2', { fraction: 0.25, listening: true });
+  assert.equal(f?.left, '23 min left in chapter');
+  assert.equal(f?.right, '38% · about 38 min left in book');
+  assert.equal(f?.percent, 38);
+  // Without listening minutes: the words left at 150 a minute.
+  const plain = [{ id: 'a', kind: 'chapter', word_count: 3000 }, { id: 'z', kind: 'chapter', word_count: 1500 }];
+  const g = progressFooter(plain, 'a', { fraction: 0.5, listening: true });
+  assert.equal(g?.left, '10 min left in chapter');
+  assert.equal(g?.right, '33% · about 20 min left in book');
 });
 
 test('the end of the last chapter reads Finished', () => {

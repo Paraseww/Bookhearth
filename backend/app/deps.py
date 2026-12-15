@@ -7,7 +7,7 @@ from fastapi import Depends, HTTPException
 
 from app.agent.rules import rules_version
 from app import config
-from app.config import AUDIO_DIR, STORAGE_DIR, TTS_CONCURRENCY, UPLOAD_DIR, ensure_dirs
+from app.config import AUDIO_DIR, SESSIONS_DIR, STORAGE_DIR, TTS_CONCURRENCY, UNITS_DIR, UPLOAD_DIR, ensure_dirs
 from app.accounts import AccountStore, User
 from app.models import Chapter
 from app.services.book_agent import BookAgent
@@ -15,6 +15,8 @@ from app.services.book_details import BookDetails
 from app.services.cinematic_service import CinematicService
 from app.services import epub_ingest
 from app.services.docling_service import DoclingService
+from app.services.listening.sessions import SessionManager
+from app.services.listening.units import UnitStore
 from app.services.finding import chapter as finding_chapter
 from app.services import guide as guide_service
 from app.services.finding import summary_check
@@ -35,6 +37,16 @@ ensure_dirs()
 pdf_service = PDFService(storage_dir=STORAGE_DIR)
 tts_service = TTSService(audio_dir=AUDIO_DIR, concurrency=TTS_CONCURRENCY)
 cinematic_service = CinematicService(tts_service=tts_service)
+
+
+def _speak_chunks(text: str, voice: str, first_limit: Optional[int]):
+    """Kokoro chunk by chunk. The voices load on the first chunk (in the worker's thread), so a missing setup
+    (VoicesNotReady) stops only that listening session."""
+    yield from tts_service.speaker.speak_chunks(text, voice, first_limit)
+
+
+# One listening-session worker for the process (started in main.py's lifespan).
+listening = SessionManager(UnitStore(UNITS_DIR), _speak_chunks, SESSIONS_DIR)
 docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
 accounts = AccountStore(os.path.join(STORAGE_DIR, "accounts.db"))

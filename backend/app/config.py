@@ -18,6 +18,9 @@ PROJECT_ROOT = os.path.dirname(BASE_DIR)
 STORAGE_DIR = os.environ.get("ECHO_STORAGE_DIR") or os.path.join(BASE_DIR, "storage")
 UPLOAD_DIR = os.path.join(STORAGE_DIR, "uploads")
 AUDIO_DIR = os.path.join(STORAGE_DIR, "audio")
+# Listening in parts: each spoken unit cached losslessly, and each listening session's MP3 parts.
+UNITS_DIR = os.path.join(AUDIO_DIR, "units")
+SESSIONS_DIR = os.path.join(AUDIO_DIR, "sessions")
 FRONTEND_OUT_DIR = os.path.join(PROJECT_ROOT, "frontend", "out")
 
 # Docling's layout, table and OCR models (filled by scripts/download_models.py). When the folder

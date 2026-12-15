@@ -93,3 +93,20 @@ def test_phonemizer_real():
     words = [t for t in tokens if any(c.isalnum() for c in t.text)]
     assert [t.text for t in words] == ["Polynesia", "sat", "in", "Puddleby"]
     assert all(t.phonemes for t in words)
+
+
+def test_random_text_never_passes_limit():
+    """Kokoro refuses a 511th phoneme; a space forgotten after a cut once let one through (The Prince and the Pauper)."""
+    import random
+
+    rnd = random.Random(1)
+    for _ in range(1500):
+        tokens = []
+        for _ in range(rnd.randint(50, 300)):
+            tokens.append(Token("w", "x" * rnd.randint(1, 12), True))
+            if rnd.random() < 0.15:
+                tokens[-1].whitespace = False
+                tokens.append(Token(".", rnd.choice(".,;!—"), True))
+        chunks = chunk_tokens(tokens)
+        assert max(len(phonemes_of(c)) for c in chunks) <= 510
+        assert [t for c in chunks for t in c] == tokens

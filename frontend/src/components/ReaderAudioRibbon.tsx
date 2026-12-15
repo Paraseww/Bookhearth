@@ -21,8 +21,14 @@ interface ReaderAudioRibbonProps {
   mode: 'narrator' | 'cinematic';
   onOpenVoices: () => void;
   isSynthesizing: boolean;
-  /** Where the listening is: every few seconds while playing, and on pause and at the end. */
-  onProgress?: (seconds: number, duration: number, ended: boolean) => void;
+  /** The voice waits for the next part of the chapter to be made. */
+  waiting?: boolean;
+  /** Seconds of the chapter made so far (the bar's length; seeking stops there); null: the audio's own length. */
+  madeSeconds?: number | null;
+  /** Skipping back past the start of the audio; true when handled (the voice starts earlier). */
+  onBeforeStart?: () => boolean;
+  /** Listening goes on: every few seconds while playing, and on pause and at the end. */
+  onProgress?: (ended: boolean) => void;
   /** Start the next loaded audio at this second (Continue), then `onStartApplied`. */
   startAt?: number | null;
   onStartApplied?: () => void;
@@ -52,6 +58,9 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   mode,
   onOpenVoices,
   isSynthesizing,
+  waiting = false,
+  madeSeconds = null,
+  onBeforeStart,
   onProgress,
   startAt = null,
   progress = null,
@@ -91,9 +100,9 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   }, [startAt, audioUrl, onStartApplied]);
   const report = (ended: boolean) => {
     const a = audioRef.current;
-    if (!a || !onProgress || !audioUrl || !(a.duration > 0) || !isFinite(a.duration)) return;
+    if (!a || !onProgress || !audioUrl || a.readyState < 1) return;
     lastReport.current = Date.now();
-    onProgress(ended ? a.duration : a.currentTime, a.duration, ended);
+    onProgress(ended);
   };
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -105,7 +114,11 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   const isPlayingRef = useRef(isPlaying);
   const onPlayPauseRef = useRef(onPlayPause);
   const onPlayingChangeRef = useRef(onPlayingChange);
+  const onBeforeStartRef = useRef(onBeforeStart);
+  const madeRef = useRef(madeSeconds);
   useEffect(() => {
+    onBeforeStartRef.current = onBeforeStart;
+    madeRef.current = madeSeconds;
     playbackRateRef.current = playbackRate;
     isPlayingRef.current = isPlaying;
     onPlayPauseRef.current = onPlayPause;
@@ -150,11 +163,18 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     }
   }, [isPlaying, audioUrl]);
 
+  // The furthest the listener can go: what is made so far (a little before its end), else the audio's length.
+  const seekMax = (audio: HTMLAudioElement) => {
+    const made = madeRef.current;
+    if (made != null) return Math.max(0, made - 0.5);
+    return isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number.MAX_SAFE_INTEGER;
+  };
+
   const skipTime = (seconds: number) => {
     const audio = audioRef.current;
     if (!audio) return;
-    const max = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number.MAX_SAFE_INTEGER;
-    const targetTime = Math.min(Math.max(audio.currentTime + seconds, 0), max);
+    if (audio.currentTime + seconds < 0 && onBeforeStartRef.current?.()) return;
+    const targetTime = Math.min(Math.max(audio.currentTime + seconds, 0), seekMax(audio));
     audio.currentTime = targetTime;
     setCurrentTime(targetTime);
   };
@@ -224,8 +244,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newTime = parseFloat(e.target.value);
     if (audioRef.current) {
+      const newTime = Math.min(parseFloat(e.target.value), seekMax(audioRef.current));
       audioRef.current.currentTime = newTime;
       setCurrentTime(newTime);
     }
@@ -241,6 +261,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   };
 
   if (!currentChapter) return null;
+  // While the chapter is still being made, the bar is as long as what is made so far.
+  const shownDuration = madeSeconds ?? duration;
 
   const BTN =
     'rounded px-2 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
@@ -277,12 +299,13 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
       <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
         <button
           type="button"
-          aria-label={isSynthesizing ? 'Preparing audio' : isPlaying ? 'Pause' : 'Play'}
+          aria-label={isSynthesizing ? 'Preparing audio' : isPlaying ? (waiting ? 'Preparing audio, pause' : 'Pause') : 'Play'}
+          aria-busy={isSynthesizing || waiting}
           onClick={onPlayPause}
           disabled={isSynthesizing}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-ink text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-50"
         >
-          <span aria-hidden="true">{isPlaying ? '❚❚' : '▶'}</span>
+          <span aria-hidden="true">{isSynthesizing || (isPlaying && waiting) ? '…' : isPlaying ? '❚❚' : '▶'}</span>
         </button>
 
         <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted">
@@ -297,22 +320,22 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
           <div
             aria-hidden="true"
             className="absolute left-0 h-[2px] bg-ink"
-            style={{ width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0}%` }}
+            style={{ width: `${shownDuration > 0 ? Math.min(100, (currentTime / shownDuration) * 100) : 0}%` }}
           />
           <input
             type="range"
             min={0}
-            max={duration || 100}
+            max={shownDuration || 100}
             step={0.1}
             value={currentTime}
             onChange={handleSeek}
             disabled={!audioUrl}
             aria-label="Seek"
-            aria-valuetext={`${formatSeconds(currentTime)} of ${formatSeconds(duration)}`}
+            aria-valuetext={`${formatSeconds(currentTime)} of ${formatSeconds(shownDuration)}`}
             className="echo-seek relative w-full"
           />
         </div>
-        <span className="w-10 shrink-0 text-xs tabular-nums text-muted">{formatSeconds(duration)}</span>
+        <span className="w-10 shrink-0 text-xs tabular-nums text-muted">{formatSeconds(shownDuration)}</span>
 
         <button
           type="button"

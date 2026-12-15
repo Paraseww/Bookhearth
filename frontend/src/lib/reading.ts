@@ -21,7 +21,7 @@ export interface Spot {
   /** Share of the book reached at this spot, 0 to 100. */
   percent: number;
   at: number;
-  /** Second in the chapter's audio (listening spots only). */
+  /** Second in the chapter's audio: older listening spots only (no longer saved, ignored for starting). */
   audio_s?: number;
   /** Listening spots: where the spoken word starts in the block's shown text (its text nodes, in order). */
   word?: number;
@@ -234,6 +234,35 @@ export function paraFraction(paras: string[], idx: number): number {
   let upTo = 0;
   for (let i = 0; i <= idx && i < paras.length; i++) upTo += paras[i].length;
   return upTo / total;
+}
+
+/** Where a listening session starts at block `idx`: its first words and the share of the chapter before it. */
+export function listenStartAt(paras: string[], idx: number): { from_snippet: string; from_fraction: number } {
+  return { from_snippet: snippetOf(paras[idx] ?? ''), from_fraction: idx > 0 ? paraFraction(paras, idx - 1) : 0 };
+}
+
+/**
+ * The listening spot at the spoken block (and word, when read-along knows it); `ended`: the voice reached the chapter's
+ * end. Its percent is the block's share of the chapter, as for the footer.
+ */
+export function listeningSpot(
+  chapters: Section[],
+  chapterId: string,
+  paras: string[],
+  para: number,
+  word: number | undefined,
+  ended: boolean,
+  now: number = Date.now(),
+): Spot {
+  const percent = bookPercent(chapters, chapterId, ended ? 1 : paraFraction(paras, para));
+  return {
+    chapter_id: chapterId,
+    para,
+    snippet: snippetOf(paras[para] ?? ''),
+    percent,
+    at: now,
+    ...(ended ? { done: true } : word !== undefined ? { word } : {}),
+  };
 }
 
 /** The block being read at second `t` of `duration`, by share of the text (the voice gives no word timings). */

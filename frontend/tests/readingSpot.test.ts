@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ReadingSpotTracker, savesReadingSpot, resumeAudioAt } from '../src/lib/readingSpot.ts';
+import { ReadingSpotTracker, savesReadingSpot } from '../src/lib/readingSpot.ts';
 
 const c = (para: number) => ({ para, snippet: `block ${para}`, fraction: para / 100 });
 /** The saved spot without its time. */
@@ -40,14 +40,6 @@ test('no reading spot while this chapter\'s audio plays (the page follows the vo
   assert.equal(savesReadingSpot('c2', 'c2'), false);
   assert.equal(savesReadingSpot('c1', 'c2'), true);
   assert.equal(savesReadingSpot(null, 'c2'), true);
-});
-
-test('Continue resumes the audio where listening stopped in that chapter, whatever spot is newest', () => {
-  const audio = { chapter_id: 'c2', para: 20, snippet: '', percent: 40, at: 1, audio_s: 315 };
-  assert.equal(resumeAudioAt({ audio }, 'c2'), 315);
-  assert.equal(resumeAudioAt({ audio }, 'c3'), null);
-  assert.equal(resumeAudioAt({ audio: { ...audio, audio_s: undefined } }, 'c2'), null);
-  assert.equal(resumeAudioAt(undefined, 'c2'), null);
 });
 
 // ---- Order: Continue goes to the newest thing the reader did (user, 2026-12-05) ----
@@ -103,13 +95,17 @@ test('a Continue jump saves no new spot (the spot it went to stays, with its wor
   assert.equal(savesJump({}), true);
 });
 
-test('play goes on where listening stopped in that chapter (marks are no longer used)', async () => {
+test('test_play_start_is_saved_block', async () => {
   const { playStart } = await import('../src/lib/readingSpot.ts');
   const sp = (chapter_id: string, para: number, at: number, extra = {}) => ({ chapter_id, para, snippet: `b${para}`, percent: 1, at, ...extra });
+  // The block where listening stopped in that chapter (old saves with a second too); marks are not used.
   const audio = sp('c2', 20, 100, { audio_s: 315 });
-  assert.deepEqual(playStart({ audio }, 'c2'), { seconds: 315 });
-  assert.deepEqual(playStart({ audio, marks: [sp('c2', 7, 200)] }, 'c2'), { seconds: 315 });
+  assert.deepEqual(playStart({ audio }, 'c2'), { para: 20, snippet: 'b20' });
+  assert.deepEqual(playStart({ audio: sp('c2', 5, 100, { word: 3 }) }, 'c2'), { para: 5, snippet: 'b5' });
+  assert.deepEqual(playStart({ audio, marks: [sp('c2', 7, 200)] }, 'c2'), { para: 20, snippet: 'b20' });
   assert.equal(playStart({ marks: [sp('c2', 4, 10)] }, 'c2'), null);
   assert.equal(playStart({ audio }, 'c9'), null);
   assert.equal(playStart(undefined, 'c2'), null);
+  // Listened to the end: Play starts the chapter again.
+  assert.equal(playStart({ audio: sp('c2', 30, 100, { done: true }) }, 'c2'), null);
 });

@@ -147,3 +147,17 @@ def test_long_dash_is_never_glued_into_a_word(tmp_path):
         "“Is it hot yet?’—in bird-language. How dumb!—Huh, glad!—It’s a horse—“only” you.")
     Phonemizer(model, fallback).tokens(text)
     assert asked == []
+
+
+def test_mp3_keeps_one_data_rate_so_jumping_lands_where_the_words_are():
+    """Players jump by a straight line from time to bytes: with a varying rate they landed up to 5 s off the words."""
+    rng = np.random.default_rng(1)
+    noise = rng.normal(0, 0.1, SAMPLE_RATE * 3).astype(np.float32)
+    data = encode_mp3(np.concatenate([noise, np.zeros(SAMPLE_RATE * 4, dtype=np.float32), noise]))
+    rates = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
+    pos, seen = data.index(b"\xff\xf3"), set()
+    while pos + 4 <= len(data) and data[pos] == 0xFF:
+        rate = rates[data[pos + 2] >> 4]
+        seen.add(rate)
+        pos += 72 * rate * 1000 // SAMPLE_RATE + ((data[pos + 2] >> 1) & 1)
+    assert seen == {64}

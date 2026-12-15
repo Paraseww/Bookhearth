@@ -132,7 +132,7 @@ class CinematicService:
             normalized_text = re.sub(r"\s+", " ", text).strip()
             content_parts.append(f"{speaker}:{voice}:{normalized_text}")
 
-        raw_key = f"cinematic:v4-kokoro:{speed:.2f}:" + "||".join(content_parts)
+        raw_key = f"cinematic:v5-kokoro:{speed:.2f}:" + "||".join(content_parts)
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
 
     def get_cinematic_cache_filepath(

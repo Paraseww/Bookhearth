@@ -16,7 +16,6 @@ import {
 } from '@/lib/shelf';
 import {
   SPOTS_KEY,
-  audioPara,
   bookPercent,
   setListenSpot,
   setHereSpot,
@@ -30,6 +29,8 @@ import {
   shelfOrder,
   ringProgress,
   hintWithProgress,
+  listenStartAt,
+  listeningSpot,
   snippetOf,
   type Spots,
 } from '@/lib/reading';
@@ -45,7 +46,9 @@ import {
 } from '@/lib/highlights';
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
-import { blockStartMs, type Word } from '@/lib/readalong';
+import { listenFromDecision, type Word } from '@/lib/readalong';
+import { ListenStream, createMediaSourceMedia, supportsParts } from '@/lib/listenStream';
+import { onTime } from '@/lib/playbackClock';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
@@ -53,7 +56,7 @@ import { linkTarget, needsChapterText } from '@/lib/epubHtml';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
-import { showsPages } from '@/lib/books';
+import { nextNarratedChapterId, showsPages } from '@/lib/books';
 import { ReaderTocDrawer } from '@/components/ReaderTocDrawer';
 import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
 import { ReaderDisplayModal } from '@/components/ReaderDisplayModal';
@@ -85,9 +88,9 @@ import {
   listBooks,
   getBook,
   deleteBook,
-  synthesizeChapter,
-  getWordTimings,
-  cinematicSynthesize,
+  startListening,
+  getPart,
+  fetchPartAudio,
   getSummary,
   getSavedSummary,
   synthesizeSummary,
@@ -200,13 +203,22 @@ export default function Home() {
 
   // Audio Playback state
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  // New or no narration: the spoken block is unknown again until read-along reports one.
+  // New or no narration: the spoken block is unknown again until read-along reports one (more words of the same
+  // session keep it).
   useEffect(() => {
     spokenBlock.current = null;
-  }, [audioUrl, readAlong]);
+  }, [audioUrl]);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  // The last listening position reported by the audio bar (for time left while listening).
-  const [listenPos, setListenPos] = useState<{ chapterId: string; seconds: number; duration: number } | null>(null);
+  // The listening session: the chapter's audio arriving in parts from `startBlock` (session time 0).
+  const listening = useRef<{ stream: ListenStream; chapterId: string; startBlock: number; overrides: Record<string, string> } | null>(null);
+  // Seconds made so far (the bar's length), and whether the voice waits for the next part.
+  const [madeSeconds, setMadeSeconds] = useState<number | null>(null);
+  const [streamWaiting, setStreamWaiting] = useState(false);
+  // The playing time (ms of the session), for the parts asked for and how far ahead they are buffered.
+  const clockMs = useRef(0);
+  useEffect(() => onTime((ms) => void (clockMs.current = ms)), []);
+  // The block last reported as spoken (for time left while listening).
+  const [listenBlock, setListenBlock] = useState<{ chapterId: string; block: number } | null>(null);
   const [playbackMode, setPlaybackMode] = useState<'narrator' | 'cinematic'>('narrator');
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
 
@@ -348,8 +360,11 @@ export default function Home() {
       .finally(() => setAuthChecked(true));
   }, []);
 
+  const stopListeningRef = useRef<() => void>(() => {});
+
   // Back to the sign-in screen: forget everything that belonged to the signed-in person.
   const resetSession = useCallback(() => {
+    stopListeningRef.current(); // the voice stops: no polling, no media left open
     setUser(null);
     setCurrentView('library');
     setActiveBook(null);
@@ -504,8 +519,20 @@ export default function Home() {
     }
   };
 
+  /** Stops the listening session: its parts stop arriving. */
+  const stopListening = () => {
+    listening.current?.stream.cancel();
+    listening.current = null;
+    setMadeSeconds(null);
+    setStreamWaiting(false);
+  };
+
+  stopListeningRef.current = stopListening;
+  useEffect(() => () => stopListeningRef.current(), []);
+
   /** Discards in-flight chapter-scoped requests and resets per-chapter UI state. */
   const resetChapterState = () => {
+    stopListening();
     synthSeq.current++;
     summarySeq.current++;
     scriptSeq.current++;
@@ -719,8 +746,8 @@ export default function Home() {
   // the newest spot in this chapter (the chapter's top when there is none yet).
   const readingProgress = useMemo(() => {
     if (!activeChapterId || chapters.length === 0) return null;
-    if (isPlaying && listenPos && listenPos.chapterId === activeChapterId) {
-      return progressFooter(chapters, activeChapterId, { seconds: listenPos.seconds, duration: listenPos.duration });
+    if (isPlaying && listenBlock && listenBlock.chapterId === activeChapterId && paras && listenBlock.block < paras.length) {
+      return progressFooter(chapters, activeChapterId, { fraction: paraFraction(paras, listenBlock.block), listening: true });
     }
     const now = chapterSpot(spots[bookId], activeChapterId)?.spot;
     let fraction = 0;
@@ -729,14 +756,14 @@ export default function Home() {
       if (shown != null) fraction = paraFraction(paras, shown);
     }
     return progressFooter(chapters, activeChapterId, { fraction });
-  }, [activeChapterId, chapters, isPlaying, listenPos, spots, bookId, paras]);
+  }, [activeChapterId, chapters, isPlaying, listenBlock, spots, bookId, paras]);
 
   // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
   // sent as the chapter closes, so the chapter is checked against this book, not against the open one). Not while
   // this chapter's audio plays: then the page follows the voice and the listening spot is where the reader is.
   const handleReadingSpot = (chapterId: string, c: SpotCandidate & { at: number }) => {
     if (!bookId || !chapters.some((ch) => ch.id === chapterId)) return;
-    if (!savesReadingSpot(isPlaying ? (listenPos?.chapterId ?? activeChapterId) : null, chapterId)) return;
+    if (!savesReadingSpot(isPlaying ? (listening.current?.chapterId ?? activeChapterId) : null, chapterId)) return;
     const percent = bookPercent(chapters, chapterId, c.fraction);
     updateSpots((prev) =>
       // Stamped when the reader scrolled there, so a mark placed since stays newer (Continue goes to the newest).
@@ -744,27 +771,16 @@ export default function Home() {
     );
   };
 
-  const handleListenProgress = (seconds: number, duration: number, ended: boolean) => {
-    if (activeChapterId && duration > 0) setListenPos({ chapterId: activeChapterId, seconds, duration });
-    if (!bookId || !activeChapterId || !paras || paras.length === 0 || !(duration > 0)) return;
-    // Exact when read-along knows the spoken sentence; else estimated from the share of audio played.
+  // The listening spot, from the spoken block (and word, when read-along knows it); else the session's start block.
+  const handleListenProgress = (ended: boolean) => {
+    const cur = listening.current;
+    if (!bookId || !activeChapterId || !paras || paras.length === 0 || !cur || cur.chapterId !== activeChapterId) return;
     const spoken = spokenBlock.current;
-    const para =
-      spoken && spoken.chapterId === activeChapterId && spoken.block < paras.length
-        ? spoken.block
-        : audioPara(paras, seconds, duration);
-    const percent = bookPercent(chapters, activeChapterId, ended ? 1 : seconds / duration);
+    const known = spoken && spoken.chapterId === activeChapterId && spoken.block < paras.length ? spoken : null;
+    const para = known ? known.block : ended ? paras.length - 1 : Math.min(cur.startBlock, paras.length - 1);
+    setListenBlock({ chapterId: activeChapterId, block: para });
     updateSpots((prev) =>
-      setListenSpot(prev, bookId, {
-        chapter_id: activeChapterId,
-        para,
-        snippet: snippetOf(paras[para]),
-        percent,
-        at: Date.now(),
-        ...(ended ? { done: true } : { audio_s: Math.floor(seconds) }),
-        // The spoken word, when read-along knows it (not an estimate).
-        ...(!ended && spoken && spoken.chapterId === activeChapterId && spoken.block === para ? { word: spoken.word } : {}),
-      }),
+      setListenSpot(prev, bookId, listeningSpot(chapters, activeChapterId, paras, para, known?.word, ended)),
     );
   };
 
@@ -876,6 +892,7 @@ export default function Home() {
       // ignore storage failures
     }
     // The current track was rendered with the old voice.
+    stopListening();
     synthSeq.current++;
     setIsSynthesizing(false);
     setAudioUrl(null);
@@ -951,88 +968,107 @@ export default function Home() {
   }, [bookId, activeChapterId, missingText]);
 
 
-  const runSynthesis = async (
-    synth: (bId: string, chapterId: string) => Promise<{ audio_url: string; words_url?: string | null }>,
-    fallbackError: string,
-    fromPara?: number,
-  ) => {
+  // A listening session from block `block`: the voice starts as soon as its first part is made.
+  const startSession = async (block: number, mode: 'narrator' | 'cinematic', overrides: Record<string, string> = {}) => {
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
     const seq = ++synthSeq.current;
-
+    stopListening();
+    setAudioUrl(null);
+    setAudioStart(null);
     setIsSynthesizing(true);
     try {
-      const res = await synth(bookId, chapterId);
+      const res = await startListening(bookId, chapterId, {
+        voice: selectedVoice,
+        mode,
+        voice_overrides: overrides,
+        ...listenStartAt(paras ?? [], block),
+        next_chapter_id: mode === 'narrator' ? nextNarratedChapterId(chapters, chapterId) : null,
+      });
       if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
-      // Where the voice starts: the block the reader chose (Listen from here, found with the word timings), else
-      // where listening stopped in this chapter.
-      let startWords: Word[] | null = null;
-      if (fromPara !== undefined && res.words_url) {
-        startWords = await getWordTimings(res.words_url).catch(() => null);
-        if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
-      }
-      let seconds: number | null = null;
-      if (fromPara !== undefined) {
-        const ms = startWords && paras ? blockStartMs(startWords, paras, fromPara) : null;
-        if (ms != null) seconds = Math.max(0.01, ms / 1000 - 0.15);
-      } else {
-        seconds = playStart(spotsRef.current[bookId], chapterId)?.seconds ?? null;
-      }
-      setAudioStart(seconds ? { chapterId, seconds } : null);
-      setAudioUrl(res.audio_url);
-      setIsPlaying(true);
-      if (startWords) {
-        setReadAlong({ audioUrl: res.audio_url, chapterId, words: startWords });
-      } else if (res.words_url) {
-        // Read-along: fetch when each word is spoken (the audio plays meanwhile; highlighting starts when they arrive).
-        const audioUrlNow = res.audio_url;
-        getWordTimings(res.words_url)
-          .then((words) => setReadAlong({ audioUrl: audioUrlNow, chapterId, words }))
-          .catch((e) => console.warn('Word timings unavailable:', e));
+      const media = supportsParts() ? createMediaSourceMedia(() => clockMs.current / 1000) : null;
+      const stream = new ListenStream(res.session_id, {
+        getPart: (n, heardMs) => getPart(res.session_id, n, heardMs),
+        fetchAudio: fetchPartAudio,
+        heardMs: () => clockMs.current,
+        media,
+      });
+      listening.current = { stream, chapterId, startBlock: block, overrides };
+      const mine = () => listening.current?.stream === stream;
+      let words: Word[] = [];
+      stream.onWords((all) => {
+        if (!mine()) return;
+        words = all;
+        setMadeSeconds(stream.madeUntilMs() / 1000);
+        if (stream.url()) setReadAlong({ audioUrl: stream.url(), chapterId, words: all });
+      });
+      stream.onState((state) => {
+        if (!mine()) return;
+        setStreamWaiting(state === 'waiting');
+        if (state === 'playing' || state === 'done') setIsSynthesizing(false);
+        if (state === 'done' && !media) {
+          // No MediaSource here: the parts joined play once all are made.
+          setAudioUrl(stream.url());
+          setReadAlong({ audioUrl: stream.url(), chapterId, words });
+          setIsPlaying(true);
+        } else if (state === 'error' || state === 'gone') {
+          // Play starts again from the listening spot (the spoken block).
+          setIsSynthesizing(false);
+          if (state === 'error') setErrorMessage('Speech synthesis failed');
+          stopListening();
+          setAudioUrl(null);
+        }
+      });
+      setListenBlock({ chapterId, block });
+      if (media) {
+        setAudioUrl(stream.url());
+        setIsPlaying(true);
       }
     } catch (err) {
       if (seq !== synthSeq.current) return;
-      setErrorMessage(errorText(err, fallbackError));
-    } finally {
-      if (seq === synthSeq.current) setIsSynthesizing(false);
+      setErrorMessage(errorText(err, mode === 'cinematic' ? 'Character voices failed to play' : 'Speech synthesis failed'));
+      setIsSynthesizing(false);
     }
   };
 
-  const handlePlayNarrator = (fromPara?: number) =>
-    runSynthesis(
-      (bId, chId) => synthesizeChapter(bId, chId, selectedVoice, 1.0, useCleanScript),
-      'Speech synthesis failed',
-      fromPara,
-    );
+  // Play starts where listening stopped in this chapter (its block found again), else at the chapter's start.
+  const savedStartBlock = () => {
+    const at = activeChapterId ? playStart(spotsRef.current[bookId], activeChapterId) : null;
+    return (at && paras ? findPara(paras, at) : null) ?? 0;
+  };
 
-  const handlePlayCinematic = (voiceOverrides: Record<string, string> = {}, fromPara?: number) =>
-    runSynthesis(
-      (bId, chId) => cinematicSynthesize(bId, chId, voiceOverrides, 1.0, selectedVoice),
-      'Character voices failed to play',
-      fromPara,
-    );
-
-  // Listen from here (user, 2026-12-06): the voice reads from the start of the chosen block. Loaded audio jumps there
-  // (exactly with the word timings, else by the block's share of the chapter); otherwise the audio is made first.
+  // Listen from here (user, 2026-12-06): the voice reads from the start of the chosen block. Inside the audio made so
+  // far it jumps there; before the session's start, or past what is made, a new session starts at the block.
   const handleListenFrom = (para: number) => {
     if (!activeChapterId || !paras || para >= paras.length) return;
-    if (!audioUrl) {
-      if (playbackMode === 'cinematic') handlePlayCinematic({}, para);
-      else handlePlayNarrator(para);
+    const cur = listening.current;
+    if (!audioUrl || !cur || cur.chapterId !== activeChapterId) {
+      void startSession(para, playbackMode, cur?.overrides);
       return;
     }
-    const words = readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId ? readAlong.words : null;
-    const ms = words ? blockStartMs(words, paras, para) : null;
-    const duration = listenPos && listenPos.chapterId === activeChapterId ? listenPos.duration : 0;
-    const seconds = ms != null ? ms / 1000 - 0.15 : (para > 0 ? paraFraction(paras, para - 1) : 0) * duration;
-    setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, seconds) });
+    const words = readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId ? readAlong.words : [];
+    const d = listenFromDecision(words, paras, para, { startBlock: cur.startBlock, madeUntilMs: cur.stream.madeUntilMs() });
+    if ('newSession' in d) {
+      void startSession(para, playbackMode, cur.overrides);
+      return;
+    }
+    setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, d.seekMs / 1000) });
     setIsPlaying(true);
+  };
+
+  // Skipping back past the session's start: a new session at the block before it (true: handled here).
+  const handleBeforeStart = () => {
+    const cur = listening.current;
+    if (!cur || cur.chapterId !== activeChapterId || cur.startBlock === 0) return false;
+    void startSession(cur.startBlock - 1, playbackMode, cur.overrides);
+    return true;
   };
 
   const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
     if (newMode === playbackMode) return;
     setPlaybackMode(newMode);
     // The current track was made in the other mode; Play makes a new one.
+    stopListening();
     synthSeq.current++;
     setIsSynthesizing(false);
     setAudioUrl(null);
@@ -1041,11 +1077,7 @@ export default function Home() {
 
   const handlePlayPause = () => {
     if (!audioUrl) {
-      if (playbackMode === 'cinematic') {
-        handlePlayCinematic();
-      } else {
-        handlePlayNarrator();
-      }
+      if (!isSynthesizing) void startSession(savedStartBlock(), playbackMode);
     } else {
       setIsPlaying((p) => !p);
     }
@@ -1234,6 +1266,9 @@ export default function Home() {
             mode={playbackMode}
             onOpenVoices={() => setIsVoicesOpen(true)}
             isSynthesizing={isSynthesizing}
+            waiting={streamWaiting}
+            madeSeconds={madeSeconds}
+            onBeforeStart={handleBeforeStart}
             onProgress={handleListenProgress}
             startAt={audioStart && audioStart.chapterId === activeChapterId ? audioStart.seconds : null}
             onStartApplied={() => setAudioStart(null)}
@@ -1315,7 +1350,7 @@ export default function Home() {
         bookId={bookId}
         onPlayCinematicWithOverrides={(_chapter, overrides) => {
           setPlaybackMode('cinematic');
-          handlePlayCinematic(overrides);
+          void startSession(savedStartBlock(), 'cinematic', overrides);
           setIsVoicesOpen(false);
         }}
         isSynthesizing={isSynthesizing}

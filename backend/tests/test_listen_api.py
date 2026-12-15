@@ -1,0 +1,135 @@
+"""The listen API: start a session, ask for its parts and their audio (fake speech, no model)."""
+import numpy as np
+import pytest
+
+from app import deps
+from app.models import BookMetadata, Chapter
+from app.services.kokoro.engine import SAMPLE_RATE, VoicesNotReady
+from app.services.listening.sessions import SessionManager
+from app.services.listening.units import UnitStore
+
+TEXT = "First paragraph here.\n\nSecond paragraph here.\n\nThird paragraph here."
+
+
+class FakeSpeak:
+    def __init__(self, error=None):
+        self.error = error
+        self.calls = []
+
+    def __call__(self, text, voice, first_limit):
+        self.calls.append((text, voice))
+        return self._chunks(text)
+
+    def _chunks(self, text):
+        if self.error:
+            raise self.error
+        yield np.full(SAMPLE_RATE, 0.1, dtype=np.float32), [[0, 500, text.split()[0]]]
+
+
+@pytest.fixture
+def speak():
+    return FakeSpeak()
+
+
+@pytest.fixture
+def manager(tmp_path, speak, monkeypatch):
+    m = SessionManager(UnitStore(str(tmp_path / "units")), speak, str(tmp_path / "sessions"))
+    monkeypatch.setattr(deps, "listening", m)
+    return m
+
+
+@pytest.fixture
+def book(books_db):
+    def chapter(cid, text):
+        return Chapter(id=cid, index=1, title=cid, start_page=1, end_page=1, word_count=3,
+                       estimated_listening_minutes=0.1, preview_text=text, text=text, clean_script=text)
+
+    books_db["lk_book"] = {
+        "metadata": BookMetadata(book_id="lk_book", filename="x.pdf", title="X", total_pages=1, total_chapters=2),
+        "chapters": {"ch_1": chapter("ch_1", TEXT), "ch_2": chapter("ch_2", "Next one.\n\nAnd more."),
+                     "ch_empty": chapter("ch_empty", "   ")},
+        "cast_cache": {
+            "ch_1": {"segments": [{"speaker": "Narrator", "gender": "neutral", "text": "He came."},
+                                  {"speaker": "Anna", "gender": "female", "text": "Hello there."}],
+                     "characters": [{"name": "Anna", "gender": "female"}]},
+        },
+        "file_path": None,
+    }
+    return "lk_book"
+
+
+def listen(client, book, chapter="ch_1", **body):
+    return client.post(f"/api/books/{book}/chapters/{chapter}/listen", json=body)
+
+
+def test_listen_starts_at_snippet(manager, client, book):
+    res = listen(client, book, voice="af_heart", from_snippet="Third paragraph here.", from_fraction=0.9)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["start_unit"], body["unit_count"]) == (2, 3)
+    assert body["start_fraction"] == pytest.approx(4 / 6)
+    assert manager.sessions[body["session_id"]].start == 2
+
+
+def test_cinematic_uses_cast_voices(manager, client, book):
+    res = listen(client, book, mode="cinematic", voice="am_eric", voice_overrides={"Anna": "af_bella"})
+    assert res.status_code == 200, res.text
+    units = manager.sessions[res.json()["session_id"]].units
+    assert [(u.text, u.voice) for u in units] == [("He came.", "am_eric"), ("Hello there.", "af_bella")]
+
+
+def test_part_waits_then_returns_words_on_session_time(manager, client, book):
+    sid = listen(client, book, from_snippet="Second paragraph here.").json()["session_id"]
+    res = client.get(f"/api/listen/{sid}/parts/0?heard_ms=0")
+    assert res.status_code == 200, res.text
+    part = res.json()
+    assert part["n"] == 0 and part["start_ms"] == 0 and part["duration_ms"] > 0
+    assert part["words"][0][2] == "Second"
+    assert part["audio_url"] == f"/api/listen/{sid}/parts/0/audio"
+    audio = client.get(part["audio_url"])
+    assert audio.status_code == 200 and audio.headers["content-type"] == "audio/mpeg"
+    assert len(audio.content) > 0
+
+
+def test_part_not_made_yet_is_204_and_past_the_end_is_404(manager, client, book, monkeypatch):
+    sid = listen(client, book).json()["session_id"]
+
+    async def never(*a, **k):
+        return None
+
+    monkeypatch.setattr(manager, "wait_part", never)
+    assert client.get(f"/api/listen/{sid}/parts/0").status_code == 204
+    manager.sessions[sid].done = True
+    assert client.get(f"/api/listen/{sid}/parts/5").status_code == 404
+    assert client.get(f"/api/listen/{sid}/parts/5/audio").status_code == 404
+
+
+def test_part_of_other_users_session_is_404(manager, client, book):
+    other = manager.start("someone-else", book, "ch_1", [], 0, None)
+    assert client.get(f"/api/listen/{other.id}/parts/0").status_code == 404
+    assert client.get(f"/api/listen/{other.id}/parts/0/audio").status_code == 404
+    assert client.get("/api/listen/nope/parts/0").status_code == 404
+
+
+def test_voices_not_set_up_is_503(manager, speak, client, book):
+    speak.error = VoicesNotReady("Set up voices first.")
+    sid = listen(client, book).json()["session_id"]
+    res = client.get(f"/api/listen/{sid}/parts/0")
+    assert res.status_code == 503 and "Set up voices" in res.json()["detail"]
+
+
+def test_no_text_is_400(manager, client, book):
+    assert listen(client, book, "ch_empty").status_code == 400
+
+
+def test_next_chapter_builds_same_voice_units(manager, client, book):
+    res = listen(client, book, voice="am_eric", next_chapter_id="ch_2")
+    session = manager.sessions[res.json()["session_id"]]
+    units = session.next_chapter()
+    assert [u.text for u in units] == ["Next one.", "And more."] and {u.voice for u in units} == {"am_eric"}
+
+
+def test_negative_part_number_is_rejected(manager, client, book):
+    sid = listen(client, book).json()["session_id"]
+    assert client.get(f"/api/listen/{sid}/parts/-1").status_code == 422
+    assert client.get(f"/api/listen/{sid}/parts/-1/audio").status_code == 422

@@ -26,7 +26,12 @@ def phonemes_of(tokens: List[Token]) -> str:
     return "".join(t.phonemes + (" " if t.whitespace else "") for t in tokens).strip()
 
 
-def _cut(tokens: List[Token], next_count: int) -> int:
+def _length(tokens: List[Token]) -> int:
+    """Phonemes and spaces, the space after the last token included: more text will follow it."""
+    return sum(len(t.phonemes) + (1 if t.whitespace else 0) for t in tokens)
+
+
+def _cut(tokens: List[Token], next_count: int, limit: int) -> int:
     for marks in WATERFALL:
         z = next((i for i, t in reversed(list(enumerate(tokens))) if t.phonemes and t.phonemes in marks), None)
         if z is None:
@@ -34,7 +39,7 @@ def _cut(tokens: List[Token], next_count: int) -> int:
         z += 1
         if z < len(tokens) and tokens[z].phonemes in BUMPS:
             z += 1
-        if next_count - len(phonemes_of(tokens[:z])) <= LIMIT:
+        if next_count - _length(tokens[:z]) <= limit:
             return z
     return len(tokens)
 
@@ -52,15 +57,32 @@ def chunk_tokens(tokens: List[Token], limit: int = LIMIT) -> List[List[Token]]:
         nxt = t.phonemes + (" " if t.whitespace else "")
         next_count = count + len(nxt.rstrip())
         if next_count > limit and tks:
-            z = _cut(tks, next_count)
+            z = _cut(tks, next_count, limit)
             chunks.append(tks[:z])
             tks = tks[z:]
-            count = len(phonemes_of(tks))
+            count = _length(tks)
         tks.append(t)
         count += len(nxt)
     if tks:
         chunks.append(tks)
     return chunks
+
+
+def first_chunk_size(tokens: List[Token], limit: int) -> int:
+    """How many tokens a quick first chunk takes: up to the first sentence end when it fits ``limit``
+    phonemes, else the usual cut at ``limit``. 0 means "chunk as usual" (a single token too long to cut short)."""
+    for i, t in enumerate(tokens):
+        if t.phonemes and t.phonemes in WATERFALL[0]:
+            z = i + 1
+            if z < len(tokens) and tokens[z].phonemes in BUMPS:
+                z += 1
+            if len(phonemes_of(tokens[:z])) <= limit:
+                return z
+            break
+    if not tokens:
+        return 0
+    n = len(chunk_tokens(tokens, limit)[0])
+    return 0 if n == 1 and len(tokens[0].phonemes) > limit else n
 
 
 def word_times(chunk: List[Token], durations: Sequence[int]) -> List[Tuple[str, float, float]]:

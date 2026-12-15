@@ -227,3 +227,27 @@ test('marks saved before are ignored everywhere', async () => {
   // A mark does not pick the chapter either.
   assert.equal(resumeSpot({ marks: [sp2('c9', 1, 900)], here: sp2('c5', 2, 50) }, undefined)?.spot.chapter_id, 'c5');
 });
+
+test('test_spot_saved_without_seconds', async () => {
+  const { listeningSpot } = await import('../src/lib/reading.ts');
+  const chapters = [{ id: 'c1', kind: 'chapter', word_count: 100 }, { id: 'c2', kind: 'chapter', word_count: 100 }];
+  const paras = ['aaaa', 'bbbb', 'cccc', 'dddd'];
+  const s = listeningSpot(chapters, 'c2', paras, 1, 4, false, 77);
+  assert.deepEqual(s, { chapter_id: 'c2', para: 1, snippet: 'bbbb', percent: 75, at: 77, word: 4 });
+  assert.equal('audio_s' in s, false);
+  // The end of the chapter: done, at 100% of it, no word.
+  assert.deepEqual(listeningSpot(chapters, 'c2', paras, 3, 2, true, 78), {
+    chapter_id: 'c2', para: 3, snippet: 'dddd', percent: 100, at: 78, done: true,
+  });
+  // No spoken word known: block only.
+  assert.equal('word' in listeningSpot(chapters, 'c1', paras, 0, undefined, false, 1), false);
+});
+
+test('a session starts at a block: its first words and the share of the chapter before it', async () => {
+  const { listenStartAt } = await import('../src/lib/reading.ts');
+  const paras = ['aaaa', 'bbbb  more', 'cccccc'];
+  assert.deepEqual(listenStartAt(paras, 0), { from_snippet: 'aaaa', from_fraction: 0 });
+  assert.deepEqual(listenStartAt(paras, 1), { from_snippet: 'bbbb more', from_fraction: 0.2 });
+  assert.deepEqual(listenStartAt(paras, 2), { from_snippet: 'cccccc', from_fraction: 0.7 });
+  assert.deepEqual(listenStartAt([], 0), { from_snippet: '', from_fraction: 0 });
+});
