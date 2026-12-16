@@ -322,6 +322,8 @@ class ListenRequest(BaseModel):
     voice_overrides: Dict[str, str] = Field(default_factory=dict)
     from_snippet: str = ""
     from_fraction: float = 0
+    # The first words of the sentence to start at inside that paragraph (resume where the voice stopped).
+    from_sentence: str = Field(default="", max_length=200)
     next_chapter_id: Optional[str] = None
 
 
