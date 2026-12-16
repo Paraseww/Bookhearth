@@ -252,3 +252,28 @@ test('a session starts at a block: its first words and the share of the chapter 
   assert.deepEqual(listenStartAt(paras, 2), { from_snippet: 'cccccc', from_fraction: 0.7 });
   assert.deepEqual(listenStartAt([], 0), { from_snippet: '', from_fraction: 0 });
 });
+
+
+test('the sentence the voice was on: its first words, none when it is the block\'s first sentence', async () => {
+  const { sentenceAt, snippetOf } = await import('../src/lib/reading.ts');
+  const text = 'Tom got up hungry. He sauntered away, thinking. \u201cMind thy manners!\u201d said the guard. Tom went on.';
+  const from = (s: string) => snippetOf(text.slice(text.indexOf(s)));
+  assert.equal(sentenceAt(text, 0), '');
+  assert.equal(sentenceAt(text, 5), '');
+  assert.equal(sentenceAt(text, text.indexOf('sauntered')), from('He sauntered'));
+  assert.equal(sentenceAt(text, text.indexOf('Mind')), from('\u201cMind'));
+  assert.equal(sentenceAt(text, text.indexOf('guard')), from('\u201cMind'));
+  assert.equal(sentenceAt(text, text.length + 50), 'Tom went on.');
+  assert.equal(sentenceAt('Mr. Darcy came in. She left.', 4), ''); // "Mr." does not end a sentence
+});
+
+test('a session that resumes inside a block sends that block and the sentence', async () => {
+  const { listenStartAt } = await import('../src/lib/reading.ts');
+  const paras = ['First block. Second sentence here.', 'Next block.'];
+  assert.deepEqual(listenStartAt(paras, 0, paras[0].indexOf('Second')), {
+    from_snippet: 'First block. Second sentence here.', from_fraction: 0, from_sentence: 'Second sentence here.',
+  });
+  // In the block's first sentence: the block's start, as before (block 0 = the chapter's very start).
+  assert.deepEqual(listenStartAt(paras, 0, 3), { from_snippet: '', from_fraction: 0 });
+  assert.deepEqual(listenStartAt(paras, 1, 2), listenStartAt(paras, 1));
+});

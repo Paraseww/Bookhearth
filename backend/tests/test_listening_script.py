@@ -5,6 +5,7 @@ from app.services.listening.script import (
     cinematic_units,
     find_start,
     narrator_units,
+    start_at_sentence,
 )
 
 
@@ -120,3 +121,34 @@ def test_numeral_glued_to_its_title_is_split():
 def test_sentence_starting_with_i_is_not_split():
     assert _opening("I Remember\n\nIt was cold.\n\nMore.")[0] == ("I Remember", OPENING_GAP_S)
     assert _opening("I will set down a tale.\n\nMore.")[0] == ("I will set down a tale.", 0.35)
+
+
+
+# ---- Resume at the sentence (user, 2026-12-16): not the start of the paragraph. ----
+
+PARA = "Tom got up hungry. He sauntered away, thinking. \u201cMind thy manners!\u201d said the guard. Tom went on."
+
+
+def test_first_unit_starts_at_the_sentence():
+    units = narrator_units(f"Intro.\n\n{PARA}\n\nNext.", "v")
+    cut = start_at_sentence(units, 1, "He sauntered away, ")
+    assert cut[1].text == "He sauntered away, thinking. \u201cMind thy manners!\u201d said the guard. Tom went on."
+    assert cut[1].key != units[1].key and cut[1].gap_after_s == units[1].gap_after_s
+    assert cut[0] == units[0] and cut[2] == units[2]  # only the first unit of the session changes
+
+
+def test_sentence_starting_with_a_quote_mark():
+    units = narrator_units(PARA, "v")
+    assert start_at_sentence(units, 0, "Mind thy manners!")[0].text.startswith("\u201cMind thy manners!")
+
+
+def test_snippet_cut_mid_word_still_matches():
+    units = narrator_units(PARA, "v")
+    assert start_at_sentence(units, 0, "Tom went o")[0].text == "Tom went on."
+
+
+def test_sentence_not_found_keeps_the_paragraph():
+    units = narrator_units(PARA, "v")
+    assert start_at_sentence(units, 0, "Nothing like this") == units
+    assert start_at_sentence(units, 0, "") == units
+    assert start_at_sentence([], 0, "Tom") == []

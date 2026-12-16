@@ -127,6 +127,26 @@ def _words(text: str) -> List[str]:
     return [w for w in out if w]
 
 
+def start_at_sentence(units: List[Unit], start: int, sentence: str) -> List[Unit]:
+    """The units with the session's first unit cut to begin at ``sentence`` (its first words, as the reader
+    sends them): resuming at the sentence the voice was on, not at its paragraph's start. Unchanged when the
+    sentence isn't found there."""
+    want = _words(sentence)
+    if not want or not 0 <= start < len(units):
+        return units
+    unit = units[start]
+    spans = [(m.start(), re.sub(r"[^\w]|_", "", m.group().lower())) for m in re.finditer(r"\S+", unit.text)]
+    spans = [(at, w) for at, w in spans if w]
+    words = [w for _, w in spans]
+    n = len(want)
+    for k in range(1, len(words) - n + 1):  # k = 0 is the paragraph's start: nothing to cut
+        # The reader's snippet may end in the middle of a word.
+        if words[k:k + n - 1] == want[:-1] and words[k + n - 1].startswith(want[-1]):
+            text = unit.text[spans[k][0]:]
+            return [*units[:start], Unit(text, unit.voice, unit.gap_after_s, _key(unit.voice, text)), *units[start + 1:]]
+    return units
+
+
 def find_start(units: List[Unit], snippet: str, fraction: float) -> int:
     """Index of the unit to start at: the snippet's unit nearest to ``fraction`` of the words, else the unit at that fraction."""
     if not units:

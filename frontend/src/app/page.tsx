@@ -884,7 +884,15 @@ export default function Home() {
     setAudioStart(null);
   };
 
+  // Another narrator voice (user, 2026-12-16): listening carries on in the new voice from the sentence it was on;
+  // paused, Play later resumes there.
   const handleVoiceChange = (voiceId: string) => {
+    const cur = listening.current;
+    const carryOn = isPlaying && !!audioUrl && !!cur && cur.chapterId === activeChapterId;
+    const spoken = spokenBlock.current;
+    const here =
+      cur && spoken && spoken.chapterId === activeChapterId ? { block: spoken.block, word: spoken.word } : savedStart();
+    if (cur) handleListenProgress(false); // saved before the session goes
     setSelectedVoice(voiceId);
     try {
       localStorage.setItem(VOICE_KEY, voiceId);
@@ -897,6 +905,7 @@ export default function Home() {
     setIsSynthesizing(false);
     setAudioUrl(null);
     setIsPlaying(false);
+    if (carryOn) void startSession(here.block, playbackMode, cur.overrides, here.word, voiceId);
   };
 
   /**
@@ -968,8 +977,15 @@ export default function Home() {
   }, [bookId, activeChapterId, missingText]);
 
 
-  // A listening session from block `block`: the voice starts as soon as its first part is made.
-  const startSession = async (block: number, mode: 'narrator' | 'cinematic', overrides: Record<string, string> = {}) => {
+  // A listening session from block `block` (at the sentence holding character `word` of it, when given): the voice
+  // starts as soon as its first part is made. `voice`: a narrator just chosen, before its state has settled.
+  const startSession = async (
+    block: number,
+    mode: 'narrator' | 'cinematic',
+    overrides: Record<string, string> = {},
+    word?: number,
+    voice?: string,
+  ) => {
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
     const seq = ++synthSeq.current;
@@ -979,10 +995,10 @@ export default function Home() {
     setIsSynthesizing(true);
     try {
       const res = await startListening(bookId, chapterId, {
-        voice: selectedVoice,
+        voice: voice ?? selectedVoice,
         mode,
         voice_overrides: overrides,
-        ...listenStartAt(paras ?? [], block),
+        ...listenStartAt(paras ?? [], block, word),
         next_chapter_id: mode === 'narrator' ? nextNarratedChapterId(chapters, chapterId) : null,
       });
       if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
@@ -1031,10 +1047,14 @@ export default function Home() {
     }
   };
 
-  // Play starts where listening stopped in this chapter (its block found again), else at the chapter's start.
-  const savedStartBlock = () => {
+  // Play starts where listening stopped in this chapter (its block found again, at the sentence the voice was on),
+  // else at the chapter's start.
+  const savedStart = (): { block: number; word?: number } => {
     const at = activeChapterId ? playStart(spotsRef.current[bookId], activeChapterId) : null;
-    return (at && paras ? findPara(paras, at) : null) ?? 0;
+    const block = at && paras ? findPara(paras, at) : null;
+    if (block === null || !at) return { block: 0 };
+    // The word offset belongs to the saved block's text: only used when the block is the same one.
+    return block === at.para && at.word !== undefined ? { block, word: at.word } : { block };
   };
 
   // Listen from here (user, 2026-12-06): the voice reads from the start of the chosen block. Inside the audio made so
@@ -1077,7 +1097,10 @@ export default function Home() {
 
   const handlePlayPause = () => {
     if (!audioUrl) {
-      if (!isSynthesizing) void startSession(savedStartBlock(), playbackMode);
+      if (!isSynthesizing) {
+        const at = savedStart();
+        void startSession(at.block, playbackMode, {}, at.word);
+      }
     } else {
       setIsPlaying((p) => !p);
     }
@@ -1350,7 +1373,8 @@ export default function Home() {
         bookId={bookId}
         onPlayCinematicWithOverrides={(_chapter, overrides) => {
           setPlaybackMode('cinematic');
-          void startSession(savedStartBlock(), 'cinematic', overrides);
+          const at = savedStart();
+          void startSession(at.block, 'cinematic', overrides, at.word);
           setIsVoicesOpen(false);
         }}
         isSynthesizing={isSynthesizing}

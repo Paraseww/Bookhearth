@@ -14,7 +14,7 @@ from app.models import ListenRequest, ListenResponse, PartInfo
 from app.routers.audio import _synthesis_text
 from app.routers.cinematic import NARRATOR_ALIASES, _cast_with_fallback, _validate_overrides
 from app.services.kokoro.engine import VoicesNotReady
-from app.services.listening.script import Unit, cinematic_units, find_start, narrator_units
+from app.services.listening.script import Unit, cinematic_units, find_start, narrator_units, start_at_sentence
 from app.services.voices import DEFAULT_VOICE, resolve_voice
 
 router = APIRouter(tags=["listen"])
@@ -71,6 +71,7 @@ async def start_listening(book_id: str, chapter_id: str, req: ListenRequest, use
         raise HTTPException(status_code=400, detail=NO_TEXT)
 
     start = find_start(units, req.from_snippet, req.from_fraction)
+    units = start_at_sentence(units, start, req.from_sentence)
     session = deps.listening.start(user.id, book_id, chapter_id, units, start, next_chapter)
     return ListenResponse(session_id=session.id, start_unit=start, unit_count=len(units),
                           start_fraction=_start_fraction(units, start))

@@ -88,7 +88,12 @@ export function savesReadingSpot(playingChapterId: string | null, chapterId: str
  * Where pressing play starts in a chapter: the block where listening stopped there (found again by its first words);
  * null: the chapter's start (no listening spot there, or it was listened to the end).
  */
-export function playStart(entry: BookSpots | undefined, chapterId: string): { para: number; snippet: string } | null {
+export function playStart(
+  entry: BookSpots | undefined,
+  chapterId: string,
+): { para: number; snippet: string; word?: number } | null {
   const a = entry?.audio;
-  return a && a.chapter_id === chapterId && !a.done ? { para: a.para, snippet: a.snippet } : null;
+  if (!a || a.chapter_id !== chapterId || a.done) return null;
+  // The word where the voice stopped (a character offset in the block): Play resumes at its sentence.
+  return a.word !== undefined ? { para: a.para, snippet: a.snippet, word: a.word } : { para: a.para, snippet: a.snippet };
 }

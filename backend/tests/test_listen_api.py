@@ -71,6 +71,16 @@ def test_listen_starts_at_snippet(manager, client, book):
     assert manager.sessions[body["session_id"]].start == 2
 
 
+def test_listen_starts_at_a_sentence_inside_the_paragraph(manager, client, book, books_db):
+    book_entry = books_db[book]
+    text = "First paragraph here.\n\nSecond one starts. Then it goes on here.\n\nThird paragraph here."
+    book_entry["chapters"]["ch_1"].text = book_entry["chapters"]["ch_1"].clean_script = text
+    res = listen(client, book, from_snippet="Second one starts.", from_fraction=0.2, from_sentence="Then it goes")
+    assert res.status_code == 200, res.text
+    session = manager.sessions[res.json()["session_id"]]
+    assert session.units[session.start].text == "Then it goes on here."
+
+
 def test_cinematic_uses_cast_voices(manager, client, book):
     res = listen(client, book, mode="cinematic", voice="am_eric", voice_overrides={"Anna": "af_bella"})
     assert res.status_code == 200, res.text

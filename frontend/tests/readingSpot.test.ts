@@ -101,7 +101,8 @@ test('test_play_start_is_saved_block', async () => {
   // The block where listening stopped in that chapter (old saves with a second too); marks are not used.
   const audio = sp('c2', 20, 100, { audio_s: 315 });
   assert.deepEqual(playStart({ audio }, 'c2'), { para: 20, snippet: 'b20' });
-  assert.deepEqual(playStart({ audio: sp('c2', 5, 100, { word: 3 }) }, 'c2'), { para: 5, snippet: 'b5' });
+  // The word where the voice stopped comes along, so Play resumes at its sentence.
+  assert.deepEqual(playStart({ audio: sp('c2', 5, 100, { word: 3 }) }, 'c2'), { para: 5, snippet: 'b5', word: 3 });
   assert.deepEqual(playStart({ audio, marks: [sp('c2', 7, 200)] }, 'c2'), { para: 20, snippet: 'b20' });
   assert.equal(playStart({ marks: [sp('c2', 4, 10)] }, 'c2'), null);
   assert.equal(playStart({ audio }, 'c9'), null);
