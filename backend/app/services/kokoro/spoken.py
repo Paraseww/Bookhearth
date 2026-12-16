@@ -21,7 +21,7 @@ SECTION_WORDS = {
 _FOOTNOTE = re.compile(r"([A-Za-z][a-z]{2,}(?:['’]s)?[.,;:!?'\"’”)\]]*)(\d{1,3})")
 
 
-def _roman_value(word: str) -> int:
+def roman_value(word: str) -> int:
     """The value of an upper-case Roman numeral, else 0."""
     if not word or not word.isupper() or not _ROMAN.fullmatch(word):
         return 0
@@ -43,7 +43,7 @@ def _is_word(text: str) -> bool:
 
 def _numeral(texts: List[str], i: int) -> Optional[str]:
     word = texts[i].rstrip(_TRAILING)
-    n = _roman_value(word)
+    n = roman_value(word)
     if not n:
         return None
     if sum(1 for t in texts if _is_word(t)) == 1:  # alone: a heading
@@ -55,7 +55,7 @@ def _numeral(texts: List[str], i: int) -> Optional[str]:
     if before.lower() in SECTION_WORDS:  # "Chapter IV", "Chapter: IV"
         return str(n)
     after_name = (j == i - 1 and len(word) >= 2 and before.isalpha() and len(before) >= 2
-                  and before[0].isupper() and not _roman_value(before))
+                  and before[0].isupper() and not roman_value(before))
     return _ordinal(n) if after_name else None
 
 

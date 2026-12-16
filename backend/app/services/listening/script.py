@@ -5,8 +5,9 @@ Each unit is spoken (and cached) on its own; the pauses between units come from 
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Tuple
 
+from app.services.kokoro.spoken import roman_value
 from app.services.tts_service import HEADING_GAP_S, PARAGRAPH_GAP_S, TURN_GAP_S, TTSService
 
 ENGINE = "kokoro-2"  # 2: Roman numerals and glued footnote numbers said right (kokoro/spoken.py)
@@ -36,10 +37,76 @@ def _with_last_gap_zero(units: List[Unit]) -> List[Unit]:
     return units
 
 
+# Chapter opening (user, 2026-12-16): "Chapter One." short pause, the title, a longer pause, then the text.
+NUMBER_GAP_S = 0.5
+OPENING_GAP_S = 1.0
+TITLE_MAX_WORDS = 15
+_NUMBER_WORD = (r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen"
+                r"|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+                r"(?:-(?:one|two|three|four|five|six|seven|eight|nine))?")
+_CHAPTER_WORD = r"(?:chapter|book|part|volume|act|canto|letter)"
+
+
+def _is_number(word: str) -> bool:
+    """A chapter number as books print it: 12, IV, Seven, Twenty-One."""
+    return word.isdigit() or bool(roman_value(word)) or bool(re.fullmatch(_NUMBER_WORD, word, re.I))
+
+
+def _bare_number(text: str) -> bool:
+    return _is_number(text.rstrip(".:"))
+
+
+def _chapter_and_number(text: str) -> bool:
+    """'Chapter 3', 'CHAPTER III.' (no title)."""
+    m = re.fullmatch(_CHAPTER_WORD + r"\s+(\S+?)[.:]?", text, re.I)
+    return bool(m) and _is_number(m.group(1))
+
+
+def _chapter_number_title(text: str) -> bool:
+    """'Chapter 3: Men Go to Their Caves': number and title on one line."""
+    m = re.match(_CHAPTER_WORD + r"\s+(\S+?)[.:\u2014-]\s+\S", text, re.I)
+    return bool(m) and _is_number(m.group(1)) and len(text.split()) <= TITLE_MAX_WORDS + 2
+
+
+def _is_title(text: str) -> bool:
+    return len(text.split()) <= TITLE_MAX_WORDS and not text.rstrip("\"'\u201d\u2019)").endswith((".", ",", ";", ":"))
+
+
+def _is_section_name(text: str) -> bool:
+    """'Preface', 'A Note on the Text': a few words, each starting with a capital or a short joining word."""
+    words = text.split()
+    return 0 < len(words) <= 6 and _is_title(text) and words[0][0].isupper() and all(
+        w[0].isupper() or w.lower() in {"a", "an", "the", "of", "on", "and", "to", "in", "for"} for w in words)
+
+
+def _opening(paras: List[str]) -> Tuple[List[str], Dict[int, float]]:
+    """The chapter's first paragraphs as spoken (a bare number gets "Chapter"), and their gaps."""
+    if not paras:
+        return paras, {}
+    first = paras[0]
+    head, _, rest = first.partition(" ")
+    if rest and head != "I" and _is_number(head) and _is_title(rest) and (rest[0].isupper() or rest[0] in "\"'\u201c\u2018"):
+        # Number and title in one line ("V Tom as a Patrician"): spoken as two, like a split heading.
+        paras = [head, rest, *paras[1:]]
+        first = head
+    if _chapter_number_title(first):
+        return paras, {0: OPENING_GAP_S}
+    if _bare_number(first):
+        paras = ["Chapter " + first, *paras[1:]]
+    elif not _chapter_and_number(first):
+        # A section's name alone ("Preface", "About the Author"): a pause before the text.
+        return paras, ({0: OPENING_GAP_S} if len(paras) > 1 and _is_section_name(first) else {})
+    if len(paras) > 2 and _is_title(paras[1]):
+        return paras, {0: NUMBER_GAP_S, 1: OPENING_GAP_S}
+    return paras, {0: OPENING_GAP_S}
+
+
 def narrator_units(prepared_text: str, voice: str) -> List[Unit]:
+    paras, opening = _opening(_paragraphs(prepared_text))
     units = [
-        Unit(p, voice, HEADING_GAP_S if TTSService._is_subheading_line(p) else PARAGRAPH_GAP_S, _key(voice, p))
-        for p in _paragraphs(prepared_text)
+        Unit(p, voice, opening.get(i, HEADING_GAP_S if TTSService._is_subheading_line(p) else PARAGRAPH_GAP_S),
+             _key(voice, p))
+        for i, p in enumerate(paras)
     ]
     return _with_last_gap_zero(units)
 

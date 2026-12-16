@@ -1,4 +1,11 @@
-from app.services.listening.script import Unit, cinematic_units, find_start, narrator_units
+from app.services.listening.script import (
+    NUMBER_GAP_S,
+    OPENING_GAP_S,
+    Unit,
+    cinematic_units,
+    find_start,
+    narrator_units,
+)
 
 
 def _units(*texts):
@@ -9,7 +16,7 @@ def test_paragraph_and_heading_gaps():
     text = "Chapter One\n\nIt was a dark\nand stormy night.\n\nThe end."
     units = narrator_units(text, "af_heart")
     assert [u.text for u in units] == ["Chapter One", "It was a dark and stormy night.", "The end."]
-    assert [u.gap_after_s for u in units] == [0.6, 0.35, 0.0]
+    assert [u.gap_after_s for u in units] == [OPENING_GAP_S, 0.35, 0.0]  # a chapter opening, then the text
     assert all(u.voice == "af_heart" for u in units)
 
 
@@ -47,3 +54,69 @@ def test_same_snippet_twice_takes_nearest():
     units = _units("Same start a.", "Middle.", "Same start b.", "Tail.")
     assert find_start(units, "same start", 0.0) == 0
     assert find_start(units, "same start", 0.6) == 2
+
+
+# ---- Chapter opening (user, 2026-12-16): "Chapter One." short pause, the title, a longer pause, then the text. ----
+
+def _opening(text):
+    return [(u.text, u.gap_after_s) for u in narrator_units(text, "v")[:3]]
+
+
+def test_bare_numeral_and_title_become_chapter_number_then_title():
+    text = "I\n\nThe Birth of the Prince and the Pauper\n\nIn the ancient city of London, a boy was born."
+    assert _opening(text) == [("Chapter I", NUMBER_GAP_S), ("The Birth of the Prince and the Pauper", OPENING_GAP_S),
+                              ("In the ancient city of London, a boy was born.", 0.0)]
+
+
+def test_bare_digit_or_number_word_gets_chapter_too():
+    assert _opening("12\n\nThe Storm\n\nRain fell.")[0] == ("Chapter 12", NUMBER_GAP_S)
+    assert _opening("SEVEN\n\nThe Storm\n\nRain fell.")[0] == ("Chapter SEVEN", NUMBER_GAP_S)
+
+
+def test_chapter_number_without_title_pauses_before_the_text():
+    text = "CHAPTER III.\n\nNot all that Mrs. Bennet could ask was enough.\n\nMore."
+    assert _opening(text)[0] == ("CHAPTER III.", OPENING_GAP_S)
+
+
+def test_chapter_number_and_title_in_one_line_are_kept():
+    text = "Chapter 3: Men Go to Their Caves\n\nOne of the biggest differences is here.\n\nMore."
+    assert _opening(text)[0] == ("Chapter 3: Men Go to Their Caves", OPENING_GAP_S)
+
+
+def test_chapter_word_never_doubled():
+    text = "Chapter 3\n\nThe Cave\n\nOne of the biggest differences is here."
+    assert _opening(text)[:2] == [("Chapter 3", NUMBER_GAP_S), ("The Cave", OPENING_GAP_S)]
+
+
+def test_numeral_followed_by_a_sentence_has_no_title():
+    text = "II\n\nLet us skip a number of years.\n\nLondon was old."
+    assert _opening(text)[:2] == [("Chapter II", OPENING_GAP_S), ("Let us skip a number of years.", 0.35)]
+
+
+def test_section_name_without_number_pauses_before_the_text():
+    text = "Preface\n\nI will set down a tale.\n\nMore."
+    assert _opening(text) == [("Preface", OPENING_GAP_S), ("I will set down a tale.", 0.35), ("More.", 0.0)]
+
+
+def test_text_without_a_heading_starts_as_it_is():
+    text = "I will set down a tale as it was told to me.\n\nMore."
+    assert _opening(text)[0] == ("I will set down a tale as it was told to me.", 0.35)
+    text = "Yes, it was over\n\nMore."  # a short line, but more than a name: no full stop is not enough
+    assert _opening(text)[0] == ("Yes, it was over", 0.35)
+
+
+def test_only_the_first_paragraph_counts():
+    text = "It began.\n\nIV\n\nThe End\n\nDone."
+    assert [u.text for u in narrator_units(text, "v")] == ["It began.", "IV", "The End", "Done."]
+
+
+def test_numeral_glued_to_its_title_is_split():
+    text = "V Tom as a Patrician\n\nTom Canty, left alone, made good use of his time.\n\nMore."
+    assert _opening(text)[:2] == [("Chapter V", NUMBER_GAP_S), ("Tom as a Patrician", OPENING_GAP_S)]
+    text = 'XIV “Le Roi Est Mort—Vive le Roi”\n\nToward daylight, Tom woke.\n\nMore.'
+    assert _opening(text)[:2] == [("Chapter XIV", NUMBER_GAP_S), ("“Le Roi Est Mort—Vive le Roi”", OPENING_GAP_S)]
+
+
+def test_sentence_starting_with_i_is_not_split():
+    assert _opening("I Remember\n\nIt was cold.\n\nMore.")[0] == ("I Remember", OPENING_GAP_S)
+    assert _opening("I will set down a tale.\n\nMore.")[0] == ("I will set down a tale.", 0.35)
