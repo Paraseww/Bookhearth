@@ -246,7 +246,8 @@ test('test_spot_saved_without_seconds', async () => {
 test('a session starts at a block: its first words and the share of the chapter before it', async () => {
   const { listenStartAt } = await import('../src/lib/reading.ts');
   const paras = ['aaaa', 'bbbb  more', 'cccccc'];
-  assert.deepEqual(listenStartAt(paras, 0), { from_snippet: 'aaaa', from_fraction: 0 });
+  // Block 0 is the chapter's start: no snippet, so the voice begins with the title lines the reader hides (EPUB).
+  assert.deepEqual(listenStartAt(paras, 0), { from_snippet: '', from_fraction: 0 });
   assert.deepEqual(listenStartAt(paras, 1), { from_snippet: 'bbbb more', from_fraction: 0.2 });
   assert.deepEqual(listenStartAt(paras, 2), { from_snippet: 'cccccc', from_fraction: 0.7 });
   assert.deepEqual(listenStartAt([], 0), { from_snippet: '', from_fraction: 0 });
