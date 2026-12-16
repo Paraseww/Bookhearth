@@ -9,6 +9,7 @@ import os
 import re
 from typing import Callable, List, Optional
 
+from app.services.kokoro.spoken import respell
 from app.services.kokoro.timing import Token
 
 
@@ -42,4 +43,9 @@ class Phonemizer:
         # spaCy leaves a long dash glued between a quote mark and a word (yet?'—in): spaced, it always splits.
         text = re.sub(r"\s*\u2014\s*", " \u2014 ", text).strip()
         _, tokens = self._g2p(text)
-        return [Token(t.text, t.phonemes or "", bool(t.whitespace)) for t in tokens]
+        out = [Token(t.text, t.phonemes or "", bool(t.whitespace)) for t in tokens]
+        for token, said in zip(out, respell([t.text for t in out]), strict=True):
+            if said is not None:  # the sound changes, the written word stays (see spoken.py)
+                _, parts = self._g2p(said)
+                token.phonemes = " ".join(p.phonemes for p in parts if p.phonemes)
+        return out

@@ -236,9 +236,12 @@ export function paraFraction(paras: string[], idx: number): number {
   return upTo / total;
 }
 
-/** Where a listening session starts at block `idx`: its first words and the share of the chapter before it. */
+/** Where a listening session starts at block `idx`: its first words and the share of the chapter before it.
+ * Block 0 sends no snippet: the voice starts at the chapter's very beginning, with the title lines the reader
+ * hides for EPUB books ("II", "Tom's Early Life"), which the first shown block would otherwise skip. */
 export function listenStartAt(paras: string[], idx: number): { from_snippet: string; from_fraction: number } {
-  return { from_snippet: snippetOf(paras[idx] ?? ''), from_fraction: idx > 0 ? paraFraction(paras, idx - 1) : 0 };
+  if (idx <= 0) return { from_snippet: '', from_fraction: 0 };
+  return { from_snippet: snippetOf(paras[idx] ?? ''), from_fraction: paraFraction(paras, idx - 1) };
 }
 
 /**

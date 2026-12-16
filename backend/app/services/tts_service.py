@@ -161,7 +161,7 @@ class TTSService:
     def generate_cache_key(self, text: str, voice: str, speed: float) -> str:
         """Generates a deterministic SHA-256 hash key for content, voice, and speed."""
         normalized_text = re.sub(r"\s+", " ", text).strip()
-        data = f"v6-kokoro:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
+        data = f"v7-kokoro:{voice}:{speed:.2f}:{normalized_text}".encode("utf-8")
         return hashlib.sha256(data).hexdigest()[:16]
 
     def get_cache_filepath(self, book_id: str, chapter_id: str, text: str, voice: str, speed: float) -> Tuple[str, str]:

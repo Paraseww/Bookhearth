@@ -9,7 +9,7 @@ from typing import Callable, Dict, List
 
 from app.services.tts_service import HEADING_GAP_S, PARAGRAPH_GAP_S, TURN_GAP_S, TTSService
 
-ENGINE = "kokoro-1"
+ENGINE = "kokoro-2"  # 2: Roman numerals and glued footnote numbers said right (kokoro/spoken.py)
 
 
 @dataclass(frozen=True)
