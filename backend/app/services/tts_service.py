@@ -6,7 +6,7 @@ import asyncio
 import threading
 import weakref
 import json
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import numpy as np
 
@@ -59,6 +59,9 @@ _MD_HTML_COMMENT_RE = re.compile(r'<!--.*?-->', re.S)
 _MD_IMAGE_RE = re.compile(r'!\[[^\]]*\]\([^)]*\)')
 _MD_LINK_RE = re.compile(r'\[([^\]\n]+)\]\((?:https?://|/|#|\.)[^)\s]*\)')
 _MD_HEADING_RE = re.compile(r'^[ \t]{0,3}#{1,6}[ \t]+', re.M)
+# Marks a line that was a markdown heading while speech text is prepared: a heading is never joined to the paragraph
+# after it ("Acknowledgments I thank my wife", 2026-12-17). Removed before the text is returned.
+_HEADING_MARK = "\ue000"  # private use: not whitespace, so strip() keeps it
 _MD_BOLD_STAR_RE = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*')
 # A caption (or any phrase) in italics, *like this*: the words stay, the asterisks go. Not "5 * 3".
 _MD_ITALIC_STAR_RE = re.compile(r"(?<![*\w])\*(?![\s*])([^*\n]*?[^\s*])\*(?![*\w])")
@@ -236,6 +239,9 @@ class TTSService:
         if not text:
             return ""
 
+        # Headings keep a mark (and a paragraph of their own) through the clean-up below.
+        text = _MD_HEADING_RE.sub(_HEADING_MARK, text)
+        text = re.sub(f"^{_HEADING_MARK}(.*)$", f"\n{_HEADING_MARK}\\1\n", text, flags=re.M)
         text = self.strip_markdown(text)
 
         # Decompose typographic ligatures
@@ -328,11 +334,13 @@ class TTSService:
                 if joined:
                     cleaned_paras.append(joined)
 
-        fused_paras = self._fuse_page_break_paragraphs(cleaned_paras)
-        return '\n\n'.join(fused_paras)
+        headings = {i for i, p in enumerate(cleaned_paras) if p.startswith(_HEADING_MARK)}
+        cleaned_paras = [p.replace(_HEADING_MARK, '').strip() for p in cleaned_paras]
+        fused_paras = self._fuse_page_break_paragraphs(cleaned_paras, headings)
+        return '\n\n'.join(p for p in fused_paras if p)
 
     @classmethod
-    def _fuse_page_break_paragraphs(cls, paras: List[str]) -> List[str]:
+    def _fuse_page_break_paragraphs(cls, paras: List[str], headings: Optional[Set[int]] = None) -> List[str]:
         """
         Fuses paragraphs and sentences that were artificially severed across PDF page breaks,
         guaranteeing continuous speech prosody without mid-sentence pauses.
@@ -343,14 +351,19 @@ class TTSService:
         TERMINAL_PUNCTUATION = ('.', '!', '?', ':', '—', '–', '-', '...', '…')
         TERMINAL_QUOTE_SUFFIXES = ('."', '!"', '?"', ':"', '.\'', '!\'', '?"', '!"', '..."', '…"')
 
+        headings = headings or set()
         fused: List[str] = []
-        for p in paras:
+        prev_was_heading = False
+        for i, p in enumerate(paras):
             p_clean = p.strip()
             if not p_clean:
                 continue
 
-            if not fused:
+            # A heading (marked in the markdown) stands alone: nothing joins it, it joins nothing.
+            is_heading = i in headings
+            if not fused or is_heading or prev_was_heading:
                 fused.append(p_clean)
+                prev_was_heading = is_heading
                 continue
 
             prev = fused[-1]

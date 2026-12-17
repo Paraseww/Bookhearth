@@ -440,3 +440,23 @@ def test_prepare_text_keeps_bracketed_captions(tmp_path):
 ])
 def test_long_dashes_stay_long(tmp_path, raw, spoken):
     assert TTSService(audio_dir=str(tmp_path)).prepare_text_for_speech(raw) == spoken
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("# Acknowledgments\n\nI thank my wife.", "Acknowledgments\n\nI thank my wife."),
+        ("## Introduction\n\nA week after our daughter was born.", "Introduction\n\nA week after our daughter was born."),
+        ("## Preface\n\nThe subject of this book is quantum computing", "Preface\n\nThe subject of this book is quantum computing"),
+        # A numeral heading and its title line stay two paragraphs (the chapter opening reads them apart).
+        ("## II\n\nTom’s Early Life\n\nLet us skip a number of years.", "II\n\nTom's Early Life\n\nLet us skip a number of years."),
+    ],
+)
+def test_heading_never_joined_to_the_next_paragraph(tmp_path, raw, expected):
+    tts = TTSService(audio_dir=str(tmp_path))
+    assert tts.prepare_text_for_speech(raw) == expected
+
+
+def test_sentence_cut_by_a_page_break_still_joins(tmp_path):
+    tts = TTSService(audio_dir=str(tmp_path))
+    assert tts.prepare_text_for_speech("He walked to the\n\nold mill and sat.") == "He walked to the old mill and sat."
