@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 from typing import Dict, Tuple
 
-STEPS = {"guide": "Guide", "find": "Find", "fix": "Fix", "script": "Script", "voices": "Voices"}
+STEPS = {"guide": "Guide", "find": "Find", "fix": "Fix", "voices": "Voices"}
 DEFAULT_PATH = Path(__file__).with_name("rules.md")
 
 _lock = threading.Lock()
@@ -44,6 +44,13 @@ def _load() -> Tuple[str, Dict[str, str]]:
 
 def rules_version() -> str:
     return _load()[0]
+
+
+def step_rules_version(step: str) -> str:
+    """Version of the rules one step reads (General + its own section): editing another step's section leaves it."""
+    sections = _load()[1]
+    body = f"{sections.get('general', '')}\n\n{sections.get(STEPS[step].lower(), '')}"
+    return hashlib.sha1(body.encode("utf-8")).hexdigest()[:12]
 
 
 def rules_for(step: str) -> str:

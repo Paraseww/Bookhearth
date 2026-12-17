@@ -111,8 +111,8 @@ class _StubGateway:
     def check_against_guide(self, *a, **k):
         return []
 
-    def cast_dialogue_segments(self, text):
-        return {"characters": [], "segments": []}
+    def cast_quotes(self, *a, **k):
+        return {"characters": [], "quotes": []}, {}
 
 
 def test_agent_steps_use_owner_gateway(monkeypatch, sample_pdf, books_db, user_client):
@@ -157,7 +157,7 @@ def test_agent_steps_use_owner_gateway(monkeypatch, sample_pdf, books_db, user_c
 
     # B asks for A's book: refused before any AI is chosen.
     cb = user_client("asker-b@example.com")
-    assert cb.post(f"/api/books/{book_id}/chapters/c1/cast-dialogue").status_code == 404
+    assert cb.post(f"/api/books/{book_id}/chapters/c1/agent/prepare").status_code == 404
     assert seen == []
 
     deps._guide_step(book_id, "c1")
@@ -171,7 +171,7 @@ def test_agent_steps_use_owner_gateway(monkeypatch, sample_pdf, books_db, user_c
     monkeypatch.setattr(deps.fix_step, "read_log", lambda *a, **k: None)
     monkeypatch.setattr(deps.fix_step, "run_fix", lambda **k: fixed.append(k["llm"]))
     deps._fix_step(book_id, "c1")
-    deps.get_or_create_cast(book_id, entry, chapter)
+    deps._voices_step(book_id, "c1")
     assert after_guide >= 1 and after_find > after_guide and fixed and isinstance(fixed[0], _StubGateway)
     assert len(seen) >= after_find + 2
     assert set(seen) == {a.id}

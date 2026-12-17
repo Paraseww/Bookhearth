@@ -389,3 +389,49 @@ def test_short_first_chunks_while_lead_small(tmp_path):
     assert any(lead >= 10000 for lead in leads)
     for lead, limit in zip(leads, limits, strict=True):
         assert limit == (160 if lead < 10000 else None)
+
+
+def test_unit_with_voice_pieces_is_spoken_piece_by_piece(tmp_path):
+    speak = FakeSpeak()
+    manager, store = make(tmp_path, speak)
+    text = '"Hi," said Tom.'
+    u = Unit(text, "af_heart", 0.0, "kpieces", ((0, 5, "am_fenrir"), (6, len(text), "af_heart")))
+
+    async def go():
+        s = manager.start("ann", "b1", "c1", [u], 0, None)
+        while not (s.parts and s.parts[-1].last):
+            assert await manager.step()
+        return s
+
+    s = run(go())
+    assert [(c[0], c[1]) for c in speak.calls] == [('"Hi,"', "am_fenrir"), ("said Tom.", "af_heart")]
+    words = [w for p in s.parts for w in p.words]
+    assert [w[2] for w in words] == ['"Hi,"', "said Tom."]
+    assert store.get("kpieces") is not None
+
+
+def test_session_takes_cast_for_unmade_units(tmp_path):
+    """Character voices arrive while the narrator reads: units already made keep the narrator, later ones change;
+    nothing is repeated or skipped."""
+    speak = FakeSpeak()
+    clock = Clock()
+    manager, _ = make(tmp_path, speak, clock)
+    units = chapter(4)
+    cast = [Unit(u.text, "am_fenrir", u.gap_after_s, u.key + "cast") for u in units]
+    ready = {"now": False}
+
+    async def go():
+        s = manager.start("ann", "b1", "c1", units, 0, None)
+        s.recast = lambda: cast if ready["now"] else None
+        await steps_until(manager, s, 1)
+        ready["now"] = True
+        clock.t += 10
+        while not (s.parts and s.parts[-1].last):
+            assert await manager.step()
+        return s
+
+    s = run(go())
+    said = [(c[0], c[1]) for c in speak.calls]
+    assert [t for t, _ in said] == [u.text for u in units]  # each unit once, in order
+    assert said[0][1] == "af_heart" and said[-1][1] == "am_fenrir"
+    assert s.recast is None  # asked no more once taken

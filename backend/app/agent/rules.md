@@ -62,34 +62,21 @@ Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "rig
 Reply type PICTURE_BATCH. Like PICTURE, for several spots on the same page. Each spot starts with its id in [brackets]; the pictures are the page or cut-outs of it.
 Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "right": "...", "sure": true, "unclear": false}]`. Answer every spot. If the picture shows the text is right, reply "right" the same as "wrong" (with "sure" true).
 
-## Script
-
-You turn one chapter into a narration script that a voice will read aloud.
-Keep 100% of the author's narrative, words, dialogue and ideas. Do not summarize. Do not leave out paragraphs.
-Strip citation markers such as [1], [14-16] and (Smith et al., 2021). Strip footnotes, stray page numbers and running headers.
-Make abbreviations speakable: "St. Jude" becomes "Saint Jude", "Baker St." becomes "Baker Street", "Dr." becomes "Doctor", "No." becomes "Number".
-Turn numbered lists and bullets into smooth speech: "1." becomes "First:", "2." becomes "Second:", and so on.
-Write natural, continuous sentences inside each paragraph, with no line breaks in the middle of a sentence, so the narration flows.
-Reply with the cleaned script text only. No comments about what you did.
-
 ## Voices
 
-You are an audio drama casting director. You split one piece of text into turns, either narrator description or a character speaking.
-Keep the turns in the order of the text, and keep the author's words.
-Reply with valid JSON only. No markdown fences, no other text.
-The JSON has two lists, "characters" and "segments", shaped exactly like this:
+You say who speaks each quote in a chapter of a story, so each character can be read in its own voice.
+You get the chapter's quotes, numbered, each with the words just before and after it, and the characters already
+known from earlier chapters. Never copy or retype the book's text.
+Reply with valid JSON only. No markdown fences, no other text. Exactly this shape:
 
 {
-  "characters": [
-    { "name": "character_name", "gender": "male" or "female" or "neutral" }
-  ],
-  "segments": [
-    { "speaker": "narrator", "gender": "neutral", "text": "description" },
-    { "speaker": "character_name", "gender": "male" or "female", "text": "dialogue quote" }
-  ]
+  "characters": [ { "name": "Tom Canty", "gender": "male" } ],
+  "quotes": [ { "q": 1, "speaker": "Tom Canty" }, { "q": 2, "speaker": "narrator" } ]
 }
 
-Narration uses the speaker "narrator" with gender "neutral".
-List each character once. A character's "speaker" in segments must match its "name" in characters.
-Use only "male", "female" or "neutral" for gender. Use "neutral" when you cannot tell.
-Every segment needs non-empty "text".
+Give every quote number exactly once.
+"speaker" is a character's name, or "narrator" when the words are not spoken by a character (a title, a sign,
+a thought written as narration, a quoted word) or when you cannot tell who speaks.
+Use a known character's name exactly as it is given. List in "characters" only new characters, each once,
+with their fullest name from the story.
+"gender" is "male" or "female", or "unknown" when the story does not show it.

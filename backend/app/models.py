@@ -318,7 +318,7 @@ class CinematicSynthesizeResponse(BaseModel):
 
 class ListenRequest(BaseModel):
     voice: Optional[str] = None
-    mode: Literal["narrator", "cinematic"] = "narrator"
+    mode: Literal["narrator", "cinematic"] = "narrator"  # ignored since 2026-12-17: quotes follow the reader's character-voices setting
     voice_overrides: Dict[str, str] = Field(default_factory=dict)
     from_snippet: str = ""
     from_fraction: float = 0

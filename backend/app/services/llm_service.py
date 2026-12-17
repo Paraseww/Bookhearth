@@ -1069,6 +1069,18 @@ class UniversalAIGateway:
         raw, usage = self._ask("guide", rules_for("guide"), user, images=pictures or None)
         return self._read_guide(raw), usage
 
+    def cast_quotes(self, title: str, known: List[Dict[str, str]], quotes: List[Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """``(answer, usage)``: who speaks each numbered quote (``{"characters", "quotes": [{"q", "speaker"}]}``).
+        Claude sees each quote with its context and answers only names; it never retypes the book."""
+        from app.agent.rules import rules_for
+        from app.services.dialogue.step import quotes_prompt
+
+        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes))
+        data = _safe_json_parse(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("quotes"), list):
+            raise RuntimeError("Claude's answer about who speaks could not be read.")
+        return data, usage
+
     def join_guides(self, title: str, parts: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """One guide from the guides of a long chapter's parts, in order (a short text-only call)."""
         from app.agent.rules import rules_for
@@ -1435,58 +1447,6 @@ Return ONLY valid JSON with this exact schema:
                     changed += 1
         return {"blocks": out, "changed": changed, "error": "; ".join(dict.fromkeys(errors)) or None}
 
-    def clean_audio_script(self, chapter_text: str, chapter_title: str = "") -> Dict[str, Any]:
-        pid = self.active_provider_id
-        routed_model = self.resolve_model_for_task("script_doctor", pid)
-        if not self.is_configured():
-            return {
-                "clean_script": chapter_text,
-                "original_word_count": len(chapter_text.split()),
-                "cleaned_word_count": len(chapter_text.split()),
-                "ai_enhanced": False,
-                "provider": pid,
-                "model": routed_model,
-                "error": self._not_configured_error()
-            }
-
-        chunks = self._chunk_text(chapter_text, max_chunk_chars=SCRIPT_CHUNK_CHARS)
-
-        sys_prompt = "You are an expert audiobook narration script doctor."
-        rule_prompt = """STRICT NARRATION RULES:
-1. Retain 100% of the author's narrative, words, dialogue, and ideas. Do not summarize or omit paragraphs.
-2. Strip citation markers ([1], [14-16], (Smith et al., 2021)), footnotes, orphan page numbers, and running headers.
-3. Spoken pronunciation: Disambiguate abbreviations (e.g. 'St. Jude' -> 'Saint Jude', 'Baker St.' -> 'Baker Street', 'Dr.' -> 'Doctor', 'No.' -> 'Number').
-4. Convert numbered lists and bullets into smooth conversational speech ('1.' -> 'First:', '2.' -> 'Second:').
-5. Format in natural, continuous sentences within paragraphs without mid-sentence line breaks, so audio narration flows smoothly.
-6. Output ONLY the cleaned narration script text. No meta commentary."""
-
-        def _clean(chunk: str) -> Tuple[str, Optional[str]]:
-            user_prompt = f"CHAPTER: {chapter_title}\n\nRAW TEXT:\n{chunk}\n\n{rule_prompt}"
-            try:
-                cleaned = self._complete(routed_model, sys_prompt, user_prompt, json_mode=False)
-                return (cleaned if len(cleaned) > 20 else chunk), None
-            except Exception as e:
-                logger.error(f"Script doctor chunk failed: {e}")
-                return chunk, str(e)
-
-        results = self._map_ordered(_clean, chunks)
-        errors = [err for _, err in results if err]
-
-        full_cleaned = "\n\n".join(text for text, _ in results).strip()
-        return {
-            "clean_script": full_cleaned,
-            "original_word_count": len(chapter_text.split()),
-            "cleaned_word_count": len(full_cleaned.split()),
-            "ai_enhanced": not errors,
-            "provider": pid,
-            "model": routed_model,
-            "error": errors[-1] if errors else None
-        }
-
-    # ==============================================================
-    # Pillar 4: Study Companion
-    # ==============================================================
-
     def summarize_chapter(self, chapter_title: str, chapter_text: str) -> Dict[str, Any]:
         pid = self.active_provider_id
         routed_model = self.resolve_model_for_task("summary", pid)
@@ -1581,75 +1541,6 @@ Return valid JSON with this schema:
     # ==============================================================
     # Pillar 3: Casting Director
     # ==============================================================
-
-    def cast_dialogue_segments(self, chapter_text: str) -> Dict[str, Any]:
-        pid = self.active_provider_id
-        routed_model = self.resolve_model_for_task("voice_casting", pid)
-        if not self.is_configured():
-            return {
-                "characters": [],
-                "segments": [_narrator_segment(chapter_text)],
-                "ai_enhanced": False,
-                "provider": pid,
-                "model": routed_model,
-                "error": self._not_configured_error()
-            }
-
-        sys_prompt = "You are an audio drama casting director. Output ONLY valid JSON."
-
-        def _cast(chunk: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], Optional[str]]:
-            user_prompt = f"""Segment this text into sequential narrator description vs character dialogue turns:
-TEXT:
-{chunk}
-
-Return valid JSON:
-{{
-  "characters": [
-    {{ "name": "character_name", "gender": "male" or "female" or "neutral" }}
-  ],
-  "segments": [
-    {{ "speaker": "narrator", "gender": "neutral", "text": "description" }},
-    {{ "speaker": "character_name", "gender": "male" or "female", "text": "dialogue quote" }}
-  ]
-}}"""
-            try:
-                raw = self._complete(routed_model, sys_prompt, user_prompt, json_mode=True)
-            except Exception as e:
-                logger.error(f"Casting failed: {e}")
-                return [], [_narrator_segment(chunk)], str(e)
-            characters, segments = _normalize_cast(_safe_json_parse(raw))
-            if not segments:
-                return [], [_narrator_segment(chunk)], "Failed to parse JSON cast segments from model."
-            return characters, segments, None
-
-        chunks = self._chunk_text(chapter_text, max_chunk_chars=CAST_CHUNK_CHARS)
-        results = self._map_ordered(_cast, chunks)
-
-        characters: List[Dict[str, str]] = []
-        seen = set()
-        segments: List[Dict[str, str]] = []
-        errors: List[str] = []
-        for chunk_chars, chunk_segments, err in results:
-            for ch in chunk_chars:
-                if ch["name"].lower() not in seen:
-                    seen.add(ch["name"].lower())
-                    characters.append(ch)
-            segments.extend(chunk_segments)
-            if err:
-                errors.append(err)
-
-        if not segments:
-            segments = [_narrator_segment(chapter_text)]
-
-        return {
-            "characters": characters,
-            "segments": segments,
-            "ai_enhanced": not errors,
-            "provider": pid,
-            "model": routed_model,
-            "error": errors[-1] if errors else None
-        }
-
 
 def _unmark(value: Any) -> str:
     """A picture answer's text without the ``>> ... <<`` that marks the spot, which Claude sometimes copies."""

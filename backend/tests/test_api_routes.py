@@ -17,9 +17,7 @@ PRE_SPLIT_ROUTES = {
     # /api/settings/account/connect, /api/settings/account/disconnect (they wrote keys into the shared .env).
     ("POST", "/api/upload"),
     ("POST", "/api/books/{book_id}/refine-metadata"),
-    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/clean-script"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/summary"),
-    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/enhance-layout"),
     ("GET", "/api/books/{book_id}/status"),
     ("GET", "/api/books/{book_id}"),
@@ -28,8 +26,6 @@ PRE_SPLIT_ROUTES = {
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/synthesize"),
     ("GET", "/api/audio/{filename}"),
     ("GET", "/api/audio/{filename}/words"),
-    ("GET", "/api/books/{book_id}/chapters/{chapter_id}/cast-assignment"),
-    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/cinematic-synthesize"),
 }
 
 # Routes later work packages are planned to add (see plan.md). Keep this list explicit.
@@ -50,6 +46,7 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/prepare"),
     ("GET", "/api/settings/claude/usage"),
     ("GET", "/api/settings/echo"),
+    ("GET", "/api/books/{book_id}/characters"),
     ("PUT", "/api/settings/echo"),
     # The find step's spots and jumbled pages
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/spots"),

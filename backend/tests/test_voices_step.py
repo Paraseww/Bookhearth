@@ -1,0 +1,117 @@
+"""The voices step: code numbers the quotes, Claude (fake here) says who speaks, the chapter's cast is saved."""
+import json
+from unittest.mock import patch
+
+import pytest
+
+from app import deps
+from app.services.dialogue import chapter_cast
+from tests.test_epub_upload import build, page, upload
+
+GUIDE = {"summary": "A short guide.", "names": [], "terms": []}
+DIALOGUE = ('<h1>One</h1><p>"Let me in!" cried Tom.</p><p>"Go away," said the guard.</p>'
+            '<p>Nan smiled. "He will come back."</p>')
+
+
+@pytest.fixture
+def book(user_client, tmp_path):
+    made = []
+
+    def make(body=DIALOGUE, email="voices@example.com"):
+        with patch.object(deps.book_details, "start"):
+            c = user_client(email)
+            r = upload(c, build(tmp_path, files={"c1.xhtml": page(body), "c2.xhtml": page("<h1>Two</h1><p>x</p>")}))
+        assert r.status_code == 200, r.text
+        b = r.json()["book"]["book_id"]
+        made.append(b)
+        return c, b, f"{b}_ch_1"
+
+    yield make
+    for b in made:
+        deps.book_agent.stop(b)
+        deps.store.delete(b)
+
+
+class _Calls(list):
+    fail = None
+    reply = None
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    calls = _Calls()
+    reply = {"characters": [{"name": "Tom", "gender": "male"}, {"name": "Guard", "gender": "male"},
+                            {"name": "Nan", "gender": "female"}],
+             "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Guard"}, {"q": 3, "speaker": "Nan"}]}
+
+    def fake(model, system, user, json_mode=False, images=None):
+        if "who speaks" in system:
+            calls.append(user)
+            if isinstance(calls.fail, Exception):
+                raise calls.fail
+            return json.dumps(calls.reply or reply)
+        return json.dumps(GUIDE)
+
+    monkeypatch.setattr(deps.llm_service, "_complete", fake)
+    return calls
+
+
+def _run(b, ch):
+    deps.book_agent.focus(b, [ch])
+    assert deps.book_agent.wait_idle(b, timeout=10)
+    return deps.book_agent.state(b, ch)
+
+
+def test_voices_step_saves_chapter_cast(book, claude):
+    _, b, ch = book()
+    state = _run(b, ch)
+    assert state["steps"]["voices"]["status"] == "done"
+    assert len(claude) == 1
+    assert "Q1" in claude[0] and "cried Tom" in claude[0]
+    who = chapter_cast.read(deps.voices_cast_path(b, ch), deps.narration_paragraphs_for(b, ch))
+    assert who == {1: "Tom", 2: "Guard", 3: "Nan"}
+    cast = deps.book_cast(b)
+    tom, nan = cast["characters"]["Tom"], cast["characters"]["Nan"]
+    assert tom["voice"].startswith("am_") and nan["voice"].startswith("af_")
+
+
+def test_no_quotes_no_claude_call(book, claude):
+    _, b, ch = book(body="<h1>One</h1><p>Nobody says a word here.</p>")
+    assert _run(b, ch)["steps"]["voices"]["status"] == "done"
+    assert claude == []
+
+
+def test_cast_step_failure_leaves_narrator(book, claude):
+    from app.services.claude_code import ClaudeCodeError
+
+    claude.fail = ClaudeCodeError("Your Claude plan's usage limit was reached.")
+    _, b, ch = book()
+    state = _run(b, ch)
+    assert state["steps"]["voices"]["status"] == "failed"
+    assert "usage limit" in state["steps"]["voices"]["error"]
+    assert chapter_cast.read(deps.voices_cast_path(b, ch), deps.narration_paragraphs_for(b, ch)) is None
+
+
+def test_long_chapter_split_into_calls(book, claude, monkeypatch):
+    from app.services.dialogue import step as voices_step
+
+    monkeypatch.setattr(voices_step, "QUOTES_PER_CALL", 2)
+    claude.reply = {"characters": [{"name": "Tom", "gender": "male"}],
+                    "quotes": [{"q": q, "speaker": "Tom"} for q in range(1, 4)]}
+    _, b, ch = book()
+    _run(b, ch)
+    assert len(claude) == 2
+    assert "Q3" in claude[1] and "Q1" not in claude[1]
+    assert '"Tom"' in claude[1]  # known characters travel to the next call
+
+
+def test_voices_switched_off_spends_nothing(book, claude):
+    c, b, ch = book()
+    c.put("/api/settings/echo", json={"character_voices": False})
+    assert _run(b, ch)["steps"]["voices"]["status"] == "done"
+    assert claude == []
+    # Switched on again: opening the chapter makes its voices.
+    c.put("/api/settings/echo", json={"character_voices": True})
+    c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
+    assert deps.book_agent.wait_idle(b, timeout=10)
+    assert len(claude) == 1

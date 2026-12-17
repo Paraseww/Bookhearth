@@ -1,0 +1,107 @@
+"""One cast per book (character voices, 2026-12-17): the characters Claude named, and each one's fixed voice.
+
+Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"gender", "voice", "lines",
+"chapters"}}}``. Pure functions; voices are chosen by code, never by Claude:
+
+- a character keeps its voice for the whole book;
+- the characters who speak most choose first; a new character takes the next free voice of its gender;
+- when a gender's voices are all taken, a new character shares the voice of the least-heard character who does
+  not speak in this chapter (if every holder speaks in it, the least-heard one's voice is shared anyway);
+- a character with no known gender, or any speaker Claude did not list, is read by the narrator.
+"""
+from typing import Any, Dict, List, Optional, Sequence, Set
+
+from app.services.dialogue.quotes import Quote
+
+NARRATOR = "narrator"
+GENDERS = ("female", "male")
+
+
+def new_cast() -> Dict[str, Any]:
+    return {"characters": {}}
+
+
+def _key(name: str) -> str:
+    return " ".join(name.lower().split())
+
+
+def find_character(cast: Dict[str, Any], name: str) -> Optional[str]:
+    """The cast's own spelling of ``name`` (names match whatever their capitals)."""
+    want = _key(name)
+    return next((known for known in cast["characters"] if _key(known) == want), None)
+
+
+def _add(cast: Dict[str, Any], name: str, gender: str) -> str:
+    known = find_character(cast, name)
+    gender = gender if gender in GENDERS else "unknown"
+    if known is None:
+        cast["characters"][name] = {"gender": gender, "voice": "", "lines": 0, "chapters": []}
+        return name
+    entry = cast["characters"][known]
+    if entry["gender"] == "unknown" and gender in GENDERS and not entry["voice"]:
+        entry["gender"] = gender
+    return known
+
+
+def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[Quote],
+                 chapter_id: str) -> Dict[int, str]:
+    """Adds Claude's answer for a chapter to the cast; returns who speaks each quote (``"narrator"`` when not said)."""
+    for c in answer.get("characters") or []:
+        if isinstance(c, dict) and str(c.get("name") or "").strip() and _key(str(c["name"])) != NARRATOR:
+            _add(cast, str(c["name"]).strip(), str(c.get("gender") or "").lower())
+    said: Dict[int, str] = {}
+    for item in answer.get("quotes") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            said[int(item.get("q"))] = str(item.get("speaker") or "").strip()
+        except (TypeError, ValueError):
+            continue
+    who: Dict[int, str] = {}
+    for quote in quotes:
+        name = said.get(quote.q, "")
+        if not name or _key(name) == NARRATOR:
+            who[quote.q] = NARRATOR
+            continue
+        known = find_character(cast, name) or _add(cast, name, "unknown")
+        entry = cast["characters"][known]
+        entry["lines"] += 1
+        if chapter_id not in entry["chapters"]:
+            entry["chapters"].append(chapter_id)
+        who[quote.q] = known
+    return who
+
+
+def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], male: List[str]) -> None:
+    """Gives every voiceless character of known gender a voice (``speaking``: the names heard in this chapter)."""
+    chars = cast["characters"]
+    pools = {"female": list(female), "male": list(male)}
+    waiting = sorted((n for n, c in chars.items() if not c["voice"] and c["gender"] in GENDERS),
+                     key=lambda n: -chars[n]["lines"])
+    for name in waiting:
+        pool = pools[chars[name]["gender"]]
+        if not pool:
+            continue
+        taken = {c["voice"] for c in chars.values() if c["voice"]}
+        free = [v for v in pool if v not in taken]
+        if free:
+            chars[name]["voice"] = free[0]
+            continue
+
+        chars[name]["voice"] = min(pool, key=lambda v, me=name: (_in_chapter(chars, v, speaking, me), _heard(chars, v)))
+
+
+def _heard(chars: Dict[str, Any], voice: str) -> int:
+    return sum(c["lines"] for c in chars.values() if c["voice"] == voice)
+
+
+def _in_chapter(chars: Dict[str, Any], voice: str, speaking: Set[str], me: str) -> bool:
+    return any(c["voice"] == voice and n in speaking for n, c in chars.items() if n != me)
+
+
+def voice_of(cast: Dict[str, Any], speaker: str, narrator: str) -> str:
+    """The voice that reads ``speaker``'s words: their own, else the narrator's."""
+    if not speaker or _key(speaker) == NARRATOR:
+        return narrator
+    known = find_character(cast, speaker)
+    return (cast["characters"][known]["voice"] if known else "") or narrator

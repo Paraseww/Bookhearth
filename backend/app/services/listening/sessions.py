@@ -20,7 +20,7 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 from app.services.kokoro.engine import SAMPLE_RATE, join_chunks
 from app.services.listening.encoder import ENCODER_DELAY_MS, StreamEncoder
-from app.services.listening.script import Unit
+from app.services.listening.script import PIECE_GAP_S, Unit
 from app.services.listening.units import UnitStore
 from app.services.tts_service import SpokenChunk, Word, silence
 
@@ -36,6 +36,7 @@ FILES_KEEP_S = 600.0
 IDLE_WAKE_S = 30.0
 SPARE_SKIPS_PER_STEP = 50  # cached units of the next chapter passed over in one step (a cheap exists check each)  # the idle worker still wakes now and then, so cleanup runs
 
+RECAST_EVERY_S = 5.0  # how often a playing chapter looks for its character voices
 Speak = Callable[[str, str, Optional[int]], Iterator[SpokenChunk]]
 
 
@@ -66,6 +67,10 @@ class Session:
     last_seen: float = 0.0
     prefetch: bool = False
     next_chapter: Optional[Callable[[], List[Unit]]] = None
+    # Character voices not ready when Play was pressed: asked now and then (RECAST_EVERY_S) for the chapter's units
+    # with the cast; once it answers, units not begun yet are replaced (the narrator never waits for Claude).
+    recast: Optional[Callable[[], Optional[List[Unit]]]] = None
+    _recast_at: float = float("-inf")
     spare: Optional["Session"] = None  # the next chapter, made in spare time (prefetch=True)
     error: Optional[BaseException] = None
     done: bool = False
@@ -299,6 +304,8 @@ class SessionManager:
             if s._it is None:
                 if s._index >= len(s.units):
                     return out
+                if s.recast is not None and not skip_cached:
+                    await self._try_recast(s)
                 unit = s.units[s._index]
                 if skip_cached:  # spare time: only whether it exists matters, never its sound
                     if await asyncio.to_thread(self.store.has, unit.key):
@@ -314,7 +321,7 @@ class SessionManager:
                     if cached is not None:
                         s._index += 1
                         return out + [cached, (silence(unit.gap_after_s), [])]
-                s._it, s._pieces = self.speak(unit.text, unit.voice, first_limit), []
+                s._it, s._pieces = self._speak_unit(unit, first_limit), []
             chunk = await asyncio.to_thread(next, s._it, None)
             if s.stopped:
                 return out
@@ -328,6 +335,37 @@ class SessionManager:
             del pieces
             out.append((silence(unit.gap_after_s), []))
         return out
+
+    def _speak_unit(self, unit: Unit, first_limit: Optional[int]) -> Iterator[SpokenChunk]:
+        """The unit's chunks: its pieces in their voices one after another, with a short breath between."""
+        if not unit.pieces:
+            return self.speak(unit.text, unit.voice, first_limit)
+
+        def pieces() -> Iterator[SpokenChunk]:
+            for n, (a, b, voice) in enumerate(unit.pieces):
+                if n:
+                    yield silence(PIECE_GAP_S), []
+                yield from self.speak(unit.text[a:b], voice, first_limit if n == 0 else None)
+
+        return pieces()
+
+    async def _try_recast(self, s: Session) -> None:
+        now = self.clock()
+        if now - s._recast_at < RECAST_EVERY_S:
+            return
+        s._recast_at = now
+        try:
+            fresh = await asyncio.to_thread(s.recast)
+        except Exception as e:  # the narrator goes on
+            logger.warning(f"Character voices for {s.book_id}/{s.chapter_id} could not be read: {e}")
+            s.recast = None
+            return
+        if fresh is None:
+            return
+        s.recast = None
+        if len(fresh) == len(s.units):
+            keep = max(s._index, s.start + 1)  # the first unit may be cut at the listener's word
+            s.units = s.units[:keep] + fresh[keep:]
 
     def _store_unit(self, key: str, pieces: List[SpokenChunk]) -> None:
         samples, words = join_chunks(pieces)

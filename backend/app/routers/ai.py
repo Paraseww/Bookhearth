@@ -12,7 +12,6 @@ from app.services import epub_ingest
 from app.deps import (
     docling_service,
     get_chapter_source_text,
-    get_or_create_cast,
     ai_for_user,
     pdf_service,
     require_ai,
@@ -25,9 +24,7 @@ from app.auth import current_user
 from app.services import summary_store
 from app.services.usage_ledger import label as usage_label
 from app.models import (
-    CastingResponse,
     ChapterSummaryResponse,
-    CleanScriptResponse,
     RefineMetadataResponse,
 )
 
@@ -87,19 +84,6 @@ def refine_metadata(book_id: str, user: User = Depends(current_user)):  # noqa: 
     return _build(RefineMetadataResponse, result)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/clean-script", response_model=CleanScriptResponse, dependencies=[Depends(require_ai)])
-def clean_script(book_id: str, chapter_id: str, user: User = Depends(current_user)):  # noqa: B008
-    """Pillar 2: Audio Script Doctor - Rewrites print text into spoken narration with selected LLM."""
-    entry, chapter = resolve_book_chapter(book_id, chapter_id)
-    raw_text = get_chapter_source_text(book_id, entry, chapter)
-    result = ai_for_user(user.id).clean_audio_script(raw_text, chapter.title)
-
-    chapter.clean_script = result["clean_script"]
-    # The cast is derived from the clean script, so a new script invalidates it.
-    entry.setdefault("cast_cache", {}).pop(chapter.id, None)
-    return _build(CleanScriptResponse, result)
-
-
 @router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse, dependencies=[Depends(require_ai)])
 def chapter_summary(book_id: str, chapter_id: str, user: User = Depends(current_user)):  # noqa: B008
     """The chapter's 2-minute summary: the saved one, else made once with Claude, trimmed to about two minutes and
@@ -140,11 +124,3 @@ def saved_chapter_summary(book_id: str, chapter_id: str):
     if not saved:
         raise HTTPException(status_code=404, detail="No summary yet")
     return ChapterSummaryResponse(**saved, ai_enhanced=True)
-
-
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/cast-dialogue", response_model=CastingResponse, dependencies=[Depends(require_ai)])
-def cast_dialogue(book_id: str, chapter_id: str):
-    """Pillar 3: Casting Director - Identifies character dialogue turns with selected LLM."""
-    entry, chapter = resolve_book_chapter(book_id, chapter_id)
-    result = get_or_create_cast(book_id, entry, chapter)
-    return _build(CastingResponse, result)
