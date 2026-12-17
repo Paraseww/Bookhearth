@@ -199,6 +199,8 @@ def classify_title(title: str) -> str:
     for prefix, pkind in _TITLE_PREFIX_KINDS:
         if key.startswith(prefix) and len(key) <= len(prefix) + 12:
             return pkind
+    if key.startswith("abouttheauthor"):  # "About the Authors of the Current Edition": never a chapter
+        return KIND_BACK
     return KIND_CHAPTER
 
 
