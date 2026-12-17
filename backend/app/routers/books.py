@@ -14,9 +14,10 @@ from app import config
 from app.accounts import User
 from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import ai_for_user, book_agent, book_details, character_voices_on, docling_service, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store, voices_cast_path
+from app.deps import ai_for_user, book_agent, book_details, character_voices_on, docling_service, narration_paragraphs_for, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store, voices_cast_path
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
 from app.services import epub_ingest, formula_images
+from app.services.dialogue import chapter_cast
 from app.services.epub_book import EpubError
 from app.services.finding import chapter as finding_chapter
 from app.services.quality_check import AI, FREE, find_issues, free_fix, split_blocks
@@ -515,7 +516,16 @@ def focus_agent(book_id: str, chapter_id: str):
     if character_voices_on(book_id):
         # Character voices were off when these chapters were prepared: cast them now.
         for cid in chosen:
-            if not os.path.exists(voices_cast_path(book_id, cid)):
+            # Cast never made (voices were off) or made for older text (a fix changed it): cast again. Only for
+            # chapters whose voices step is done, so their text is there (no extraction starts here).
+            if book_agent.state(book_id, cid)["steps"]["voices"]["status"] != "done":
+                continue
+            try:
+                stale = chapter_cast.read(voices_cast_path(book_id, cid), narration_paragraphs_for(book_id, cid)) is None
+            except Exception as e:  # opening a chapter never fails on this
+                logger.warning(f"Could not check the character voices of {book_id}/{cid}: {e}")
+                continue
+            if stale:
                 book_agent.redo(book_id, cid, "voices")
     book_agent.focus(book_id, chosen)
     return book_agent.state(book_id, chapter.id)

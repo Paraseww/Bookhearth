@@ -115,3 +115,23 @@ def test_voices_switched_off_spends_nothing(book, claude):
     c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
     assert deps.book_agent.wait_idle(b, timeout=10)
     assert len(claude) == 1
+
+
+def test_stale_chapter_cast_is_redone_on_open(book, claude):
+    import json as _json
+
+    c, b, ch = book()
+    _run(b, ch)
+    path = deps.voices_cast_path(b, ch)
+    data = _json.load(open(path))
+    data["text"] = "old-text-hash"  # the text changed since (a fix)
+    _json.dump(data, open(path, "w"))
+    c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
+    assert deps.book_agent.wait_idle(b, timeout=10)
+    assert len(claude) == 2
+    assert deps.book_cast(b)["characters"]["Tom"]["lines"] == 1  # counted once, not twice
+
+
+def test_cast_lock_is_per_book():
+    assert deps._cast_lock_for("a") is deps._cast_lock_for("a")
+    assert deps._cast_lock_for("a") is not deps._cast_lock_for("b")

@@ -502,7 +502,14 @@ def character_voices_on(book_id: str) -> bool:
     return bool(owner) and accounts.get_prefs(owner)["character_voices"]
 
 
-_cast_lock = threading.Lock()  # the book cast file is read, grown and written by one chapter at a time
+_cast_locks: Dict[str, threading.Lock] = {}
+_cast_locks_guard = threading.Lock()
+
+
+def _cast_lock_for(book_id: str) -> threading.Lock:
+    """A book's cast file is read, grown and written by one of its chapters at a time; other books never wait."""
+    with _cast_locks_guard:
+        return _cast_locks.setdefault(book_id, threading.Lock())
 
 
 def _voices_step(book_id: str, chapter_id: str) -> None:
@@ -519,7 +526,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     if chapter_cast.read(voices_cast_path(book_id, chapter.id), paragraphs) is not None:
         return
     llm = ai_for_book(book_id)
-    with _cast_lock:
+    with _cast_lock_for(book_id):
         cast = book_cast(book_id)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
                                    character_pool("Female"), character_pool("Male"), add_usage)

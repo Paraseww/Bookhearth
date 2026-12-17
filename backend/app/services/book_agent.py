@@ -153,17 +153,20 @@ class BookAgent:
             self._asked.add((book_id, chapter_id))
             queue = [c for c in self._queues.get(book_id, []) if c != chapter_id]
             self._queues[book_id] = [chapter_id] + queue
+            self._focus_gen[book_id] = self._focus_gen.get(book_id, 0) + 1  # a worker waiting on another chapter
+            self._cond.notify_all()  # moves on; one waiting on this one starts now
             self._ensure_worker(book_id)
             return copy.deepcopy(self._load(book_id, chapter_id))
 
-    def _claude_may_start(self, book_id: str, chapter_id: str, gen: int) -> bool:
+    def _claude_may_start(self, book_id: str, chapter_id: str, gen: int, allowed: bool) -> bool:
         """Waits out the chapter's dwell (lock held; the wait releases it). False: leave the Claude steps waiting
-        (automatic preparing is off, or the reader moved on before the wait was over)."""
-        if (book_id, chapter_id) in self._asked:
-            return True
-        if not self.ai_allowed(book_id):
-            return False
+        (automatic preparing is off, or the reader moved on before the wait was over). ``allowed``: the owner lets
+        Echo prepare automatically (read before the lock: it is a database read)."""
         while True:
+            if (book_id, chapter_id) in self._asked:
+                return True  # the reader asked for this chapter: no wait, even mid-wait
+            if not allowed:
+                return False
             if self._focus_gen.get(book_id, 0) != gen or book_id not in self._workers:
                 return False
             opened = self._opened.get(book_id, ("", 0.0))[1]
@@ -183,6 +186,7 @@ class BookAgent:
     def retry(self, book_id: str, chapter_id: str) -> Dict:
         """Resets the chapter's failed step to waiting and queues the chapter first."""
         with self._cond:
+            self._asked.add((book_id, chapter_id))  # the reader asked: runs even in "only when I ask"
             state = self._load(book_id, chapter_id)
             for step in state["steps"].values():
                 if step["status"] == "failed":
@@ -276,6 +280,7 @@ class BookAgent:
 
     def _run_chapter(self, book_id: str, chapter_id: str, token: object, gen: int) -> bool:
         """Runs the chapter's remaining steps. Returns False when the worker was stopped."""
+        allowed = self.ai_allowed(book_id)  # outside the lock: a database read
         for name in ORDER:
             with self._cond:
                 if not self._owns(book_id, token):
@@ -286,7 +291,7 @@ class BookAgent:
                     continue
                 if step["status"] == "failed" or name not in self.steps:
                     return True
-                if name in AI_STEPS and not self._claude_may_start(book_id, chapter_id, gen):
+                if name in AI_STEPS and not self._claude_may_start(book_id, chapter_id, gen, allowed):
                     return True
                 if not self._owns(book_id, token):
                     return False

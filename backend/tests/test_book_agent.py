@@ -402,3 +402,29 @@ def test_chapter_made_before_per_step_versions_is_not_redone(tmp_path, rules_fil
     again = BookAgent(_recorder(ALL, calls), str(tmp_path))
     _run(again, "b1", ["c1"])
     assert calls == []
+
+
+def test_prepare_cuts_a_running_dwell_short(tmp_path, rules_file):
+    import time
+
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path), dwell_s=30)
+    agent.focus("b1", ["c1"])
+    time.sleep(0.2)  # the worker now waits out c1's 30 s
+    agent.prepare("b1", "c1")
+    assert agent.wait_idle("b1", timeout=3)
+    assert ("c1", "guide") in calls
+
+
+def test_retry_runs_claude_steps_in_only_when_i_ask(tmp_path, rules_file):
+    calls = []
+    allowed = {"v": True}
+    agent = BookAgent(_recorder(ALL, calls, {("c1", "guide"): "limit"}), str(tmp_path),
+                      ai_allowed=lambda b: allowed["v"])
+    _run(agent, "b1", ["c1"])
+    assert _statuses(agent, "b1", "c1")["guide"] == "failed"
+    allowed["v"] = False
+    agent.steps["guide"] = lambda b, c: calls.append((c, "guide-again"))
+    agent.retry("b1", "c1")
+    assert agent.wait_idle("b1", timeout=3)
+    assert ("c1", "guide-again") in calls

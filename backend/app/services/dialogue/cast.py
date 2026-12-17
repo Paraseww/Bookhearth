@@ -43,6 +43,13 @@ def _add(cast: Dict[str, Any], name: str, gender: str) -> str:
     return known
 
 
+def forget_chapter(cast: Dict[str, Any], chapter_id: str) -> None:
+    """Takes a chapter's lines out of the counts before it is cast again (its text changed), so none count twice.
+    Voices stay."""
+    for entry in cast["characters"].values():
+        entry["lines"] -= entry.get("by_chapter", {}).pop(chapter_id, 0)
+
+
 def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[Quote],
                  chapter_id: str) -> Dict[int, str]:
     """Adds Claude's answer for a chapter to the cast; returns who speaks each quote (``"narrator"`` when not said)."""
@@ -66,6 +73,8 @@ def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[
         known = find_character(cast, name) or _add(cast, name, "unknown")
         entry = cast["characters"][known]
         entry["lines"] += 1
+        by_chapter = entry.setdefault("by_chapter", {})
+        by_chapter[chapter_id] = by_chapter.get(chapter_id, 0) + 1
         if chapter_id not in entry["chapters"]:
             entry["chapters"].append(chapter_id)
         who[quote.q] = known

@@ -1,7 +1,7 @@
 """Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL; the book's cast grows."""
 from typing import Any, Callable, Dict, List, Tuple
 
-from app.services.dialogue.cast import apply_answer, assign_voices
+from app.services.dialogue.cast import apply_answer, assign_voices, forget_chapter
 from app.services.dialogue.quotes import Quote, find_quotes
 
 QUOTES_PER_CALL = 120
@@ -30,6 +30,7 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
                  ) -> Tuple[Dict[int, str], Dict[str, Any]]:
     """``({quote number: speaker}, usage)``; ``cast`` (the book's) gets the new characters and their voices."""
     quotes = find_quotes(paragraphs)
+    forget_chapter(cast, chapter_id)
     usage: Dict[str, Any] = {}
     who: Dict[int, str] = {}
     for at in range(0, len(quotes), QUOTES_PER_CALL):
