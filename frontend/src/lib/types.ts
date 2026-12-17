@@ -212,17 +212,6 @@ export interface RefineMetadataResponse {
   error?: string | null;
 }
 
-export interface CleanScriptResponse {
-  clean_script: string;
-  original_word_count: number;
-  cleaned_word_count: number;
-  ai_enhanced: boolean;
-  provider?: string | null;
-  model?: string | null;
-  message?: string | null;
-  error?: string | null;
-}
-
 export interface EnhancedLayoutResponse {
   chapter_id: string;
   enhanced_layout_text: string;
@@ -285,16 +274,6 @@ export interface DialogueSegment {
   speaker: string;
   gender?: string | null;
   text: string;
-}
-
-export interface CastAssignmentResponse {
-  book_id: string;
-  chapter_id: string;
-  narrator_voice: string;
-  total_segments: number;
-  characters: CastCharacterAssignment[];
-  segments: DialogueSegment[];
-  available_voices: VoiceInfo[];
 }
 
 export interface ListenStartResponse {

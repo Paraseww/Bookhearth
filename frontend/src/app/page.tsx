@@ -105,6 +105,8 @@ import {
   signOut,
   syncReading,
   putReading,
+  getEchoChoices,
+  saveEchoChoices,
 } from '@/lib/api';
 
 const VOICE_KEY = 'echo_voice';
@@ -219,7 +221,9 @@ export default function Home() {
   useEffect(() => onTime((ms) => void (clockMs.current = ms)), []);
   // The block last reported as spoken (for time left while listening).
   const [listenBlock, setListenBlock] = useState<{ chapterId: string; block: number } | null>(null);
-  const [playbackMode, setPlaybackMode] = useState<'narrator' | 'cinematic'>('narrator');
+  // Quotes in the characters' own voices: the reader's account setting (on by default), read when the reader opens.
+  const [characterVoices, setCharacterVoices] = useState(true);
+  const playbackMode = 'narrator' as const;
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
 
   // Configuration state
@@ -1091,16 +1095,22 @@ export default function Home() {
     return true;
   };
 
-  const handleToggleAudioMode = (newMode: 'narrator' | 'cinematic') => {
-    if (newMode === playbackMode) return;
-    setPlaybackMode(newMode);
-    // The current track was made in the other mode; Play makes a new one.
-    stopListening();
-    synthSeq.current++;
-    setIsSynthesizing(false);
-    setAudioUrl(null);
-    setIsPlaying(false);
+  // Character voices on or off: saved on the account (Play reads it), and a playing voice carries on from its word.
+  const handleCharacterVoices = async (on: boolean) => {
+    setCharacterVoices(on);
+    try {
+      await saveEchoChoices({ character_voices: on });
+    } catch {
+      setCharacterVoices(!on);
+      return;
+    }
+    handleVoiceChange(selectedVoice);
   };
+
+  useEffect(() => {
+    if (currentView !== 'reader') return;
+    getEchoChoices().then((c) => setCharacterVoices(c.character_voices)).catch(() => {});
+  }, [currentView]);
 
   const handlePlayPause = () => {
     if (!audioUrl) {
@@ -1298,7 +1308,7 @@ export default function Home() {
           onPlayPause={handlePlayPause}
           onPlayingChange={setIsPlaying}
           onAudioError={setErrorMessage}
-          mode={playbackMode}
+          mode={characterVoices ? 'cinematic' : 'narrator'}
           onOpenVoices={() => setIsVoicesOpen(true)}
           isSynthesizing={isSynthesizing}
           waiting={streamWaiting}
@@ -1380,16 +1390,10 @@ export default function Home() {
         voices={voices}
         narratorVoice={selectedVoice}
         onNarratorChange={handleVoiceChange}
-        mode={playbackMode}
-        onModeChange={handleToggleAudioMode}
+        characterVoices={characterVoices}
+        onCharacterVoicesChange={(on) => void handleCharacterVoices(on)}
         chapter={activeChapter}
         bookId={bookId}
-        onPlayCinematicWithOverrides={(_chapter, overrides) => {
-          setPlaybackMode('cinematic');
-          const at = savedStart();
-          void startSession(at.block, 'cinematic', overrides, at.word);
-          setIsVoicesOpen(false);
-        }}
         isSynthesizing={isSynthesizing}
       />
 

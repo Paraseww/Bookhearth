@@ -37,20 +37,6 @@ def test_old_edge_ids_map_by_gender(old, new):
     assert resolve_voice(old) == new
 
 
-def test_character_pools_skip_narrator():
-    from app.deps import cinematic_service
-
-    chars = [{"name": "Polynesia", "gender": "female"}, {"name": "Dab-Dab", "gender": "female"},
-             {"name": "Doctor", "gender": "male"}, {"name": "Matthew", "gender": "male"},
-             {"name": "Narrator", "gender": "neutral"}]
-    got = cinematic_service.assign_character_voices(chars, narrator_voice="af_heart")
-    assert {k: v["voice_id"] for k, v in got.items()} == {
-        "Polynesia": "af_bella", "Dab-Dab": "af_nicole", "Doctor": "am_fenrir", "Matthew": "am_puck",
-        "Narrator": "af_heart",
-    }
-    assert got["Polynesia"]["voice_name"] == "Bella"
-
-
 def test_voices_api_offers_female_and_male(client):
     res = client.get("/api/voices")
     assert res.status_code == 200

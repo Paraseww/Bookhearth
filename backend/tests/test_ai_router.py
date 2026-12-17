@@ -58,25 +58,6 @@ def _llm_returns(monkeypatch, raw):
     return calls
 
 
-def test_malformed_cast_returns_normalised_payload(client, book, configured, monkeypatch):
-    _llm_returns(monkeypatch, json.dumps({
-        "characters": [{"name": "Carol", "gender": "FEMALE"}, {"gender": "male"}, 7],
-        "segments": [
-            {"speaker": None, "text": "Narration here."},
-            {"speaker": "Carol", "gender": "female", "text": {"bad": True}},
-            {"speaker": "Carol", "gender": "female", "text": "Hello,"},
-        ],
-    }))
-    res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/cast-dialogue")
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["characters"] == [{"name": "Carol", "gender": "female"}]
-    assert body["segments"] == [
-        {"speaker": "narrator", "gender": "neutral", "text": "Narration here."},
-        {"speaker": "Carol", "gender": "female", "text": "Hello,"},
-    ]
-
-
 def test_malformed_summary_returns_200(client, book, configured, monkeypatch):
     _llm_returns(monkeypatch, json.dumps({"quick_summary": "S", "key_takeaways": [1, None, "two"], "discussion_question": None}))
     res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
@@ -90,15 +71,6 @@ def test_invalid_result_shape_is_502(client, book, monkeypatch):
     res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
     assert res.status_code == 502
     assert res.json()["detail"] == "Model returned malformed output"
-
-
-def test_clean_script_invalidates_cast_cache(client, book, configured, monkeypatch):
-    book["cast_cache"][CHAPTER_ID] = {"characters": [], "segments": [], "stale": True}
-    _llm_returns(monkeypatch, "A freshly cleaned narration script for this chapter.")
-    res = client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/clean-script")
-    assert res.status_code == 200, res.text
-    assert CHAPTER_ID not in book["cast_cache"]
-    assert book["chapters"][CHAPTER_ID].clean_script.startswith("A freshly cleaned")
 
 
 def test_refine_metadata_coerces_types(client, book, configured, monkeypatch):

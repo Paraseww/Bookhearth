@@ -103,7 +103,6 @@ def test_connection_verification_missing_key(gateway):
 def test_unconfigured_provider_error_handling(gateway):
     gateway.api_keys["openai"] = ""
     gateway.set_provider("openai")
-    assert "not configured" in gateway.clean_audio_script("Sample", "Chapter 1")["error"]
     assert "not configured" in gateway.summarize_chapter("Chapter 1", "Sample")["error"]
     meta = gateway.refine_book_metadata("Sample cover text", default_title="My Book")
     assert meta["ai_enhanced"] is False
@@ -131,85 +130,6 @@ def test_single_huge_paragraph_is_split(gateway):
     assert len(chunks) >= 5
     assert all(len(c) <= 10000 for c in chunks)
     assert "".join("".join(chunks).split()) == "".join(text.split())
-
-
-def test_script_doctor_runs_every_chunk_in_order(configured, monkeypatch):
-    text = _long_text(6, 5000)
-    fake = _install(monkeypatch, lambda prompt, _: "CLEAN " + prompt.split("RAW TEXT:\n", 1)[1].split()[0] + " " + "x" * 30)
-    res = configured.clean_audio_script(text, "Ch")
-    assert len(fake.calls) == 6
-    assert [line.split()[1] for line in res["clean_script"].split("\n\n")] == [f"P{i}" for i in range(6)]
-    assert res["ai_enhanced"] is True
-
-
-# ---------------------------------------------------------------- casting
-
-
-def test_cast_long_chapter_is_chunked_and_merged(configured, monkeypatch):
-    text = _long_text(4, 9000)  # ~36k chars -> 4 chunks of <=10k
-    assert len(text) > 30000
-
-    def responder(prompt, json_mode):
-        tag = prompt.split("TEXT:\n", 1)[1].split()[0]
-        return json.dumps({
-            "characters": [{"name": "Alice", "gender": "female"}, {"name": "ALICE", "gender": "male"}, {"name": tag, "gender": "male"}],
-            "segments": [{"speaker": tag, "gender": "male", "text": f"line from {tag}"}],
-        })
-
-    fake = _install(monkeypatch, responder)
-    res = configured.cast_dialogue_segments(text)
-    assert len(fake.calls) == 4
-    # Nothing past 12k chars is dropped any more
-    assert all(len(c["user_prompt"]) < 11000 for c in fake.calls)
-    assert [s["text"] for s in res["segments"]] == [f"line from P{i}" for i in range(4)]
-    names = [c["name"] for c in res["characters"]]
-    assert names == ["Alice", "P0", "P1", "P2", "P3"]
-    assert res["characters"][0]["gender"] == "female"  # first gender wins
-    assert res["ai_enhanced"] is True
-    assert res["error"] is None
-
-
-def test_cast_failed_chunk_falls_back_to_narrator(configured, monkeypatch):
-    text = _long_text(3, 9000)
-
-    def responder(prompt, json_mode):
-        tag = prompt.split("TEXT:\n", 1)[1].split()[0]
-        if tag == "P1":
-            raise RuntimeError("boom")
-        return json.dumps({"characters": [], "segments": [{"speaker": "Bob", "gender": "male", "text": tag}]})
-
-    _install(monkeypatch, responder)
-    res = configured.cast_dialogue_segments(text)
-    assert [s["speaker"] for s in res["segments"]] == ["Bob", "narrator", "Bob"]
-    assert res["segments"][1]["text"].startswith("P1 ")
-    assert res["ai_enhanced"] is False
-    assert res["error"] == "boom"
-
-
-def test_cast_malformed_json_is_normalised(configured, monkeypatch):
-    payload = {
-        "characters": ["Carol", {"name": 5, "gender": "MALE"}, {"gender": "female"}, None],
-        "segments": [
-            {"speaker": None, "gender": "robot", "text": "Narration."},
-            {"speaker": "Carol", "gender": "female", "text": ["not", "a", "string"]},
-            {"speaker": "Carol", "text": ""},
-            "junk",
-            {"speaker": "Carol", "gender": "Female", "text": "Hello."},
-        ],
-    }
-    _install(monkeypatch, lambda *_: "```json\n" + json.dumps(payload) + "\n```")
-    res = configured.cast_dialogue_segments("Narration. \"Hello.\"")
-    assert res["characters"] == [{"name": "Carol", "gender": "neutral"}, {"name": "5", "gender": "male"}]
-    assert res["segments"][0] == {"speaker": "narrator", "gender": "neutral", "text": "Narration."}
-    assert res["segments"][-1] == {"speaker": "Carol", "gender": "female", "text": "Hello."}
-    assert all(isinstance(s["text"], str) and s["text"] for s in res["segments"])
-
-
-def test_cast_unparseable_output_falls_back(configured, monkeypatch):
-    _install(monkeypatch, lambda *_: "I cannot do that")
-    res = configured.cast_dialogue_segments("Some text.")
-    assert res["segments"] == [{"speaker": "narrator", "gender": "neutral", "text": "Some text."}]
-    assert res["ai_enhanced"] is False
 
 
 def test_normalize_cast_without_segments_uses_fallback():

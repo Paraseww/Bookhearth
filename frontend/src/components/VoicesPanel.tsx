@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Chapter, VoiceInfo, CastAssignmentResponse } from '@/lib/types';
-import { getCastAssignment, getEchoChoices, prepareChapter, type EchoChoices } from '@/lib/api';
+import React, { useEffect, useState } from 'react';
+import type { Chapter, VoiceInfo } from '@/lib/types';
+import { getBookCharacters, getEchoChoices, prepareChapter, type EchoChoices } from '@/lib/api';
+import { charactersNote, type BookCharacter } from '@/lib/characters';
 import { useEscapeKey } from '@/lib/hooks';
 
 interface VoicesPanelProps {
@@ -11,14 +12,11 @@ interface VoicesPanelProps {
   voices: VoiceInfo[];
   narratorVoice: string;
   onNarratorChange: (voiceId: string) => void;
-  mode: 'narrator' | 'cinematic';
-  onModeChange: (mode: 'narrator' | 'cinematic') => void;
+  /** Quotes in the characters' own voices (the reader's account setting, on by default). */
+  characterVoices: boolean;
+  onCharacterVoicesChange: (on: boolean) => void;
   chapter: Chapter | null;
   bookId: string;
-  onPlayCinematicWithOverrides: (
-    chapter: Chapter,
-    voiceAssignments: Record<string, string>
-  ) => void;
   isSynthesizing: boolean;
 }
 
@@ -61,81 +59,40 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   voices,
   narratorVoice,
   onNarratorChange,
-  mode,
-  onModeChange,
+  characterVoices,
+  onCharacterVoicesChange,
   chapter,
   bookId,
-  onPlayCinematicWithOverrides,
   isSynthesizing,
 }) => {
-  const [loading, setLoading] = useState(false);
+  useEscapeKey(isOpen, onClose);
   const [choices, setChoices] = useState<EchoChoices | null>(null);
+  const [characters, setCharacters] = useState<BookCharacter[]>([]);
   const [prepared, setPrepared] = useState(false);
+
   useEffect(() => {
     if (!isOpen) return;
     let live = true;
     getEchoChoices().then((c) => live && setChoices(c)).catch(() => {});
+    if (bookId) getBookCharacters(bookId).then((c) => live && setCharacters(c)).catch(() => {});
     return () => {
       live = false;
     };
-  }, [isOpen]);
+  }, [isOpen, bookId]);
   useEffect(() => setPrepared(false), [chapter?.id]);
+
   const handlePrepare = () => {
     if (!chapter) return;
     setPrepared(true);
     prepareChapter(bookId, chapter.id).catch(() => setPrepared(false));
   };
-  const [castData, setCastData] = useState<CastAssignmentResponse | null>(null);
-  const [customAssignments, setCustomAssignments] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-
-  useEscapeKey(isOpen, onClose);
-
-  const characterVoices = mode === 'cinematic';
-  const chapterId = chapter?.id;
-  useEffect(() => {
-    if (!isOpen || !characterVoices || !chapterId || !bookId) return;
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setCastData(null);
-    getCastAssignment(bookId, chapterId, narratorVoice)
-      .then((data) => {
-        if (cancelled) return;
-        setCastData(data);
-        const initialMap: Record<string, string> = {};
-        for (const c of data.characters || []) {
-          if (c.character_name && c.voice_id) {
-            initialMap[c.character_name] = c.voice_id;
-          }
-        }
-        setCustomAssignments(initialMap);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        console.error('Failed to load cast assignment:', err);
-        setError(err instanceof Error && err.message ? err.message : 'Failed to load cast assignment');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, characterVoices, bookId, chapterId, narratorVoice]);
 
   if (!isOpen) return null;
-
-  const voiceOptions =
-    castData?.available_voices && castData.available_voices.length > 0
-      ? castData.available_voices
-      : voices;
-  const charactersList = castData?.characters || [];
+  const aiAuto = choices?.ai_auto ?? true;
+  const note = charactersNote(characters.length, characterVoices, aiAuto);
 
   return (
-    <div onClick={onClose} style={OVERLAY} className="fixed inset-0 z-50 flex items-stretch justify-end">
+    <div className="fixed inset-0 z-50 flex justify-end" style={OVERLAY} onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -161,145 +118,54 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto pr-1">
-          <div className="space-y-5">
-            <label className="block">
-              <span className="mb-1 block text-sm text-ink">Narrator voice</span>
-              <select
-                value={narratorVoice}
-                onChange={(e) => onNarratorChange(e.target.value)}
-                disabled={isSynthesizing || voices.length === 0}
-                className={`${SELECT} disabled:opacity-50`}
+          <label className="block">
+            <span className="mb-1 block text-sm text-ink">Narrator voice</span>
+            <select
+              value={narratorVoice}
+              onChange={(e) => onNarratorChange(e.target.value)}
+              disabled={isSynthesizing || voices.length === 0}
+              className={`${SELECT} disabled:opacity-50`}
+            >
+              {voices.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <Switch
+            label="Character voices"
+            hint="The people in the story speak in their own voices."
+            checked={characterVoices}
+            onChange={onCharacterVoicesChange}
+          />
+
+          {characterVoices && characters.length > 0 && (
+            <ul className="space-y-1 border-t border-hairline pt-4" aria-label="Characters">
+              {characters.map((c) => (
+                <li key={c.name} className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="truncate text-ink">{c.name}</span>
+                  <span className="shrink-0 text-xs italic text-muted">{c.voice_name}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {note && <p className="text-xs text-muted">{note}</p>}
+
+          {characterVoices && chapter && choices && !aiAuto && (
+            <div className="rounded border border-hairline p-3">
+              <button
+                type="button"
+                onClick={handlePrepare}
+                disabled={prepared}
+                className={`rounded border border-ink px-3 py-1.5 text-sm text-ink hover:bg-page disabled:opacity-60 ${FOCUS}`}
               >
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <Switch
-              label="Character voices"
-              hint="Men and women in the story get their own voices."
-              checked={characterVoices}
-              onChange={(on) => onModeChange(on ? 'cinematic' : 'narrator')}
-            />
-
-            {chapter && choices && !choices.ai_auto && (
-              <div className="rounded border border-hairline p-3">
-                <button
-                  type="button"
-                  onClick={handlePrepare}
-                  disabled={prepared}
-                  className={`rounded border border-ink px-3 py-1.5 text-sm text-ink hover:bg-page disabled:opacity-60 ${FOCUS}`}
-                >
-                  {prepared ? 'Preparing with Claude…' : 'Prepare this chapter with Claude'}
-                </button>
-                <p className="mt-1.5 text-[11px] text-muted">
-                  A short summary and the character voices. Your Claude account is used only when you ask.
-                </p>
-              </div>
-            )}
-          </div>
-
-          {characterVoices && (
-            <div className="border-t border-hairline pt-5">
-              {loading ? (
-                <p role="status" className="py-8 text-center text-sm text-muted">
-                  Finding who speaks in this chapter…
-                </p>
-              ) : error ? (
-                <div role="alert" className="py-8 text-center">
-                  <p className="text-sm text-ink">Could not find the characters in this chapter.</p>
-                  <p className="mx-auto mt-1 max-w-sm text-xs text-muted">{error}</p>
-                </div>
-              ) : charactersList.length === 0 ? (
-                <div className="py-8 text-center">
-                  <p className="text-sm text-ink">No characters speak in this chapter.</p>
-                  <p className="mx-auto mt-1 max-w-sm text-xs text-muted">
-                    It will be read with the narrator voice.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div className="mb-3 flex items-baseline justify-between gap-2">
-                    <h4 className="text-sm font-semibold">
-                      Characters ({charactersList.length})
-                    </h4>
-                    <span className="text-xs text-muted">Change any voice below.</span>
-                  </div>
-
-                  <div className="space-y-3">
-                    {charactersList.map((member) => {
-                      const charName = member.character_name;
-                      const assignedVoice = customAssignments[charName] || member.voice_id;
-                      const selectId = `voice-select-${charName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-                      return (
-                        <div key={charName} className="rounded border border-hairline p-3">
-                          <div className="mb-1 flex items-baseline justify-between gap-2">
-                            <span className="truncate text-sm font-semibold">{charName}</span>
-                            <span className="shrink-0 text-xs text-muted">
-                              {member.gender || 'unknown'}
-                              {typeof member.line_count === 'number' &&
-                                ` · ${member.line_count} ${member.line_count === 1 ? 'line' : 'lines'}`}
-                            </span>
-                          </div>
-                          {member.sample_line && (
-                            <p className="mb-2 line-clamp-2 text-xs italic text-muted">
-                              &ldquo;{member.sample_line}&rdquo;
-                            </p>
-                          )}
-                          <label htmlFor={selectId} className="sr-only">
-                            Voice for {charName}
-                          </label>
-                          <select
-                            id={selectId}
-                            value={assignedVoice}
-                            onChange={(e) =>
-                              setCustomAssignments((prev) => ({ ...prev, [charName]: e.target.value }))
-                            }
-                            className={SELECT}
-                          >
-                            {!voiceOptions.some((v) => v.id === assignedVoice) && assignedVoice && (
-                              <option value={assignedVoice}>{member.voice_name || assignedVoice}</option>
-                            )}
-                            {voiceOptions.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.name} ({v.style ? `${v.style}, ` : ''}{v.locale})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {castData && castData.segments?.length > 0 && (
-                    <div className="mt-6">
-                      <h4 className="mb-2 text-sm font-semibold">
-                        Who says what ({castData.segments.length})
-                      </h4>
-                      <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-                        {castData.segments.map((seg, idx) => (
-                          <div key={idx} className="rounded border border-hairline p-2 text-xs">
-                            <span className="font-semibold">{seg.speaker}</span>
-                            <p className="mt-0.5 leading-relaxed text-muted">{seg.text}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => chapter && onPlayCinematicWithOverrides(chapter, customAssignments)}
-                    disabled={isSynthesizing || loading || !chapter}
-                    className={`mt-6 w-full rounded border border-ink px-4 py-2 text-sm text-ink hover:bg-page disabled:opacity-50 ${FOCUS}`}
-                  >
-                    {isSynthesizing ? 'Preparing audio…' : 'Listen with these voices'}
-                  </button>
-                </>
-              )}
+                {prepared ? 'Preparing with Claude…' : 'Prepare this chapter with Claude'}
+              </button>
+              <p className="mt-1.5 text-[11px] text-muted">
+                A short summary and the character voices. Your Claude account is used only when you ask.
+              </p>
             </div>
           )}
         </div>

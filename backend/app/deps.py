@@ -15,7 +15,6 @@ from app.models import Chapter
 from app.services.usage_ledger import UsageLedger
 from app.services.book_agent import BookAgent
 from app.services.book_details import BookDetails
-from app.services.cinematic_service import CinematicService
 from app.services import epub_ingest
 from app.services.docling_service import DoclingService
 from app.services.listening.sessions import SessionManager
@@ -39,7 +38,6 @@ ensure_dirs()
 
 pdf_service = PDFService(storage_dir=STORAGE_DIR)
 tts_service = TTSService(audio_dir=AUDIO_DIR, concurrency=TTS_CONCURRENCY)
-cinematic_service = CinematicService(tts_service=tts_service)
 
 
 def _speak_chunks(text: str, voice: str, first_limit: Optional[int]):
@@ -549,16 +547,3 @@ book_agent = BookAgent(steps={"extract": _extract_step, "layout": _layout_step, 
                        dwell_s=AGENT_DWELL_S, ai_allowed=_owner_lets_claude_prepare)
 
 
-def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:
-    """Cached dialogue casting for a chapter. Blocking (LLM call): call from a threadpool."""
-    cast_cache = entry.setdefault("cast_cache", {})
-    cached = cast_cache.get(chapter.id)
-    if cached is not None:
-        return cached
-
-    text = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
-    if not text.strip():
-        raise HTTPException(status_code=400, detail="Chapter has no readable text")
-    result = ai_for_book(book_id).cast_dialogue_segments(text)
-    cast_cache[chapter.id] = result
-    return result

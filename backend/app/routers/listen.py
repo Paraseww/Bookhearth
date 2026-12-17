@@ -8,13 +8,12 @@ from starlette.concurrency import run_in_threadpool
 
 from app import deps
 from app.auth import current_user, owns_path_book
-from app.deps import cinematic_service, require_ai, tts_service
+from app.deps import require_ai, tts_service
 from app.accounts import User
 from app.models import ListenRequest, ListenResponse, PartInfo
 from app.routers.audio import _synthesis_text
-from app.routers.cinematic import NARRATOR_ALIASES, _cast_with_fallback, _validate_overrides
 from app.services.kokoro.engine import VoicesNotReady
-from app.services.listening.script import (Unit, cinematic_units, find_start, narration_paragraphs, narrator_units,
+from app.services.listening.script import (Unit, find_start, narration_paragraphs, narrator_units,
                                            start_at_sentence, with_cast)
 from app.services.voices import DEFAULT_VOICE, resolve_voice
 
@@ -55,22 +54,6 @@ def _listen_units(book_id: str, chapter_id: str, voice: str, characters: bool) -
     return _narrator_units(book_id, chapter_id, voice)
 
 
-def _cinematic_units(book_id: str, chapter_id: str, narrator: str, overrides) -> List[Unit]:
-    """Blocking: the chapter's cast turns as script units, each in its character's voice."""
-    _, segments, characters = _cast_with_fallback(book_id, chapter_id)
-    voice_dict = cinematic_service.assign_character_voices(
-        characters=characters, narrator_voice=narrator, voice_overrides=overrides)
-    by_speaker = {name: data["voice_id"] for name, data in voice_dict.items()}
-
-    def voice_of(speaker: str) -> str:
-        if speaker.strip().lower() in NARRATOR_ALIASES:
-            return narrator
-        return by_speaker.get(speaker, narrator)
-
-    prepared = [{**seg, "text": tts_service.prepare_text_for_speech(seg.get("text") or "")} for seg in segments]
-    return cinematic_units(prepared, voice_of)
-
-
 def _start_fraction(units: List[Unit], start: int) -> float:
     total = sum(len(u.text.split()) for u in units)
     return sum(len(u.text.split()) for u in units[:start]) / total if total else 0.0
@@ -84,22 +67,17 @@ def _start_fraction(units: List[Unit], start: int) -> float:
 async def start_listening(book_id: str, chapter_id: str, req: ListenRequest, user: User = Depends(current_user)):  # noqa: B008
     voice = resolve_voice(req.voice or DEFAULT_VOICE)
     recast: Optional[Callable[[], Optional[List[Unit]]]] = None
-    if req.mode == "cinematic":
-        overrides = _validate_overrides(req.voice_overrides)
-        units = await run_in_threadpool(_cinematic_units, book_id, chapter_id, voice, overrides)
-        next_chapter = None
-    else:
-        characters = deps.accounts.get_prefs(user.id)["character_voices"]
-        cast = await run_in_threadpool(_cast_units, book_id, chapter_id, voice) if characters else None
-        units = cast if cast is not None else await run_in_threadpool(_narrator_units, book_id, chapter_id, voice)
-        if characters and cast is None:
-            # The narrator starts now; the characters' voices join when the agent has cast the chapter.
-            recast = lambda: _cast_units(book_id, chapter_id, voice)  # noqa: E731
-        next_chapter = None
-        if req.next_chapter_id:
-            nxt = req.next_chapter_id
-            # The worker calls this off the event loop (asyncio.to_thread), so it may read files.
-            next_chapter: Callable[[], List[Unit]] = lambda: _listen_units(book_id, nxt, voice, characters)  # noqa: E731
+    characters = deps.accounts.get_prefs(user.id)["character_voices"]
+    cast = await run_in_threadpool(_cast_units, book_id, chapter_id, voice) if characters else None
+    units = cast if cast is not None else await run_in_threadpool(_narrator_units, book_id, chapter_id, voice)
+    if characters and cast is None:
+        # The narrator starts now; the characters' voices join when the agent has cast the chapter.
+        recast = lambda: _cast_units(book_id, chapter_id, voice)  # noqa: E731
+    next_chapter = None
+    if req.next_chapter_id:
+        nxt = req.next_chapter_id
+        # The worker calls this off the event loop (asyncio.to_thread), so it may read files.
+        next_chapter: Callable[[], List[Unit]] = lambda: _listen_units(book_id, nxt, voice, characters)  # noqa: E731
     if not units:
         raise HTTPException(status_code=400, detail=NO_TEXT)
 
@@ -141,3 +119,14 @@ async def get_part_audio(session_id: str, n: int = Path(ge=0), user: User = Depe
     if n < 0 or n >= len(session.parts) or not os.path.exists(session.parts[n].path):
         raise HTTPException(status_code=404, detail="No such part")
     return FileResponse(session.parts[n].path, media_type="audio/mpeg")
+
+
+@router.get("/api/books/{book_id}/characters", dependencies=[Depends(owns_path_book)])
+def book_characters(book_id: str):
+    """The book's characters that have a voice of their own, most heard first (the Voices panel)."""
+    from app.services.voices import voice_name
+
+    cast = deps.book_cast(book_id)
+    chars = [{"name": n, "gender": c["gender"], "voice": c["voice"], "voice_name": voice_name(c["voice"]),
+              "lines": c["lines"]} for n, c in cast["characters"].items() if c.get("voice")]
+    return sorted(chars, key=lambda c: -c["lines"])

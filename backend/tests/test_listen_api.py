@@ -82,13 +82,6 @@ def test_listen_starts_at_a_sentence_inside_the_paragraph(manager, client, book,
     assert session.units[session.start].text == "Then it goes on here."
 
 
-def test_cinematic_uses_cast_voices(manager, client, book):
-    res = listen(client, book, mode="cinematic", voice="am_eric", voice_overrides={"Anna": "af_bella"})
-    assert res.status_code == 200, res.text
-    units = manager.sessions[res.json()["session_id"]].units
-    assert [(u.text, u.voice) for u in units] == [("He came.", "am_eric"), ("Hello there.", "af_bella")]
-
-
 def test_part_waits_then_returns_words_on_session_time(manager, client, book):
     sid = listen(client, book, from_snippet="Second paragraph here.").json()["session_id"]
     res = client.get(f"/api/listen/{sid}/parts/0?heard_ms=0")
@@ -190,3 +183,15 @@ def test_character_voices_off_reads_all_in_narrator(manager, client, dialogue, m
     res = listen(client, dialogue, voice="am_michael")
     session = manager.sessions[res.json()["session_id"]]
     assert all(not u.pieces for u in session.units) and session.recast is None
+
+
+def test_characters_route_lists_the_book_cast(client, dialogue):
+    deps._save_book_cast(dialogue, {"characters": {
+        "Anna": {"gender": "female", "voice": "af_bella", "lines": 3, "chapters": ["ch_1"]},
+        "Tom": {"gender": "male", "voice": "am_fenrir", "lines": 9, "chapters": ["ch_1"]},
+        "Voice": {"gender": "unknown", "voice": "", "lines": 1, "chapters": ["ch_1"]}}})
+    res = client.get(f"/api/books/{dialogue}/characters")
+    assert res.status_code == 200, res.text
+    assert res.json() == [
+        {"name": "Tom", "gender": "male", "voice": "am_fenrir", "voice_name": "Fenrir", "lines": 9},
+        {"name": "Anna", "gender": "female", "voice": "af_bella", "voice_name": "Bella", "lines": 3}]

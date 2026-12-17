@@ -1,6 +1,7 @@
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
 import type { ClaudeUsage } from './usage';
+import type { BookCharacter } from './characters';
 import { isSignedOutError } from './account.ts';
 import type { PartInfo } from './listenStream.ts';
 import type {
@@ -8,12 +9,10 @@ import type {
   BookDetailResponse,
   BookMetadata,
   BookStatusResponse,
-  CastAssignmentResponse,
   Chapter,
   ChapterFixResponse,
   ClaudeEngineStatus,
   ClaudeLoginState,
-  CleanScriptResponse,
   EnhancedLayoutResponse,
   ListenStartResponse,
   ModelConfigResponse,
@@ -187,9 +186,6 @@ export function refineMetadata(bookId: string): Promise<RefineMetadataResponse> 
   return postJson<RefineMetadataResponse>(`${bookPath(bookId)}/refine-metadata`);
 }
 
-export function cleanScript(bookId: string, chapterId: string): Promise<CleanScriptResponse> {
-  return postJson<CleanScriptResponse>(`${bookPath(bookId, chapterId)}/clean-script`);
-}
 
 export function getSummary(bookId: string, chapterId: string): Promise<StudySummary> {
   return postJson<StudySummary>(`${bookPath(bookId, chapterId)}/summary`);
@@ -217,14 +213,6 @@ export function synthesizeSummary(bookId: string, chapterId: string, voice: stri
   return postJson<SynthesizeResponse>(`${bookPath(bookId, chapterId)}/summary/synthesize`, { voice });
 }
 
-export function getCastAssignment(
-  bookId: string,
-  chapterId: string,
-  narratorVoice: string
-): Promise<CastAssignmentResponse> {
-  const qs = new URLSearchParams({ narrator_voice: narratorVoice });
-  return request<CastAssignmentResponse>(`${bookPath(bookId, chapterId)}/cast-assignment?${qs.toString()}`);
-}
 
 export async function getVoices(): Promise<VoiceInfo[]> {
   const data = await request<{ voices?: VoiceInfo[] }>('/api/voices');
@@ -417,4 +405,9 @@ export async function saveEchoChoices(changes: Partial<EchoChoices>): Promise<Ec
 /** Prepare this chapter with Claude now (summary and character voices), even in "only when I ask". */
 export async function prepareChapter(bookId: string, chapterId: string): Promise<AgentState> {
   return postJson<AgentState>(`${bookPath(bookId, chapterId)}/agent/prepare`, {});
+}
+
+/** The book's characters with a voice of their own, most heard first. */
+export async function getBookCharacters(bookId: string): Promise<BookCharacter[]> {
+  return request<BookCharacter[]>(`/api/books/${encodeURIComponent(bookId)}/characters`);
 }
