@@ -47,5 +47,5 @@ def test_version_changes_when_file_changes(rules_file):
 
 def test_shipped_rules_have_every_section(monkeypatch):
     monkeypatch.delenv("ECHO_RULES_PATH", raising=False)
-    for step in ("guide", "find", "fix", "script", "voices"):
+    for step in ("guide", "find", "fix", "voices"):
         assert rules.rules_for(step).strip()

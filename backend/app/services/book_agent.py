@@ -21,14 +21,15 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from app.agent.rules import rules_version
+from app.agent.rules import rules_version, step_rules_version
 from app.services.usage_ledger import label as usage_label
 
 logger = logging.getLogger("echo.agent")
 
-ORDER = ("extract", "layout", "guide", "find", "fix", "script", "voices")  # layout: free, before any Claude step
-AI_STEPS = ("guide", "find", "fix", "script", "voices")
-FINDER_STEPS = ("find", "fix", "script", "voices")  # redone when the finder's rules change (FIND_VERSION)
+# layout: free, before any Claude step. No "script" step (2026-12-17): narration is made by code; Claude only casts.
+ORDER = ("extract", "layout", "guide", "find", "fix", "voices")
+AI_STEPS = ("guide", "find", "fix", "voices")
+FINDER_STEPS = ("find", "fix", "voices")  # redone when the finder's rules change (FIND_VERSION)
 
 Step = Callable[[str, str], None]
 
@@ -46,10 +47,19 @@ def _current_finder() -> int:
     return finding_chapter.FIND_VERSION
 
 
+def _current_step_rules() -> Optional[Dict[str, str]]:
+    try:
+        return {name: step_rules_version(name) for name in AI_STEPS}
+    except OSError as e:
+        logger.warning(f"Could not read the agent rules file: {e}")
+        return None
+
+
 def _blank_state() -> Dict:
     return {
         "steps": {name: {"status": "waiting", "error": None} for name in ORDER},
         "rules_version": _current_rules() or "",
+        "rules_versions": _current_step_rules() or {},
         "finder_version": _current_finder(),
     }
 
@@ -98,6 +108,10 @@ class BookAgent:
                     status = "waiting"
                 state["steps"][name] = {"status": status, "error": step.get("error") if status == "failed" else None}
             state["rules_version"] = str(stored.get("rules_version") or "")
+            saved_versions = stored.get("rules_versions")
+            # Before per-step versions (2026-12-17) a chapter is taken as made with today's rules: never redone.
+            state["rules_versions"] = dict(saved_versions) if isinstance(saved_versions, dict) else (
+                _current_step_rules() or {})
             state["finder_version"] = stored.get("finder_version")  # missing: made before finder versions
         except FileNotFoundError:
             pass
@@ -157,6 +171,14 @@ class BookAgent:
             if left <= 0:
                 return True
             self._cond.wait(timeout=left)
+
+    def redo(self, book_id: str, chapter_id: str, step: str) -> None:
+        """Marks a done step as waiting again (its chapter runs it when focused next)."""
+        with self._cond:
+            state = self._load(book_id, chapter_id)
+            if state["steps"].get(step, {}).get("status") == "done":
+                state["steps"][step] = {"status": "waiting", "error": None}
+                self._save(book_id, chapter_id, state)
 
     def retry(self, book_id: str, chapter_id: str) -> Dict:
         """Resets the chapter's failed step to waiting and queues the chapter first."""
@@ -227,10 +249,13 @@ class BookAgent:
                     gen = self._focus_gen.get(book_id, 0)
                     state = self._load(book_id, chapter_id)
                     current = _current_rules()
-                    if current is not None and state["rules_version"] != current:
+                    versions = _current_step_rules()
+                    if current is not None and versions is not None and state.get("rules_versions") != versions:
+                        # Only the steps whose own rules changed are done again (each redo spends Claude).
                         for name in AI_STEPS:
-                            state["steps"][name] = {"status": "waiting", "error": None}
-                        state["rules_version"] = current
+                            if state.get("rules_versions", {}).get(name) != versions[name]:
+                                state["steps"][name] = {"status": "waiting", "error": None}
+                        state["rules_version"], state["rules_versions"] = current, versions
                         self._save(book_id, chapter_id, state)
                     finder = _current_finder()
                     if state.get("finder_version") != finder:

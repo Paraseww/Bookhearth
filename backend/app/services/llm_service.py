@@ -1069,6 +1069,18 @@ class UniversalAIGateway:
         raw, usage = self._ask("guide", rules_for("guide"), user, images=pictures or None)
         return self._read_guide(raw), usage
 
+    def cast_quotes(self, title: str, known: List[Dict[str, str]], quotes: List[Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """``(answer, usage)``: who speaks each numbered quote (``{"characters", "quotes": [{"q", "speaker"}]}``).
+        Claude sees each quote with its context and answers only names; it never retypes the book."""
+        from app.agent.rules import rules_for
+        from app.services.dialogue.step import quotes_prompt
+
+        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes))
+        data = _safe_json_parse(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("quotes"), list):
+            raise RuntimeError("Claude's answer about who speaks could not be read.")
+        return data, usage
+
     def join_guides(self, title: str, parts: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """One guide from the guides of a long chapter's parts, in order (a short text-only call)."""
         from app.agent.rules import rules_for

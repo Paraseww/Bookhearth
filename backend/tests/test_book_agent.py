@@ -62,7 +62,7 @@ def test_unregistered_step_stops_chain(tmp_path, rules_file):
     assert calls == [("c1", "extract")]
     assert _statuses(agent, "b1", "c1") == {
         "extract": "done", "layout": "waiting", "guide": "waiting", "find": "waiting", "fix": "waiting",
-        "script": "waiting", "voices": "waiting",
+        "voices": "waiting",
     }
 
 
@@ -78,7 +78,7 @@ def test_failed_step_stops_chain_and_keeps_text(tmp_path, rules_file):
     assert calls == [("c1", "extract"), ("c1", "layout"), ("c1", "guide"), ("c1", "find"), ("c1", "fix")]
     state = agent.state("b1", "c1")
     assert state["steps"]["fix"] == {"status": "failed", "error": "Claude usage limit reached."}
-    assert state["steps"]["script"]["status"] == "waiting"
+    assert state["steps"]["voices"]["status"] == "waiting"
     assert state["steps"]["voices"]["status"] == "waiting"
     assert text.read_text(encoding="utf-8") == "extracted text"
 
@@ -90,7 +90,7 @@ def test_failed_step_stops_chain_and_keeps_text(tmp_path, rules_file):
     fail.clear()
     agent.retry("b1", "c1")
     assert agent.wait_idle("b1", timeout=5)
-    assert calls[5:] == [("c1", "fix"), ("c1", "script"), ("c1", "voices")]
+    assert calls[5:] == [("c1", "fix"), ("c1", "voices")]
     assert set(_statuses(agent, "b1", "c1").values()) == {"done"}
 
 
@@ -232,7 +232,7 @@ def test_rules_change_reruns_ai_steps(tmp_path, rules_file):
     os.utime(rules_file, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000))
     _run(agent, "b1", ["c1"])
 
-    assert calls == [("c1", n) for n in ("guide", "find", "fix", "script", "voices")]
+    assert calls == [("c1", n) for n in ("guide", "find", "fix", "voices")]
     assert agent.state("b1", "c1")["rules_version"] != first
 
     calls.clear()
@@ -292,7 +292,7 @@ def test_new_finder_version_reruns_find_and_later_steps(tmp_path, rules_file, mo
     # A new finder rule: chapters already checked are checked again, and fixed again from the new spots.
     monkeypatch.setattr(finding_chapter, "FIND_VERSION", finding_chapter.FIND_VERSION + 1)
     _run(agent, "b1", ["c1"])
-    assert calls == [("c1", n) for n in ("find", "fix", "script", "voices")]
+    assert calls == [("c1", n) for n in ("find", "fix", "voices")]
 
     calls.clear()
     _run(agent, "b1", ["c1"])  # once only
@@ -365,3 +365,40 @@ def test_prepare_runs_ai_for_that_chapter_only(tmp_path, rules_file):
     assert agent.wait_idle("b1", timeout=5)
     assert ("c1", "guide") in calls and ("c2", "guide") not in calls
     assert _statuses(agent, "b1", "c1")["guide"] == "done"
+
+
+def _touch(path):
+    st = os.stat(path)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000))
+
+
+def test_changing_one_section_reruns_only_its_step(tmp_path, rules_file):
+    """Editing the Voices rules must not make every chapter make its guide and fixes again (Claude use)."""
+    rules_file.write_text("## General\nBe careful.\n\n## Guide\nSum up.\n\n## Voices\nSay who speaks.\n", encoding="utf-8")
+    _touch(rules_file)
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path))
+    _run(agent, "b1", ["c1"])
+    calls.clear()
+
+    rules_file.write_text("## General\nBe careful.\n\n## Guide\nSum up.\n\n## Voices\nSay who speaks, briefly.\n",
+                          encoding="utf-8")
+    _touch(rules_file)
+    _run(agent, "b1", ["c1"])
+    assert calls == [("c1", "voices")]
+
+
+def test_chapter_made_before_per_step_versions_is_not_redone(tmp_path, rules_file):
+    """A sidecar from before per-step versions keeps its done steps when the file changed (no Claude spent)."""
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path))
+    _run(agent, "b1", ["c1"])
+    path = tmp_path / "b1_c1.agent.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("rules_versions", None)
+    data["rules_version"] = "old000000000"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    calls.clear()
+    again = BookAgent(_recorder(ALL, calls), str(tmp_path))
+    _run(again, "b1", ["c1"])
+    assert calls == []

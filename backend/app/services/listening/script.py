@@ -101,6 +101,11 @@ def _opening(paras: List[str]) -> Tuple[List[str], Dict[int, float]]:
     return paras, {0: OPENING_GAP_S}
 
 
+def narration_paragraphs(prepared_text: str) -> List[str]:
+    """The paragraphs the voice reads, in order (one unit each): quotes are numbered on these."""
+    return _opening(_paragraphs(prepared_text))[0]
+
+
 def narrator_units(prepared_text: str, voice: str) -> List[Unit]:
     paras, opening = _opening(_paragraphs(prepared_text))
     units = [

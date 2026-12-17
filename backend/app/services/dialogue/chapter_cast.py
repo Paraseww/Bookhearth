@@ -1,0 +1,35 @@
+"""Who speaks each quote of one chapter, saved next to the chapter (``<book>_<ch>.cast.json``).
+
+The quote numbers belong to the chapter's narration text, so the file keeps that text's hash: when the text
+changes (a fix), the old answer no longer counts and the chapter is read by the narrator until it is cast again.
+"""
+import hashlib
+import json
+import os
+from typing import Dict, List, Optional
+
+VERSION = 1
+
+
+def text_hash(paragraphs: List[str]) -> str:
+    return hashlib.sha256("\n\n".join(paragraphs).encode("utf-8")).hexdigest()[:16]
+
+
+def write(path: str, paragraphs: List[str], who: Dict[int, str]) -> None:
+    data = {"version": VERSION, "text": text_hash(paragraphs), "quotes": {str(q): s for q, s in who.items()}}
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def read(path: str, paragraphs: List[str]) -> Optional[Dict[int, str]]:
+    """The chapter's ``{quote number: speaker}``, or None when there is none for this text."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if data.get("version") != VERSION or data.get("text") != text_hash(paragraphs):
+            return None
+        return {int(q): str(s) for q, s in (data.get("quotes") or {}).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None

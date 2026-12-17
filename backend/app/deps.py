@@ -1,7 +1,9 @@
 """Shared service singletons and request helpers used by every router."""
+import json
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple
+import threading
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import Depends, HTTPException
 
@@ -455,8 +457,84 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
                      layout=lambda: chapter_layout(text, pdf_path, pages), save_log=save, rules=rules or "", add_usage=add_usage, prior=prior)
 
 
-# One agent for the whole process. Later tasks register the script/voices steps;
-# until then a chapter's chain stops after fix.
+# ---------------------------------------------------------------- character voices (2026-12-17)
+def narration_paragraphs(entry: Dict[str, Any], book_id: str, chapter: Chapter) -> List[str]:
+    """The chapter's narration paragraphs (what the voice reads, in order). Blocking."""
+    from app.services.listening.script import narration_paragraphs as paragraphs
+
+    text = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
+    return paragraphs(tts_service.prepare_text_for_speech(text))
+
+
+def narration_paragraphs_for(book_id: str, chapter_id: str) -> List[str]:
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    return narration_paragraphs(entry, book_id, chapter)
+
+
+def voices_cast_path(book_id: str, chapter_id: str) -> str:
+    return os.path.join(docling_service.cache_dir, f"{book_id}_{chapter_id}.cast.json")
+
+
+def _book_cast_path(book_id: str) -> str:
+    return os.path.join(docling_service.cache_dir, f"{book_id}_book.cast.json")
+
+
+def book_cast(book_id: str) -> Dict[str, Any]:
+    """The book's characters and their voices (one cast for the whole book)."""
+    from app.services.dialogue.cast import new_cast
+
+    try:
+        with open(_book_cast_path(book_id), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) and isinstance(data.get("characters"), dict) else new_cast()
+    except (OSError, ValueError):
+        return new_cast()
+
+
+def _save_book_cast(book_id: str, cast: Dict[str, Any]) -> None:
+    path = _book_cast_path(book_id)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cast, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def character_voices_on(book_id: str) -> bool:
+    owner = store.owner_of(book_id)
+    return bool(owner) and accounts.get_prefs(owner)["character_voices"]
+
+
+_cast_lock = threading.Lock()  # the book cast file is read, grown and written by one chapter at a time
+
+
+def _voices_step(book_id: str, chapter_id: str) -> None:
+    """Agent step ``voices``: who speaks each quote (Claude answers names only), saved for the chapter; new
+    characters join the book's cast with a voice of their own. Nothing is spent while character voices are off."""
+    from app.services.dialogue import chapter_cast
+    from app.services.dialogue.step import cast_chapter
+    from app.services.voices import FEMALE_CHARACTER_VOICES, MALE_CHARACTER_VOICES
+
+    if not character_voices_on(book_id):
+        return
+    entry, chapter = resolve_book_chapter(book_id, chapter_id)
+    paragraphs = narration_paragraphs(entry, book_id, chapter)
+    if chapter_cast.read(voices_cast_path(book_id, chapter.id), paragraphs) is not None:
+        return
+    llm = ai_for_book(book_id)
+    with _cast_lock:
+        cast = book_cast(book_id)
+        who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
+                                   [v["id"] for v in FEMALE_CHARACTER_VOICES],
+                                   [v["id"] for v in MALE_CHARACTER_VOICES], add_usage)
+
+        def save() -> None:
+            _save_book_cast(book_id, cast)
+            chapter_cast.write(voices_cast_path(book_id, chapter.id), paragraphs, who)
+
+        book_agent.write_if_owned(book_id, save)
+
+
+# One agent for the whole process.
 # Claude care (2026-12-17): Claude steps start only after a chapter has been open this long (flipping through
 # chapters spends nothing), and only when the book's owner lets Echo prepare automatically.
 AGENT_DWELL_S = 30.0
@@ -467,7 +545,7 @@ def _owner_lets_claude_prepare(book_id: str) -> bool:
     return bool(owner) and accounts.get_prefs(owner)["ai_auto"]
 
 
-book_agent = BookAgent(steps={"extract": _extract_step, "layout": _layout_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step}, storage_dir=docling_service.cache_dir,
+book_agent = BookAgent(steps={"extract": _extract_step, "layout": _layout_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step, "voices": _voices_step}, storage_dir=docling_service.cache_dir,
                        dwell_s=AGENT_DWELL_S, ai_allowed=_owner_lets_claude_prepare)
 
 

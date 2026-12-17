@@ -14,7 +14,7 @@ from app import config
 from app.accounts import User
 from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
-from app.deps import ai_for_user, book_agent, book_details, docling_service, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store
+from app.deps import ai_for_user, book_agent, book_details, character_voices_on, docling_service, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store, voices_cast_path
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
 from app.services import epub_ingest, formula_images
 from app.services.epub_book import EpubError
@@ -511,7 +511,13 @@ def focus_agent(book_id: str, chapter_id: str):
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     order = list(entry["chapters"].values())
     pos = next(i for i, ch in enumerate(order) if ch.id == chapter.id)
-    book_agent.focus(book_id, [ch.id for ch in order[pos : pos + 2]])
+    chosen = [ch.id for ch in order[pos : pos + 2]]
+    if character_voices_on(book_id):
+        # Character voices were off when these chapters were prepared: cast them now.
+        for cid in chosen:
+            if not os.path.exists(voices_cast_path(book_id, cid)):
+                book_agent.redo(book_id, cid, "voices")
+    book_agent.focus(book_id, chosen)
     return book_agent.state(book_id, chapter.id)
 
 
