@@ -1,0 +1,60 @@
+"""Quotes in narration paragraphs (straight quotes: speech preparation makes every quote mark straight)."""
+from app.services.dialogue.quotes import find_quotes
+
+
+def _texts(paras):
+    return [q.text for q in find_quotes(paras)]
+
+
+def test_finds_quotes_in_a_paragraph():
+    paras = ['"Yes," he said, "I will go."', 'Nobody spoke.']
+    qs = find_quotes(paras)
+    assert [q.q for q in qs] == [1, 2]
+    assert [q.text for q in qs] == ["Yes,", "I will go."]
+    assert qs[0].spans == [(0, 0, 6)] and paras[0][0:6] == '"Yes,"'
+    assert paras[0][slice(*qs[1].spans[0][1:])] == '"I will go."'
+
+
+def test_quote_spanning_paragraphs_is_one_quote():
+    # The usual print rule: a speech over several paragraphs opens each one with a quote mark and closes only the last.
+    paras = ['"It was a long time ago.', '"And then the king came," said Tom.']
+    qs = find_quotes(paras)
+    assert len(qs) == 1
+    assert [s[0] for s in qs[0].spans] == [0, 1]
+    assert qs[0].text == "It was a long time ago. And then the king came,"
+
+
+def test_apostrophes_and_nested_quotes():
+    paras = ['"Tom\'s here, and the boys\' dog," she said. "He told me \'run\' twice."', "It's the 'tis o' the day."]
+    assert _texts(paras) == ["Tom's here, and the boys' dog,", "He told me 'run' twice."]
+
+
+def test_single_quote_dialogue_when_the_chapter_has_no_double_quotes():
+    paras = ["'Good morning,' said Mr. Bennet. 'Is it?'", "Tom's dog didn't bark."]
+    assert _texts(paras) == ["Good morning,", "Is it?"]
+
+
+def test_unclosed_quote_ends_at_its_paragraph():
+    paras = ['"I never closed this', 'Then the narrator goes on.', '"Hello," he said.']
+    qs = find_quotes(paras)
+    assert [(q.text, [s[0] for s in q.spans]) for q in qs] == [("I never closed this", [0]), ("Hello,", [2])]
+
+
+def test_context_before_and_after():
+    paras = ["The guard turned. " + "x" * 300, 'Tom looked up. "Let me in!" cried the boy at the gate.']
+    q = find_quotes(paras)[0]
+    assert q.before == "Tom looked up."
+    assert q.after.startswith("cried the boy")
+    assert len(q.after) <= 120
+    first = find_quotes(['"Hi."'])[0]
+    assert first.before == "" and first.after == ""
+
+
+def test_before_is_previous_paragraph_tail_max_200():
+    paras = ["a " * 300 + "end of it.", '"Who goes there?"']
+    q = find_quotes(paras)[0]
+    assert q.before.endswith("end of it.") and len(q.before) <= 200
+
+
+def test_plural_owner_inside_single_quotes():
+    assert _texts(["'The boys' dog barked,' said Tom."]) == ["The boys' dog barked,"]
