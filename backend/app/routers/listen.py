@@ -46,6 +46,24 @@ def _cast_units(book_id: str, chapter_id: str, voice: str) -> Optional[List[Unit
                      lambda speaker: voice_of(cast, speaker, voice))
 
 
+def _recast_when_ready(book_id: str, chapter_id: str, voice: str) -> Callable[[], Optional[List[Unit]]]:
+    """The session's 5 s check for the characters' voices: the whole chapter is read again only when its cast file
+    appeared or changed (looking at the file's time costs nothing)."""
+    seen: List[Optional[float]] = [None]
+
+    def check() -> Optional[List[Unit]]:
+        try:
+            changed = os.path.getmtime(deps.voices_cast_path(book_id, chapter_id))
+        except OSError:
+            return None
+        if changed == seen[0]:
+            return None
+        seen[0] = changed
+        return _cast_units(book_id, chapter_id, voice)
+
+    return check
+
+
 def _listen_units(book_id: str, chapter_id: str, voice: str, characters: bool) -> List[Unit]:
     if characters:
         units = _cast_units(book_id, chapter_id, voice)
@@ -72,7 +90,7 @@ async def start_listening(book_id: str, chapter_id: str, req: ListenRequest, use
     units = cast if cast is not None else await run_in_threadpool(_narrator_units, book_id, chapter_id, voice)
     if characters and cast is None:
         # The narrator starts now; the characters' voices join when the agent has cast the chapter.
-        recast = lambda: _cast_units(book_id, chapter_id, voice)  # noqa: E731
+        recast = _recast_when_ready(book_id, chapter_id, voice)
     next_chapter = None
     if req.next_chapter_id:
         nxt = req.next_chapter_id

@@ -77,6 +77,10 @@ Reply with valid JSON only. No markdown fences, no other text. Exactly this shap
 Give every quote number exactly once.
 "speaker" is a character's name, or "narrator" when the words are not spoken by a character (a title, a sign,
 a thought written as narration, a quoted word) or when you cannot tell who speaks.
-Use a known character's name exactly as it is given. List in "characters" only new characters, each once,
-with their fullest name from the story.
+Use a known character's name exactly as it is given. A known character may list other names it goes by
+("also"); a speaker called by one of those is that character: use the known name. List in "characters" only new
+characters, each once, with their fullest name from the story. When a name in this chapter is a known character
+under another name ("Darcy" for the known "Mr. Darcy"), list it with "same_as" set to the known name:
+{ "name": "Darcy", "gender": "male", "same_as": "Mr. Darcy" }. Use "same_as" only when the story makes it clear;
+"Mr. Bennet" and "Mrs. Bennet" are different people.
 "gender" is "male" or "female", or "unknown" when the story does not show it.

@@ -15,8 +15,11 @@ def text_hash(paragraphs: List[str]) -> str:
     return hashlib.sha256("\n\n".join(paragraphs).encode("utf-8")).hexdigest()[:16]
 
 
-def write(path: str, paragraphs: List[str], who: Dict[int, str]) -> None:
+def write(path: str, paragraphs: List[str], who: Dict[int, str], skipped: bool = False) -> None:
+    """``skipped``: Claude was not asked (a few quotes, no characters in the book yet); cast again later."""
     data = {"version": VERSION, "text": text_hash(paragraphs), "quotes": {str(q): s for q, s in who.items()}}
+    if skipped:
+        data["skipped"] = True
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f)
@@ -33,3 +36,12 @@ def read(path: str, paragraphs: List[str]) -> Optional[Dict[int, str]]:
         return {int(q): str(s) for q, s in (data.get("quotes") or {}).items()}
     except (OSError, ValueError, TypeError, AttributeError):
         return None
+
+
+def was_skipped(path: str) -> bool:
+    """True when the chapter was left to the narrator without asking Claude (see ``write``)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return bool(json.load(f).get("skipped"))
+    except (OSError, ValueError, AttributeError):
+        return False

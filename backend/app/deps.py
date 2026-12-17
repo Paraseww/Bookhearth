@@ -516,24 +516,28 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     """Agent step ``voices``: who speaks each quote (Claude answers names only), saved for the chapter; new
     characters join the book's cast with a voice of their own. Nothing is spent while character voices are off."""
     from app.services.dialogue import chapter_cast
-    from app.services.dialogue.step import cast_chapter
+    from app.services.dialogue.quotes import find_quotes
+    from app.services.dialogue.step import cast_chapter, skips_claude
     from app.services.voices import character_pool
 
     if not character_voices_on(book_id):
         return
     entry, chapter = resolve_book_chapter(book_id, chapter_id)
     paragraphs = narration_paragraphs(entry, book_id, chapter)
-    if chapter_cast.read(voices_cast_path(book_id, chapter.id), paragraphs) is not None:
-        return
+    path = voices_cast_path(book_id, chapter.id)
+    if chapter_cast.read(path, paragraphs) is not None and not (
+            chapter_cast.was_skipped(path) and book_cast(book_id)["characters"]):
+        return  # cast already (a chapter skipped while the book had no characters is cast once it has some)
     llm = ai_for_book(book_id)
     with _cast_lock_for(book_id):
         cast = book_cast(book_id)
+        skipped = skips_claude(len(find_quotes(paragraphs)), cast)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
                                    character_pool("Female"), character_pool("Male"), add_usage)
 
         def save() -> None:
             _save_book_cast(book_id, cast)
-            chapter_cast.write(voices_cast_path(book_id, chapter.id), paragraphs, who)
+            chapter_cast.write(voices_cast_path(book_id, chapter.id), paragraphs, who, skipped=skipped)
 
         book_agent.write_if_owned(book_id, save)
 

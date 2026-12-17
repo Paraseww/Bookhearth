@@ -1,7 +1,7 @@
 """Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL; the book's cast grows."""
 from typing import Any, Callable, Dict, List, Tuple
 
-from app.services.dialogue.cast import apply_answer, assign_voices, forget_chapter
+from app.services.dialogue.cast import GENDERS, aliases_of, apply_answer, assign_voices, forget_chapter
 from app.services.dialogue.quotes import Quote, find_quotes
 
 QUOTES_PER_CALL = 120
@@ -13,8 +13,18 @@ QUOTE_CHARS = 300  # a long speech is cut in what Claude sees (the start says en
 Ask = Callable[[str, List[Dict[str, str]], List[Quote]], Tuple[Dict[str, Any], Dict[str, Any]]]
 
 
-def known_characters(cast: Dict[str, Any]) -> List[Dict[str, str]]:
-    return [{"name": n, "gender": c["gender"]} for n, c in cast["characters"].items()]
+def known_characters(cast: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The characters Claude is told about: those with a known gender or more than one line (one-off unnamed
+    speakers stay out, so the list does not grow with every chapter), with their other names."""
+    out: List[Dict[str, Any]] = []
+    for n, c in cast["characters"].items():
+        if c["gender"] in GENDERS or c["lines"] >= 2:
+            item: Dict[str, Any] = {"name": n, "gender": c["gender"]}
+            also = aliases_of(cast, n)
+            if also:
+                item["also"] = also
+            out.append(item)
+    return out
 
 
 def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote]) -> str:
@@ -27,6 +37,12 @@ def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote]) 
     return "\n".join(lines)
 
 
+def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
+    """A few quotes in a book with no characters yet (non-fiction, mostly): the narrator reads them. Once a book
+    has characters every chapter is cast, so a character never switches to the narrator's voice (user, 2026-12-17)."""
+    return quote_count < MIN_QUOTES_FOR_CLAUDE and not cast["characters"]
+
+
 def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[str, Any], ask: Ask,
                  female: List[str], male: List[str],
                  add_usage: Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]]
@@ -35,9 +51,7 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
     quotes = find_quotes(paragraphs)
     forget_chapter(cast, chapter_id)
     usage: Dict[str, Any] = {}
-    # A few quotes in a book with no characters yet (non-fiction, mostly): the narrator reads them. Once a book has
-    # characters every chapter is cast, so a character never switches to the narrator's voice (user, 2026-12-17).
-    if len(quotes) < MIN_QUOTES_FOR_CLAUDE and not cast["characters"]:
+    if skips_claude(len(quotes), cast):
         return {q.q: "narrator" for q in quotes}, usage
     who: Dict[int, str] = {}
     for at in range(0, len(quotes), QUOTES_PER_CALL):

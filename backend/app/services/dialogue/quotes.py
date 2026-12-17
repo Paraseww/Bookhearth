@@ -4,11 +4,13 @@ Code finds the quotes; Claude only says who speaks each one (never retypes the b
 narration's (``listening.script``), after speech preparation, so every quote mark is straight: ``"`` and ``'``.
 
 Rules:
-- ``"`` opens at the paragraph start or after a space or an opening bracket/dash, and closes otherwise.
+- ``"`` opens at the paragraph start or after a space, an opening bracket, a dash, ``:`` or ``;``, and closes
+  otherwise.
 - A speech over several paragraphs opens each one with ``"`` and closes only the last: one quote.
 - A quote left open when the next paragraph does not start with ``"`` ends with its paragraph.
-- ``'`` quotes are used only when the chapter has no ``"`` at all (books printed with single quotes). An
-  apostrophe inside a word (Tom's, don't) never opens or closes one. Mistakes are cheap: Claude calls a span that
+- The chapter's style is the mark with more complete pairs (books printed with single quotes; one stray ``"``
+  never decides it). An apostrophe inside a word (Tom's, don't) and old short forms ('Twas, 'Tis) never open or
+  close a single quote. Mistakes are cheap: Claude calls a span that
   is not speech "narrator".
 """
 import re
@@ -17,7 +19,9 @@ from typing import List, Optional, Tuple
 
 BEFORE_CHARS = 200
 AFTER_CHARS = 120
-_OPENERS = " \t([{—-"
+_OPENERS = " \t([{—-:;"
+# Old short forms that start with an apostrophe ('Twas, 'Tis): never the start of a quote.
+_SHORT_FORMS = {"tis", "twas", "twere", "twill", "twould", "twixt", "em", "til", "cause", "neath", "gainst", "bout"}
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -48,6 +52,9 @@ def _single_closes(text: str, i: int) -> bool:
 
 def _single_opens(text: str, i: int) -> bool:
     nxt = text[i + 1] if i + 1 < len(text) else ""
+    word = re.match(r"[A-Za-z]*", text[i + 1:]).group(0).lower()
+    if word in _SHORT_FORMS:
+        return False
     return _opens(text, i) and (nxt.isupper() or nxt.isdigit() or nxt in "\"'.")
 
 
@@ -75,7 +82,28 @@ def _last_sentence(text: str, limit: int) -> str:
 
 
 def find_quotes(paragraphs: List[str]) -> List[Quote]:
-    mark = '"' if any('"' in p for p in paragraphs) else "'"
+    """The chapter's quotes in the style it is printed in: the mark ("double" or 'single') with more complete
+    pairs, so one stray mark (an inch sign, a typo) never decides it."""
+    if not any('"' in p for p in paragraphs):
+        return _find(paragraphs, "'")
+    double = _find(paragraphs, '"')
+    if not any("'" in p for p in paragraphs):
+        return double
+    single = _find(paragraphs, "'")
+    return single if _closed(single, paragraphs, "'") > _closed(double, paragraphs, '"') else double
+
+
+def _closed(quotes: List[Quote], paragraphs: List[str], mark: str) -> int:
+    """Quotes that end with their closing mark (a pair, not a lone mark)."""
+    n = 0
+    for q in quotes:
+        para, start, end = q.spans[-1]
+        if end - start >= 2 and paragraphs[para][end - 1] == mark:
+            n += 1
+    return n
+
+
+def _find(paragraphs: List[str], mark: str) -> List[Quote]:
     quotes: List[Quote] = []
     open_q: Optional[Quote] = None
     open_at = 0  # where the open quote's piece starts in the current paragraph
