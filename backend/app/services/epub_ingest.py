@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from app.models import BookMetadata, Chapter
-from app.services.chapter_detector import KIND_CHAPTER
+from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, named_heading_kind
 from app.services.epub_book import EpubError, open_epub, read_epub
 from app.services.epub_markdown import HTML_BLOCK_SEP, IMAGE_MARK_RE
 from app.services.formula_images import figure_marker
@@ -53,10 +53,14 @@ def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata
     chapters: List[Chapter] = []
     texts: List[str] = []
     number = 0
+    first_chapter = next((i for i, s in enumerate(book.sections) if s.kind == KIND_CHAPTER), len(book.sections))
     for n, section in enumerate(book.sections, start=1):
+        if section.kind == KIND_BACK and n - 1 < first_chapter:
+            section.kind = KIND_FRONT  # "About the authors" before the first chapter is front matter
         words = len(_COMMENTS.sub(" ", section.markdown).split())  # picture placeholders are not words
         chapter_number = None
-        if section.kind == KIND_CHAPTER:
+        # Named sections (Preface, Introduction, Epilogue...) are read in place but carry no number, as in PDFs.
+        if section.kind == KIND_CHAPTER and named_heading_kind(section.title) is None:
             number += 1
             chapter_number = number
         body = " ".join(_COMMENTS.sub(" ", section.markdown).split())

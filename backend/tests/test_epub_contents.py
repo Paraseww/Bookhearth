@@ -120,3 +120,21 @@ def test_a_link_to_a_page_in_the_middle_of_a_chapter_scrolls_to_that_page(tmp_pa
     k = next(i for i, b in enumerate(blocks) if b == "<h2>1.2 Next part</h2>")
     assert f'<a data-echo-chapter="2" data-echo-block="{k}">1.2 Next part</a>' in sections[0].html
     assert '<a data-echo-chapter="2">Chapter 1</a>' in sections[0].html  # the chapter's own first page: the top
+
+
+def test_preface_and_about_the_authors_take_no_chapter_number(tmp_path):
+    """Research Methods in Psychology: "About the Authors of the Current Edition" and "Preface" came before
+    "The Science of Psychology", which then showed as Chapter 3 (user, 2026-12-17). Named sections keep their
+    place but no number; the first real chapter is 1."""
+    body = "<html><body><h1>{0}</h1><p>Some words of {0} to read here.</p></body></html>"
+    names = ["About the Authors of the Current Edition", "Preface", "The Science of Psychology",
+             "Overview of the Scientific Method", "Epilogue"]
+    files = {f"s{i}.xhtml": body.format(n) for i, n in enumerate(names)}
+    nav = ('<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>'
+           + "".join(f'<li><a href="s{i}.xhtml">{n}</a></li>' for i, n in enumerate(names)) + "</ol></nav></body></html>")
+    path = make_epub(tmp_path / "rm.epub", title="Research Methods", files=files, nav=nav, spine=list(files))
+    _meta, chapters, _texts = epub_ingest.build_book(path, "0123456789abcdef", "rm.epub")
+    assert [(c.title, c.chapter_number) for c in chapters] == [
+        ("About the Authors of the Current Edition", None), ("Preface", None), ("The Science of Psychology", 1),
+        ("Overview of the Scientific Method", 2), ("Epilogue", None)]
+    assert chapters[0].kind == "front"
