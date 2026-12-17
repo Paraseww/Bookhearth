@@ -58,3 +58,24 @@ def test_before_is_previous_paragraph_tail_max_200():
 
 def test_plural_owner_inside_single_quotes():
     assert _texts(["'The boys' dog barked,' said Tom."]) == ["The boys' dog barked,"]
+
+
+def test_quote_opening_right_after_a_colon_or_semicolon():
+    paras = ['He said:"No more." Then she answered;"Fine."']
+    assert _texts(paras) == ["No more.", "Fine."]
+
+
+def test_one_stray_double_quote_does_not_flip_a_single_quote_book():
+    # One '"' (an inch mark, a typo) in a chapter printed with single quotes: the dialogue is still found.
+    paras = ["'Good morning,' said Mr. Bennet. 'Is it?'", 'The board was 5" wide.', "'It is,' she said."]
+    assert _texts(paras) == ["Good morning,", "Is it?", "It is,"]
+
+
+def test_double_quote_books_keep_double_quotes():
+    paras = ['"Yes," he said. "She told me \'run\' twice."', '"No," said Tom.']
+    assert _texts(paras) == ["Yes,", "She told me 'run' twice.", "No,"]
+
+
+def test_old_short_forms_never_open_a_single_quote():
+    paras = ["'Twas a cold night. 'Tis true, he thought.", "'Come in,' said the old man."]
+    assert _texts(paras) == ["Come in,"]

@@ -7,7 +7,9 @@ Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"
 - the characters who speak most choose first; a new character takes the next free voice of its gender;
 - when a gender's voices are all taken, a new character shares the voice of the least-heard character who does
   not speak in this chapter (if every holder speaks in it, the least-heard one's voice is shared anyway);
-- a character with no known gender, or any speaker Claude did not list, is read by the narrator.
+- a character with no known gender takes the next free voice of either gender (else the least-heard one's);
+- another name Claude says is a known character's (``same_as``: "Darcy" for "Mr. Darcy") is kept in
+  ``cast["aliases"]`` and always means that character, in later chapters too.
 """
 from typing import Any, Dict, List, Optional, Sequence, Set
 
@@ -18,7 +20,7 @@ GENDERS = ("female", "male")
 
 
 def new_cast() -> Dict[str, Any]:
-    return {"characters": {}}
+    return {"characters": {}, "aliases": {}}
 
 
 def _key(name: str) -> str:
@@ -28,7 +30,21 @@ def _key(name: str) -> str:
 def find_character(cast: Dict[str, Any], name: str) -> Optional[str]:
     """The cast's own spelling of ``name`` (names match whatever their capitals)."""
     want = _key(name)
-    return next((known for known in cast["characters"] if _key(known) == want), None)
+    known = next((known for known in cast["characters"] if _key(known) == want), None)
+    if known is None:
+        known = cast.get("aliases", {}).get(want)
+    return known if known in cast["characters"] else None
+
+
+def aliases_of(cast: Dict[str, Any], name: str) -> List[str]:
+    """The other names a character goes by, as Claude first wrote them."""
+    return [alias for alias, known in cast.get("alias_names", {}).items() if known == name]
+
+
+def _add_alias(cast: Dict[str, Any], alias: str, known: str) -> None:
+    if find_character(cast, alias) is None:
+        cast.setdefault("aliases", {})[_key(alias)] = known
+        cast.setdefault("alias_names", {})[alias] = known
 
 
 def _add(cast: Dict[str, Any], name: str, gender: str) -> str:
@@ -55,7 +71,12 @@ def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[
     """Adds Claude's answer for a chapter to the cast; returns who speaks each quote (``"narrator"`` when not said)."""
     for c in answer.get("characters") or []:
         if isinstance(c, dict) and str(c.get("name") or "").strip() and _key(str(c["name"])) != NARRATOR:
-            _add(cast, str(c["name"]).strip(), str(c.get("gender") or "").lower())
+            name = str(c["name"]).strip()
+            same = find_character(cast, str(c.get("same_as") or "").strip()) if c.get("same_as") else None
+            if same is not None:
+                _add_alias(cast, name, same)
+            else:
+                _add(cast, name, str(c.get("gender") or "").lower())
     said: Dict[int, str] = {}
     for item in answer.get("quotes") or []:
         if not isinstance(item, dict):
@@ -87,8 +108,13 @@ def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], m
     pools = {"female": list(female), "male": list(male)}
     waiting = sorted((n for n, c in chars.items() if not c["voice"] and c["gender"] in GENDERS),
                      key=lambda n: -chars[n]["lines"])
+    # Then the speakers whose gender is not known: a voice of either gender, so they are not read by the narrator.
+    waiting += sorted((n for n, c in chars.items() if not c["voice"] and c["gender"] not in GENDERS and c["lines"]),
+                      key=lambda n: -chars[n]["lines"])
+    pools["unknown"] = pools["female"] + pools["male"]
     for name in waiting:
-        pool = pools[chars[name]["gender"]]
+        gender = chars[name]["gender"]
+        pool = pools[gender if gender in GENDERS else "unknown"]
         if not pool:
             continue
         taken = {c["voice"] for c in chars.values() if c["voice"]}

@@ -171,3 +171,25 @@ def test_few_quotes_still_cast_once_the_book_has_characters():
                           "Nan": {"name": "Nan", "gender": "female", "voice": "af_bella", "lines": 4, "chapters": ["c1"]}}
     who, _ = cast_chapter(paras, "Two", "c2", cast, ask, ["af_bella"], ["am_puck"], lambda a, b: a)
     assert len(asked) == 1 and who == {1: "Tom", 2: "Nan"}
+
+
+def test_a_skipped_quiet_chapter_is_cast_once_the_book_has_characters(book, claude):
+    # Fix 3: a story first prepared at a quiet chapter (few quotes, no characters yet) is cast on a later open.
+    c, b, ch = book(body=FEW)
+    _run(b, ch)
+    assert claude == []
+    with deps._cast_lock_for(b):
+        cast = deps.book_cast(b)
+        cast["characters"]["Tom"] = {"gender": "male", "voice": "am_puck", "lines": 5, "chapters": ["x"]}
+        deps._save_book_cast(b, cast)
+    c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
+    assert deps.book_agent.wait_idle(b, timeout=10)
+    assert len(claude) == 1
+
+
+def test_a_chapter_cast_by_claude_is_not_redone_on_open(book, claude):
+    c, b, ch = book()
+    _run(b, ch)
+    c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
+    assert deps.book_agent.wait_idle(b, timeout=10)
+    assert len(claude) == 1

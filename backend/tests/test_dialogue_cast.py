@@ -57,14 +57,15 @@ def test_pool_exhausted_shares_minor_voice_not_in_same_chapter():
     assert voice_of(cast, "Tom", "af_heart") == "am_fenrir"
 
 
-def test_unknown_speaker_is_narrator():
+def test_narrator_and_blank_speakers_stay_with_the_narrator():
     cast = new_cast()
     who = apply_answer(cast, _answer([("Voice", "unknown")], {1: "narrator", 2: "Voice", 3: "Ghost", 4: ""}),
                        _quotes(4), "ch1")
     assign_voices(cast, set(who.values()), FEMALE, MALE)
     assert who[1] == "narrator" and who[4] == "narrator"
-    assert voice_of(cast, "Voice", "af_heart") == "af_heart"  # no gender: the narrator reads it
-    assert voice_of(cast, "Ghost", "af_heart") == "af_heart"  # a speaker not in the character list
+    # Speakers of unknown gender (listed or not) get a voice of their own since 2026-12-17.
+    assert voice_of(cast, "Voice", "af_heart") in FEMALE + MALE
+    assert voice_of(cast, "Ghost", "af_heart") in FEMALE + MALE
     assert voice_of(cast, "narrator", "am_michael") == "am_michael"
 
 
@@ -72,3 +73,46 @@ def test_answers_for_quotes_not_in_the_chapter_are_ignored():
     cast = new_cast()
     who = apply_answer(cast, _answer([("Tom", "male")], {1: "Tom", 7: "Tom", "x": "Tom"}), _quotes(2), "ch1")
     assert who == {1: "Tom", 2: "narrator"}
+
+
+def test_unknown_gender_speaker_still_gets_a_voice():
+    # Fix 1: a speaker Claude could not place as male or female is no longer read by the narrator.
+    cast = new_cast()
+    apply_answer(cast, _answer([("Tom", "male"), ("The Voice", "unknown")], {1: "Tom", 2: "The Voice"}),
+                 _quotes(2), "ch1")
+    assign_voices(cast, {"Tom", "The Voice"}, FEMALE, MALE)
+    voice = voice_of(cast, "The Voice", "af_heart")
+    assert voice in FEMALE + MALE and voice != voice_of(cast, "Tom", "af_heart")
+
+
+def test_known_characters_sent_to_claude_leave_out_one_off_unknowns():
+    # Fix 4: unnamed one-line speakers no longer travel in every later prompt.
+    from app.services.dialogue.step import known_characters
+
+    cast = new_cast()
+    apply_answer(cast, _answer([("Tom", "male"), ("A man", "unknown"), ("The Voice", "unknown")],
+                               {1: "Tom", 2: "A man", 3: "The Voice", 4: "The Voice"}), _quotes(4), "ch1")
+    names = [c["name"] for c in known_characters(cast)]
+    assert names == ["Tom", "The Voice"]
+
+
+def test_a_new_name_for_a_known_character_keeps_its_voice():
+    # Fix 6: Claude says "Darcy" is the known "Mr. Darcy" (same_as): same character, same voice, in later chapters too.
+    cast = new_cast()
+    apply_answer(cast, _answer([("Mr. Darcy", "male")], {1: "Mr. Darcy"}), _quotes(1), "ch1")
+    assign_voices(cast, {"Mr. Darcy"}, FEMALE, MALE)
+    answer = {"characters": [{"name": "Darcy", "gender": "male", "same_as": "Mr. Darcy"}],
+              "quotes": [{"q": 1, "speaker": "Darcy"}]}
+    who = apply_answer(cast, answer, _quotes(1), "ch2")
+    assert who == {1: "Mr. Darcy"} and list(cast["characters"]) == ["Mr. Darcy"]
+    later = apply_answer(cast, {"characters": [], "quotes": [{"q": 1, "speaker": "darcy"}]}, _quotes(1), "ch3")
+    assert later == {1: "Mr. Darcy"}
+    from app.services.dialogue.step import known_characters
+    assert known_characters(cast) == [{"name": "Mr. Darcy", "gender": "male", "also": ["Darcy"]}]
+
+
+def test_same_as_an_unknown_name_is_a_new_character():
+    cast = new_cast()
+    answer = {"characters": [{"name": "Nan", "gender": "female", "same_as": "Nobody"}], "quotes": [{"q": 1, "speaker": "Nan"}]}
+    assert apply_answer(cast, answer, _quotes(1), "ch1") == {1: "Nan"}
+    assert list(cast["characters"]) == ["Nan"]

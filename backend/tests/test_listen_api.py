@@ -195,3 +195,18 @@ def test_characters_route_lists_the_book_cast(client, dialogue):
     assert res.json() == [
         {"name": "Tom", "gender": "male", "voice": "am_fenrir", "voice_name": "Fenrir", "lines": 9},
         {"name": "Anna", "gender": "female", "voice": "af_bella", "voice_name": "Bella", "lines": 3}]
+
+
+def test_waiting_for_the_cast_reads_the_chapter_only_when_the_cast_file_changes(tmp_path, monkeypatch):
+    # Fix 5: while the agent has not cast the chapter, the 5 s check looks at the file, not the whole chapter.
+    from app.routers import listen
+
+    path = tmp_path / "c.cast.json"
+    monkeypatch.setattr(deps, "voices_cast_path", lambda b, c: str(path))
+    calls = []
+    monkeypatch.setattr(listen, "_cast_units", lambda b, c, v: calls.append(1) or None)
+    check = listen._recast_when_ready("b", "c", "af_heart")
+    assert check() is None and check() is None and calls == []
+    path.write_text("{}")
+    assert check() is None and calls == [1]
+    assert check() is None and calls == [1]  # same file: not read again
