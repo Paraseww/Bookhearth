@@ -510,7 +510,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     characters join the book's cast with a voice of their own. Nothing is spent while character voices are off."""
     from app.services.dialogue import chapter_cast
     from app.services.dialogue.step import cast_chapter
-    from app.services.voices import FEMALE_CHARACTER_VOICES, MALE_CHARACTER_VOICES
+    from app.services.voices import character_pool
 
     if not character_voices_on(book_id):
         return
@@ -522,8 +522,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     with _cast_lock:
         cast = book_cast(book_id)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
-                                   [v["id"] for v in FEMALE_CHARACTER_VOICES],
-                                   [v["id"] for v in MALE_CHARACTER_VOICES], add_usage)
+                                   character_pool("Female"), character_pool("Male"), add_usage)
 
         def save() -> None:
             _save_book_cast(book_id, cast)
