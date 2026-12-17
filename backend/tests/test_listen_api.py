@@ -1,4 +1,5 @@
 """The listen API: start a session, ask for its parts and their audio (fake speech, no model)."""
+import os
 import numpy as np
 import pytest
 
@@ -143,3 +144,49 @@ def test_negative_part_number_is_rejected(manager, client, book):
     sid = listen(client, book).json()["session_id"]
     assert client.get(f"/api/listen/{sid}/parts/-1").status_code == 422
     assert client.get(f"/api/listen/{sid}/parts/-1/audio").status_code == 422
+
+
+def _cast(book, chapter="ch_1", who=None):
+    from app.services.dialogue import chapter_cast
+
+    paras = deps.narration_paragraphs_for(book, chapter)
+    chapter_cast.write(deps.voices_cast_path(book, chapter), paras, who or {1: "Anna"})
+    deps._save_book_cast(book, {"characters": {"Anna": {"gender": "female", "voice": "af_bella", "lines": 1,
+                                                        "chapters": [chapter]}}})
+
+
+@pytest.fixture
+def dialogue(book, books_db):
+    ch = books_db[book]["chapters"]["ch_1"]
+    ch.text = ch.clean_script = 'He came in.\n\n"Hello there," said Anna.'
+    yield book
+    for path in (deps.voices_cast_path(book, "ch_1"), deps._book_cast_path(book)):
+        if os.path.exists(path):
+            os.remove(path)
+
+
+def test_narrator_mode_reads_quotes_in_character_voices(manager, client, dialogue):
+    _cast(dialogue)
+    res = listen(client, dialogue, voice="am_michael")
+    units = manager.sessions[res.json()["session_id"]].units
+    assert units[0].pieces == ()
+    assert [(units[1].text[a:b], v) for a, b, v in units[1].pieces] == [
+        ('"Hello there,"', "af_bella"), ("said Anna.", "am_michael")]
+
+
+def test_cast_not_ready_starts_with_narrator_and_is_taken_later(manager, client, dialogue):
+    res = listen(client, dialogue, voice="am_michael")
+    session = manager.sessions[res.json()["session_id"]]
+    assert all(not u.pieces for u in session.units)
+    assert session.recast() is None
+    _cast(dialogue)
+    later = session.recast()
+    assert later[1].pieces
+
+
+def test_character_voices_off_reads_all_in_narrator(manager, client, dialogue, monkeypatch):
+    _cast(dialogue)
+    monkeypatch.setattr(deps.accounts, "get_prefs", lambda uid: {"ai_auto": True, "character_voices": False})
+    res = listen(client, dialogue, voice="am_michael")
+    session = manager.sessions[res.json()["session_id"]]
+    assert all(not u.pieces for u in session.units) and session.recast is None

@@ -19,6 +19,9 @@ class Unit:
     voice: str
     gap_after_s: float
     key: str
+    # Character voices: (start, end, voice) pieces of ``text`` spoken one after another into this one unit, so a
+    # paragraph stays one unit (resume, read-along). Empty: the whole text in ``voice``.
+    pieces: Tuple[Tuple[int, int, str], ...] = ()
 
 
 def _key(voice: str, text: str) -> str:
@@ -33,7 +36,7 @@ def _paragraphs(text: str) -> List[str]:
 def _with_last_gap_zero(units: List[Unit]) -> List[Unit]:
     if units:
         last = units[-1]
-        units[-1] = Unit(last.text, last.voice, 0.0, last.key)
+        units[-1] = Unit(last.text, last.voice, 0.0, last.key, last.pieces)
     return units
 
 
@@ -101,6 +104,66 @@ def _opening(paras: List[str]) -> Tuple[List[str], Dict[int, float]]:
     return paras, {0: OPENING_GAP_S}
 
 
+# A short breath where the voice changes inside a paragraph ("Let me in!" | cried Tom.)
+PIECE_GAP_S = 0.15
+
+
+def _pieces_key(voice: str, text: str, pieces: Tuple[Tuple[int, int, str], ...]) -> str:
+    if not pieces:
+        return _key(voice, text)
+    spoken = "|".join(f"{a}-{b}-{v}" for a, b, v in pieces)
+    return hashlib.sha256(f"v1|{ENGINE}|{voice}|{text}|{spoken}".encode("utf-8")).hexdigest()[:32]
+
+
+def _voice_pieces(text: str, voice: str, quoted: List[Tuple[int, int, str]]) -> Tuple[Tuple[int, int, str], ...]:
+    """The paragraph as (start, end, voice) pieces: quoted spans in their voices, the rest in ``voice``; spaces
+    between pieces dropped, neighbours with one voice joined. Empty when it is all one voice."""
+    cuts: List[Tuple[int, int, str]] = []
+    at = 0
+    for a, b, v in sorted(quoted):
+        if a > at:
+            cuts.append((at, a, voice))
+        cuts.append((a, b, v))
+        at = max(at, b)
+    if at < len(text):
+        cuts.append((at, len(text), voice))
+    pieces: List[Tuple[int, int, str]] = []
+    for a, b, v in cuts:
+        while a < b and text[a].isspace():
+            a += 1
+        while b > a and text[b - 1].isspace():
+            b -= 1
+        if a == b:
+            continue
+        if pieces and pieces[-1][2] == v:
+            pieces[-1] = (pieces[-1][0], b, v)
+        else:
+            pieces.append((a, b, v))
+    return tuple(pieces) if len(pieces) > 1 or (pieces and pieces[0][2] != voice) else ()
+
+
+def with_cast(units: List[Unit], paragraphs: List[str], quotes: List, who: Dict[int, str],
+              voice_for: Callable[[str], str]) -> List[Unit]:
+    """The narrator's units with each quote read in its speaker's voice (``who``: quote number -> speaker,
+    ``voice_for``: speaker -> voice). Units stay one per paragraph; a paragraph without a character keeps its key."""
+    if len(units) != len(paragraphs) or any(u.text != p for u, p in zip(units, paragraphs, strict=True)):
+        return units
+    quoted: Dict[int, List[Tuple[int, int, str]]] = {}
+    for q in quotes:
+        speaker = who.get(q.q, "narrator")
+        for para, a, b in q.spans:
+            v = voice_for(speaker)
+            if v != units[para].voice:
+                quoted.setdefault(para, []).append((a, b, v))
+    out = list(units)
+    for para, spans in quoted.items():
+        u = units[para]
+        pieces = _voice_pieces(u.text, u.voice, spans)
+        if pieces:
+            out[para] = Unit(u.text, u.voice, u.gap_after_s, _pieces_key(u.voice, u.text, pieces), pieces)
+    return out
+
+
 def narration_paragraphs(prepared_text: str) -> List[str]:
     """The paragraphs the voice reads, in order (one unit each): quotes are numbered on these."""
     return _opening(_paragraphs(prepared_text))[0]
@@ -147,8 +210,11 @@ def start_at_sentence(units: List[Unit], start: int, sentence: str) -> List[Unit
     for k in range(1, len(words) - n + 1):  # k = 0 is the paragraph's start: nothing to cut
         # The reader's snippet may end in the middle of a word.
         if words[k:k + n - 1] == want[:-1] and words[k + n - 1].startswith(want[-1]):
-            text = unit.text[spans[k][0]:]
-            return [*units[:start], Unit(text, unit.voice, unit.gap_after_s, _key(unit.voice, text)), *units[start + 1:]]
+            cut = spans[k][0]
+            text = unit.text[cut:]
+            pieces = tuple((max(a - cut, 0), b - cut, v) for a, b, v in unit.pieces if b > cut)
+            return [*units[:start], Unit(text, unit.voice, unit.gap_after_s, _pieces_key(unit.voice, text, pieces),
+                                         pieces), *units[start + 1:]]
     return units
 
 

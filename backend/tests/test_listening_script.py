@@ -152,3 +152,50 @@ def test_sentence_not_found_keeps_the_paragraph():
     assert start_at_sentence(units, 0, "Nothing like this") == units
     assert start_at_sentence(units, 0, "") == units
     assert start_at_sentence([], 0, "Tom") == []
+
+
+# ---------------------------------------------------------------- character voices (2026-12-17)
+def _cast_units(text, who, voices, narrator="af_heart"):
+    from app.services.dialogue.quotes import find_quotes
+    from app.services.listening.script import narration_paragraphs, narrator_units, with_cast
+
+    units = narrator_units(text, narrator)
+    paras = narration_paragraphs(text)
+    return units, with_cast(units, paras, find_quotes(paras), who, lambda s: voices.get(s, narrator))
+
+
+def test_cast_units_split_quotes_and_keep_all_words():
+    text = 'Tom came in.\n\n"Let me in!" cried Tom. "Now!"\n\nThe guard laughed.'
+    units, cast = _cast_units(text, {1: "Tom", 2: "Tom"}, {"Tom": "am_fenrir"})
+    assert len(cast) == len(units)  # one unit per paragraph: resume and read-along stay as they are
+    assert cast[0] == units[0] and cast[2] == units[2]  # no quote: unchanged, same cache key
+    u = cast[1]
+    assert u.text == units[1].text
+    assert [(u.text[a:b], v) for a, b, v in u.pieces] == [
+        ('"Let me in!"', "am_fenrir"), ("cried Tom.", "af_heart"), ('"Now!"', "am_fenrir")]
+    assert u.key != units[1].key
+
+
+def test_narrator_quotes_stay_one_piece():
+    text = 'He read the sign: "Keep out."'
+    units, cast = _cast_units(text, {1: "narrator"}, {})
+    assert cast == units and cast[0].pieces == ()
+
+
+def test_chapter_opening_still_applies():
+    from app.services.listening.script import NUMBER_GAP_S, OPENING_GAP_S
+
+    text = 'IV\n\nThe Prince\n\n"Hello," said Tom.'
+    units, cast = _cast_units(text, {1: "Tom"}, {"Tom": "am_fenrir"})
+    assert [u.gap_after_s for u in cast[:2]] == [NUMBER_GAP_S, OPENING_GAP_S]
+    assert cast[2].pieces
+
+
+def test_resume_inside_a_cast_paragraph_cuts_the_pieces():
+    from app.services.listening.script import start_at_sentence
+
+    text = '"Let me in!" cried Tom. "Now!"'
+    _, cast = _cast_units(text, {1: "Tom", 2: "Tom"}, {"Tom": "am_fenrir"})
+    cut = start_at_sentence(cast, 0, "cried Tom")[0]
+    assert cut.text == 'cried Tom. "Now!"'
+    assert [(cut.text[a:b], v) for a, b, v in cut.pieces] == [("cried Tom.", "af_heart"), ('"Now!"', "am_fenrir")]
