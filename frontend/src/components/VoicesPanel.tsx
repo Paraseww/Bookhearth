@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Chapter, VoiceInfo, CastAssignmentResponse } from '@/lib/types';
-import { getCastAssignment } from '@/lib/api';
+import { getCastAssignment, getEchoChoices, prepareChapter, type EchoChoices } from '@/lib/api';
 import { useEscapeKey } from '@/lib/hooks';
 
 interface VoicesPanelProps {
@@ -69,6 +69,22 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   isSynthesizing,
 }) => {
   const [loading, setLoading] = useState(false);
+  const [choices, setChoices] = useState<EchoChoices | null>(null);
+  const [prepared, setPrepared] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    getEchoChoices().then((c) => live && setChoices(c)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [isOpen]);
+  useEffect(() => setPrepared(false), [chapter?.id]);
+  const handlePrepare = () => {
+    if (!chapter) return;
+    setPrepared(true);
+    prepareChapter(bookId, chapter.id).catch(() => setPrepared(false));
+  };
   const [castData, setCastData] = useState<CastAssignmentResponse | null>(null);
   const [customAssignments, setCustomAssignments] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -169,6 +185,21 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
               onChange={(on) => onModeChange(on ? 'cinematic' : 'narrator')}
             />
 
+            {chapter && choices && !choices.ai_auto && (
+              <div className="rounded border border-hairline p-3">
+                <button
+                  type="button"
+                  onClick={handlePrepare}
+                  disabled={prepared}
+                  className={`rounded border border-ink px-3 py-1.5 text-sm text-ink hover:bg-page disabled:opacity-60 ${FOCUS}`}
+                >
+                  {prepared ? 'Preparing with Claude…' : 'Prepare this chapter with Claude'}
+                </button>
+                <p className="mt-1.5 text-[11px] text-muted">
+                  A short summary and the character voices. Your Claude account is used only when you ask.
+                </p>
+              </div>
+            )}
           </div>
 
           {characterVoices && (

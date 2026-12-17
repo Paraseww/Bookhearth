@@ -35,12 +35,15 @@ import {
   verifyConnection,
 } from '@/lib/api';
 import { useEscapeKey } from '@/lib/hooks';
+import { ClaudeCare } from '@/components/ClaudeCare';
 
 interface ClaudeAccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   config: ModelConfigResponse | null;
   onConfigUpdated: (updated: ModelConfigResponse) => void;
+  /** The open book, for "This book" in Claude use. */
+  bookId?: string | null;
 }
 
 const CLAUDE_ID = 'claude_code';
@@ -648,6 +651,7 @@ export const ClaudeAccountModal: React.FC<ClaudeAccountModalProps> = ({
   onClose,
   config,
   onConfigUpdated,
+  bookId,
 }) => {
   useEscapeKey(isOpen, onClose);
 
@@ -688,6 +692,7 @@ export const ClaudeAccountModal: React.FC<ClaudeAccountModalProps> = ({
         </div>
 
         <AiSignInPanel config={config} onConfigUpdated={onConfigUpdated} />
+        {config?.configured && <ClaudeCare bookId={bookId} />}
 
       </div>
     </div>

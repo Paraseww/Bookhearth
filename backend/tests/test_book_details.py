@@ -111,3 +111,16 @@ def test_upload_starts_cover_read(client, sample_pdf, monkeypatch):
         res = client.post("/api/upload", files={"file": ("sample_book.pdf", f, "application/pdf")})
     assert res.status_code == 200, res.text
     assert started == [res.json()["book"]["book_id"]]
+
+
+def test_details_claude_call_is_labelled_for_the_book(monkeypatch):
+    from app.services.usage_ledger import current_label
+
+    seen = []
+    details = BookDetails.__new__(BookDetails)
+    details._lock, details._busy, details._tried = __import__("threading").Lock(), set(), set()
+    done = __import__("threading").Event()
+    details.fill = lambda book_id: (seen.append(current_label()), done.set(), True)[-1]
+    details.start("b1")
+    assert done.wait(5)
+    assert seen == [{"book_id": "b1", "chapter_id": "", "task": "details"}]

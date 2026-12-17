@@ -515,6 +515,13 @@ def focus_agent(book_id: str, chapter_id: str):
     return book_agent.state(book_id, chapter.id)
 
 
+@router.post(f"{_AGENT}/prepare", response_model=AgentState, dependencies=[Depends(require_ai)])
+def prepare_with_claude(book_id: str, chapter_id: str):
+    """The reader asked: prepare this chapter with Claude now (summary and character voices), no wait."""
+    _, chapter = resolve_book_chapter(book_id, chapter_id)
+    return book_agent.prepare(book_id, chapter.id)
+
+
 @router.post(f"{_AGENT}/retry", response_model=AgentState, dependencies=[Depends(require_ai)])
 def retry_agent(book_id: str, chapter_id: str):
     """Runs this chapter's failed step again (the agent never retries on its own)."""

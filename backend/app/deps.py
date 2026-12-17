@@ -10,6 +10,7 @@ from app import config
 from app.config import AUDIO_DIR, SESSIONS_DIR, STORAGE_DIR, TTS_CONCURRENCY, UNITS_DIR, UPLOAD_DIR, ensure_dirs
 from app.accounts import AccountStore, User
 from app.models import Chapter
+from app.services.usage_ledger import UsageLedger
 from app.services.book_agent import BookAgent
 from app.services.book_details import BookDetails
 from app.services.cinematic_service import CinematicService
@@ -51,7 +52,8 @@ docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
 accounts = AccountStore(os.path.join(STORAGE_DIR, "accounts.db"))
 # Each user's own Claude (gateway + Claude Code folder); there is no shared one.
-user_ai = UserAI(os.path.join(STORAGE_DIR, "claude_accounts"), accounts)
+user_ai = UserAI(os.path.join(STORAGE_DIR, "claude_accounts"), accounts,
+                 ledger=UsageLedger(os.path.join(STORAGE_DIR, "usage")))
 
 from app.auth import current_user  # noqa: E402  (auth reads deps only at call time)
 
@@ -455,7 +457,18 @@ def _fix_step(book_id: str, chapter_id: str) -> None:
 
 # One agent for the whole process. Later tasks register the script/voices steps;
 # until then a chapter's chain stops after fix.
-book_agent = BookAgent(steps={"extract": _extract_step, "layout": _layout_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step}, storage_dir=docling_service.cache_dir)
+# Claude care (2026-12-17): Claude steps start only after a chapter has been open this long (flipping through
+# chapters spends nothing), and only when the book's owner lets Echo prepare automatically.
+AGENT_DWELL_S = 30.0
+
+
+def _owner_lets_claude_prepare(book_id: str) -> bool:
+    owner = store.owner_of(book_id)
+    return bool(owner) and accounts.get_prefs(owner)["ai_auto"]
+
+
+book_agent = BookAgent(steps={"extract": _extract_step, "layout": _layout_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step}, storage_dir=docling_service.cache_dir,
+                       dwell_s=AGENT_DWELL_S, ai_allowed=_owner_lets_claude_prepare)
 
 
 def get_or_create_cast(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> Dict[str, Any]:

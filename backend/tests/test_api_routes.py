@@ -47,6 +47,10 @@ PLANNED_ADDITIONS = {
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/agent"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/focus"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/retry"),
+    ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/prepare"),
+    ("GET", "/api/settings/claude/usage"),
+    ("GET", "/api/settings/echo"),
+    ("PUT", "/api/settings/echo"),
     # The find step's spots and jumbled pages
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/spots"),
     # Remove a book from the library

@@ -1399,6 +1399,7 @@ export default function Home() {
         onClose={() => setIsClaudeAccountOpen(false)}
         config={modelConfig}
         onConfigUpdated={setModelConfig}
+        bookId={currentView === 'reader' ? bookId : null}
       />
     </div>
   );

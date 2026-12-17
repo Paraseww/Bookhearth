@@ -57,6 +57,7 @@ class AccountStore:
                 "user_id TEXT NOT NULL, book_id TEXT NOT NULL, data TEXT NOT NULL, updated_at REAL, "
                 "PRIMARY KEY (user_id, book_id))"
             )
+            con.execute("CREATE TABLE IF NOT EXISTS prefs (user_id TEXT PRIMARY KEY, data TEXT NOT NULL)")
             con.execute("DELETE FROM sessions WHERE expires_at <= ?", (time.time(),))
         try:
             os.chmod(db_path, 0o600)  # best effort: not every platform has chmod
@@ -148,6 +149,26 @@ class AccountStore:
         with self._connect() as con:
             con.execute("UPDATE users SET ai_settings = ? WHERE id = ?", (json.dumps(settings), user_id))
 
+
+    # -- the reader's Echo choices (prepare with Claude automatically, character voices) -----------------
+    PREF_DEFAULTS = {"ai_auto": True, "character_voices": True}
+
+    def get_prefs(self, user_id: str) -> dict:
+        with self._connect() as con:
+            row = con.execute("SELECT data FROM prefs WHERE user_id = ?", (user_id,)).fetchone()
+        try:
+            saved = json.loads(row[0]) if row else {}
+        except ValueError:
+            saved = {}
+        return {k: bool(saved.get(k, v)) for k, v in self.PREF_DEFAULTS.items()}
+
+    def set_prefs(self, user_id: str, changes: dict) -> dict:
+        prefs = self.get_prefs(user_id)
+        prefs.update({k: bool(v) for k, v in changes.items() if k in self.PREF_DEFAULTS and v is not None})
+        with self._connect() as con:
+            con.execute("INSERT INTO prefs (user_id, data) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data",
+                        (user_id, json.dumps(prefs)))
+        return prefs
 
     # -- where each reader stopped in each book (marks, listening spot, last chapter) ------------------
     def get_reading(self, user_id: str) -> dict:

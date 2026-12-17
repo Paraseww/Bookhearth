@@ -294,3 +294,22 @@ def test_wsl_login_is_409(user_client, monkeypatch):
     res = user_client("wsl-user@example.com").post("/api/settings/claude/login", json={"confirm": True})
     assert res.status_code == 409
     assert "through WSL" in res.json()["detail"]
+
+
+def test_every_claude_call_is_recorded_for_its_user(tmp_path, monkeypatch):
+    """The user's engine writes each call into that user's ledger, named by the label around it."""
+    from app.services.usage_ledger import UsageLedger, label
+
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", str(tmp_path / "system-signed-in"))
+    accounts = AccountStore(str(tmp_path / "a.db"))
+    (a,) = _users(accounts, "a@example.com")
+    ledger = UsageLedger(str(tmp_path / "usage"))
+    ua = UserAI(str(tmp_path / "claude_accounts"), accounts, command=FAKE_CMD, ledger=ledger)
+    _sign_in_app(ua, a.id)
+    gateway = ua.gateway_for(a.id)
+    gateway.use_claude_subscription("app")
+    with label("b1", "c1", "guide"):
+        gateway.claude_code.complete("system", "hello", json_mode=True)
+    t = ledger.totals(a.id, book_id="b1")
+    assert t["book"]["calls"] == 1 and t["book"]["tokens"] > 0
+    assert t["today"]["calls"] == 1

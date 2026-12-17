@@ -253,3 +253,12 @@ def _no_saved_summaries_between_tests():
     yield
     for path in glob.glob(os.path.join(deps.docling_service.cache_dir, "*.summary.json")):
         os.remove(path)
+
+
+@pytest.fixture(autouse=True)
+def _agent_claude_starts_at_once(monkeypatch):
+    """The app's agent waits 30 s before Claude steps (AGENT_DWELL_S); tests do not wait. Tests of the wait build
+    their own agent."""
+    from app import deps
+
+    monkeypatch.setattr(deps.book_agent, "dwell_s", 0.0)

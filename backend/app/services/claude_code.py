@@ -32,7 +32,7 @@ import tempfile
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
 logger = logging.getLogger("claude_code")
@@ -159,6 +159,8 @@ class ClaudeCodeEngine:
         # The account the person chose ("system", "app" or None = not chosen yet).
         self.account: Optional[str] = account if account in ACCOUNTS else None
         self._app_config_dir = app_config_dir
+        # Called with each finished call's usage (the user's usage ledger; services/usage_ledger.py).
+        self.on_usage: Optional[Callable[[Dict[str, Any]], None]] = None
         self._statuses: Dict[str, Dict[str, Any]] = {}
         self._status_times: Dict[str, float] = {}
         self._status_lock = threading.Lock()
@@ -429,6 +431,11 @@ class ClaudeCodeEngine:
                 if data.get(key) is not None:
                     usage[key] = data[key]
             self._local.usage = usage
+            if self.on_usage is not None:
+                try:
+                    self.on_usage(usage)
+                except Exception as e:  # counting must never break the call
+                    logger.warning(f"Could not record Claude usage: {e}")
         if data is not None and not data.get("is_error") and proc.returncode == 0:
             return str(data.get("result") or "").strip()
 
