@@ -1104,6 +1104,8 @@ export default function Home() {
       setCharacterVoices(!on);
       return;
     }
+    // Turned on: the agent casts the open chapter now (it was skipped while off); the voices join when ready.
+    if (on && bookId && activeChapter) void focusAgent(bookId, activeChapter.id).catch(() => {});
     handleVoiceChange(selectedVoice);
   };
 

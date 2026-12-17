@@ -5,7 +5,7 @@ The other ten are character voices for dialogue, best-graded first. Voice ids sa
 (Microsoft Edge voices such as ``en-US-ChristopherNeural``) are mapped by gender instead of being refused.
 """
 import re
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 
 def _voice(vid: str, name: str, gender: str, style: str, description: str) -> Dict[str, str]:
@@ -30,9 +30,21 @@ MALE_CHARACTER_VOICES: List[Dict[str, str]] = [
                       ("am_eric", "Eric"), ("am_onyx", "Onyx")]
 ]
 
+# Blends: two character voices mixed (their style vectors averaged), for more distinct characters. Only blends the
+# user picked by ear join (backend/scripts/make_blend_samples.py makes the samples page); none picked yet.
+BLEND_VOICES: List[Dict[str, Any]] = []
+BLEND_MIX: Dict[str, Dict[str, float]] = {b["id"]: b["mix"] for b in BLEND_VOICES}
+
 ALL_VOICES: List[Dict[str, str]] = NARRATOR_VOICES + FEMALE_CHARACTER_VOICES + MALE_CHARACTER_VOICES
-ALL_VOICE_IDS = frozenset(v["id"] for v in ALL_VOICES)
-_BY_ID = {v["id"]: v for v in ALL_VOICES}
+FILE_VOICE_IDS = frozenset(v["id"] for v in ALL_VOICES)  # each has its own file in the voice folder
+ALL_VOICE_IDS = FILE_VOICE_IDS | frozenset(BLEND_MIX)
+_BY_ID = {**{v["id"]: v for v in ALL_VOICES}, **{b["id"]: b for b in BLEND_VOICES}}
+
+
+def character_pool(gender: str) -> List[str]:
+    """Character voices of one gender ("Female"/"Male"): the real voices first, then the picked blends."""
+    real = FEMALE_CHARACTER_VOICES if gender == "Female" else MALE_CHARACTER_VOICES
+    return [v["id"] for v in real] + [b["id"] for b in BLEND_VOICES if b["gender"] == gender]
 
 # Microsoft Edge voice names Echo offered before Kokoro (and other common male Edge names).
 _EDGE_MALE = {"christopher", "guy", "ryan", "eric", "davis", "tony", "jason", "andrew", "brian", "roger",

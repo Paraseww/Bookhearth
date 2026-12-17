@@ -502,7 +502,14 @@ def character_voices_on(book_id: str) -> bool:
     return bool(owner) and accounts.get_prefs(owner)["character_voices"]
 
 
-_cast_lock = threading.Lock()  # the book cast file is read, grown and written by one chapter at a time
+_cast_locks: Dict[str, threading.Lock] = {}
+_cast_locks_guard = threading.Lock()
+
+
+def _cast_lock_for(book_id: str) -> threading.Lock:
+    """A book's cast file is read, grown and written by one of its chapters at a time; other books never wait."""
+    with _cast_locks_guard:
+        return _cast_locks.setdefault(book_id, threading.Lock())
 
 
 def _voices_step(book_id: str, chapter_id: str) -> None:
@@ -510,7 +517,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     characters join the book's cast with a voice of their own. Nothing is spent while character voices are off."""
     from app.services.dialogue import chapter_cast
     from app.services.dialogue.step import cast_chapter
-    from app.services.voices import FEMALE_CHARACTER_VOICES, MALE_CHARACTER_VOICES
+    from app.services.voices import character_pool
 
     if not character_voices_on(book_id):
         return
@@ -519,11 +526,10 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     if chapter_cast.read(voices_cast_path(book_id, chapter.id), paragraphs) is not None:
         return
     llm = ai_for_book(book_id)
-    with _cast_lock:
+    with _cast_lock_for(book_id):
         cast = book_cast(book_id)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
-                                   [v["id"] for v in FEMALE_CHARACTER_VOICES],
-                                   [v["id"] for v in MALE_CHARACTER_VOICES], add_usage)
+                                   character_pool("Female"), character_pool("Male"), add_usage)
 
         def save() -> None:
             _save_book_cast(book_id, cast)

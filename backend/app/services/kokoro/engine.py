@@ -14,11 +14,12 @@ import numpy as np
 from app.services.kokoro.full_speed import ask_for_full_speed
 from app.services.kokoro.g2p import Phonemizer, spacy_model_dir
 from app.services.kokoro.timing import Token, chunk_tokens, first_chunk_size, phonemes_of, word_times
-from app.services.voices import ALL_VOICE_IDS
+from app.services import voices as voice_list
+from app.services.voices import FILE_VOICE_IDS
 
 FOLDER_VERSION = "1"
 ONNX_NAME = "kokoro-timings.onnx"
-VOICE_IDS = sorted(ALL_VOICE_IDS)
+VOICE_IDS = sorted(FILE_VOICE_IDS)
 SAMPLE_RATE = 24000
 
 
@@ -71,7 +72,11 @@ class KokoroEngine:
 
     def _style(self, voice: str) -> np.ndarray:
         if voice not in self._voices:
-            self._voices[voice] = np.load(self.folder / "voices" / f"{voice}.npy").astype(np.float32)
+            mix = voice_list.BLEND_MIX.get(voice)
+            if mix:  # a blend: its voices' styles, weighted
+                self._voices[voice] = sum(w * self._style(v) for v, w in mix.items()).astype(np.float32)
+            else:
+                self._voices[voice] = np.load(self.folder / "voices" / f"{voice}.npy").astype(np.float32)
         return self._voices[voice]
 
     def speak(self, phonemes: str, voice: str) -> Tuple[np.ndarray, np.ndarray]:
