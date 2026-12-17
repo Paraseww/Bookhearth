@@ -34,6 +34,9 @@ interface ReaderAudioRibbonProps {
   onStartApplied?: () => void;
   /** Time left and the book's percent from where the reader is now; null hides the line. */
   progress?: { left: string; right: string; percent: number } | null;
+  /** On the shelf (the voice keeps playing there): "Book · Chapter", a button back to the reader. */
+  shelfLabel?: string;
+  onOpenReader?: () => void;
 }
 
 /** How often the listening spot is saved while playing. */
@@ -64,6 +67,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   onProgress,
   startAt = null,
   progress = null,
+  shelfLabel,
+  onOpenReader,
   onStartApplied,
 }) => {
   const lastReport = useRef(0);
@@ -297,6 +302,16 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
 
       {progress && <ReaderProgressFooter {...progress} />}
       <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
+        {shelfLabel && (
+          <button
+            type="button"
+            onClick={onOpenReader}
+            title="Back to the chapter"
+            className="min-w-0 max-w-[40%] shrink truncate text-left text-sm italic text-ink underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+          >
+            {shelfLabel}
+          </button>
+        )}
         <button
           type="button"
           aria-label={isSynthesizing ? 'Preparing audio' : isPlaying ? (waiting ? 'Preparing audio, pause' : 'Pause') : 'Play'}
