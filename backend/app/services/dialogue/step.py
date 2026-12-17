@@ -5,7 +5,7 @@ from app.services.dialogue.cast import apply_answer, assign_voices, forget_chapt
 from app.services.dialogue.quotes import Quote, find_quotes
 
 QUOTES_PER_CALL = 120
-# Fewer quotes than this: no Claude call, the narrator reads them. Measured 2026-12-17: Men Are from Mars ch 1
+# Fewer quotes than this, in a book with no characters yet: no Claude call, the narrator reads them. Measured 2026-12-17: Men Are from Mars ch 1
 # spent 2.6k tokens on 4 quotes, all the narrator's. A story chapter has dozens.
 MIN_QUOTES_FOR_CLAUDE = 5
 QUOTE_CHARS = 300  # a long speech is cut in what Claude sees (the start says enough about who speaks)
@@ -35,7 +35,9 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
     quotes = find_quotes(paragraphs)
     forget_chapter(cast, chapter_id)
     usage: Dict[str, Any] = {}
-    if len(quotes) < MIN_QUOTES_FOR_CLAUDE:  # a few quotes (non-fiction, mostly): the narrator reads them
+    # A few quotes in a book with no characters yet (non-fiction, mostly): the narrator reads them. Once a book has
+    # characters every chapter is cast, so a character never switches to the narrator's voice (user, 2026-12-17).
+    if len(quotes) < MIN_QUOTES_FOR_CLAUDE and not cast["characters"]:
         return {q.q: "narrator" for q in quotes}, usage
     who: Dict[int, str] = {}
     for at in range(0, len(quotes), QUOTES_PER_CALL):

@@ -148,3 +148,26 @@ def test_stale_chapter_cast_is_redone_on_open(book, claude):
 def test_cast_lock_is_per_book():
     assert deps._cast_lock_for("a") is deps._cast_lock_for("a")
     assert deps._cast_lock_for("a") is not deps._cast_lock_for("b")
+
+
+def test_few_quotes_still_cast_once_the_book_has_characters():
+    """A story keeps its voices: Elizabeth must not switch to the narrator in a chapter with 3 quotes (user,
+    2026-12-17). The skip is only for books with no characters yet (non-fiction)."""
+    from app.services.dialogue.cast import new_cast
+    from app.services.dialogue.step import cast_chapter
+
+    paras = ['"Listen," said Tom.', '"No," said Nan.']
+    asked = []
+
+    def ask(title, known, batch):
+        asked.append(known)
+        return {"characters": [], "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Nan"}]}, {}
+
+    cast = new_cast()
+    who, _ = cast_chapter(paras, "Two", "c2", cast, ask, ["af_bella"], ["am_puck"], lambda a, b: a)
+    assert asked == [] and who == {1: "narrator", 2: "narrator"}  # no characters yet: skipped
+
+    cast["characters"] = {"Tom": {"name": "Tom", "gender": "male", "voice": "am_puck", "lines": 9, "chapters": ["c1"]},
+                          "Nan": {"name": "Nan", "gender": "female", "voice": "af_bella", "lines": 4, "chapters": ["c1"]}}
+    who, _ = cast_chapter(paras, "Two", "c2", cast, ask, ["af_bella"], ["am_puck"], lambda a, b: a)
+    assert len(asked) == 1 and who == {1: "Tom", 2: "Nan"}
