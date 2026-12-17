@@ -37,7 +37,8 @@ logger = logging.getLogger("echo.epub")
 # 7: contents links to a section inside a chapter carry the block to scroll to (data-echo-block).
 # 8: half-title pages (the book's name again) are left out instead of opening the first chapter (user, 2026-12-03).
 # 9: the completeness guard checks every section against the book's own pages (guard_sections).
-EPUB_VERSION = 9
+# 10: Preface, Introduction... take no chapter number; "About the Authors..." is never a chapter (user, 2026-12-17).
+EPUB_VERSION = 10
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
