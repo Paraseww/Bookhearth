@@ -88,13 +88,15 @@ def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], m
             chars[name]["voice"] = free[0]
             continue
 
-        def heard(voice: str) -> int:
-            return sum(c["lines"] for c in chars.values() if c["voice"] == voice)
+        chars[name]["voice"] = min(pool, key=lambda v, me=name: (_in_chapter(chars, v, speaking, me), _heard(chars, v)))
 
-        def in_chapter(voice: str) -> bool:
-            return any(c["voice"] == voice and n in speaking for n, c in chars.items() if n != name)
 
-        chars[name]["voice"] = min(pool, key=lambda v: (in_chapter(v), heard(v)))
+def _heard(chars: Dict[str, Any], voice: str) -> int:
+    return sum(c["lines"] for c in chars.values() if c["voice"] == voice)
+
+
+def _in_chapter(chars: Dict[str, Any], voice: str, speaking: Set[str], me: str) -> bool:
+    return any(c["voice"] == voice and n in speaking for n, c in chars.items() if n != me)
 
 
 def voice_of(cast: Dict[str, Any], speaker: str, narrator: str) -> str:
