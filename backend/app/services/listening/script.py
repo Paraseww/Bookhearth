@@ -128,9 +128,9 @@ def _words(text: str) -> List[str]:
 
 
 def start_at_sentence(units: List[Unit], start: int, sentence: str) -> List[Unit]:
-    """The units with the session's first unit cut to begin at ``sentence`` (its first words, as the reader
-    sends them): resuming at the sentence the voice was on, not at its paragraph's start. Unchanged when the
-    sentence isn't found there."""
+    """The units with the session's first unit cut to begin at ``sentence``: the first words from where the voice
+    stopped, as the reader sends them (that very word since 2026-12-17), not the paragraph's start. Unchanged
+    when they aren't found there."""
     want = _words(sentence)
     if not want or not 0 <= start < len(units):
         return units
