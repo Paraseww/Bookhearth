@@ -884,16 +884,10 @@ export default function Home() {
     setAudioStart(null);
   };
 
-  // Back to the shelf: the reader's audio player goes away, and a streamed session's link only works in the player
-  // it was first attached to ("Audio playback failed" after Continue, 2026-12-17). The spot is saved and the session
-  // closed; Play later starts a new one at the saved sentence.
+  // Back to the shelf: the voice keeps playing there (the audio bar stays mounted across views, so the streamed
+  // session's player is never replaced: that was "Audio playback failed" after Continue). The spot is saved.
   const handleBackToShelf = () => {
     if (listening.current) handleListenProgress(false);
-    stopListening();
-    synthSeq.current++;
-    setIsSynthesizing(false);
-    setAudioUrl(null);
-    setIsPlaying(false);
     setCurrentView('library');
   };
 
@@ -1290,27 +1284,33 @@ export default function Home() {
           />
 
           {/* Floating Immersion Audio Ribbon */}
-          <ReaderAudioRibbon
-            currentChapter={activeChapter}
-            bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
-            bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Echo'}
-            audioUrl={audioUrl}
-            isPlaying={isPlaying}
-            onPlayPause={handlePlayPause}
-            onPlayingChange={setIsPlaying}
-            onAudioError={setErrorMessage}
-            mode={playbackMode}
-            onOpenVoices={() => setIsVoicesOpen(true)}
-            isSynthesizing={isSynthesizing}
-            waiting={streamWaiting}
-            madeSeconds={madeSeconds}
-            onBeforeStart={handleBeforeStart}
-            onProgress={handleListenProgress}
-            startAt={audioStart && audioStart.chapterId === activeChapterId ? audioStart.seconds : null}
-            onStartApplied={() => setAudioStart(null)}
-            progress={readingProgress}
-          />
         </>
+      )}
+
+      {/* The voice keeps playing on the shelf (user, 2026-12-17): one audio bar for both views, never remounted. */}
+      {(currentView === 'reader' || audioUrl) && (
+        <ReaderAudioRibbon
+          currentChapter={activeChapter}
+          bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
+          bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Echo'}
+          audioUrl={audioUrl}
+          isPlaying={isPlaying}
+          onPlayPause={handlePlayPause}
+          onPlayingChange={setIsPlaying}
+          onAudioError={setErrorMessage}
+          mode={playbackMode}
+          onOpenVoices={() => setIsVoicesOpen(true)}
+          isSynthesizing={isSynthesizing}
+          waiting={streamWaiting}
+          madeSeconds={madeSeconds}
+          onBeforeStart={handleBeforeStart}
+          onProgress={handleListenProgress}
+          startAt={audioStart && audioStart.chapterId === activeChapterId ? audioStart.seconds : null}
+          onStartApplied={() => setAudioStart(null)}
+          progress={currentView === 'reader' ? readingProgress : null}
+          shelfLabel={currentView === 'library' && activeChapter ? `${activeBook ? displayTitle(activeBook.title) : ''} · ${activeChapter.title}` : undefined}
+          onOpenReader={() => setCurrentView('reader')}
+        />
       )}
 
       {/* Table of Contents Slide-Out Drawer */}
