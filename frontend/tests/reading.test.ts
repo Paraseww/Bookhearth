@@ -254,17 +254,17 @@ test('a session starts at a block: its first words and the share of the chapter 
 });
 
 
-test('the sentence the voice was on: its first words, none when it is the block\'s first sentence', async () => {
-  const { sentenceAt, snippetOf } = await import('../src/lib/reading.ts');
-  const text = 'Tom got up hungry. He sauntered away, thinking. \u201cMind thy manners!\u201d said the guard. Tom went on.';
-  const from = (s: string) => snippetOf(text.slice(text.indexOf(s)));
-  assert.equal(sentenceAt(text, 0), '');
-  assert.equal(sentenceAt(text, 5), '');
-  assert.equal(sentenceAt(text, text.indexOf('sauntered')), from('He sauntered'));
-  assert.equal(sentenceAt(text, text.indexOf('Mind')), from('\u201cMind'));
-  assert.equal(sentenceAt(text, text.indexOf('guard')), from('\u201cMind'));
-  assert.equal(sentenceAt(text, text.length + 50), 'Tom went on.');
-  assert.equal(sentenceAt('Mr. Darcy came in. She left.', 4), ''); // "Mr." does not end a sentence
+test('a session resumes at the exact word where the voice stopped', async () => {
+  const { listenStartAt } = await import('../src/lib/reading.ts');
+  const paras = ['Tom got up hungry, and sauntered hungry away. He wandered here and there.', 'Next block.'];
+  const at = paras[0].indexOf('sauntered');
+  assert.deepEqual(listenStartAt(paras, 0, at), {
+    from_snippet: 'Tom got up hungry, and sauntered hungry ', from_fraction: 0, from_sentence: 'sauntered hungry away. He wandered here ',
+  });
+  // An offset inside a word starts at that word; the block's first word is the block's start, as before.
+  assert.equal(listenStartAt(paras, 0, at + 3).from_sentence, 'sauntered hungry away. He wandered here ');
+  assert.deepEqual(listenStartAt(paras, 0, 0), { from_snippet: '', from_fraction: 0 });
+  assert.deepEqual(listenStartAt(paras, 1, 0), listenStartAt(paras, 1));
 });
 
 test('a session that resumes inside a block sends that block and the sentence', async () => {

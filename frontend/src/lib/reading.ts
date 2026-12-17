@@ -236,36 +236,25 @@ export function paraFraction(paras: string[], idx: number): number {
   return upTo / total;
 }
 
-// A sentence ends at . ! ? or … (closing quotes and brackets may follow) and a space, except after a short title
-// or when the next word starts in lower case.
-const SENTENCE_END = /[.!?\u2026]["'\u201d\u2019)\]]*\s+/g;
-const NOT_AN_END = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt|vs|etc|e\.g|i\.e|No|Vol|Fig|p|pp)\.$/i;
-
-/** The first words of the sentence holding character `offset` of a block's text; '' when that is the block's
- * first sentence (the session then starts at the block, as before). */
-export function sentenceAt(text: string, offset: number): string {
-  let start = 0;
-  for (const m of text.matchAll(SENTENCE_END)) {
-    const end = (m.index ?? 0) + m[0].length;
-    if (end > offset) break;
-    // '"Stop!" said he' carries on in lower case: not an end.
-    const next = text[end] ?? '';
-    if (next.toLowerCase() === next && next.toUpperCase() !== next) continue;
-    if (!NOT_AN_END.test(text.slice(0, (m.index ?? 0) + 1))) start = end;
-  }
-  return start > 0 ? snippetOf(text.slice(start)) : '';
+/** The block's text from the start of the word holding character `offset` (its first words, as a snippet); ''
+ * when that is the block's first word (the session then starts at the block, as before). */
+export function fromWord(text: string, offset: number): string {
+  let start = Math.min(Math.max(offset, 0), text.length);
+  while (start > 0 && !/\s/.test(text[start - 1])) start--;
+  return text.slice(0, start).trim() ? snippetOf(text.slice(start)) : '';
 }
 
 /** Where a listening session starts at block `idx`: its first words and the share of the chapter before it.
  * Block 0 sends no snippet: the voice starts at the chapter's very beginning, with the title lines the reader
  * hides for EPUB books ("II", "Tom's Early Life"), which the first shown block would otherwise skip.
- * `word` (a character offset in the block, where the voice stopped): the session starts at that sentence. */
+ * `word` (a character offset in the block, where the voice stopped): the session starts at that very word
+ * (user, 2026-12-17: "from that word we can continue reading"). */
 export function listenStartAt(
   paras: string[],
   idx: number,
   word?: number,
 ): { from_snippet: string; from_fraction: number; from_sentence?: string } {
-  const sentence = word !== undefined ? sentenceAt(paras[idx] ?? '', word) : '';
+  const sentence = word !== undefined ? fromWord(paras[idx] ?? '', word) : '';
   const from_fraction = idx > 0 ? paraFraction(paras, idx - 1) : 0;
   if (sentence) return { from_snippet: snippetOf(paras[idx] ?? ''), from_fraction, from_sentence: sentence };
   if (idx <= 0) return { from_snippet: '', from_fraction: 0 };

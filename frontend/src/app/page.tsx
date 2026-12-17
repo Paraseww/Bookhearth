@@ -884,6 +884,19 @@ export default function Home() {
     setAudioStart(null);
   };
 
+  // Back to the shelf: the reader's audio player goes away, and a streamed session's link only works in the player
+  // it was first attached to ("Audio playback failed" after Continue, 2026-12-17). The spot is saved and the session
+  // closed; Play later starts a new one at the saved sentence.
+  const handleBackToShelf = () => {
+    if (listening.current) handleListenProgress(false);
+    stopListening();
+    synthSeq.current++;
+    setIsSynthesizing(false);
+    setAudioUrl(null);
+    setIsPlaying(false);
+    setCurrentView('library');
+  };
+
   // Another narrator voice (user, 2026-12-16): listening carries on in the new voice from the sentence it was on;
   // paused, Play later resumes there.
   const handleVoiceChange = (voiceId: string) => {
@@ -1226,7 +1239,7 @@ export default function Home() {
           <ReaderNavbar
             bookTitle={activeBook ? displayTitle(activeBook.title) : undefined}
             chapterTitle={activeChapter?.title}
-            onBackToLibrary={() => setCurrentView('library')}
+            onBackToLibrary={handleBackToShelf}
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
