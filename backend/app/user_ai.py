@@ -6,6 +6,7 @@ from typing import Dict, List, Optional
 from app.accounts import AccountStore
 from app.services.claude_code import ClaudeCodeEngine
 from app.services.llm_service import UniversalAIGateway
+from app.services.usage_ledger import UsageLedger
 
 
 class UserAI:
@@ -15,10 +16,12 @@ class UserAI:
     user's choice in their account record, never in ``.env``.
     """
 
-    def __init__(self, root_dir: str, accounts: AccountStore, *, command: Optional[List[str]] = None):
+    def __init__(self, root_dir: str, accounts: AccountStore, *, command: Optional[List[str]] = None,
+                 ledger: Optional[UsageLedger] = None):
         self.root_dir = root_dir
         self.accounts = accounts
         self._command = command  # tests only: a fake Claude Code program
+        self.ledger = ledger  # every Claude call is recorded here for its user
         self._gateways: Dict[str, UniversalAIGateway] = {}
         self._lock = threading.Lock()
         # Tests only: when set, every user gets this one gateway.
@@ -39,6 +42,8 @@ class UserAI:
             gateway = self._gateways.get(user_id)
             if gateway is None:
                 engine = ClaudeCodeEngine(command=self._command, app_config_dir=self._folder(user_id), per_user=True)
+                if self.ledger is not None:
+                    engine.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage)
                 gateway = UniversalAIGateway(
                     claude_code=engine,
                     saved=self.accounts.get_ai_settings(user_id),

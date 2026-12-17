@@ -11,6 +11,7 @@ import threading
 from typing import Callable, Set
 
 from app.services import epub_ingest
+from app.services.usage_ledger import label as usage_label
 
 logger = logging.getLogger("echo.book_details")
 
@@ -71,7 +72,8 @@ class BookDetails:
         def _work():
             ok = False
             try:
-                ok = self.fill(book_id)
+                with usage_label(book_id, "", "details"):
+                    ok = self.fill(book_id)
             except Exception as e:
                 logger.warning(f"Book details for {book_id} failed: {e}")
             finally:

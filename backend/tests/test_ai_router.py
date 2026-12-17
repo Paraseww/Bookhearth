@@ -190,3 +190,12 @@ def test_a_summary_near_the_target_is_not_sent_back(client, book, monkeypatch):
     monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: _summary(320))
     monkeypatch.setattr(deps.llm_service, "shorten_summary", lambda *a: (_ for _ in ()).throw(AssertionError("called")))
     assert client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary").status_code == 200
+
+
+def test_summary_claude_call_is_labelled_for_the_chapter(client, book, monkeypatch):
+    from app.services.usage_ledger import current_label
+
+    seen = []
+    monkeypatch.setattr(deps.llm_service, "summarize_chapter", lambda *a: seen.append(current_label()) or _summary(300))
+    client.post(f"/api/books/{BOOK_ID}/chapters/{CHAPTER_ID}/summary")
+    assert seen == [{"book_id": BOOK_ID, "chapter_id": CHAPTER_ID, "task": "summary"}]

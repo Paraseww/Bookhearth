@@ -297,3 +297,71 @@ def test_new_finder_version_reruns_find_and_later_steps(tmp_path, rules_file, mo
     calls.clear()
     _run(agent, "b1", ["c1"])  # once only
     assert calls == []
+
+
+def test_each_step_runs_inside_its_usage_label(tmp_path, rules_file):
+    """Claude calls made by a step are recorded for that book, chapter and step."""
+    from app.services.usage_ledger import current_label
+
+    seen = []
+    steps = _recorder(ALL, [])
+    steps["extract"] = lambda b, c: seen.append(current_label())
+    agent = BookAgent(steps, str(tmp_path))
+    _run(agent, "b1", ["c1"])
+    assert seen[0] == {"book_id": "b1", "chapter_id": "c1", "task": "extract"}
+
+
+def test_ai_steps_wait_for_dwell(tmp_path, rules_file):
+    """Claude steps start only after the chapter has been open DWELL_S; free steps run at once."""
+    import time
+
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path), dwell_s=0.6)
+    start = time.monotonic()
+    agent.focus("b1", ["c1"])
+    time.sleep(0.3)
+    assert ("c1", "layout") in calls and ("c1", "guide") not in calls
+    assert agent.wait_idle("b1", timeout=5)
+    assert ("c1", "guide") in calls and time.monotonic() - start >= 0.6
+
+
+def test_free_steps_run_at_once(tmp_path, rules_file):
+    import time
+
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path), dwell_s=30)
+    agent.focus("b1", ["c1"])
+    time.sleep(0.3)
+    assert [n for _, n in calls] == ["extract", "layout"]
+    assert _statuses(agent, "b1", "c1")["guide"] == "waiting"
+    agent.stop("b1")
+
+
+def test_leaving_before_dwell_spends_nothing(tmp_path, rules_file):
+    import time
+
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path), dwell_s=0.5)
+    agent.focus("b1", ["c1"])
+    time.sleep(0.15)
+    agent.focus("b1", ["c2"])  # the reader moved on before the wait was over
+    assert agent.wait_idle("b1", timeout=5)
+    assert ("c1", "guide") not in calls and ("c2", "guide") in calls
+
+
+def test_manual_mode_runs_no_ai_steps(tmp_path, rules_file):
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path), ai_allowed=lambda book_id: False)
+    _run(agent, "b1", ["c1"])
+    assert [n for _, n in calls] == ["extract", "layout"]
+    assert _statuses(agent, "b1", "c1")["guide"] == "waiting"
+
+
+def test_prepare_runs_ai_for_that_chapter_only(tmp_path, rules_file):
+    calls = []
+    agent = BookAgent(_recorder(ALL, calls), str(tmp_path), ai_allowed=lambda book_id: False, dwell_s=30)
+    _run(agent, "b1", ["c1", "c2"])
+    agent.prepare("b1", "c1")
+    assert agent.wait_idle("b1", timeout=5)
+    assert ("c1", "guide") in calls and ("c2", "guide") not in calls
+    assert _statuses(agent, "b1", "c1")["guide"] == "done"

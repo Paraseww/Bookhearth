@@ -18,9 +18,11 @@ import json
 import logging
 import os
 import threading
-from typing import Callable, Dict, List, Optional, Tuple
+import time
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from app.agent.rules import rules_version
+from app.services.usage_ledger import label as usage_label
 
 logger = logging.getLogger("echo.agent")
 
@@ -53,7 +55,8 @@ def _blank_state() -> Dict:
 
 
 class BookAgent:
-    def __init__(self, steps: Dict[str, Step], storage_dir: str):
+    def __init__(self, steps: Dict[str, Step], storage_dir: str, *, dwell_s: float = 0.0,
+                 ai_allowed: Optional[Callable[[str], bool]] = None):
         unknown = set(steps) - set(ORDER)
         if unknown:
             raise ValueError(f"Unknown agent steps: {', '.join(sorted(unknown))}")
@@ -65,6 +68,12 @@ class BookAgent:
         self._focus_gen: Dict[str, int] = {}
         self._states: Dict[Tuple[str, str], Dict] = {}
         self._local = threading.local()  # the token of the worker running this thread's step
+        # Claude care (2026-12-17): Claude steps start only after the open chapter has been open dwell_s seconds,
+        # and only when the owner lets Echo prepare automatically (ai_allowed) or asked for that chapter (prepare).
+        self.dwell_s = dwell_s
+        self.ai_allowed = ai_allowed or (lambda book_id: True)
+        self._opened: Dict[str, Tuple[str, float]] = {}  # book -> (open chapter, when it was opened)
+        self._asked: Set[Tuple[str, str]] = set()
 
     # ------------------------------------------------------------------ state
     def _path(self, book_id: str, chapter_id: str) -> str:
@@ -117,8 +126,37 @@ class BookAgent:
         """Replaces the book's queue with these chapters (the open one and the next one)."""
         with self._cond:
             self._queues[book_id] = list(dict.fromkeys(chapter_ids))
+            self._cond.notify_all()  # a worker waiting out a dwell re-checks
             self._focus_gen[book_id] = self._focus_gen.get(book_id, 0) + 1
+            first = chapter_ids[0] if chapter_ids else ""
+            if self._opened.get(book_id, ("", 0.0))[0] != first:
+                self._opened[book_id] = (first, time.monotonic())
             self._ensure_worker(book_id)
+
+    def prepare(self, book_id: str, chapter_id: str) -> Dict:
+        """The reader asked Echo to prepare this chapter with Claude now (no wait, even in "only when I ask")."""
+        with self._cond:
+            self._asked.add((book_id, chapter_id))
+            queue = [c for c in self._queues.get(book_id, []) if c != chapter_id]
+            self._queues[book_id] = [chapter_id] + queue
+            self._ensure_worker(book_id)
+            return copy.deepcopy(self._load(book_id, chapter_id))
+
+    def _claude_may_start(self, book_id: str, chapter_id: str, gen: int) -> bool:
+        """Waits out the chapter's dwell (lock held; the wait releases it). False: leave the Claude steps waiting
+        (automatic preparing is off, or the reader moved on before the wait was over)."""
+        if (book_id, chapter_id) in self._asked:
+            return True
+        if not self.ai_allowed(book_id):
+            return False
+        while True:
+            if self._focus_gen.get(book_id, 0) != gen or book_id not in self._workers:
+                return False
+            opened = self._opened.get(book_id, ("", 0.0))[1]
+            left = self.dwell_s - (time.monotonic() - opened)
+            if left <= 0:
+                return True
+            self._cond.wait(timeout=left)
 
     def retry(self, book_id: str, chapter_id: str) -> Dict:
         """Resets the chapter's failed step to waiting and queues the chapter first."""
@@ -223,13 +261,20 @@ class BookAgent:
                     continue
                 if step["status"] == "failed" or name not in self.steps:
                     return True
+                if name in AI_STEPS and not self._claude_may_start(book_id, chapter_id, gen):
+                    return True
+                if not self._owns(book_id, token):
+                    return False
+                state = self._load(book_id, chapter_id)
+                step = state["steps"][name]
                 step["status"], step["error"] = "running", None
                 self._save(book_id, chapter_id, state)
                 fn = self.steps[name]
 
             self._local.token = token
             try:
-                fn(book_id, chapter_id)
+                with usage_label(book_id, chapter_id, name):
+                    fn(book_id, chapter_id)
                 result = {"status": "done", "error": None}
             except Exception as e:
                 logger.warning(f"Agent step {name} failed for {book_id}/{chapter_id}: {e}")

@@ -3,10 +3,14 @@
 Handlers are plain ``def`` so FastAPI runs them in its threadpool
 (``verify`` makes a blocking network call).
 """
+from typing import Optional
+
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.accounts import User
 from app.auth import current_user
+from app import deps
 from app.deps import ai_for_user
 from app.services.claude_code import ACCOUNT_APP, ACCOUNT_SYSTEM, ClaudeCodeError
 from app.services.llm_service import CLAUDE_CODE
@@ -170,3 +174,28 @@ def claude_logout(req: ConfirmRequest, user: User = _User):
     if was_selected:
         llm.forget_claude_account()
     return _claude_status(llm, force=True)
+
+
+class EchoChoices(BaseModel):
+    ai_auto: Optional[bool] = None
+    character_voices: Optional[bool] = None
+
+
+@router.get("/api/settings/claude/usage")
+def claude_usage(book_id: str = "", user: User = _User):
+    """Claude use by Echo for this reader: today, the last 7 days, and this book."""
+    ledger = deps.user_ai.ledger
+    if ledger is None:
+        zero = {"calls": 0, "tokens": 0, "cache_read": 0}
+        return {"today": zero, "week": zero, "book": zero}
+    return ledger.totals(user.id, book_id=book_id or None)
+
+
+@router.get("/api/settings/echo")
+def echo_choices(user: User = _User):
+    return deps.accounts.get_prefs(user.id)
+
+
+@router.put("/api/settings/echo")
+def save_echo_choices(req: EchoChoices, user: User = _User):
+    return deps.accounts.set_prefs(user.id, req.model_dump())

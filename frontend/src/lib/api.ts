@@ -1,5 +1,6 @@
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
+import type { ClaudeUsage } from './usage';
 import { isSignedOutError } from './account.ts';
 import type { PartInfo } from './listenStream.ts';
 import type {
@@ -387,4 +388,33 @@ export async function fetchPartAudio(audioUrl: string): Promise<ArrayBuffer> {
   if (isSignedOutError(res.status)) signedOutHandler?.();
   if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
   return res.arrayBuffer();
+}
+
+/** Claude use by Echo for this reader: today, the last 7 days, and this book. */
+export async function getClaudeUsage(bookId?: string): Promise<ClaudeUsage> {
+  const q = bookId ? `?book_id=${encodeURIComponent(bookId)}` : '';
+  return request<ClaudeUsage>(`/api/settings/claude/usage${q}`);
+}
+
+/** The reader's Echo choices: prepare chapters with Claude automatically, character voices. */
+export interface EchoChoices {
+  ai_auto: boolean;
+  character_voices: boolean;
+}
+
+export async function getEchoChoices(): Promise<EchoChoices> {
+  return request<EchoChoices>('/api/settings/echo');
+}
+
+export async function saveEchoChoices(changes: Partial<EchoChoices>): Promise<EchoChoices> {
+  return request<EchoChoices>('/api/settings/echo', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  });
+}
+
+/** Prepare this chapter with Claude now (summary and character voices), even in "only when I ask". */
+export async function prepareChapter(bookId: string, chapterId: string): Promise<AgentState> {
+  return postJson<AgentState>(`${bookPath(bookId, chapterId)}/agent/prepare`, {});
 }
