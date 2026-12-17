@@ -10,7 +10,9 @@ from tests.test_epub_upload import build, page, upload
 
 GUIDE = {"summary": "A short guide.", "names": [], "terms": []}
 DIALOGUE = ('<h1>One</h1><p>"Let me in!" cried Tom.</p><p>"Go away," said the guard.</p>'
-            '<p>Nan smiled. "He will come back."</p>')
+            '<p>Nan smiled. "He will come back."</p><p>"I am cold," said Tom.</p><p>"Then run," said Nan.</p>')
+FEW = ('<h1>One</h1><p>The author writes, "Men are different." Later: "So are women."</p>'
+       '<p>"Listen," she said. "Please."</p>')
 
 
 @pytest.fixture
@@ -42,7 +44,8 @@ def claude(monkeypatch):
     calls = _Calls()
     reply = {"characters": [{"name": "Tom", "gender": "male"}, {"name": "Guard", "gender": "male"},
                             {"name": "Nan", "gender": "female"}],
-             "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Guard"}, {"q": 3, "speaker": "Nan"}]}
+             "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Guard"}, {"q": 3, "speaker": "Nan"},
+                        {"q": 4, "speaker": "Tom"}, {"q": 5, "speaker": "Nan"}]}
 
     def fake(model, system, user, json_mode=False, images=None):
         if "who speaks" in system:
@@ -69,7 +72,7 @@ def test_voices_step_saves_chapter_cast(book, claude):
     assert len(claude) == 1
     assert "Q1" in claude[0] and "cried Tom" in claude[0]
     who = chapter_cast.read(deps.voices_cast_path(b, ch), deps.narration_paragraphs_for(b, ch))
-    assert who == {1: "Tom", 2: "Guard", 3: "Nan"}
+    assert who == {1: "Tom", 2: "Guard", 3: "Nan", 4: "Tom", 5: "Nan"}
     cast = deps.book_cast(b)
     tom, nan = cast["characters"]["Tom"], cast["characters"]["Nan"]
     assert tom["voice"].startswith("am_") and nan["voice"].startswith("af_")
@@ -79,6 +82,16 @@ def test_no_quotes_no_claude_call(book, claude):
     _, b, ch = book(body="<h1>One</h1><p>Nobody says a word here.</p>")
     assert _run(b, ch)["steps"]["voices"]["status"] == "done"
     assert claude == []
+
+
+def test_few_quotes_read_by_the_narrator_without_claude(book, claude):
+    """Men Are from Mars ch 1: Claude spent 2.6k tokens to say its 4 quotes were all the narrator's (2026-12-17).
+    Under MIN_QUOTES_FOR_CLAUDE quotes the narrator reads them and Claude is never asked."""
+    _, b, ch = book(body=FEW)
+    assert _run(b, ch)["steps"]["voices"]["status"] == "done"
+    assert claude == []
+    who = chapter_cast.read(deps.voices_cast_path(b, ch), deps.narration_paragraphs_for(b, ch))
+    assert who == {1: "narrator", 2: "narrator", 3: "narrator", 4: "narrator"}
 
 
 def test_cast_step_failure_leaves_narrator(book, claude):
@@ -95,13 +108,13 @@ def test_cast_step_failure_leaves_narrator(book, claude):
 def test_long_chapter_split_into_calls(book, claude, monkeypatch):
     from app.services.dialogue import step as voices_step
 
-    monkeypatch.setattr(voices_step, "QUOTES_PER_CALL", 2)
+    monkeypatch.setattr(voices_step, "QUOTES_PER_CALL", 3)
     claude.reply = {"characters": [{"name": "Tom", "gender": "male"}],
-                    "quotes": [{"q": q, "speaker": "Tom"} for q in range(1, 4)]}
+                    "quotes": [{"q": q, "speaker": "Tom"} for q in range(1, 6)]}
     _, b, ch = book()
     _run(b, ch)
     assert len(claude) == 2
-    assert "Q3" in claude[1] and "Q1" not in claude[1]
+    assert "Q4" in claude[1] and "Q1" not in claude[1]
     assert '"Tom"' in claude[1]  # known characters travel to the next call
 
 
@@ -129,7 +142,7 @@ def test_stale_chapter_cast_is_redone_on_open(book, claude):
     c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
     assert deps.book_agent.wait_idle(b, timeout=10)
     assert len(claude) == 2
-    assert deps.book_cast(b)["characters"]["Tom"]["lines"] == 1  # counted once, not twice
+    assert deps.book_cast(b)["characters"]["Tom"]["lines"] == 2  # this chapter's 2 lines counted once, not twice
 
 
 def test_cast_lock_is_per_book():
