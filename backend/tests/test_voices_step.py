@@ -1,5 +1,6 @@
 """The voices step: code numbers the quotes, Claude (fake here) says who speaks, the chapter's cast is saved."""
 import json
+import re
 from unittest.mock import patch
 
 import pytest
@@ -266,3 +267,70 @@ def _with_guide(calls, guide):
         return json.dumps(guide)
 
     return fake
+
+
+def test_the_whole_character_voices_trip(user_client, tmp_path, monkeypatch):
+    """End to end, with fake Claude: the guide call gives the summary and the characters' genders; casting gets
+    that summary and list, and an untagged run of dialogue as one exchange block; voices come out of the right
+    gender at once; then the same file uploaded again is the same book (its fingerprint) and opening the chapter
+    makes no new Claude call."""
+    body = ('<h1>One</h1><p>Maya came in. "Where were you?" asked Maya.</p><p>"Out."</p><p>"Where?"</p>'
+            '<p>"Nowhere."</p><p>Tom turned away. "Fine," he said.</p>')
+    guide = {"summary": "Maya asks Tom where he was, and he will not say.", "names": ["Maya", "Tom"], "terms": [],
+             "characters": [{"name": "Maya", "gender": "female"}, {"name": "Tom", "gender": "male"}]}
+    calls = {"guide": [], "cast": []}  # guide: the chapter title of each guide call
+
+    def fake(model, system, user, json_mode=False, images=None):
+        if "who speaks" in system:
+            calls["cast"].append(user)
+            # From the quotes alone Claude cannot tell the genders: the guide's list must fill them in.
+            return json.dumps({"characters": [{"name": "Maya", "gender": "unknown"},
+                                              {"name": "Tom", "gender": "unknown"}],
+                               "quotes": [{"q": 1, "speaker": "Maya"}, {"q": 2, "speaker": "Tom"},
+                                          {"q": 3, "speaker": "Maya"}, {"q": 4, "speaker": "Tom"},
+                                          {"q": 5, "speaker": "Tom"}]})
+        calls["guide"].append(re.search(r'chapter "([^"]+)"', user).group(1))
+        return json.dumps(guide)
+
+    monkeypatch.setattr(deps.llm_service, "_complete", fake)
+    path = build(tmp_path, files={"c1.xhtml": page(body), "c2.xhtml": page("<h1>Two</h1><p>x</p>")})
+    with patch.object(deps.book_details, "start"):
+        c = user_client("trip@example.com")
+        first = upload(c, path)
+        assert first.status_code == 200, first.text
+        b = first.json()["book"]["book_id"]
+        ch = f"{b}_ch_1"
+        try:
+            state = _run(b, ch)
+            assert state["steps"]["guide"]["status"] == "done" and state["steps"]["voices"]["status"] == "done"
+
+            # One guide call and one casting call for the chapter.
+            assert calls["guide"] == ["One"] and len(calls["cast"]) == 1
+            prompt = calls["cast"][0]
+            assert "Chapter summary: Maya asks Tom where he was, and he will not say." in prompt
+            assert ('Characters in this chapter: [{"name": "Maya", "gender": "female"}, '
+                    '{"name": "Tom", "gender": "male"}]') in prompt
+            assert "Exchange Q1-Q4 (no speaker tags after Q1):" in prompt
+            assert '\n  Q2: "Out."\n  Q3: "Where?"\n  Q4: "Nowhere."\n' in prompt
+            assert 'Q5 | before: Tom turned away. | quote: "Fine," | after: he said.' in prompt
+
+            # Who speaks is saved for the chapter; genders from the guide, voices of the right gender at once.
+            who = chapter_cast.read(deps.voices_cast_path(b, ch), deps.narration_paragraphs_for(b, ch))
+            assert who == {1: "Maya", 2: "Tom", 3: "Maya", 4: "Tom", 5: "Tom"}
+            chars = deps.book_cast(b)["characters"]
+            assert chars["Maya"]["gender"] == "female" and chars["Maya"]["voice"].startswith("af_")
+            assert chars["Tom"]["gender"] == "male" and chars["Tom"]["voice"].startswith("am_")
+
+            # The same file again: its fingerprint gives the same book, and reopening spends nothing on chapter
+            # One. (Opening a chapter also prepares the next one: chapter Two gets its first guide, and has no
+            # quotes, so no casting call.)
+            again = upload(c, path)
+            assert again.status_code == 200 and again.json()["book"]["book_id"] == b
+            assert c.post(f"/api/books/{b}/chapters/{ch}/agent/focus").status_code == 200
+            assert deps.book_agent.wait_idle(b, timeout=10)
+            assert calls["guide"] == ["One", "Two"] and len(calls["cast"]) == 1
+            assert chapter_cast.read(deps.voices_cast_path(b, ch), deps.narration_paragraphs_for(b, ch)) == who
+            assert deps.book_cast(b)["characters"]["Maya"]["voice"] == chars["Maya"]["voice"]
+        finally:
+            deps.book_agent.stop(b)
+            deps.store.delete(b)
