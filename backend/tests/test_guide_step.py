@@ -112,3 +112,39 @@ def test_guide_one_line():
     assert guide_service.one_line({"summary": "First one. Second."}) == "First one"
     assert guide_service.one_line({"summary": "Wow! Next? Last."}) == "Wow"
     assert guide_service.one_line(None) is None
+
+
+def test_guide_reply_gives_the_chapter_characters_with_genders():
+    """One lane: the same guide call lists every character and whether each is a man or a woman."""
+    from app.services.llm_service import UniversalAIGateway
+
+    raw = json.dumps({"summary": "Tom meets Nan.", "names": ["Tom"], "terms": [],
+                      "characters": [{"name": "Tom Canty", "gender": "Male"}, {"name": "Nan", "gender": "female"},
+                                     {"name": "The Voice", "gender": "?"}, {"gender": "male"}, "junk"]})
+    guide = UniversalAIGateway._read_guide(raw)
+    assert guide["characters"] == [{"name": "Tom Canty", "gender": "male"}, {"name": "Nan", "gender": "female"},
+                                   {"name": "The Voice", "gender": "unknown"}]
+    old = UniversalAIGateway._read_guide(json.dumps({"summary": "S.", "names": [], "terms": []}))
+    assert old["characters"] == []
+
+
+def test_long_chapter_characters_merged_without_another_call():
+    from app.services import guide as guide_service
+
+    calls = []
+
+    def make(title, pages, **kw):
+        calls.append("make")
+        n = len(calls)
+        chars = [{"name": "Tom", "gender": "unknown" if n == 1 else "male"}, {"name": f"P{n}", "gender": "female"}]
+        return {"summary": f"Part {n}.", "names": [], "terms": [], "characters": chars}, {}
+
+    def join(title, parts):
+        calls.append("join")
+        return {"summary": "Whole.", "names": [], "terms": []}, {}
+
+    text = "\n\n".join(["word " * 2000] * 2)
+    built = guide_service.build_guide_from_text(text, "One", [1], make, join, lambda u, _: u)
+    assert calls == ["make", "make", "join"]  # no extra call for the characters
+    assert built["characters"] == [{"name": "Tom", "gender": "male"}, {"name": "P1", "gender": "female"},
+                                   {"name": "P2", "gender": "female"}]

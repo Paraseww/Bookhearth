@@ -132,7 +132,7 @@ def test_cast_chapter_sends_the_summary_with_every_call(monkeypatch):
     monkeypatch.setattr(step, "QUOTES_PER_CALL", 2)
     seen = []
 
-    def ask(title, known, quotes, summary=""):
+    def ask(title, known, quotes, summary="", characters=()):
         seen.append(summary)
         return {"characters": [], "quotes": []}, {}
 
@@ -165,3 +165,56 @@ def test_a_known_gender_is_never_flipped():
     assign_voices(cast, {"Tom"}, FEMALE, MALE)
     assert cast["characters"]["Tom"]["gender"] == "male"
     assert voice_of(cast, "Tom", "af_heart") == "am_fenrir"
+
+
+def test_genders_from_the_guide_fill_in_before_voices_are_given():
+    from app.services.dialogue.cast import apply_genders
+
+    cast = new_cast()
+    apply_genders(cast, [{"name": "The Voice", "gender": "female"}, {"name": "Tom", "gender": "male"}])
+    assert cast["characters"] == {}  # only a hint: no one gets a voice for not speaking
+    # Claude cannot tell from the quotes: the guide's gender is used, so the first voice is already right.
+    apply_answer(cast, _answer([("The Voice", "unknown")], {1: "The Voice", 2: "Tom"}), _quotes(2), "ch1")
+    assign_voices(cast, {"The Voice", "Tom"}, FEMALE, MALE)
+    assert cast["characters"]["The Voice"]["gender"] == "female"
+    assert cast["characters"]["Tom"]["gender"] == "male"  # speaker Claude did not list at all
+    assert voice_of(cast, "The Voice", "x") in FEMALE and voice_of(cast, "Tom", "x") in MALE
+
+
+def test_guide_gender_fills_a_known_unknown_but_never_flips_one():
+    from app.services.dialogue.cast import apply_genders
+
+    cast = new_cast()
+    apply_answer(cast, _answer([("Sam", "unknown"), ("Tom", "male")], {1: "Sam", 2: "Tom"}), _quotes(2), "ch1")
+    assign_voices(cast, {"Sam", "Tom"}, FEMALE, MALE)
+    apply_genders(cast, [{"name": "sam", "gender": "male"}, {"name": "Tom", "gender": "female"}])
+    assign_voices(cast, set(), FEMALE, MALE)
+    assert cast["characters"]["Sam"]["gender"] == "male" and voice_of(cast, "Sam", "x") in MALE
+    assert cast["characters"]["Tom"]["gender"] == "male"
+
+
+def test_claudes_own_gender_beats_the_guide_hint():
+    from app.services.dialogue.cast import apply_genders
+
+    cast = new_cast()
+    apply_genders(cast, [{"name": "Alex", "gender": "male"}])
+    apply_answer(cast, _answer([("Alex", "female")], {1: "Alex"}), _quotes(1), "ch1")
+    assert cast["characters"]["Alex"]["gender"] == "female"
+
+
+def test_cast_chapter_uses_the_chapter_characters():
+    from app.services.dialogue import step
+
+    prompts = []
+
+    def ask(title, known, quotes, summary="", characters=()):
+        prompts.append(step.quotes_prompt(title, known, quotes, summary, characters))
+        return {"characters": [], "quotes": [{"q": q.q, "speaker": "Nan"} for q in quotes]}, {}
+
+    paragraphs = ['"A," she said.', '"B," she said.', '"C," she said.', '"D," she said.', '"E," she said.']
+    cast = new_cast()
+    who, _ = step.cast_chapter(paragraphs, "One", "ch1", cast, ask, FEMALE, MALE, lambda u, _: u,
+                               characters=[{"name": "Nan", "gender": "female"}])
+    assert set(who.values()) == {"Nan"}
+    assert voice_of(cast, "Nan", "x") in FEMALE  # right from her first line
+    assert 'Characters in this chapter: [{"name": "Nan", "gender": "female"}]' in prompts[0]

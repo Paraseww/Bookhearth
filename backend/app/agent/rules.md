@@ -15,7 +15,11 @@ Add no comments, greetings or explanations of your own.
 You get the pages of one chapter, as pictures or as the raw text stored in the PDF, or as the text of the chapter taken from the book itself. Write a short summary of the chapter. A program will use it later to check its own copy of the text, so be exact.
 Write 5 to 8 plain sentences. Say what the chapter is about, in the order it goes.
 List the names of people and places, and the special terms, spelled exactly as the pages spell them.
-Reply with JSON only, shaped like this: {"summary": "...", "names": ["..."], "terms": ["..."]}
+List every character in the chapter (anyone who talks or acts in the story), each once with their fullest name,
+and say whether each is "male" or "female", or "unknown" when the pages do not show it. A chapter that tells no
+story (most non-fiction) has no characters: give [].
+Reply with JSON only, shaped like this:
+{"summary": "...", "names": ["..."], "terms": ["..."], "characters": [{"name": "...", "gender": "male"}]}
 Never copy the book's text. Say it in your own words.
 
 ## Find

@@ -159,7 +159,7 @@ def test_few_quotes_still_cast_once_the_book_has_characters():
     paras = ['"Listen," said Tom.', '"No," said Nan.']
     asked = []
 
-    def ask(title, known, batch, summary=""):
+    def ask(title, known, batch, **_):
         asked.append(known)
         return {"characters": [], "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Nan"}]}, {}
 
@@ -217,3 +217,52 @@ def test_summary_is_made_before_casting_when_missing(book, claude, monkeypatch):
     assert state["steps"]["voices"]["status"] == "done"
     assert os.path.exists(path)
     assert len(claude) == 2 and "Chapter summary: A short guide." in claude[1]
+
+
+def test_guide_characters_give_the_right_voice_from_the_first_line(book, claude, monkeypatch):
+    """One lane: the guide call (the only extra one) names the characters' genders; casting uses them."""
+    guide = {**GUIDE, "characters": [{"name": "Tom", "gender": "male"}, {"name": "Guard", "gender": "male"},
+                                     {"name": "Nan", "gender": "female"}]}
+    monkeypatch.setattr(deps.llm_service, "_complete", _with_guide(claude, guide))
+    claude.reply = {"characters": [{"name": "Tom", "gender": "unknown"}, {"name": "Guard", "gender": "unknown"},
+                                   {"name": "Nan", "gender": "unknown"}],
+                    "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Guard"}, {"q": 3, "speaker": "Nan"},
+                               {"q": 4, "speaker": "Tom"}, {"q": 5, "speaker": "Nan"}]}
+    _, b, ch = book()
+    _run(b, ch)
+    assert claude.guides == 1 and len(claude) == 1  # one guide call and one casting call
+    assert "Characters in this chapter:" in claude[0]
+    chars = deps.book_cast(b)["characters"]
+    assert chars["Nan"]["gender"] == "female" and chars["Nan"]["voice"].startswith("af_")
+    assert chars["Tom"]["voice"].startswith("am_") and chars["Guard"]["voice"].startswith("am_")
+
+
+def test_a_saved_guide_is_not_remade_for_casting_when_only_other_rules_changed(book, claude, monkeypatch):
+    from app.services import guide as guide_service
+
+    _, b, ch = book()
+    _run(b, ch)
+    path = guide_service.guide_path(deps.docling_service.cache_dir, b, ch)
+    saved = guide_service.read_guide(path)
+    saved["rules_version"] = "older"  # e.g. the Voices rules were edited
+    with open(path, "w") as f:
+        json.dump(saved, f)
+    import os
+    os.remove(deps.voices_cast_path(b, ch))
+    monkeypatch.setattr(deps.llm_service, "_complete", _with_guide(claude, GUIDE))
+    deps.book_agent.redo(b, ch, "voices")
+    _run(b, ch)
+    assert claude.guides == 0 and len(claude) == 2
+
+
+def _with_guide(calls, guide):
+    calls.guides = 0
+
+    def fake(model, system, user, json_mode=False, images=None):
+        if "who speaks" in system:
+            calls.append(user)
+            return json.dumps(calls.reply) if calls.reply else json.dumps({"characters": [], "quotes": []})
+        calls.guides += 1
+        return json.dumps(guide)
+
+    return fake

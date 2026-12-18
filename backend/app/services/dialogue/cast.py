@@ -10,6 +10,9 @@ Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"
 - a character with no known gender takes the next free voice of either gender (else the least-heard one's);
 - a gender Claude learns in a later chapter (it was "unknown") is kept for the rest of the book; a voice
   given before it was known that belongs to the other gender is swapped for one of the right gender;
+- before a chapter is cast, the characters its guide names (made in the guide's own call) give their genders:
+  a known character's "unknown" is filled, other names are kept as ``cast["hints"]`` and used when that
+  character first speaks and Claude cannot tell; Claude's own "male"/"female" for a new character comes first;
 - another name Claude says is a known character's (``same_as``: "Darcy" for "Mr. Darcy") is kept in
   ``cast["aliases"]`` and always means that character, in later chapters too.
 """
@@ -51,7 +54,8 @@ def _add_alias(cast: Dict[str, Any], alias: str, known: str) -> None:
 
 def _add(cast: Dict[str, Any], name: str, gender: str) -> str:
     known = find_character(cast, name)
-    gender = gender if gender in GENDERS else "unknown"
+    if gender not in GENDERS:
+        gender = cast.get("hints", {}).get(_key(name), "unknown")
     if known is None:
         cast["characters"][name] = {"gender": gender, "voice": "", "lines": 0, "chapters": []}
         return name
@@ -59,6 +63,31 @@ def _add(cast: Dict[str, Any], name: str, gender: str) -> str:
     if entry["gender"] not in GENDERS and gender in GENDERS:
         entry["gender"] = gender  # once known it stays; a known gender is never flipped
     return known
+
+
+def clean_characters(value: Any) -> List[Dict[str, str]]:
+    """``[{"name", "gender"}]`` from a reply (gender "male", "female" or "unknown"); anything else is dropped."""
+    out: List[Dict[str, str]] = []
+    for c in value if isinstance(value, list) else []:
+        if isinstance(c, dict) and str(c.get("name") or "").strip():
+            gender = str(c.get("gender") or "").strip().lower()
+            out.append({"name": str(c["name"]).strip(), "gender": gender if gender in GENDERS else "unknown"})
+    return out
+
+
+def apply_genders(cast: Dict[str, Any], characters: Sequence[Dict[str, str]]) -> None:
+    """The chapter's characters from its guide: fills genders before any voice is given. A known gender is never
+    changed; names not in the cast yet only become hints (no one gets a voice for not speaking)."""
+    for c in characters:
+        gender = c.get("gender")
+        if gender not in GENDERS or _key(c.get("name") or "") in ("", NARRATOR):
+            continue
+        known = find_character(cast, c["name"])
+        if known is not None:
+            if cast["characters"][known]["gender"] not in GENDERS:
+                cast["characters"][known]["gender"] = gender
+        else:
+            cast.setdefault("hints", {}).setdefault(_key(c["name"]), gender)
 
 
 def forget_chapter(cast: Dict[str, Any], chapter_id: str) -> None:
