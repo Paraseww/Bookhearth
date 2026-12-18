@@ -79,3 +79,30 @@ def test_double_quote_books_keep_double_quotes():
 def test_old_short_forms_never_open_a_single_quote():
     paras = ["'Twas a cold night. 'Tis true, he thought.", "'Come in,' said the old man."]
     assert _texts(paras) == ["Come in,"]
+
+
+EXCHANGE = ['Maya came in. "Where were you?" asked Maya.', '"Out."', '"Where?"', '"Nowhere."',
+            'Tom turned away.', '"Fine," she said.']
+
+
+def test_a_quote_with_narration_in_its_paragraph_is_tagged():
+    quotes = find_quotes(EXCHANGE)
+    assert [q.tagged for q in quotes] == [True, False, False, False, True]
+    # Two quotes and no narration in one paragraph: neither is tagged.
+    assert [q.tagged for q in find_quotes(['"Yes." "No."'])] == [False, False]
+
+
+def test_untagged_run_becomes_one_exchange_led_by_the_last_tagged_line():
+    from app.services.dialogue.quotes import exchanges
+
+    units = exchanges(find_quotes(EXCHANGE))
+    assert [[q.q for q in u] for u in units] == [[1, 2, 3, 4], [5]]
+
+
+def test_narration_between_quotes_ends_the_exchange_and_no_lead_without_a_tag():
+    from app.services.dialogue.quotes import exchanges
+
+    paragraphs = ['"Hi," said Tom.', 'The rain fell.', '"Yes."', '"No."', '"Why?"', 'Silence.', '"Ok."']
+    units = exchanges(find_quotes(paragraphs))
+    # Q1 is tagged but not next to the run (narration between): the run has no lead; a lone untagged quote stays alone.
+    assert [[q.q for q in u] for u in units] == [[1], [2, 3, 4], [5]]

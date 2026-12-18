@@ -1,8 +1,10 @@
-"""Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL; the book's cast grows."""
-from typing import Any, Callable, Dict, List, Tuple
+"""Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL (an exchange of untagged
+quotes stays in one call when it fits); the book's cast grows."""
+from typing import Any, Callable, Dict, List, Sequence, Tuple
 
-from app.services.dialogue.cast import GENDERS, aliases_of, apply_answer, assign_voices, forget_chapter
-from app.services.dialogue.quotes import Quote, find_quotes
+from app.services.dialogue.cast import (GENDERS, aliases_of, apply_answer, apply_genders, assign_voices,
+                                        forget_chapter)
+from app.services.dialogue.quotes import Quote, exchanges, find_quotes
 
 QUOTES_PER_CALL = 120
 # Fewer quotes than this, in a book with no characters yet: no Claude call, the narrator reads them. Measured 2026-12-17: Men Are from Mars ch 1
@@ -10,7 +12,7 @@ QUOTES_PER_CALL = 120
 MIN_QUOTES_FOR_CLAUDE = 5
 QUOTE_CHARS = 300  # a long speech is cut in what Claude sees (the start says enough about who speaks)
 
-Ask = Callable[[str, List[Dict[str, str]], List[Quote]], Tuple[Dict[str, Any], Dict[str, Any]]]
+Ask = Callable[..., Tuple[Dict[str, Any], Dict[str, Any]]]  # (title, known, quotes, summary=...) -> (answer, usage)
 
 
 def known_characters(cast: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -27,14 +29,53 @@ def known_characters(cast: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote]) -> str:
+def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote], summary: str = "",
+                  characters: Sequence[Dict[str, str]] = ()) -> str:
+    """``summary``: the chapter's saved summary (the guide's), so Claude can tell who is who, and whether each one
+    is a man or a woman, beyond the few words around each quote; ``characters``: the chapter's characters with
+    their genders, from the same guide."""
     import json
 
-    lines = [f'Chapter "{title}".', f"Known characters: {json.dumps(known, ensure_ascii=False)}", "Quotes:"]
-    for q in quotes:
-        text = q.text if len(q.text) <= QUOTE_CHARS else q.text[:QUOTE_CHARS] + "…"
-        lines.append(f'Q{q.q} | before: {q.before} | quote: "{text}" | after: {q.after}')
+    lines = [f'Chapter "{title}".']
+    if summary.strip():
+        lines.append(f"Chapter summary: {' '.join(summary.split())}")
+    if characters:
+        lines.append(f"Characters in this chapter: {json.dumps(list(characters), ensure_ascii=False)}")
+    lines += [f"Known characters: {json.dumps(known, ensure_ascii=False)}", "Quotes:"]
+    for unit in exchanges(quotes):
+        if len(unit) == 1:
+            lines.append(_quote_line(unit[0]))
+            continue
+        # An exchange: context only on its first line (the others' context is the line before them).
+        lead = f" after Q{unit[0].q}" if unit[0].tagged else ""
+        lines.append(f"Exchange Q{unit[0].q}-Q{unit[-1].q} (no speaker tags{lead}):")
+        lines.append(f"  {_quote_line(unit[0])}")
+        lines += [f'  Q{q.q}: "{_cut(q.text)}"' for q in unit[1:]]
     return "\n".join(lines)
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= QUOTE_CHARS else text[:QUOTE_CHARS] + "…"
+
+
+def _quote_line(q: Quote) -> str:
+    return f'Q{q.q} | before: {q.before} | quote: "{_cut(q.text)}" | after: {q.after}'
+
+
+def batches(quotes: List[Quote]) -> List[List[Quote]]:
+    """The quotes in calls of at most QUOTES_PER_CALL, an exchange never cut unless it is longer than one call."""
+    out: List[List[Quote]] = []
+    current: List[Quote] = []
+    for unit in exchanges(quotes):
+        for at in range(0, len(unit), QUOTES_PER_CALL):
+            piece = unit[at:at + QUOTES_PER_CALL]
+            if current and len(current) + len(piece) > QUOTES_PER_CALL:
+                out.append(current)
+                current = []
+            current += piece
+    if current:
+        out.append(current)
+    return out
 
 
 def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
@@ -45,18 +86,21 @@ def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
 
 def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[str, Any], ask: Ask,
                  female: List[str], male: List[str],
-                 add_usage: Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]]
+                 add_usage: Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]],
+                 summary: str = "", characters: Sequence[Dict[str, str]] = ()
                  ) -> Tuple[Dict[int, str], Dict[str, Any]]:
-    """``({quote number: speaker}, usage)``; ``cast`` (the book's) gets the new characters and their voices."""
+    """``({quote number: speaker}, usage)``; ``cast`` (the book's) gets the new characters and their voices.
+    ``summary`` and ``characters`` (both from the chapter's guide) go with every call; the characters' genders are
+    filled in first, so each one's first voice is already of the right gender."""
     quotes = find_quotes(paragraphs)
     forget_chapter(cast, chapter_id)
+    apply_genders(cast, characters)
     usage: Dict[str, Any] = {}
     if skips_claude(len(quotes), cast):
         return {q.q: "narrator" for q in quotes}, usage
     who: Dict[int, str] = {}
-    for at in range(0, len(quotes), QUOTES_PER_CALL):
-        batch = quotes[at:at + QUOTES_PER_CALL]
-        answer, used = ask(title, known_characters(cast), batch)
+    for batch in batches(quotes):
+        answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters)
         add_usage(usage, used)
         who.update(apply_answer(cast, answer, batch, chapter_id))
     assign_voices(cast, set(who.values()), female, male)

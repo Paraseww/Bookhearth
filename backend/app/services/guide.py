@@ -7,8 +7,11 @@ text under a page-sized picture (``page_images.ocr_derived_pages``) does not exi
 scanned pages count as picture pages.
 
 Sidecar ``<book>_<chapter>.guide.json``:
-``{version, rules_version, page_range, source, summary, names, terms, previous, usage}``.
-A chapter longer than ``MAX_PICTURES`` pages is summarised in parts and joined by one short text call.
+``{version, rules_version, page_range, source, summary, names, terms, characters, previous, usage}``.
+``characters`` (``[{"name", "gender"}]``) comes from the same call as the summary (no call of its own); casting
+uses it to give each character a voice of the right gender from their first line.
+A chapter longer than ``MAX_PICTURES`` pages is summarised in parts and joined by one short text call; the parts'
+characters are merged here, in code.
 """
 import hashlib
 import io
@@ -131,8 +134,23 @@ def build_guide(pdf_path: str, pages: List[int], title: str, scanned: List[int],
     else:
         result, used = join(title, parts)
         add_usage(usage, used)
+        result = {**result, "characters": merge_characters(parts)}
     source = "pictures" if scan == set(pages) else "mixed" if scan else "text"
     return {"source": source, **result, "usage": usage}
+
+
+def merge_characters(parts: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """The parts' characters, each once (names match whatever their capitals), in order of first mention; a
+    gender a later part knows fills an "unknown"."""
+    out: Dict[str, Dict[str, str]] = {}
+    for part in parts:
+        for c in part.get("characters") or []:
+            key = " ".join(c["name"].lower().split())
+            if key not in out:
+                out[key] = dict(c)
+            elif out[key]["gender"] == "unknown":
+                out[key]["gender"] = c["gender"]
+    return list(out.values())
 
 
 def split_parts(text: str, max_words: int = GUIDE_PART_WORDS) -> List[str]:
@@ -170,6 +188,7 @@ def build_guide_from_text(text: str, title: str, pages: List[int], make: Make, j
     else:
         result, used = join(title, parts)
         add_usage(usage, used)
+        result = {**result, "characters": merge_characters(parts)}
     return {"source": "text", **result, "usage": usage}
 
 

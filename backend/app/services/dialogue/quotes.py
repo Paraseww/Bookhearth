@@ -12,6 +12,9 @@ Rules:
   never decides it). An apostrophe inside a word (Tom's, don't) and old short forms ('Twas, 'Tis) never open or
   close a single quote. Mistakes are cheap: Claude calls a span that
   is not speech "narrator".
+- A quote is ``tagged`` when its paragraph has narration outside the quotes (``"Go," said Tom.``). Quotes in a
+  row with no narration in their paragraphs ("Yes." / "No." / "Why?") form an exchange (``exchanges``), sent to
+  Claude as one block that starts at the last tagged line before it.
 """
 import re
 from dataclasses import dataclass, field
@@ -32,6 +35,7 @@ class Quote:
     text: str = ""
     before: str = ""
     after: str = ""
+    tagged: bool = True  # its paragraph has narration (a speaker tag, mostly), not only quotes
 
 
 def _opens(text: str, i: int) -> bool:
@@ -149,4 +153,45 @@ def _find(paragraphs: List[str], mark: str) -> List[Quote]:
         rest = paragraphs[last_para][last_end:]
         nxt = rest.find(mark)
         q.after = (rest[:nxt] if nxt >= 0 else rest).strip()[:AFTER_CHARS].strip()
+    narrated = _narrated(paragraphs, quotes)
+    for q in quotes:
+        q.tagged = any(narrated[para] for para, _, _ in q.spans)
     return quotes
+
+
+def _narrated(paragraphs: List[str], quotes: List[Quote]) -> List[bool]:
+    """For each paragraph: does it have words outside its quotes?"""
+    covered: List[List[Tuple[int, int]]] = [[] for _ in paragraphs]
+    for q in quotes:
+        for para, start, end in q.spans:
+            covered[para].append((start, end))
+    out = []
+    for text, spans in zip(paragraphs, covered, strict=True):
+        rest, at = [], 0
+        for start, end in sorted(spans):
+            rest.append(text[at:start])
+            at = max(at, end)
+        rest.append(text[at:])
+        out.append(bool(re.search(r"\w", "".join(rest))))
+    return out
+
+
+def exchanges(quotes: List[Quote]) -> List[List[Quote]]:
+    """The quotes in units, in order: a run of 2 or more untagged quotes in following paragraphs is one unit, led
+    by the tagged quote just before it when that one is in the paragraph before (the last line that says who
+    speaks); every other quote is a unit of its own."""
+    units: List[List[Quote]] = []
+    for q in quotes:
+        last = units[-1] if units else None
+        if (last and not q.tagged and q.spans and last[-1].spans
+                and q.spans[0][0] <= last[-1].spans[-1][0] + 1 and (len(last) == 1 or not last[-1].tagged)):
+            last.append(q)
+        else:
+            units.append([q])
+    out: List[List[Quote]] = []
+    for unit in units:
+        if sum(not q.tagged for q in unit) >= 2:
+            out.append(unit)
+        else:
+            out += [[q] for q in unit]
+    return out

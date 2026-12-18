@@ -15,7 +15,11 @@ Add no comments, greetings or explanations of your own.
 You get the pages of one chapter, as pictures or as the raw text stored in the PDF, or as the text of the chapter taken from the book itself. Write a short summary of the chapter. A program will use it later to check its own copy of the text, so be exact.
 Write 5 to 8 plain sentences. Say what the chapter is about, in the order it goes.
 List the names of people and places, and the special terms, spelled exactly as the pages spell them.
-Reply with JSON only, shaped like this: {"summary": "...", "names": ["..."], "terms": ["..."]}
+List every character in the chapter (anyone who talks or acts in the story), each once with their fullest name,
+and say whether each is "male" or "female", or "unknown" when the pages do not show it. A chapter that tells no
+story (most non-fiction) has no characters: give [].
+Reply with JSON only, shaped like this:
+{"summary": "...", "names": ["..."], "terms": ["..."], "characters": [{"name": "...", "gender": "male"}]}
 Never copy the book's text. Say it in your own words.
 
 ## Find
@@ -65,8 +69,9 @@ Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "rig
 ## Voices
 
 You say who speaks each quote in a chapter of a story, so each character can be read in its own voice.
-You get the chapter's quotes, numbered, each with the words just before and after it, and the characters already
-known from earlier chapters. Never copy or retype the book's text.
+You get a short summary of the chapter, the chapter's quotes, numbered, each with the words just before and after
+it, and the characters already known from earlier chapters. Use the summary to tell who is who and whether each
+one is a man or a woman. Never copy or retype the book's text.
 Reply with valid JSON only. No markdown fences, no other text. Exactly this shape:
 
 {
@@ -74,6 +79,11 @@ Reply with valid JSON only. No markdown fences, no other text. Exactly this shap
   "quotes": [ { "q": 1, "speaker": "Tom Canty" }, { "q": 2, "speaker": "narrator" } ]
 }
 
+Quotes in a row with no speaker tags come as an exchange: "Exchange Q4-Q8", then its lines in the order printed,
+each its own paragraph. When it says "after Q4", its first line names its speaker (or the words around it do).
+Speakers in an exchange usually take turns: follow the turns from that first line, and break them only where the
+words show it (a name said, an answer to a question, the same person going on). Give each line of an exchange
+its own speaker, as for any quote.
 Give every quote number exactly once.
 "speaker" is a character's name, or "narrator" when the words are not spoken by a character (a title, a sign,
 a thought written as narration, a quoted word) or when you cannot tell who speaks.
@@ -84,3 +94,5 @@ under another name ("Darcy" for the known "Mr. Darcy"), list it with "same_as" s
 { "name": "Darcy", "gender": "male", "same_as": "Mr. Darcy" }. Use "same_as" only when the story makes it clear;
 "Mr. Bennet" and "Mrs. Bennet" are different people.
 "gender" is "male" or "female", or "unknown" when the story does not show it.
+When a known character's gender is "unknown" and this chapter or its summary shows it, list that character in
+"characters" again, with its known name and its gender.

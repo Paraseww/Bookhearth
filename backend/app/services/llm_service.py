@@ -6,7 +6,7 @@ import logging
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 import httpx
@@ -1048,12 +1048,15 @@ class UniversalAIGateway:
             value = data.get(key)
             return [str(w).strip() for w in value if str(w).strip()] if isinstance(value, list) else []
 
-        return {"summary": summary.strip(), "names": words("names"), "terms": words("terms")}
+        from app.services.dialogue.cast import clean_characters
+
+        return {"summary": summary.strip(), "names": words("names"), "terms": words("terms"),
+                "characters": clean_characters(data.get("characters"))}
 
     def make_guide(self, title: str, pages: List[int], pictures: Optional[List[bytes]] = None,
                    text: Optional[str] = None, source: str = "pdf",
                    part: Optional[Tuple[int, int]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-        """``({"summary", "names", "terms"}, usage)`` for these chapter pages, shown as ``pictures``
+        """``({"summary", "names", "terms", "characters"}, usage)`` for these chapter pages, shown as ``pictures``
         (one JPEG per page) or as the PDF's raw ``text``. ``source="book"`` is an EPUB chapter's own
         text (``pages`` is a section number then, so it is not named; ``part`` is ``(i, n)``)."""
         from app.agent.rules import rules_for
@@ -1069,13 +1072,15 @@ class UniversalAIGateway:
         raw, usage = self._ask("guide", rules_for("guide"), user, images=pictures or None)
         return self._read_guide(raw), usage
 
-    def cast_quotes(self, title: str, known: List[Dict[str, str]], quotes: List[Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    def cast_quotes(self, title: str, known: List[Dict[str, str]], quotes: List[Any], summary: str = "",
+                    characters: Sequence[Dict[str, str]] = ()) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """``(answer, usage)``: who speaks each numbered quote (``{"characters", "quotes": [{"q", "speaker"}]}``).
-        Claude sees each quote with its context and answers only names; it never retypes the book."""
+        Claude sees each quote with its context and the chapter's summary, and answers only names; it never
+        retypes the book."""
         from app.agent.rules import rules_for
         from app.services.dialogue.step import quotes_prompt
 
-        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes))
+        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes, summary, characters))
         data = _safe_json_parse(raw)
         if not isinstance(data, dict) or not isinstance(data.get("quotes"), list):
             raise RuntimeError("Claude's answer about who speaks could not be read.")
