@@ -79,6 +79,11 @@ Reply with valid JSON only. No markdown fences, no other text. Exactly this shap
   "quotes": [ { "q": 1, "speaker": "Tom Canty" }, { "q": 2, "speaker": "narrator" } ]
 }
 
+Quotes in a row with no speaker tags come as an exchange: "Exchange Q4-Q8", then its lines in the order printed,
+each its own paragraph. When it says "after Q4", its first line names its speaker (or the words around it do).
+Speakers in an exchange usually take turns: follow the turns from that first line, and break them only where the
+words show it (a name said, an answer to a question, the same person going on). Give each line of an exchange
+its own speaker, as for any quote.
 Give every quote number exactly once.
 "speaker" is a character's name, or "narrator" when the words are not spoken by a character (a title, a sign,
 a thought written as narration, a quoted word) or when you cannot tell who speaks.

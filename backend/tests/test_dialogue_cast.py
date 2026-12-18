@@ -218,3 +218,57 @@ def test_cast_chapter_uses_the_chapter_characters():
     assert set(who.values()) == {"Nan"}
     assert voice_of(cast, "Nan", "x") in FEMALE  # right from her first line
     assert 'Characters in this chapter: [{"name": "Nan", "gender": "female"}]' in prompts[0]
+
+
+def test_an_exchange_is_shown_as_one_block_with_context_only_at_its_lead():
+    from app.services.dialogue.quotes import find_quotes
+    from app.services.dialogue.step import quotes_prompt
+
+    quotes = find_quotes(['Maya came in. "Where were you?" asked Maya.', '"Out."', '"Where?"', '"Nowhere."',
+                          'Tom turned away.', '"Fine," she said.'])
+    prompt = quotes_prompt("One", [], quotes)
+    assert "Exchange Q1-Q4 (no speaker tags after Q1):" in prompt
+    assert 'Q1 | before: Maya came in. | quote: "Where were you?" | after: asked Maya.' in prompt
+    assert '\n  Q2: "Out."\n  Q3: "Where?"\n  Q4: "Nowhere."\n' in prompt
+    assert 'Q5 | before: Tom turned away. | quote: "Fine," | after: she said.' in prompt
+
+
+def test_an_exchange_without_a_lead_keeps_the_context_of_its_first_line():
+    from app.services.dialogue.quotes import find_quotes
+    from app.services.dialogue.step import quotes_prompt
+
+    prompt = quotes_prompt("One", [], find_quotes(['The rain fell.', '"Yes."', '"No."']))
+    assert "Exchange Q1-Q2 (no speaker tags):" in prompt
+    assert '  Q1 | before: The rain fell. | quote: "Yes." | after: ' in prompt
+    assert '\n  Q2: "No."' in prompt
+
+
+def test_an_exchange_is_never_split_between_calls(monkeypatch):
+    from app.services.dialogue import step
+
+    monkeypatch.setattr(step, "QUOTES_PER_CALL", 4)
+    batches = []
+
+    def ask(title, known, quotes, **_):
+        batches.append([q.q for q in quotes])
+        return {"characters": [], "quotes": []}, {}
+
+    paragraphs = ['"A," said Tom.', '"B," said Nan.', '"C," said Tom.',
+                  '"D," said Nan.', '"E."', '"F."', '"G."', 'Rain.', '"H," said Tom.']
+    step.cast_chapter(paragraphs, "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u)
+    assert batches == [[1, 2, 3], [4, 5, 6, 7], [8]]
+
+
+def test_an_exchange_longer_than_one_call_is_cut(monkeypatch):
+    from app.services.dialogue import step
+
+    monkeypatch.setattr(step, "QUOTES_PER_CALL", 3)
+    batches = []
+
+    def ask(title, known, quotes, **_):
+        batches.append([q.q for q in quotes])
+        return {"characters": [], "quotes": []}, {}
+
+    paragraphs = ['"A," said Tom.'] + [f'"{c}."' for c in "BCDEFG"]
+    step.cast_chapter(paragraphs, "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u)
+    assert batches == [[1, 2, 3], [4, 5, 6], [7]]

@@ -1,9 +1,10 @@
-"""Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL; the book's cast grows."""
+"""Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL (an exchange of untagged
+quotes stays in one call when it fits); the book's cast grows."""
 from typing import Any, Callable, Dict, List, Sequence, Tuple
 
 from app.services.dialogue.cast import (GENDERS, aliases_of, apply_answer, apply_genders, assign_voices,
                                         forget_chapter)
-from app.services.dialogue.quotes import Quote, find_quotes
+from app.services.dialogue.quotes import Quote, exchanges, find_quotes
 
 QUOTES_PER_CALL = 120
 # Fewer quotes than this, in a book with no characters yet: no Claude call, the narrator reads them. Measured 2026-12-17: Men Are from Mars ch 1
@@ -41,10 +42,40 @@ def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote], 
     if characters:
         lines.append(f"Characters in this chapter: {json.dumps(list(characters), ensure_ascii=False)}")
     lines += [f"Known characters: {json.dumps(known, ensure_ascii=False)}", "Quotes:"]
-    for q in quotes:
-        text = q.text if len(q.text) <= QUOTE_CHARS else q.text[:QUOTE_CHARS] + "…"
-        lines.append(f'Q{q.q} | before: {q.before} | quote: "{text}" | after: {q.after}')
+    for unit in exchanges(quotes):
+        if len(unit) == 1:
+            lines.append(_quote_line(unit[0]))
+            continue
+        # An exchange: context only on its first line (the others' context is the line before them).
+        lead = f" after Q{unit[0].q}" if unit[0].tagged else ""
+        lines.append(f"Exchange Q{unit[0].q}-Q{unit[-1].q} (no speaker tags{lead}):")
+        lines.append(f"  {_quote_line(unit[0])}")
+        lines += [f'  Q{q.q}: "{_cut(q.text)}"' for q in unit[1:]]
     return "\n".join(lines)
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= QUOTE_CHARS else text[:QUOTE_CHARS] + "…"
+
+
+def _quote_line(q: Quote) -> str:
+    return f'Q{q.q} | before: {q.before} | quote: "{_cut(q.text)}" | after: {q.after}'
+
+
+def batches(quotes: List[Quote]) -> List[List[Quote]]:
+    """The quotes in calls of at most QUOTES_PER_CALL, an exchange never cut unless it is longer than one call."""
+    out: List[List[Quote]] = []
+    current: List[Quote] = []
+    for unit in exchanges(quotes):
+        for at in range(0, len(unit), QUOTES_PER_CALL):
+            piece = unit[at:at + QUOTES_PER_CALL]
+            if current and len(current) + len(piece) > QUOTES_PER_CALL:
+                out.append(current)
+                current = []
+            current += piece
+    if current:
+        out.append(current)
+    return out
 
 
 def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
@@ -68,8 +99,7 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
     if skips_claude(len(quotes), cast):
         return {q.q: "narrator" for q in quotes}, usage
     who: Dict[int, str] = {}
-    for at in range(0, len(quotes), QUOTES_PER_CALL):
-        batch = quotes[at:at + QUOTES_PER_CALL]
+    for batch in batches(quotes):
         answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters)
         add_usage(usage, used)
         who.update(apply_answer(cast, answer, batch, chapter_id))
