@@ -159,7 +159,7 @@ def test_few_quotes_still_cast_once_the_book_has_characters():
     paras = ['"Listen," said Tom.', '"No," said Nan.']
     asked = []
 
-    def ask(title, known, batch):
+    def ask(title, known, batch, summary=""):
         asked.append(known)
         return {"characters": [], "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Nan"}]}, {}
 
@@ -193,3 +193,27 @@ def test_a_chapter_cast_by_claude_is_not_redone_on_open(book, claude):
     c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
     assert deps.book_agent.wait_idle(b, timeout=10)
     assert len(claude) == 1
+
+
+def test_casting_request_carries_the_saved_chapter_summary(book, claude):
+    _, b, ch = book()
+    _run(b, ch)
+    assert len(claude) == 1
+    assert "Chapter summary: A short guide." in claude[0]
+
+
+def test_summary_is_made_before_casting_when_missing(book, claude, monkeypatch):
+    import os
+
+    from app.services import guide as guide_service
+
+    _, b, ch = book()
+    _run(b, ch)
+    path = guide_service.guide_path(deps.docling_service.cache_dir, b, ch)
+    os.remove(path)
+    os.remove(deps.voices_cast_path(b, ch))
+    deps.book_agent.redo(b, ch, "voices")  # only the voices step runs again
+    state = _run(b, ch)
+    assert state["steps"]["voices"]["status"] == "done"
+    assert os.path.exists(path)
+    assert len(claude) == 2 and "Chapter summary: A short guide." in claude[1]

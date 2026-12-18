@@ -512,6 +512,14 @@ def _cast_lock_for(book_id: str) -> threading.Lock:
         return _cast_locks.setdefault(book_id, threading.Lock())
 
 
+def _chapter_summary_for_casting(book_id: str, chapter_id: str) -> str:
+    """The chapter's saved summary (the guide's), made first when it is missing or out of date (the voices step
+    can run again on its own); casting tells Claude who is who from it."""
+    _guide_step(book_id, chapter_id)  # returns at once when the saved guide is current
+    guide = guide_service.read_guide(guide_service.guide_path(docling_service.cache_dir, book_id, chapter_id))
+    return str((guide or {}).get("summary") or "")
+
+
 def _voices_step(book_id: str, chapter_id: str) -> None:
     """Agent step ``voices``: who speaks each quote (Claude answers names only), saved for the chapter; new
     characters join the book's cast with a voice of their own. Nothing is spent while character voices are off."""
@@ -528,12 +536,13 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     if chapter_cast.read(path, paragraphs) is not None and not (
             chapter_cast.was_skipped(path) and book_cast(book_id)["characters"]):
         return  # cast already (a chapter skipped while the book had no characters is cast once it has some)
+    summary = _chapter_summary_for_casting(book_id, chapter.id)
     llm = ai_for_book(book_id)
     with _cast_lock_for(book_id):
         cast = book_cast(book_id)
         skipped = skips_claude(len(find_quotes(paragraphs)), cast)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
-                                   character_pool("Female"), character_pool("Male"), add_usage)
+                                   character_pool("Female"), character_pool("Male"), add_usage, summary=summary)
 
         def save() -> None:
             _save_book_cast(book_id, cast)

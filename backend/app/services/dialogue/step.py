@@ -10,7 +10,7 @@ QUOTES_PER_CALL = 120
 MIN_QUOTES_FOR_CLAUDE = 5
 QUOTE_CHARS = 300  # a long speech is cut in what Claude sees (the start says enough about who speaks)
 
-Ask = Callable[[str, List[Dict[str, str]], List[Quote]], Tuple[Dict[str, Any], Dict[str, Any]]]
+Ask = Callable[..., Tuple[Dict[str, Any], Dict[str, Any]]]  # (title, known, quotes, summary=...) -> (answer, usage)
 
 
 def known_characters(cast: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -27,10 +27,15 @@ def known_characters(cast: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote]) -> str:
+def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote], summary: str = "") -> str:
+    """``summary``: the chapter's saved summary (the guide's), so Claude can tell who is who, and whether each one
+    is a man or a woman, beyond the few words around each quote."""
     import json
 
-    lines = [f'Chapter "{title}".', f"Known characters: {json.dumps(known, ensure_ascii=False)}", "Quotes:"]
+    lines = [f'Chapter "{title}".']
+    if summary.strip():
+        lines.append(f"Chapter summary: {' '.join(summary.split())}")
+    lines += [f"Known characters: {json.dumps(known, ensure_ascii=False)}", "Quotes:"]
     for q in quotes:
         text = q.text if len(q.text) <= QUOTE_CHARS else q.text[:QUOTE_CHARS] + "…"
         lines.append(f'Q{q.q} | before: {q.before} | quote: "{text}" | after: {q.after}')
@@ -45,9 +50,10 @@ def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
 
 def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[str, Any], ask: Ask,
                  female: List[str], male: List[str],
-                 add_usage: Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]]
-                 ) -> Tuple[Dict[int, str], Dict[str, Any]]:
-    """``({quote number: speaker}, usage)``; ``cast`` (the book's) gets the new characters and their voices."""
+                 add_usage: Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]],
+                 summary: str = "") -> Tuple[Dict[int, str], Dict[str, Any]]:
+    """``({quote number: speaker}, usage)``; ``cast`` (the book's) gets the new characters and their voices.
+    ``summary`` (the chapter's saved summary) goes with every call."""
     quotes = find_quotes(paragraphs)
     forget_chapter(cast, chapter_id)
     usage: Dict[str, Any] = {}
@@ -56,7 +62,7 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
     who: Dict[int, str] = {}
     for at in range(0, len(quotes), QUOTES_PER_CALL):
         batch = quotes[at:at + QUOTES_PER_CALL]
-        answer, used = ask(title, known_characters(cast), batch)
+        answer, used = ask(title, known_characters(cast), batch, summary=summary)
         add_usage(usage, used)
         who.update(apply_answer(cast, answer, batch, chapter_id))
     assign_voices(cast, set(who.values()), female, male)

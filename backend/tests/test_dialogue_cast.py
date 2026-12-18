@@ -116,3 +116,52 @@ def test_same_as_an_unknown_name_is_a_new_character():
     answer = {"characters": [{"name": "Nan", "gender": "female", "same_as": "Nobody"}], "quotes": [{"q": 1, "speaker": "Nan"}]}
     assert apply_answer(cast, answer, _quotes(1), "ch1") == {1: "Nan"}
     assert list(cast["characters"]) == ["Nan"]
+
+
+def test_quotes_prompt_carries_the_chapter_summary():
+    from app.services.dialogue.step import quotes_prompt
+
+    prompt = quotes_prompt("One", [], [Quote(q=1, text="Hi")], summary="Nan meets her brother Tom.")
+    assert "Chapter summary: Nan meets her brother Tom." in prompt
+    assert "Chapter summary" not in quotes_prompt("One", [], [Quote(q=1, text="Hi")])
+
+
+def test_cast_chapter_sends_the_summary_with_every_call(monkeypatch):
+    from app.services.dialogue import step
+
+    monkeypatch.setattr(step, "QUOTES_PER_CALL", 2)
+    seen = []
+
+    def ask(title, known, quotes, summary=""):
+        seen.append(summary)
+        return {"characters": [], "quotes": []}, {}
+
+    paragraphs = ['"A," said Tom.', '"B," said Nan.', '"C," said Tom.', '"D," said Nan.', '"E," said Tom.']
+    step.cast_chapter(paragraphs, "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u,
+                      summary="Tom and Nan argue.")
+    assert seen == ["Tom and Nan argue."] * 3
+
+
+def test_gender_learned_in_a_later_chapter_is_stored_and_voice_matches():
+    cast = new_cast()
+    apply_answer(cast, _answer([("Sam", "unknown")], {1: "Sam", 2: "Sam"}), _quotes(2), "ch1")
+    assign_voices(cast, {"Sam"}, FEMALE, MALE)
+    assert cast["characters"]["Sam"]["gender"] == "unknown"
+    assert voice_of(cast, "Sam", "af_heart") == "af_bella"  # first free voice of either gender
+    # Chapter 2 shows Sam is a man: the gender is kept for later chapters and Sam gets a man's voice.
+    apply_answer(cast, _answer([("Sam", "male")], {1: "Sam"}), _quotes(1), "ch2")
+    assign_voices(cast, {"Sam"}, FEMALE, MALE)
+    assert cast["characters"]["Sam"]["gender"] == "male"
+    assert voice_of(cast, "Sam", "af_heart") in MALE
+    from app.services.dialogue.step import known_characters
+    assert {"name": "Sam", "gender": "male"} in known_characters(cast)
+
+
+def test_a_known_gender_is_never_flipped():
+    cast = new_cast()
+    apply_answer(cast, _answer([("Tom", "male")], {1: "Tom"}), _quotes(1), "ch1")
+    assign_voices(cast, {"Tom"}, FEMALE, MALE)
+    apply_answer(cast, _answer([("Tom", "female")], {1: "Tom"}), _quotes(1), "ch2")
+    assign_voices(cast, {"Tom"}, FEMALE, MALE)
+    assert cast["characters"]["Tom"]["gender"] == "male"
+    assert voice_of(cast, "Tom", "af_heart") == "am_fenrir"

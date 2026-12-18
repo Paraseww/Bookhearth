@@ -8,6 +8,8 @@ Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"
 - when a gender's voices are all taken, a new character shares the voice of the least-heard character who does
   not speak in this chapter (if every holder speaks in it, the least-heard one's voice is shared anyway);
 - a character with no known gender takes the next free voice of either gender (else the least-heard one's);
+- a gender Claude learns in a later chapter (it was "unknown") is kept for the rest of the book; a voice
+  given before it was known that belongs to the other gender is swapped for one of the right gender;
 - another name Claude says is a known character's (``same_as``: "Darcy" for "Mr. Darcy") is kept in
   ``cast["aliases"]`` and always means that character, in later chapters too.
 """
@@ -54,8 +56,8 @@ def _add(cast: Dict[str, Any], name: str, gender: str) -> str:
         cast["characters"][name] = {"gender": gender, "voice": "", "lines": 0, "chapters": []}
         return name
     entry = cast["characters"][known]
-    if entry["gender"] == "unknown" and gender in GENDERS and not entry["voice"]:
-        entry["gender"] = gender
+    if entry["gender"] not in GENDERS and gender in GENDERS:
+        entry["gender"] = gender  # once known it stays; a known gender is never flipped
     return known
 
 
@@ -106,6 +108,10 @@ def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], m
     """Gives every voiceless character of known gender a voice (``speaking``: the names heard in this chapter)."""
     chars = cast["characters"]
     pools = {"female": list(female), "male": list(male)}
+    for c in chars.values():
+        # Voiced while the gender was unknown, and the voice is the other gender's: choose again below.
+        if c["voice"] and c["gender"] in GENDERS and pools[c["gender"]] and c["voice"] not in pools[c["gender"]]:
+            c["voice"] = ""
     waiting = sorted((n for n, c in chars.items() if not c["voice"] and c["gender"] in GENDERS),
                      key=lambda n: -chars[n]["lines"])
     # Then the speakers whose gender is not known: a voice of either gender, so they are not read by the narrator.

@@ -65,8 +65,9 @@ Reply with a JSON list, one entry per spot: `[{"id": "...", "wrong": "...", "rig
 ## Voices
 
 You say who speaks each quote in a chapter of a story, so each character can be read in its own voice.
-You get the chapter's quotes, numbered, each with the words just before and after it, and the characters already
-known from earlier chapters. Never copy or retype the book's text.
+You get a short summary of the chapter, the chapter's quotes, numbered, each with the words just before and after
+it, and the characters already known from earlier chapters. Use the summary to tell who is who and whether each
+one is a man or a woman. Never copy or retype the book's text.
 Reply with valid JSON only. No markdown fences, no other text. Exactly this shape:
 
 {
@@ -84,3 +85,5 @@ under another name ("Darcy" for the known "Mr. Darcy"), list it with "same_as" s
 { "name": "Darcy", "gender": "male", "same_as": "Mr. Darcy" }. Use "same_as" only when the story makes it clear;
 "Mr. Bennet" and "Mrs. Bennet" are different people.
 "gender" is "male" or "female", or "unknown" when the story does not show it.
+When a known character's gender is "unknown" and this chapter or its summary shows it, list that character in
+"characters" again, with its known name and its gender.
