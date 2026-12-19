@@ -134,7 +134,7 @@ def test_cast_chapter_sends_the_summary_with_every_call(monkeypatch):
 
     def ask(title, known, quotes, summary="", **_):
         seen.append(summary)
-        return {"characters": [], "quotes": []}, {}
+        return {"characters": [], "quotes": [{"q": q.q, "speaker": "narrator"} for q in quotes]}, {}
 
     paragraphs = ['"A," said Tom.', '"B," said Nan.', '"C," said Tom.', '"D," said Nan.', '"E," said Tom.']
     step.cast_chapter(paragraphs, "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u,
@@ -251,7 +251,7 @@ def test_an_exchange_is_never_split_between_calls(monkeypatch):
 
     def ask(title, known, quotes, **_):
         batches.append([q.q for q in quotes])
-        return {"characters": [], "quotes": []}, {}
+        return {"characters": [], "quotes": [{"q": q.q, "speaker": "narrator"} for q in quotes]}, {}
 
     paragraphs = ['"A," said Tom.', '"B," said Nan.', '"C," said Tom.',
                   '"D," said Nan.', '"E."', '"F."', '"G."', 'Rain.', '"H," said Tom.']
@@ -267,7 +267,7 @@ def test_an_exchange_longer_than_one_call_is_cut(monkeypatch):
 
     def ask(title, known, quotes, **_):
         batches.append([q.q for q in quotes])
-        return {"characters": [], "quotes": []}, {}
+        return {"characters": [], "quotes": [{"q": q.q, "speaker": "narrator"} for q in quotes]}, {}
 
     paragraphs = ['"A," said Tom.'] + [f'"{c}."' for c in "BCDEFG"]
     step.cast_chapter(paragraphs, "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u)
@@ -357,7 +357,9 @@ def test_cast_chapter_offers_the_free_voices_and_uses_the_choice():
 
     def ask(title, known, quotes, **kw):
         prompts.append(kw.get("free_voices"))
-        return _wish("Nan", "female", "af_nicole"), {}
+        answer = _wish("Nan", "female", "af_nicole")
+        answer["quotes"] = [{"q": q.q, "speaker": "Nan"} for q in quotes]
+        return answer, {}
 
     cast = new_cast()
     apply_answer(cast, _wish("Tom", "male", "am_fenrir"), _quotes(1), "ch0")
@@ -423,3 +425,58 @@ def test_claude_is_not_offered_voices_sharing_a_part_with_a_voiced_character_of_
     offered = _free_voices(cast, [], MALE_BLENDS, notes, [{"name": "Edward Tudor", "gender": "male"}])
     # Edward is in this chapter: no Fenrir blend; the Old Man is not: Puck + Echo is offered.
     assert [v["id"] for v in offered["male"]] == ["blend_am_puck_am_echo"]
+
+
+def _story():
+    return ['"A," said Tom.', '"B," said Nan.', '"C," said Tom.', '"D," said Nan.', '"E," said Tom.']
+
+
+def _answer_for(qs, speaker="Tom"):
+    return {"characters": [{"name": "Tom", "gender": "male"}], "quotes": [{"q": q, "speaker": speaker} for q in qs]}
+
+
+def test_an_answer_leaving_out_most_quotes_is_asked_again():
+    # Desktop 2026-12-19: one answer gave no speaker for any of chapter III's 59 quotes and was saved as all narrator.
+    from app.services.dialogue import step
+
+    replies = [_answer_for([]), _answer_for([1, 2, 3, 4, 5])]
+    calls = []
+
+    def ask(*a, **k):
+        calls.append(1)
+        return replies[len(calls) - 1], {}
+
+    who, _ = step.cast_chapter(_story(), "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u)
+    assert len(calls) == 2 and set(who.values()) == {"Tom"}
+
+
+def test_a_nearly_complete_answer_is_taken_without_asking_again():
+    from app.services.dialogue import step
+
+    calls = []
+
+    def ask(*a, **k):
+        calls.append(1)
+        return _answer_for([1, 2, 3, 4]), {}
+
+    who, _ = step.cast_chapter(_story(), "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u)
+    assert len(calls) == 1 and who[5] == "narrator"
+
+
+def test_two_answers_leaving_out_most_quotes_fail_the_step_and_change_nothing():
+    import pytest
+
+    from app.services.dialogue import step
+
+    cast = new_cast()
+    with pytest.raises(RuntimeError, match="left out"):
+        step.cast_chapter(_story(), "One", "ch1", cast, lambda *a, **k: (_answer_for([1]), {}), FEMALE, MALE,
+                          lambda u, _: u)
+    assert cast["characters"] == {}
+
+
+def test_quote_numbers_written_as_q12_are_read():
+    cast = new_cast()
+    who = apply_answer(cast, {"characters": [], "quotes": [{"q": "Q1", "speaker": "Tom"}, {"q": "q2", "speaker": "Nan"},
+                                                           {"q": " 3 ", "speaker": "Tom"}]}, _quotes(3), "ch1")
+    assert who == {1: "Tom", 2: "Nan", 3: "Tom"}

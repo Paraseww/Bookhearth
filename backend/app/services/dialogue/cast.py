@@ -43,6 +43,12 @@ def voice_parts(voice: str) -> Set[str]:
     return set(re.findall(r"a[fm]_[a-z]+", voice)) or ({voice} if voice else set())
 
 
+def quote_number(value: Any) -> Optional[int]:
+    """A quote number from Claude's answer: 12, "12" or "Q12"; None when it is none."""
+    text = str(value if value is not None else "").strip().lstrip("Qq")
+    return int(text) if text.isdigit() else None
+
+
 def find_character(cast: Dict[str, Any], name: str) -> Optional[str]:
     """The cast's own spelling of ``name`` (names match whatever their capitals)."""
     want = _key(name)
@@ -130,10 +136,9 @@ def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[
     for item in answer.get("quotes") or []:
         if not isinstance(item, dict):
             continue
-        try:
-            said[int(item.get("q"))] = str(item.get("speaker") or "").strip()
-        except (TypeError, ValueError):
-            continue
+        q = quote_number(item.get("q"))
+        if q is not None:
+            said[q] = str(item.get("speaker") or "").strip()
     who: Dict[int, str] = {}
     for quote in quotes:
         name = said.get(quote.q, "")

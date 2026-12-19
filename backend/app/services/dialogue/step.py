@@ -1,12 +1,21 @@
 """Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL (an exchange of untagged
 quotes stays in one call when it fits); the book's cast grows."""
+import json
+import logging
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.services.dialogue.cast import (GENDERS, aliases_of, apply_answer, apply_genders, assign_voices,
-                                        find_character, forget_chapter, voice_parts)
+                                        find_character, forget_chapter, quote_number, voice_parts)
 from app.services.dialogue.quotes import Quote, exchanges, find_quotes
 
+logger = logging.getLogger("echo.voices")
+
 QUOTES_PER_CALL = 120
+# Claude's answer must give a speaker for most quotes of the call (desktop, 2026-12-19: one answer gave none of
+# chapter III's 59 and was saved as all narrator). Below ASK_AGAIN_BELOW it is asked once more and the better
+# answer kept; below FAIL_BELOW even then, the step fails (nothing saved) instead of leaving the narrator.
+ASK_AGAIN_BELOW = 0.8
+FAIL_BELOW = 0.5
 # Fewer quotes than this, in a book with no characters yet: no Claude call, the narrator reads them. Measured 2026-12-17: Men Are from Mars ch 1
 # spent 2.6k tokens on 4 quotes, all the narrator's. A story chapter has dozens.
 MIN_QUOTES_FOR_CLAUDE = 5
@@ -36,8 +45,6 @@ def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote], 
     is a man or a woman, beyond the few words around each quote; ``characters``: the chapter's characters with
     their genders, from the same guide; ``free_voices``: the voices no character has yet, by gender, with how each
     sounds (Claude chooses one for each new character)."""
-    import json
-
     lines = [f'Chapter "{title}".']
     if summary.strip():
         lines.append(f"Chapter summary: {' '.join(summary.split())}")
@@ -104,6 +111,16 @@ def _free_voices(cast: Dict[str, Any], female: List[str], male: List[str], notes
     return out
 
 
+def answered_share(answer: Dict[str, Any], batch: List[Quote]) -> float:
+    """The share of the call's quotes Claude's answer names a speaker for ("narrator" counts)."""
+    wanted = {q.q for q in batch}
+    if not wanted:
+        return 1.0
+    named = {quote_number(item.get("q")) for item in answer.get("quotes") or []
+             if isinstance(item, dict) and str(item.get("speaker") or "").strip()}
+    return len(wanted & named) / len(wanted)
+
+
 def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
     """A few quotes in a book with no characters yet (non-fiction, mostly): the narrator reads them. Once a book
     has characters every chapter is cast, so a character never switches to the narrator's voice (user, 2026-12-17)."""
@@ -127,9 +144,22 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
         return {q.q: "narrator" for q in quotes}, usage
     who: Dict[int, str] = {}
     for batch in batches(quotes):
-        answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters,
-                           free_voices=_free_voices(cast, female, male, voice_notes, characters))
-        add_usage(usage, used)
+        def call(batch: List[Quote] = batch) -> Dict[str, Any]:
+            answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters,
+                               free_voices=_free_voices(cast, female, male, voice_notes, characters))
+            add_usage(usage, used)
+            return answer
+
+        answer = call()
+        share = answered_share(answer, batch)
+        if share < ASK_AGAIN_BELOW:
+            logger.warning(f"Casting {chapter_id}: Claude named the speaker of {share:.0%} of {len(batch)} quotes; "
+                           f"asking again. Its answer began: {json.dumps(answer, ensure_ascii=False)[:500]}")
+            again = call()
+            if answered_share(again, batch) > share:
+                answer, share = again, answered_share(again, batch)
+        if share < FAIL_BELOW:
+            raise RuntimeError("Claude's answer about who speaks left out most quotes.")
         who.update(apply_answer(cast, answer, batch, chapter_id))
     assign_voices(cast, set(who.values()), female, male)
     return who, usage

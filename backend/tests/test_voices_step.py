@@ -1,5 +1,6 @@
 """The voices step: code numbers the quotes, Claude (fake here) says who speaks, the chapter's cast is saved."""
 import json
+import os
 import re
 from unittest.mock import patch
 
@@ -262,7 +263,8 @@ def _with_guide(calls, guide):
     def fake(model, system, user, json_mode=False, images=None):
         if "who speaks" in system:
             calls.append(user)
-            return json.dumps(calls.reply) if calls.reply else json.dumps({"characters": [], "quotes": []})
+            return json.dumps(calls.reply) if calls.reply else json.dumps(
+                {"characters": [], "quotes": [{"q": n, "speaker": "narrator"} for n in range(1, 6)]})
         calls.guides += 1
         return json.dumps(guide)
 
@@ -367,3 +369,13 @@ def test_character_voices_coming_follows_the_agent(book, claude, monkeypatch):
     assert deps.character_voices_coming(b, ch)
     monkeypatch.setattr(deps, "_owner_lets_claude_prepare", lambda book_id: False)
     assert not deps.character_voices_coming(b, ch)  # Claude may not prepare on its own
+
+
+def test_bad_answers_twice_fail_the_voices_step_without_saving_all_narrator(book, claude):
+    claude.reply = {"characters": [{"name": "Tom", "gender": "male"}], "quotes": []}
+    _, b, ch = book()
+    state = _run(b, ch)
+    assert state["steps"]["voices"]["status"] == "failed"
+    assert len(claude) == 2  # asked once more before giving up
+    assert not os.path.exists(deps.voices_cast_path(b, ch))
+    assert deps.book_cast(b)["characters"] == {}
