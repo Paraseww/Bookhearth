@@ -1085,7 +1085,11 @@ class UniversalAIGateway:
         raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes, summary, characters, free_voices))
         data = _safe_json_parse(raw)
         if not isinstance(data, dict) or not isinstance(data.get("quotes"), list):
-            raise RuntimeError("Claude's answer about who speaks could not be read.")
+            from app.services.dialogue.step import UnreadableAnswer
+
+            ends = f"{(raw or '')[:300]!r} ... {(raw or '')[-200:]!r}"
+            raise UnreadableAnswer(f"Claude's answer about who speaks could not be read ({len(raw or '')} "
+                                   f"characters): {ends}")
         return data, usage
 
     def choose_voice(self, title: str, character: Dict[str, str], reason: str,

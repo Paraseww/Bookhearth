@@ -16,6 +16,10 @@ QUOTES_PER_CALL = 120
 # chapter III's 59 and was saved as all narrator). Below ASK_AGAIN_BELOW it is asked once more and the better
 # answer kept; below FAIL_BELOW even then, the step fails (nothing saved) instead of leaving the narrator.
 ASK_AGAIN_BELOW = 0.8
+class UnreadableAnswer(RuntimeError):
+    """Claude's casting answer was not the JSON asked for; it is asked once more, like an answer missing quotes."""
+
+
 MAX_VOICE_QUESTIONS = 6  # at most this many "choose again" calls per chapter; the rest get the nearest age
 FAIL_BELOW = 0.5
 # Fewer quotes than this, in a book with no characters yet: no Claude call, the narrator reads them. Measured 2026-12-17: Men Are from Mars ch 1
@@ -153,8 +157,12 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
     who: Dict[int, str] = {}
     for batch in batches(quotes):
         def call(batch: List[Quote] = batch) -> Dict[str, Any]:
-            answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters,
-                               free_voices=_free_voices(cast, female, male, voice_notes, characters))
+            try:
+                answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters,
+                                   free_voices=_free_voices(cast, female, male, voice_notes, characters))
+            except UnreadableAnswer as e:
+                logger.warning(f"Casting {chapter_id}: {e}")
+                return {}  # counts as no quotes answered: asked once more below
             add_usage(usage, used)
             return answer
 

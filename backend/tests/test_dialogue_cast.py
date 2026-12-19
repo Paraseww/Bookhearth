@@ -566,3 +566,19 @@ def test_a_refused_voice_choice_is_kept_to_explain_the_voice_given():
     assign_voices(cast, {"John", "Edward"}, FEMALE, MALE)
     assert cast["characters"]["John"]["refused_wish"] == "am_puck"
     assert voice_of(cast, "John", "x") == "am_fenrir"
+
+
+def test_an_unreadable_answer_is_asked_again():
+    # Desktop 2026-12-19: chapter V's answer "could not be read" and the voices step failed without a second try.
+    from app.services.dialogue import step
+
+    calls = []
+
+    def ask(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise step.UnreadableAnswer("Claude's answer about who speaks could not be read.")
+        return _answer_for([1, 2, 3, 4, 5]), {}
+
+    who, _ = step.cast_chapter(_story(), "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u)
+    assert len(calls) == 2 and set(who.values()) == {"Tom"}
