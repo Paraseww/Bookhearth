@@ -1,5 +1,6 @@
 """The voices step: code numbers the quotes, Claude (fake here) says who speaks, the chapter's cast is saved."""
 import json
+import os
 import re
 from unittest.mock import patch
 
@@ -262,7 +263,8 @@ def _with_guide(calls, guide):
     def fake(model, system, user, json_mode=False, images=None):
         if "who speaks" in system:
             calls.append(user)
-            return json.dumps(calls.reply) if calls.reply else json.dumps({"characters": [], "quotes": []})
+            return json.dumps(calls.reply) if calls.reply else json.dumps(
+                {"characters": [], "quotes": [{"q": n, "speaker": "narrator"} for n in range(1, 6)]})
         calls.guides += 1
         return json.dumps(guide)
 
@@ -334,3 +336,46 @@ def test_the_whole_character_voices_trip(user_client, tmp_path, monkeypatch):
         finally:
             deps.book_agent.stop(b)
             deps.store.delete(b)
+
+
+def test_a_chapter_cast_by_older_casting_code_is_cast_again_on_open(book, claude):
+    # Real check 2026-12-19: a chapter cast on 2026-12-17 kept 43 of 59 quotes on the narrator after the casting
+    # improvements, because its text had not changed. Casts saved by older casting code count as out of date.
+    c, b, ch = book()
+    _run(b, ch)
+    path = deps.voices_cast_path(b, ch)
+    data = json.load(open(path))
+    data["version"] = 1  # saved before the version went up
+    json.dump(data, open(path, "w"))
+    c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
+    assert deps.book_agent.wait_idle(b, timeout=10)
+    assert len(claude) == 2
+    assert chapter_cast.read(path, deps.narration_paragraphs_for(b, ch)) is not None
+    assert deps.book_cast(b)["characters"]["Tom"]["lines"] == 2  # counted once, not twice
+
+
+def test_character_voices_coming_follows_the_agent(book, claude, monkeypatch):
+    _, b, ch = book()
+    monkeypatch.setattr(deps, "_owner_lets_claude_prepare", lambda book_id: True)
+    assert deps.character_voices_coming(b, ch)  # not prepared yet: the voices step waits its turn
+    _run(b, ch)
+    assert not deps.character_voices_coming(b, ch)  # done: nothing more is coming
+    state = deps.book_agent.state(b, ch)
+    monkeypatch.setattr(deps.book_agent, "state", lambda *_: {**state, "steps": {
+        **state["steps"], "guide": {"status": "failed", "error": "limit"}, "voices": {"status": "waiting", "error": None}}})
+    assert not deps.character_voices_coming(b, ch)  # a step before it failed: the chain stopped
+    monkeypatch.setattr(deps.book_agent, "state", lambda *_: {**state, "steps": {
+        **state["steps"], "voices": {"status": "waiting", "error": None}}})
+    assert deps.character_voices_coming(b, ch)
+    monkeypatch.setattr(deps, "_owner_lets_claude_prepare", lambda book_id: False)
+    assert not deps.character_voices_coming(b, ch)  # Claude may not prepare on its own
+
+
+def test_bad_answers_twice_fail_the_voices_step_without_saving_all_narrator(book, claude):
+    claude.reply = {"characters": [{"name": "Tom", "gender": "male"}], "quotes": []}
+    _, b, ch = book()
+    state = _run(b, ch)
+    assert state["steps"]["voices"]["status"] == "failed"
+    assert len(claude) == 2  # asked once more before giving up
+    assert not os.path.exists(deps.voices_cast_path(b, ch))
+    assert deps.book_cast(b)["characters"] == {}

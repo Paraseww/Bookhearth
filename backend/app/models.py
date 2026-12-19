@@ -332,6 +332,8 @@ class ListenResponse(BaseModel):
     start_unit: int
     unit_count: int
     start_fraction: float
+    # Character voices are on their way: nothing is read until they come (the reader says so meanwhile).
+    waiting_for_voices: bool = False
 
 
 class PartInfo(BaseModel):

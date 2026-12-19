@@ -206,3 +206,12 @@ export class ListenStream {
     }
   }
 }
+
+/** Shown while a session waits for the chapter's character voices (user, 2026-12-19: no character read in the
+ * narrator's voice meanwhile). */
+export const VOICES_WAIT_TEXT = 'Getting the character voices ready…';
+
+/** Whether the wait note stays: until the voice plays, ends, fails or the session is gone. */
+export function stillWaitingForVoices(waiting: boolean, state: StreamState): boolean {
+  return waiting && (state === 'starting' || state === 'waiting');
+}

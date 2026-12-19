@@ -47,7 +47,13 @@ import {
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
 import { listenFromDecision, type Word } from '@/lib/readalong';
-import { ListenStream, createMediaSourceMedia, supportsParts } from '@/lib/listenStream';
+import {
+  ListenStream,
+  VOICES_WAIT_TEXT,
+  createMediaSourceMedia,
+  stillWaitingForVoices,
+  supportsParts,
+} from '@/lib/listenStream';
 import { onTime } from '@/lib/playbackClock';
 import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
@@ -216,6 +222,8 @@ export default function Home() {
   // Seconds made so far (the bar's length), and whether the voice waits for the next part.
   const [madeSeconds, setMadeSeconds] = useState<number | null>(null);
   const [streamWaiting, setStreamWaiting] = useState(false);
+  // The session waits for the chapter's character voices (nothing is read meanwhile): the audio bar says so.
+  const [voicesWait, setVoicesWait] = useState(false);
   // The playing time (ms of the session), for the parts asked for and how far ahead they are buffered.
   const clockMs = useRef(0);
   useEffect(() => onTime((ms) => void (clockMs.current = ms)), []);
@@ -529,6 +537,7 @@ export default function Home() {
     listening.current = null;
     setMadeSeconds(null);
     setStreamWaiting(false);
+    setVoicesWait(false);
   };
 
   stopListeningRef.current = stopListening;
@@ -1021,6 +1030,8 @@ export default function Home() {
         media,
       });
       listening.current = { stream, chapterId, startBlock: block, overrides };
+      let waitingForVoices = !!res.waiting_for_voices;
+      setVoicesWait(waitingForVoices);
       const mine = () => listening.current?.stream === stream;
       let words: Word[] = [];
       stream.onWords((all) => {
@@ -1032,6 +1043,8 @@ export default function Home() {
       stream.onState((state) => {
         if (!mine()) return;
         setStreamWaiting(state === 'waiting');
+        waitingForVoices = stillWaitingForVoices(waitingForVoices, state);
+        setVoicesWait(waitingForVoices);
         if (state === 'playing' || state === 'done') setIsSynthesizing(false);
         if (state === 'done' && !media) {
           // No MediaSource here: the parts joined play once all are made.
@@ -1314,6 +1327,7 @@ export default function Home() {
           onOpenVoices={() => setIsVoicesOpen(true)}
           isSynthesizing={isSynthesizing}
           waiting={streamWaiting}
+          notice={voicesWait ? VOICES_WAIT_TEXT : null}
           madeSeconds={madeSeconds}
           onBeforeStart={handleBeforeStart}
           onProgress={handleListenProgress}

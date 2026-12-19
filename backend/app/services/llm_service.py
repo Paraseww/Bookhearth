@@ -1073,18 +1073,43 @@ class UniversalAIGateway:
         return self._read_guide(raw), usage
 
     def cast_quotes(self, title: str, known: List[Dict[str, str]], quotes: List[Any], summary: str = "",
-                    characters: Sequence[Dict[str, str]] = ()) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+                    characters: Sequence[Dict[str, str]] = (),
+                    free_voices: Optional[Dict[str, List[Dict[str, str]]]] = None
+                    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """``(answer, usage)``: who speaks each numbered quote (``{"characters", "quotes": [{"q", "speaker"}]}``).
         Claude sees each quote with its context and the chapter's summary, and answers only names; it never
         retypes the book."""
         from app.agent.rules import rules_for
         from app.services.dialogue.step import quotes_prompt
 
-        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes, summary, characters))
+        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes, summary, characters, free_voices))
         data = _safe_json_parse(raw)
         if not isinstance(data, dict) or not isinstance(data.get("quotes"), list):
-            raise RuntimeError("Claude's answer about who speaks could not be read.")
+            from app.services.dialogue.step import UnreadableAnswer
+
+            ends = f"{(raw or '')[:300]!r} ... {(raw or '')[-200:]!r}"
+            raise UnreadableAnswer(f"Claude's answer about who speaks could not be read ({len(raw or '')} "
+                                   f"characters): {ends}")
         return data, usage
+
+    def choose_voice(self, title: str, character: Dict[str, str], reason: str,
+                     free_voices: Optional[Dict[str, List[Dict[str, str]]]]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """``({"voice": id}, usage)``: Claude chooses again for one character whose first choice broke a guard."""
+        from app.agent.rules import rules_for
+
+        who = f"{character['name']} ({character['gender']})"
+        if character.get("description"):
+            who += f": {character['description']}"
+        text = "\n".join([
+            f'Chapter: "{title}". One character still needs a voice: {who}.',
+            f"Your earlier choice could not be used: {reason}",
+            f"Free voices: {json.dumps(free_voices or {}, ensure_ascii=False)}",
+            "Choose the free voice of their gender that suits them best: their age first, then their manner.",
+            'Reply with JSON only: {"voice": "<id>"}',
+        ])
+        raw, usage = self._ask("voices", rules_for("voices"), text)
+        data = _safe_json_parse(raw)
+        return (data if isinstance(data, dict) else {}), usage
 
     def join_guides(self, title: str, parts: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """One guide from the guides of a long chapter's parts, in order (a short text-only call)."""

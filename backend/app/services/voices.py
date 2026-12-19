@@ -1,7 +1,7 @@
 """Echo's voices: Kokoro-82M American voices, spoken on the user's own computer.
 
 Readers choose the narrator only as Female or Male (one clearest voice each, picked by ear on 2026-12-11).
-The other ten are character voices for dialogue, best-graded first. Voice ids saved by older Echo versions
+The others are character voices for dialogue: the ten the user described by ear first, then the eight added later. Voice ids saved by older Echo versions
 (Microsoft Edge voices such as ``en-US-ChristopherNeural``) are mapped by gender instead of being refused.
 """
 import re
@@ -19,20 +19,70 @@ NARRATOR_VOICES: List[Dict[str, str]] = [
 DEFAULT_VOICE = "af_heart"
 MALE_NARRATOR = "am_michael"
 
+# Descriptions from the user, by ear (2026-12-19, ``scripts/make_voice_samples.py``): Claude reads them to choose the
+# voice that suits a character. The youngest voices sound about 25-30: boys and young men get those.
 FEMALE_CHARACTER_VOICES: List[Dict[str, str]] = [
-    _voice(vid, name, "Female", "Character", f"{name}, a character voice.")
-    for vid, name in [("af_bella", "Bella"), ("af_nicole", "Nicole"), ("af_aoede", "Aoede"),
-                      ("af_kore", "Kore"), ("af_sarah", "Sarah")]
+    _voice(vid, name, "Female", "Character", description)
+    for vid, name, description in [
+        ("af_bella", "Bella", "young woman, sounds about 25-30"),
+        ("af_nicole", "Nicole", "calm older lady, sounds about 50-60"),
+        ("af_aoede", "Aoede", "sounds about 25-30"),
+        ("af_kore", "Kore", "sounds about 30-40"),
+        ("af_sarah", "Sarah", "sounds about 30-40"),
+        # Added 2026-12-19 (user: "add all of those voices"): described by Claude from measured pitch, liveliness
+        # and brightness, not by ear yet; Kokoro grades them C (Alloy, Nova), C- (Sky), D (River, Jessica).
+        ("af_alloy", "Alloy", "low, dark, calm and flat, sounds about 35-50"),
+        ("af_nova", "Nova", "low, dark and steady, sounds about 30-45"),
+        ("af_sky", "Sky", "low, dark, fairly lively, sounds about 25-40"),
+        ("af_river", "River", "steady and neutral, sounds about 25-35"),
+        ("af_jessica", "Jessica", "high and lively, young, sounds about 20-30"),
+    ]
 ]
 MALE_CHARACTER_VOICES: List[Dict[str, str]] = [
-    _voice(vid, name, "Male", "Character", f"{name}, a character voice.")
-    for vid, name in [("am_fenrir", "Fenrir"), ("am_puck", "Puck"), ("am_echo", "Echo"),
-                      ("am_eric", "Eric"), ("am_onyx", "Onyx")]
+    _voice(vid, name, "Male", "Character", description)
+    for vid, name, description in [
+        ("am_fenrir", "Fenrir", "young, sounds about 25-30 (for boys and young men)"),
+        ("am_puck", "Puck", "sounds about 25-30"),
+        ("am_echo", "Echo", "sounds about 30-40"),
+        ("am_eric", "Eric", "sounds about 30-40"),
+        ("am_onyx", "Onyx", "sounds about 50-60, but not old"),
+        # Added 2026-12-19, described by Claude from measurements (see above); Kokoro grades Liam D, Santa D-,
+        # Adam F+ (the lowest).
+        ("am_santa", "Santa", "high, the liveliest, jolly and theatrical, older-sounding (a Santa Claus voice)"),
+        ("am_adam", "Adam", "flat and steady, sounds about 30-45"),
+        ("am_liam", "Liam", "lively, sounds about 20-30 (young men)"),
+    ]
 ]
 
-# Blends: two character voices mixed (their style vectors averaged), for more distinct characters. Only blends the
-# user picked by ear join (backend/scripts/make_blend_samples.py makes the samples page); none picked yet.
-BLEND_VOICES: List[Dict[str, Any]] = []
+
+def _blend(a: str, b: str, name: str, gender: str, description: str) -> Dict[str, Any]:
+    return {"id": f"blend_{a}_{b}", "name": name, "gender": gender, "mix": {a: 0.5, b: 0.5},
+            "description": description}
+
+
+# Blends: two character voices mixed 50/50 (their style vectors averaged), for more distinct characters. Only the
+# blends the user picked by ear (2026-12-19, ``scripts/make_voice_samples.py``), with their descriptions.
+BLEND_VOICES: List[Dict[str, Any]] = [
+    _blend("af_bella", "af_nicole", "Bella + Nicole", "Female", "sounds about 30-40"),
+    _blend("af_bella", "af_kore", "Bella + Kore", "Female", "sounds about 50-55"),
+    _blend("af_bella", "af_sarah", "Bella + Sarah", "Female", "sounds about 30-40"),
+    _blend("af_nicole", "af_aoede", "Nicole + Aoede", "Female", "sounds about 50-55"),
+    _blend("af_nicole", "af_kore", "Nicole + Kore", "Female", "sounds about 50-65"),
+    _blend("af_nicole", "af_sarah", "Nicole + Sarah", "Female", "aggressive, sounds about mid 50s"),
+    _blend("af_aoede", "af_kore", "Aoede + Kore", "Female", "sounds about 50-55"),
+    _blend("af_aoede", "af_sarah", "Aoede + Sarah", "Female", "sounds about 50-55"),
+    _blend("af_kore", "af_sarah", "Kore + Sarah", "Female", "sounds about 50-55"),
+    _blend("am_fenrir", "am_puck", "Fenrir + Puck", "Male", "young, sounds about 25-30 (for boys and young men)"),
+    _blend("am_fenrir", "am_echo", "Fenrir + Echo", "Male",
+           "calm, young, sounds about 25-30 (for boys and young men)"),
+    _blend("am_fenrir", "am_onyx", "Fenrir + Onyx", "Male", "sounds about 30-40"),
+    _blend("am_puck", "am_echo", "Puck + Echo", "Male", "a nice guy, sounds about 30-40"),
+    _blend("am_puck", "am_eric", "Puck + Eric", "Male", "calm, sounds about 30-40"),
+    _blend("am_puck", "am_onyx", "Puck + Onyx", "Male", "aggressive, sounds about 30-40"),
+    _blend("am_echo", "am_eric", "Echo + Eric", "Male", "calm, young, sounds about 25-30 (for boys and young men)"),
+    _blend("am_echo", "am_onyx", "Echo + Onyx", "Male", "calm, a bit royal, sounds about 30-40"),
+    _blend("am_eric", "am_onyx", "Eric + Onyx", "Male", "calm, a bit royal, sounds about 30-40"),
+]
 BLEND_MIX: Dict[str, Dict[str, float]] = {b["id"]: b["mix"] for b in BLEND_VOICES}
 
 ALL_VOICES: List[Dict[str, str]] = NARRATOR_VOICES + FEMALE_CHARACTER_VOICES + MALE_CHARACTER_VOICES
@@ -61,6 +111,12 @@ def resolve_voice(voice_id: Optional[str]) -> str:
     if m and m.group(1).lower() in _EDGE_MALE:
         return MALE_NARRATOR
     return DEFAULT_VOICE
+
+
+def voice_descriptions() -> Dict[str, str]:
+    """``{voice id: how it sounds}`` for every character voice and blend (never the narrator's): Claude chooses
+    from these."""
+    return {vid: _BY_ID[vid]["description"] for g in ("Female", "Male") for vid in character_pool(g)}
 
 
 def voice_name(voice_id: str) -> str:

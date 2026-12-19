@@ -8,7 +8,9 @@ import json
 import os
 from typing import Dict, List, Optional
 
-VERSION = 1
+# 2 (2026-12-19): casting got the chapter summary, the guide's genders and exchange blocks (PR #50); a cast
+# saved by older casting code is out of date and is cast again when its chapter is opened.
+VERSION = 2
 
 
 def text_hash(paragraphs: List[str]) -> str:

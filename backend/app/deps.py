@@ -532,7 +532,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     from app.services.dialogue import chapter_cast
     from app.services.dialogue.quotes import find_quotes
     from app.services.dialogue.step import cast_chapter, skips_claude
-    from app.services.voices import character_pool
+    from app.services.voices import character_pool, voice_descriptions
 
     if not character_voices_on(book_id):
         return
@@ -549,13 +549,26 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
         skipped = skips_claude(len(find_quotes(paragraphs)), cast)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
                                    character_pool("Female"), character_pool("Male"), add_usage,
-                                   summary=summary, characters=characters)
+                                   summary=summary, characters=characters, voice_notes=voice_descriptions(),
+                                   choose=llm.choose_voice)
 
         def save() -> None:
             _save_book_cast(book_id, cast)
             chapter_cast.write(voices_cast_path(book_id, chapter.id), paragraphs, who, skipped=skipped)
 
         book_agent.write_if_owned(book_id, save)
+
+
+def character_voices_coming(book_id: str, chapter_id: str) -> bool:
+    """The agent will cast this chapter soon: its voices step is waiting or running, no step before it failed (the
+    chain stops there), and Claude may prepare on its own (else nothing runs until the reader asks)."""
+    steps = book_agent.state(book_id, chapter_id)["steps"]
+    status = steps["voices"]["status"]
+    if status == "running":
+        return True
+    if status != "waiting" or any(s["status"] == "failed" for s in steps.values()):
+        return False
+    return _owner_lets_claude_prepare(book_id)
 
 
 # One agent for the whole process.
