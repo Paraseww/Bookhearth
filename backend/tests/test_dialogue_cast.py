@@ -272,3 +272,32 @@ def test_an_exchange_longer_than_one_call_is_cut(monkeypatch):
     paragraphs = ['"A," said Tom.'] + [f'"{c}."' for c in "BCDEFG"]
     step.cast_chapter(paragraphs, "One", "ch1", new_cast(), ask, FEMALE, MALE, lambda u, _: u)
     assert batches == [[1, 2, 3], [4, 5, 6], [7]]
+
+
+def test_a_character_who_never_speaks_gets_no_voice():
+    # Real check 2026-12-19: Claude listed Bingley, Jane and Kitty (from the guide) without a line; they took
+    # three of the five female voices.
+    cast = new_cast()
+    apply_answer(cast, _answer([("Lizzy", "female"), ("Jane", "female"), ("Bingley", "male")], {1: "Lizzy"}),
+                 _quotes(1), "ch1")
+    assign_voices(cast, {"Lizzy"}, FEMALE, MALE)
+    assert voice_of(cast, "Lizzy", "x") == "af_bella"
+    assert cast["characters"]["Jane"]["voice"] == "" and cast["characters"]["Bingley"]["voice"] == ""
+    # Jane speaks in a later chapter: she gets a voice then (and keeps her gender from before).
+    apply_answer(cast, _answer([], {1: "Jane"}), _quotes(1), "ch2")
+    assign_voices(cast, {"Jane"}, FEMALE, MALE)
+    assert voice_of(cast, "Jane", "x") == "af_nicole"
+
+
+def test_a_voice_held_by_someone_with_no_lines_left_is_freed():
+    # A cast made before this fix: Kitty holds a voice with no lines. A speaker needs it more.
+    from app.services.dialogue.cast import forget_chapter
+
+    cast = new_cast()
+    apply_answer(cast, _answer([("Kitty", "female")], {1: "Kitty"}), _quotes(1), "ch1")
+    assign_voices(cast, {"Kitty"}, ["af_bella"], MALE)
+    forget_chapter(cast, "ch1")  # ch1 cast again: Kitty does not speak after all
+    apply_answer(cast, _answer([("Nan", "female")], {1: "Nan"}), _quotes(1), "ch1")
+    assign_voices(cast, {"Nan"}, ["af_bella"], MALE)
+    assert cast["characters"]["Kitty"]["voice"] == ""
+    assert voice_of(cast, "Nan", "x") == "af_bella"

@@ -4,6 +4,8 @@ Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"
 "chapters"}}}``. Pure functions; voices are chosen by code, never by Claude:
 
 - a character keeps its voice for the whole book;
+- only characters with a line get a voice (Claude may list characters who are only mentioned); a voice held by
+  someone with no lines left (a chapter cast again) is freed, never heard, so nothing changes for the listener;
 - the characters who speak most choose first; a new character takes the next free voice of its gender;
 - when a gender's voices are all taken, a new character shares the voice of the least-heard character who does
   not speak in this chapter (if every holder speaks in it, the least-heard one's voice is shared anyway);
@@ -134,14 +136,17 @@ def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[
 
 
 def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], male: List[str]) -> None:
-    """Gives every voiceless character of known gender a voice (``speaking``: the names heard in this chapter)."""
+    """Gives every voiceless character with a line a voice (``speaking``: the names heard in this chapter)."""
     chars = cast["characters"]
+    for c in chars.values():
+        if c["lines"] <= 0:
+            c["voice"] = ""  # never heard: their voice goes back to the pool
     pools = {"female": list(female), "male": list(male)}
     for c in chars.values():
         # Voiced while the gender was unknown, and the voice is the other gender's: choose again below.
         if c["voice"] and c["gender"] in GENDERS and pools[c["gender"]] and c["voice"] not in pools[c["gender"]]:
             c["voice"] = ""
-    waiting = sorted((n for n, c in chars.items() if not c["voice"] and c["gender"] in GENDERS),
+    waiting = sorted((n for n, c in chars.items() if not c["voice"] and c["gender"] in GENDERS and c["lines"] > 0),
                      key=lambda n: -chars[n]["lines"])
     # Then the speakers whose gender is not known: a voice of either gender, so they are not read by the narrator.
     waiting += sorted((n for n, c in chars.items() if not c["voice"] and c["gender"] not in GENDERS and c["lines"]),

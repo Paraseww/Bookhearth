@@ -334,3 +334,19 @@ def test_the_whole_character_voices_trip(user_client, tmp_path, monkeypatch):
         finally:
             deps.book_agent.stop(b)
             deps.store.delete(b)
+
+
+def test_a_chapter_cast_by_older_casting_code_is_cast_again_on_open(book, claude):
+    # Real check 2026-12-19: a chapter cast on 2026-12-17 kept 43 of 59 quotes on the narrator after the casting
+    # improvements, because its text had not changed. Casts saved by older casting code count as out of date.
+    c, b, ch = book()
+    _run(b, ch)
+    path = deps.voices_cast_path(b, ch)
+    data = json.load(open(path))
+    data["version"] = 1  # saved before the version went up
+    json.dump(data, open(path, "w"))
+    c.post(f"/api/books/{b}/chapters/{ch}/agent/focus")
+    assert deps.book_agent.wait_idle(b, timeout=10)
+    assert len(claude) == 2
+    assert chapter_cast.read(path, deps.narration_paragraphs_for(b, ch)) is not None
+    assert deps.book_cast(b)["characters"]["Tom"]["lines"] == 2  # counted once, not twice
