@@ -148,3 +148,13 @@ def test_long_chapter_characters_merged_without_another_call():
     assert calls == ["make", "make", "join"]  # no extra call for the characters
     assert built["characters"] == [{"name": "Tom", "gender": "male"}, {"name": "P1", "gender": "female"},
                                    {"name": "P2", "gender": "female"}]
+
+
+def test_guide_characters_keep_a_short_description_for_choosing_a_voice():
+    from app.services.dialogue.cast import clean_characters
+
+    got = clean_characters([{"name": "Tom", "gender": "male", "description": "  poor boy, about 15, shy  "},
+                            {"name": "Nan", "gender": "female", "description": "x" * 300}, {"name": "Bet"}])
+    assert got[0] == {"name": "Tom", "gender": "male", "description": "poor boy, about 15, shy"}
+    assert len(got[1]["description"]) <= 120
+    assert got[2] == {"name": "Bet", "gender": "unknown"}

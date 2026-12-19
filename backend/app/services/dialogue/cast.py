@@ -6,7 +6,8 @@ Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"
 - a character keeps its voice for the whole book;
 - only characters with a line get a voice (Claude may list characters who are only mentioned); a voice held by
   someone with no lines left (a chapter cast again) is freed, never heard, so nothing changes for the listener;
-- the characters who speak most choose first; a new character takes the next free voice of its gender;
+- the characters who speak most choose first; a new character takes the voice Claude chose for it (from the free
+  voices' descriptions, by its age and manner) when that voice is free and of its gender, else the next free one;
 - when a gender's voices are all taken, a new character shares the voice of the least-heard character who does
   not speak in this chapter (if every holder speaks in it, the least-heard one's voice is shared anyway);
 - a character with no known gender takes the next free voice of either gender (else the least-heard one's);
@@ -73,7 +74,11 @@ def clean_characters(value: Any) -> List[Dict[str, str]]:
     for c in value if isinstance(value, list) else []:
         if isinstance(c, dict) and str(c.get("name") or "").strip():
             gender = str(c.get("gender") or "").strip().lower()
-            out.append({"name": str(c["name"]).strip(), "gender": gender if gender in GENDERS else "unknown"})
+            item = {"name": str(c["name"]).strip(), "gender": gender if gender in GENDERS else "unknown"}
+            description = " ".join(str(c.get("description") or "").split())[:120]
+            if description:
+                item["description"] = description  # age and manner: Claude chooses a voice that suits it
+            out.append(item)
     return out
 
 
@@ -109,7 +114,10 @@ def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[
             if same is not None:
                 _add_alias(cast, name, same)
             else:
-                _add(cast, name, str(c.get("gender") or "").lower())
+                known = _add(cast, name, str(c.get("gender") or "").lower())
+                wish = str(c.get("voice") or "").strip()
+                if wish and not cast["characters"][known]["voice"]:
+                    cast["characters"][known]["wish"] = wish  # checked when voices are given
     said: Dict[int, str] = {}
     for item in answer.get("quotes") or []:
         if not isinstance(item, dict):
@@ -159,6 +167,10 @@ def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], m
             continue
         taken = {c["voice"] for c in chars.values() if c["voice"]}
         free = [v for v in pool if v not in taken]
+        wish = chars[name].pop("wish", "")
+        if wish in free:
+            chars[name]["voice"] = wish  # Claude's choice: free and of the character's gender
+            continue
         if free:
             chars[name]["voice"] = free[0]
             continue

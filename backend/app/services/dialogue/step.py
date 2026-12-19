@@ -1,6 +1,6 @@
 """Casting one chapter: its quotes go to Claude in calls of at most QUOTES_PER_CALL (an exchange of untagged
 quotes stays in one call when it fits); the book's cast grows."""
-from typing import Any, Callable, Dict, List, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.services.dialogue.cast import (GENDERS, aliases_of, apply_answer, apply_genders, assign_voices,
                                         forget_chapter)
@@ -30,10 +30,12 @@ def known_characters(cast: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote], summary: str = "",
-                  characters: Sequence[Dict[str, str]] = ()) -> str:
+                  characters: Sequence[Dict[str, str]] = (),
+                  free_voices: Optional[Dict[str, List[Dict[str, str]]]] = None) -> str:
     """``summary``: the chapter's saved summary (the guide's), so Claude can tell who is who, and whether each one
     is a man or a woman, beyond the few words around each quote; ``characters``: the chapter's characters with
-    their genders, from the same guide."""
+    their genders, from the same guide; ``free_voices``: the voices no character has yet, by gender, with how each
+    sounds (Claude chooses one for each new character)."""
     import json
 
     lines = [f'Chapter "{title}".']
@@ -41,6 +43,8 @@ def quotes_prompt(title: str, known: List[Dict[str, str]], quotes: List[Quote], 
         lines.append(f"Chapter summary: {' '.join(summary.split())}")
     if characters:
         lines.append(f"Characters in this chapter: {json.dumps(list(characters), ensure_ascii=False)}")
+    if free_voices:
+        lines.append(f"Free voices: {json.dumps(free_voices, ensure_ascii=False)}")
     lines += [f"Known characters: {json.dumps(known, ensure_ascii=False)}", "Quotes:"]
     for unit in exchanges(quotes):
         if len(unit) == 1:
@@ -78,6 +82,16 @@ def batches(quotes: List[Quote]) -> List[List[Quote]]:
     return out
 
 
+def _free_voices(cast: Dict[str, Any], female: List[str], male: List[str],
+                 notes: Optional[Dict[str, str]]) -> Optional[Dict[str, List[Dict[str, str]]]]:
+    """The voices no character has, by gender, with how each sounds; None without descriptions."""
+    if not notes:
+        return None
+    taken = {c["voice"] for c in cast["characters"].values() if c["voice"]}
+    return {gender: [{"id": v, "sounds": notes[v]} for v in pool if v not in taken and v in notes]
+            for gender, pool in (("female", female), ("male", male))}
+
+
 def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
     """A few quotes in a book with no characters yet (non-fiction, mostly): the narrator reads them. Once a book
     has characters every chapter is cast, so a character never switches to the narrator's voice (user, 2026-12-17)."""
@@ -87,11 +101,12 @@ def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
 def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[str, Any], ask: Ask,
                  female: List[str], male: List[str],
                  add_usage: Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]],
-                 summary: str = "", characters: Sequence[Dict[str, str]] = ()
-                 ) -> Tuple[Dict[int, str], Dict[str, Any]]:
+                 summary: str = "", characters: Sequence[Dict[str, str]] = (),
+                 voice_notes: Optional[Dict[str, str]] = None) -> Tuple[Dict[int, str], Dict[str, Any]]:
     """``({quote number: speaker}, usage)``; ``cast`` (the book's) gets the new characters and their voices.
     ``summary`` and ``characters`` (both from the chapter's guide) go with every call; the characters' genders are
-    filled in first, so each one's first voice is already of the right gender."""
+    filled in first, so each one's first voice is already of the right gender. ``voice_notes`` (voice id -> how it
+    sounds): the free voices are offered with them, so Claude can choose one that suits each new character."""
     quotes = find_quotes(paragraphs)
     forget_chapter(cast, chapter_id)
     apply_genders(cast, characters)
@@ -100,7 +115,8 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
         return {q.q: "narrator" for q in quotes}, usage
     who: Dict[int, str] = {}
     for batch in batches(quotes):
-        answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters)
+        answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters,
+                           free_voices=_free_voices(cast, female, male, voice_notes))
         add_usage(usage, used)
         who.update(apply_answer(cast, answer, batch, chapter_id))
     assign_voices(cast, set(who.values()), female, male)

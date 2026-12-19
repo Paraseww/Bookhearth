@@ -532,7 +532,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
     from app.services.dialogue import chapter_cast
     from app.services.dialogue.quotes import find_quotes
     from app.services.dialogue.step import cast_chapter, skips_claude
-    from app.services.voices import character_pool
+    from app.services.voices import character_pool, voice_descriptions
 
     if not character_voices_on(book_id):
         return
@@ -549,7 +549,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
         skipped = skips_claude(len(find_quotes(paragraphs)), cast)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
                                    character_pool("Female"), character_pool("Male"), add_usage,
-                                   summary=summary, characters=characters)
+                                   summary=summary, characters=characters, voice_notes=voice_descriptions())
 
         def save() -> None:
             _save_book_cast(book_id, cast)

@@ -132,7 +132,7 @@ def test_cast_chapter_sends_the_summary_with_every_call(monkeypatch):
     monkeypatch.setattr(step, "QUOTES_PER_CALL", 2)
     seen = []
 
-    def ask(title, known, quotes, summary="", characters=()):
+    def ask(title, known, quotes, summary="", **_):
         seen.append(summary)
         return {"characters": [], "quotes": []}, {}
 
@@ -207,7 +207,7 @@ def test_cast_chapter_uses_the_chapter_characters():
 
     prompts = []
 
-    def ask(title, known, quotes, summary="", characters=()):
+    def ask(title, known, quotes, summary="", characters=(), **_):
         prompts.append(step.quotes_prompt(title, known, quotes, summary, characters))
         return {"characters": [], "quotes": [{"q": q.q, "speaker": "Nan"} for q in quotes]}, {}
 
@@ -301,3 +301,70 @@ def test_a_voice_held_by_someone_with_no_lines_left_is_freed():
     assign_voices(cast, {"Nan"}, ["af_bella"], MALE)
     assert cast["characters"]["Kitty"]["voice"] == ""
     assert voice_of(cast, "Nan", "x") == "af_bella"
+
+
+def _wish(name, gender, voice):
+    return {"characters": [{"name": name, "gender": gender, "voice": voice}], "quotes": [{"q": 1, "speaker": name}]}
+
+
+def test_claudes_voice_choice_is_used_when_it_fits():
+    cast = new_cast()
+    apply_answer(cast, _wish("Old Andrew", "male", "am_puck"), _quotes(1), "ch1")
+    assign_voices(cast, {"Old Andrew"}, FEMALE, MALE)
+    assert voice_of(cast, "Old Andrew", "x") == "am_puck"  # not the first free one (am_fenrir)
+
+
+def test_a_voice_choice_of_the_wrong_gender_taken_or_unknown_is_not_used():
+    cast = new_cast()
+    apply_answer(cast, _wish("Tom", "male", "af_nicole"), _quotes(1), "ch1")
+    apply_answer(cast, _wish("Nan", "female", "am_onyx"), _quotes(1), "ch1")
+    apply_answer(cast, _wish("Bet", "female", "no_such_voice"), _quotes(1), "ch1")
+    assign_voices(cast, {"Tom", "Nan", "Bet"}, FEMALE, MALE)
+    assert voice_of(cast, "Tom", "x") in MALE
+    assert {voice_of(cast, "Nan", "x"), voice_of(cast, "Bet", "x")} == set(FEMALE)
+    later = new_cast()
+    apply_answer(later, _wish("Tom", "male", "am_puck"), _quotes(1), "ch1")
+    assign_voices(later, {"Tom"}, FEMALE, MALE)
+    apply_answer(later, _wish("John", "male", "am_puck"), _quotes(1), "ch2")  # Tom has it
+    assign_voices(later, {"John"}, FEMALE, MALE)
+    assert voice_of(later, "John", "x") == "am_fenrir"
+
+
+def test_a_voice_choice_never_changes_a_voice_already_given():
+    cast = new_cast()
+    apply_answer(cast, _wish("Tom", "male", "am_fenrir"), _quotes(1), "ch1")
+    assign_voices(cast, {"Tom"}, FEMALE, MALE)
+    apply_answer(cast, _wish("Tom", "male", "am_puck"), _quotes(1), "ch2")
+    assign_voices(cast, {"Tom"}, FEMALE, MALE)
+    assert voice_of(cast, "Tom", "x") == "am_fenrir"
+
+
+def test_the_prompt_offers_only_free_voices_with_their_descriptions():
+    from app.services.dialogue.step import quotes_prompt
+
+    free = {"female": [{"id": "af_nicole", "sounds": "calm older lady, about 50-60"}],
+            "male": [{"id": "am_puck", "sounds": "about 25-30"}]}
+    prompt = quotes_prompt("One", [], [Quote(q=1, text="Hi")], free_voices=free)
+    assert ('Free voices: {"female": [{"id": "af_nicole", "sounds": "calm older lady, about 50-60"}], '
+            '"male": [{"id": "am_puck", "sounds": "about 25-30"}]}') in prompt
+    assert "Free voices" not in quotes_prompt("One", [], [Quote(q=1, text="Hi")])
+
+
+def test_cast_chapter_offers_the_free_voices_and_uses_the_choice():
+    from app.services.dialogue import step
+
+    prompts = []
+
+    def ask(title, known, quotes, **kw):
+        prompts.append(kw.get("free_voices"))
+        return _wish("Nan", "female", "af_nicole"), {}
+
+    cast = new_cast()
+    apply_answer(cast, _wish("Tom", "male", "am_fenrir"), _quotes(1), "ch0")
+    assign_voices(cast, {"Tom"}, FEMALE, MALE)
+    notes = {"af_bella": "young", "af_nicole": "older lady", "am_fenrir": "young man", "am_puck": "about 25-30"}
+    paragraphs = ['"A," she said.', '"B," she said.', '"C," she said.', '"D," she said.', '"E," she said.']
+    step.cast_chapter(paragraphs, "One", "ch1", cast, ask, FEMALE, MALE, lambda u, _: u, voice_notes=notes)
+    assert prompts[0] == {"female": [{"id": "af_bella", "sounds": "young"}, {"id": "af_nicole", "sounds": "older lady"}],
+                          "male": [{"id": "am_puck", "sounds": "about 25-30"}]}  # Tom's am_fenrir is taken
+    assert voice_of(cast, "Nan", "x") == "af_nicole"

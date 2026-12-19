@@ -1073,14 +1073,16 @@ class UniversalAIGateway:
         return self._read_guide(raw), usage
 
     def cast_quotes(self, title: str, known: List[Dict[str, str]], quotes: List[Any], summary: str = "",
-                    characters: Sequence[Dict[str, str]] = ()) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+                    characters: Sequence[Dict[str, str]] = (),
+                    free_voices: Optional[Dict[str, List[Dict[str, str]]]] = None
+                    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """``(answer, usage)``: who speaks each numbered quote (``{"characters", "quotes": [{"q", "speaker"}]}``).
         Claude sees each quote with its context and the chapter's summary, and answers only names; it never
         retypes the book."""
         from app.agent.rules import rules_for
         from app.services.dialogue.step import quotes_prompt
 
-        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes, summary, characters))
+        raw, usage = self._ask("voices", rules_for("voices"), quotes_prompt(title, known, quotes, summary, characters, free_voices))
         data = _safe_json_parse(raw)
         if not isinstance(data, dict) or not isinstance(data.get("quotes"), list):
             raise RuntimeError("Claude's answer about who speaks could not be read.")

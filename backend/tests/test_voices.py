@@ -19,7 +19,10 @@ def test_narrators_are_female_and_male():
 def test_character_pools_best_first():
     assert [v["id"] for v in FEMALE_CHARACTER_VOICES] == ["af_bella", "af_nicole", "af_aoede", "af_kore", "af_sarah"]
     assert [v["id"] for v in MALE_CHARACTER_VOICES] == ["am_fenrir", "am_puck", "am_echo", "am_eric", "am_onyx"]
-    assert len(ALL_VOICE_IDS) == 12
+    from app.services.voices import BLEND_VOICES, FILE_VOICE_IDS
+
+    assert len(FILE_VOICE_IDS) == 12  # 2 narrators + 10 character voices, each its own file
+    assert len(ALL_VOICE_IDS) == 12 + len(BLEND_VOICES) == 30  # + the 18 blends picked by ear (2026-12-19)
 
 
 @pytest.mark.parametrize("old, new", [
