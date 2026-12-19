@@ -549,7 +549,8 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
         skipped = skips_claude(len(find_quotes(paragraphs)), cast)
         who, _usage = cast_chapter(paragraphs, chapter.title, chapter.id, cast, llm.cast_quotes,
                                    character_pool("Female"), character_pool("Male"), add_usage,
-                                   summary=summary, characters=characters, voice_notes=voice_descriptions())
+                                   summary=summary, characters=characters, voice_notes=voice_descriptions(),
+                                   choose=llm.choose_voice)
 
         def save() -> None:
             _save_book_cast(book_id, cast)

@@ -114,6 +114,9 @@ class _StubGateway:
     def cast_quotes(self, *a, **k):
         return {"characters": [], "quotes": []}, {}
 
+    def choose_voice(self, *a, **k):
+        return {}, {}
+
 
 def test_agent_steps_use_owner_gateway(monkeypatch, sample_pdf, books_db, user_client):
     """Every agent step that calls Claude (guide, find with the summary check, fix, casting) runs on

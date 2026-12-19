@@ -379,40 +379,117 @@ def _voiced(name, voice, lines=5):
     return {name: {"gender": "male", "voice": voice, "lines": lines, "chapters": ["ch0"]}}
 
 
-def test_a_blend_holding_another_speakers_voice_is_not_given_in_the_same_chapter():
-    # Tom (Fenrir + Echo) and Edward (Fenrir) talk all through Prince and the Pauper ch III: they would sound alike.
+def test_claudes_blend_is_kept_even_when_it_shares_a_part_with_another_speaker():
+    # User, 2026-12-19: Claude chooses; Echo only guards gender and "one voice per character". The "no shared part"
+    # rule is Claude's to follow: Echo refusing it gave a 14-year-old schoolboy the Santa voice.
     cast = new_cast()
     cast["characters"].update(_voiced("Edward", "am_fenrir"))
     apply_answer(cast, _wish("Tom", "male", "blend_am_fenrir_am_echo"), _quotes(1), "ch1")
     assign_voices(cast, {"Tom", "Edward"}, FEMALE, MALE_BLENDS)
-    assert voice_of(cast, "Tom", "x") == "am_puck"  # the first free voice sharing nothing with Fenrir
-
-
-def test_the_blend_is_fine_when_the_other_speaker_is_not_in_the_chapter():
-    cast = new_cast()
-    cast["characters"].update(_voiced("Edward", "am_fenrir"))
-    apply_answer(cast, _wish("Tom", "male", "blend_am_fenrir_am_echo"), _quotes(1), "ch1")
-    assign_voices(cast, {"Tom"}, FEMALE, MALE_BLENDS)
     assert voice_of(cast, "Tom", "x") == "blend_am_fenrir_am_echo"
 
 
-def test_two_new_speakers_in_one_chapter_get_voices_sharing_nothing():
+def test_two_new_speakers_get_the_voices_claude_chose():
     cast = new_cast()
     apply_answer(cast, {"characters": [{"name": "Tom", "gender": "male", "voice": "am_puck"},
                                        {"name": "John", "gender": "male", "voice": "blend_am_puck_am_echo"}],
                         "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Tom"}, {"q": 3, "speaker": "John"}]},
                  _quotes(3), "ch1")
     assign_voices(cast, {"Tom", "John"}, FEMALE, MALE_BLENDS)
-    assert voice_of(cast, "Tom", "x") == "am_puck"  # speaks most: chooses first
-    assert voice_of(cast, "John", "x") == "am_fenrir"
+    assert voice_of(cast, "Tom", "x") == "am_puck"
+    assert voice_of(cast, "John", "x") == "blend_am_puck_am_echo"
 
 
-def test_when_every_free_voice_shares_a_part_one_is_still_given():
+def test_without_a_choice_a_free_voice_is_still_given():
     cast = new_cast()
     cast["characters"].update(_voiced("Edward", "am_fenrir"))
     apply_answer(cast, _wish("Tom", "male", ""), _quotes(1), "ch1")
     assign_voices(cast, {"Tom", "Edward"}, FEMALE, ["am_fenrir", "blend_am_fenrir_am_echo"])
     assert voice_of(cast, "Tom", "x") == "blend_am_fenrir_am_echo"  # better than the narrator's voice
+
+
+def test_a_choice_breaking_a_guard_is_held_with_its_reason_when_claude_can_be_asked_again():
+    cast = new_cast()
+    cast["characters"].update(_voiced("Edward", "am_puck"))
+    apply_answer(cast, _wish("John", "male", "am_puck"), _quotes(1), "ch1")
+    apply_answer(cast, _wish("Nan", "female", "am_onyx"), _quotes(1), "ch1")
+    held = assign_voices(cast, {"John", "Nan", "Edward"}, FEMALE, MALE, hold=True)
+    assert set(held) == {"John", "Nan"}
+    assert "Edward" in held["John"] and "male" in held["Nan"]
+    assert cast["characters"]["John"]["voice"] == "" and cast["characters"]["Nan"]["voice"] == ""
+
+
+def test_a_refused_choice_falls_back_to_the_free_voice_closest_in_age():
+    notes = {"am_fenrir": "young, sounds about 25-30", "am_puck": "sounds about 50-60",
+             "blend_am_fenrir_am_echo": "sounds about mid 50s", "blend_am_puck_am_echo": "older-sounding"}
+    cast = new_cast()
+    cast["characters"].update(_voiced("Edward", "blend_am_fenrir_am_echo"))
+    apply_answer(cast, _wish("John", "male", "blend_am_fenrir_am_echo"), _quotes(1), "ch1")  # Edward has it
+    apply_answer(cast, _wish("Boy", "male", "nonsense"), _quotes(1), "ch1")
+    assign_voices(cast, {"John", "Boy"}, FEMALE, MALE_BLENDS, notes=notes, ages={"John": 45, "Boy": 14})
+    assert voice_of(cast, "Boy", "x") == "am_fenrir"  # 14: the youngest
+    assert voice_of(cast, "John", "x") == "am_puck"   # 45: 50-60 is nearer than 25-30
+
+
+def test_ages_are_read_from_descriptions():
+    from app.services.dialogue.cast import described_age
+
+    assert described_age("about 45, rough father") == 45
+    assert described_age("poor boy, about 10 to 12, shy") == 11
+    assert described_age("sounds about 50-60, but not old") == 55
+    assert described_age("aggressive, sounds about mid 50s") == 55
+    assert described_age("older-sounding (a Santa Claus voice)") is None
+
+
+def test_cast_chapter_asks_claude_again_for_a_refused_voice_and_uses_its_new_choice():
+    from app.services.dialogue import step
+
+    def ask(title, known, quotes, **kw):
+        answer = _wish("John", "male", "am_fenrir")  # Tom has it
+        answer["quotes"] = [{"q": q.q, "speaker": "John"} for q in quotes]
+        return answer, {"n": 1}
+
+    asked = []
+
+    def choose(title, character, reason, free_voices):
+        asked.append((character, reason, free_voices))
+        return {"voice": "am_puck"}, {"n": 1}
+
+    cast = new_cast()
+    cast["characters"].update(_voiced("Tom", "am_fenrir"))
+    notes = {v: "sounds about 30-40" for v in FEMALE + MALE}
+    guide = [{"name": "John", "gender": "male", "description": "about 45, rough father"}]
+    paragraphs = ['"A," he said.', '"B," he said.', '"C," he said.', '"D," he said.', '"E," he said.']
+    def add(total, used):
+        total["n"] = total.get("n", 0) + used["n"]
+
+    _, usage = step.cast_chapter(paragraphs, "One", "ch1", cast, ask, FEMALE, MALE, add, characters=guide,
+                                 voice_notes=notes, choose=choose)
+    assert voice_of(cast, "John", "x") == "am_puck"
+    character, reason, free = asked[0]
+    assert character == {"name": "John", "gender": "male", "description": "about 45, rough father"}
+    assert "Tom" in reason and [v["id"] for v in free["male"]] == ["am_puck"]
+    assert usage == {"n": 2}
+
+
+def test_cast_chapter_falls_back_to_the_closest_age_when_the_second_choice_also_fails():
+    from app.services.dialogue import step
+
+    def ask(title, known, quotes, **kw):
+        answer = _wish("John", "male", "am_fenrir")
+        answer["quotes"] = [{"q": q.q, "speaker": "John"} for q in quotes]
+        return answer, {}
+
+    cast = new_cast()
+    cast["characters"].update(_voiced("Tom", "am_fenrir"))
+    notes = {"af_bella": "about 25-30", "af_nicole": "about 50-60", "am_fenrir": "about 25-30",
+             "am_puck": "about 50-60", "am_echo": "about 25-30"}
+    guide = [{"name": "John", "gender": "male", "description": "about 50, rough father"}]
+    paragraphs = ['"A," he said.', '"B," he said.', '"C," he said.', '"D," he said.', '"E," he said.']
+    step.cast_chapter(paragraphs, "One", "ch1", cast, ask, FEMALE, ["am_fenrir", "am_echo", "am_puck"],
+                      lambda u, _: u, characters=guide, voice_notes=notes,
+                      choose=lambda *a: ({"voice": "am_fenrir"}, {}))
+    assert voice_of(cast, "John", "x") == "am_puck"
 
 
 def test_claude_is_not_offered_voices_sharing_a_part_with_a_voiced_character_of_the_chapter():
@@ -483,10 +560,9 @@ def test_quote_numbers_written_as_q12_are_read():
 
 
 def test_a_refused_voice_choice_is_kept_to_explain_the_voice_given():
-    # Desktop 2026-12-19: John Canty (about 45) got Fenrir; Claude's own choice was not saved, so nobody could tell why.
     cast = new_cast()
-    cast["characters"].update(_voiced("Edward", "blend_am_puck_am_echo"))
-    apply_answer(cast, _wish("John", "male", "am_puck"), _quotes(1), "ch1")
-    assign_voices(cast, {"John", "Edward"}, FEMALE, MALE_BLENDS)
+    cast["characters"].update(_voiced("Edward", "am_puck"))
+    apply_answer(cast, _wish("John", "male", "am_puck"), _quotes(1), "ch1")  # Edward has it
+    assign_voices(cast, {"John", "Edward"}, FEMALE, MALE)
     assert cast["characters"]["John"]["refused_wish"] == "am_puck"
     assert voice_of(cast, "John", "x") == "am_fenrir"

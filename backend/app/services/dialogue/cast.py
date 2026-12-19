@@ -156,9 +156,56 @@ def apply_answer(cast: Dict[str, Any], answer: Dict[str, Any], quotes: Sequence[
     return who
 
 
-def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], male: List[str]) -> None:
-    """Gives every voiceless character with a line a voice (``speaking``: the names heard in this chapter)."""
+def described_age(text: str) -> Optional[float]:
+    """The age a description gives: "about 45" -> 45, "about 10 to 12" -> 11, "about 50-60" -> 55, "mid 50s" -> 55;
+    None without a number."""
+    found = re.search(r"\b(\d{1,3})\s*(?:-|to)\s*(\d{1,3})\b", text or "")
+    if found:
+        return (int(found.group(1)) + int(found.group(2))) / 2
+    found = re.search(r"\bmid\s+(\d)0s\b", text or "")
+    if found:
+        return int(found.group(1)) * 10 + 5
+    found = re.search(r"\b(\d{1,3})\b", text or "")
+    return float(found.group(1)) if found else None
+
+
+def _closest_in_age(free: List[str], age: Optional[float], notes: Optional[Dict[str, str]]) -> str:
+    """The free voice whose described age is nearest ``age`` (voices with no age last); else the first free one."""
+    if age is None or not notes:
+        return free[0]
+
+    def distance(v: str) -> float:
+        own = described_age(notes.get(v, ""))
+        return abs(own - age) if own is not None else 1000.0
+
+    return min(free, key=distance)
+
+
+def _refusal(cast: Dict[str, Any], name: str, wish: str, pool: List[str], gender: str) -> str:
+    """Why Claude's voice choice for ``name`` cannot be used, in words Claude is told when asked again."""
+    if not wish:
+        return "No voice was chosen for them."
+    owner = next((n for n, c in cast["characters"].items() if c["voice"] == wish and n != name), None)
+    if owner:
+        return f"{wish} already belongs to {owner}; every character needs a voice of their own."
+    if wish not in pool:
+        kind = f"a free {gender} voice" if gender in GENDERS else "one of the free voices"
+        return f"{wish} is not {kind}."
+    return f"{wish} cannot be used."
+
+
+def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], male: List[str],
+                  notes: Optional[Dict[str, str]] = None, ages: Optional[Dict[str, float]] = None,
+                  hold: bool = False) -> Dict[str, str]:
+    """Gives every voiceless character with a line a voice (``speaking``: the names heard in this chapter).
+
+    Claude chooses (user, 2026-12-19): its choice is used whenever it keeps the two guards, the character's gender
+    and one voice per character. With ``hold``, a character whose choice breaks one (not one with no choice) stays
+    voiceless and comes back
+    in ``{name: why}``, so Claude can be asked again; otherwise it gets the free voice nearest its age (``ages``,
+    from the guide, against the voices' descriptions in ``notes``)."""
     chars = cast["characters"]
+    held: Dict[str, str] = {}
     for c in chars.values():
         if c["lines"] <= 0:
             c["voice"] = ""  # never heard: their voice goes back to the pool
@@ -180,22 +227,21 @@ def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], m
             continue
         taken = {c["voice"] for c in chars.values() if c["voice"]}
         free = [v for v in pool if v not in taken]
-        near: Set[str] = set()  # the parts of the voices heard with this character in this chapter
-        for other, c in chars.items():
-            if other != name and other in speaking and c["voice"]:
-                near |= voice_parts(c["voice"])
-        apart = [v for v in free if not voice_parts(v) & near] or free
         wish = chars[name].pop("wish", "")
-        if wish and wish not in apart:
-            chars[name]["refused_wish"] = wish  # kept so a surprising voice can be explained later
-        if wish in apart:
-            chars[name]["voice"] = wish  # Claude's choice: free, of the character's gender, not alike
+        if wish in free:
+            chars[name]["voice"] = wish  # Claude's choice: of the character's gender and nobody else's
             continue
-        if apart:
-            chars[name]["voice"] = apart[0]
+        if wish:
+            chars[name]["refused_wish"] = wish  # kept so a surprising voice can be explained later
+        if hold and free and wish:  # no choice at all: no question worth a call, the nearest age below
+            held[name] = _refusal(cast, name, wish, pool, gender)
+            continue
+        if free:
+            chars[name]["voice"] = _closest_in_age(free, (ages or {}).get(name), notes)
             continue
 
         chars[name]["voice"] = min(pool, key=lambda v, me=name: (_in_chapter(chars, v, speaking, me), _heard(chars, v)))
+    return held
 
 
 def _heard(chars: Dict[str, Any], voice: str) -> int:

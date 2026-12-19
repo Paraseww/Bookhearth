@@ -5,7 +5,8 @@ import logging
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.services.dialogue.cast import (GENDERS, aliases_of, apply_answer, apply_genders, assign_voices,
-                                        find_character, forget_chapter, quote_number, voice_parts)
+                                        described_age, find_character, forget_chapter, quote_number,
+                                        voice_parts)
 from app.services.dialogue.quotes import Quote, exchanges, find_quotes
 
 logger = logging.getLogger("echo.voices")
@@ -15,6 +16,7 @@ QUOTES_PER_CALL = 120
 # chapter III's 59 and was saved as all narrator). Below ASK_AGAIN_BELOW it is asked once more and the better
 # answer kept; below FAIL_BELOW even then, the step fails (nothing saved) instead of leaving the narrator.
 ASK_AGAIN_BELOW = 0.8
+MAX_VOICE_QUESTIONS = 6  # at most this many "choose again" calls per chapter; the rest get the nearest age
 FAIL_BELOW = 0.5
 # Fewer quotes than this, in a book with no characters yet: no Claude call, the narrator reads them. Measured 2026-12-17: Men Are from Mars ch 1
 # spent 2.6k tokens on 4 quotes, all the narrator's. A story chapter has dozens.
@@ -22,6 +24,9 @@ MIN_QUOTES_FOR_CLAUDE = 5
 QUOTE_CHARS = 300  # a long speech is cut in what Claude sees (the start says enough about who speaks)
 
 Ask = Callable[..., Tuple[Dict[str, Any], Dict[str, Any]]]  # (title, known, quotes, summary=...) -> (answer, usage)
+# (title, {"name", "gender", "description"}, why the last choice failed, free voices) -> ({"voice": id}, usage)
+Choose = Callable[[str, Dict[str, str], str, Optional[Dict[str, List[Dict[str, str]]]]],
+                  Tuple[Dict[str, Any], Dict[str, Any]]]
 
 
 def known_characters(cast: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -131,11 +136,14 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
                  female: List[str], male: List[str],
                  add_usage: Callable[[Dict[str, Any], Dict[str, Any]], Dict[str, Any]],
                  summary: str = "", characters: Sequence[Dict[str, str]] = (),
-                 voice_notes: Optional[Dict[str, str]] = None) -> Tuple[Dict[int, str], Dict[str, Any]]:
+                 voice_notes: Optional[Dict[str, str]] = None,
+                 choose: Optional[Choose] = None) -> Tuple[Dict[int, str], Dict[str, Any]]:
     """``({quote number: speaker}, usage)``; ``cast`` (the book's) gets the new characters and their voices.
     ``summary`` and ``characters`` (both from the chapter's guide) go with every call; the characters' genders are
     filled in first, so each one's first voice is already of the right gender. ``voice_notes`` (voice id -> how it
-    sounds): the free voices are offered with them, so Claude can choose one that suits each new character."""
+    sounds): the free voices are offered with them, so Claude can choose one that suits each new character.
+    ``choose`` asks Claude again for one character whose choice broke a guard (gender, or a voice someone else has);
+    without it, or when the second choice fails too, the free voice nearest the character's age is given."""
     quotes = find_quotes(paragraphs)
     forget_chapter(cast, chapter_id)
     apply_genders(cast, characters)
@@ -161,5 +169,35 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
         if share < FAIL_BELOW:
             raise RuntimeError("Claude's answer about who speaks left out most quotes.")
         who.update(apply_answer(cast, answer, batch, chapter_id))
-    assign_voices(cast, set(who.values()), female, male)
+    speaking = set(who.values())
+    ages, guide_of = _ages(cast, characters)
+    held = assign_voices(cast, speaking, female, male, voice_notes, ages, hold=choose is not None)
+    for name in list(held)[:MAX_VOICE_QUESTIONS]:
+        entry = cast["characters"][name]
+        character = {"name": name, "gender": entry["gender"], "description": guide_of.get(name, "")}
+        try:
+            answer, used = choose(title, character, held[name], _free_voices(cast, female, male, voice_notes or
+                                                                              {v: "" for v in female + male}))
+            add_usage(usage, used)
+        except Exception as e:  # the casting is not lost over one voice: the nearest age is given below
+            logger.warning(f"Asking Claude again for {name}'s voice failed: {e}")
+            continue
+        entry["wish"] = str((answer or {}).get("voice") or "").strip()
+    if held:
+        assign_voices(cast, speaking, female, male, voice_notes, ages)
     return who, usage
+
+
+def _ages(cast: Dict[str, Any], characters: Sequence[Dict[str, str]]) -> Tuple[Dict[str, float], Dict[str, str]]:
+    """Each known character's age and description from the guide, by their name in the book's cast."""
+    ages: Dict[str, float] = {}
+    described: Dict[str, str] = {}
+    for c in characters:
+        name = find_character(cast, c.get("name") or "")
+        if name is None or not c.get("description"):
+            continue
+        described.setdefault(name, c["description"])
+        age = described_age(c["description"])
+        if age is not None:
+            ages.setdefault(name, age)
+    return ages, described
