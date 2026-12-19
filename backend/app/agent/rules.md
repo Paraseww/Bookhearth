@@ -17,8 +17,9 @@ Write 5 to 8 plain sentences. Say what the chapter is about, in the order it goe
 List the names of people and places, and the special terms, spelled exactly as the pages spell them.
 List every character in the chapter (anyone who talks or acts in the story), each once with their fullest name,
 and say whether each is "male" or "female", or "unknown" when the pages do not show it. Describe each in a few
-words: about how old they are and their manner (for example "poor boy, about 15, shy" or "old lady, proud,
-commanding"). A chapter that tells no story (most non-fiction) has no characters: give [].
+words, starting with their age in years, your best guess from the story when it does not say (for example
+"about 15, poor boy, shy", "about 45, rough father, brutal" or "about 70, old lady, proud"); never just "grown
+man", "adult" or "old" without a number. A chapter that tells no story (most non-fiction) has no characters: give [].
 Reply with JSON only, shaped like this:
 {"summary": "...", "names": ["..."], "terms": ["..."],
  "characters": [{"name": "...", "gender": "male", "description": "..."}]}
@@ -97,8 +98,9 @@ under another name ("Darcy" for the known "Mr. Darcy"), list it with "same_as" s
 "Mr. Bennet" and "Mrs. Bennet" are different people.
 "gender" is "male" or "female", or "unknown" when the story does not show it.
 Each new character also gets "voice": the id of the free voice that suits them best, from "Free voices", of their
-gender. Each voice says how it sounds (its age and manner); match it to the character's age and manner from the
-chapter and the summary. Give two new characters two different voices, and voices that share no part: a blend's id holds the
+gender. Each voice says how it sounds (its age and manner); match the age first, then the manner, using the
+character's description in "Characters in this chapter" (it starts with their age in years), the chapter and the
+summary. For a character older than every free voice, choose the oldest-sounding one. Give two new characters two different voices, and voices that share no part: a blend's id holds the
 two voices it is made of (blend_am_fenrir_am_echo is am_fenrir and am_echo), and voices sharing one sound alike.
 Never choose a voice that is not listed as free. For a character whose gender is "unknown", choose from either list.
 When a known character's gender is "unknown" and this chapter or its summary shows it, list that character in
