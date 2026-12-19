@@ -435,3 +435,75 @@ def test_session_takes_cast_for_unmade_units(tmp_path):
     assert [t for t, _ in said] == [u.text for u in units]  # each unit once, in order
     assert said[0][1] == "af_heart" and said[-1][1] == "am_fenrir"
     assert s.recast is None  # asked no more once taken
+
+
+def _waiting(manager, units, cast, ready, coming, clock, limit_s=180):
+    s = manager.start("ann", "b1", "c1", units, 0, None)
+    s.recast = lambda: cast if ready["now"] else None
+    s.wait_for_cast = lambda: coming["now"]
+    s.wait_until = clock() + limit_s
+    return s
+
+
+def test_a_session_waits_for_the_character_voices_without_reading(tmp_path):
+    """Character voices on and on their way (user, 2026-12-19): nothing is read in the narrator's voice meanwhile;
+    once the cast comes, the whole chapter is read with it from the first word."""
+    speak = FakeSpeak()
+    clock = Clock()
+    manager, _ = make(tmp_path, speak, clock)
+    units = chapter(3)
+    cast = [Unit(u.text, "am_fenrir", u.gap_after_s, u.key + "cast") for u in units]
+    ready, coming = {"now": False}, {"now": True}
+
+    async def go():
+        s = _waiting(manager, units, cast, ready, coming, clock)
+        for _ in range(3):
+            assert not await manager.step()  # nothing to do while waiting
+            clock.t += 5
+        assert speak.calls == [] and s.parts == []
+        ready["now"] = True
+        clock.t += 5
+        while not (s.parts and s.parts[-1].last):
+            assert await manager.step()
+        return s
+
+    s = run(go())
+    assert [c[1] for c in speak.calls] == ["am_fenrir"] * 3
+    assert s.wait_for_cast is None and s.recast is None
+
+
+def test_the_narrator_starts_when_the_voices_are_no_longer_coming(tmp_path):
+    """Casting failed or will not run (Claude may not prepare): the narrator reads, the cast is still taken later."""
+    speak = FakeSpeak()
+    clock = Clock()
+    manager, _ = make(tmp_path, speak, clock)
+    units = chapter(2)
+    cast = [Unit(u.text, "am_fenrir", u.gap_after_s, u.key + "cast") for u in units]
+    ready, coming = {"now": False}, {"now": False}
+
+    async def go():
+        s = _waiting(manager, units, cast, ready, coming, clock)
+        await steps_until(manager, s, 1)
+        return s
+
+    s = run(go())
+    assert speak.calls[0][1] == "af_heart"
+    assert s.wait_for_cast is None and s.recast is not None
+
+
+def test_waiting_for_the_voices_gives_up_after_its_limit(tmp_path):
+    speak = FakeSpeak()
+    clock = Clock()
+    manager, _ = make(tmp_path, speak, clock)
+    units = chapter(2)
+    ready, coming = {"now": False}, {"now": True}
+
+    async def go():
+        s = _waiting(manager, units, units, ready, coming, clock, limit_s=30)  # under the 60 s idle drop
+        assert not await manager.step()
+        clock.t += 31
+        await steps_until(manager, s, 1)
+        return s
+
+    s = run(go())
+    assert speak.calls[0][1] == "af_heart" and s.wait_for_cast is None

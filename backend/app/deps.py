@@ -558,6 +558,18 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
         book_agent.write_if_owned(book_id, save)
 
 
+def character_voices_coming(book_id: str, chapter_id: str) -> bool:
+    """The agent will cast this chapter soon: its voices step is waiting or running, no step before it failed (the
+    chain stops there), and Claude may prepare on its own (else nothing runs until the reader asks)."""
+    steps = book_agent.state(book_id, chapter_id)["steps"]
+    status = steps["voices"]["status"]
+    if status == "running":
+        return True
+    if status != "waiting" or any(s["status"] == "failed" for s in steps.values()):
+        return False
+    return _owner_lets_claude_prepare(book_id)
+
+
 # One agent for the whole process.
 # Claude care (2026-12-17): Claude steps start only after a chapter has been open this long (flipping through
 # chapters spends nothing), and only when the book's owner lets Echo prepare automatically.

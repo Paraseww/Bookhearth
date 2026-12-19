@@ -350,3 +350,20 @@ def test_a_chapter_cast_by_older_casting_code_is_cast_again_on_open(book, claude
     assert len(claude) == 2
     assert chapter_cast.read(path, deps.narration_paragraphs_for(b, ch)) is not None
     assert deps.book_cast(b)["characters"]["Tom"]["lines"] == 2  # counted once, not twice
+
+
+def test_character_voices_coming_follows_the_agent(book, claude, monkeypatch):
+    _, b, ch = book()
+    monkeypatch.setattr(deps, "_owner_lets_claude_prepare", lambda book_id: True)
+    assert deps.character_voices_coming(b, ch)  # not prepared yet: the voices step waits its turn
+    _run(b, ch)
+    assert not deps.character_voices_coming(b, ch)  # done: nothing more is coming
+    state = deps.book_agent.state(b, ch)
+    monkeypatch.setattr(deps.book_agent, "state", lambda *_: {**state, "steps": {
+        **state["steps"], "guide": {"status": "failed", "error": "limit"}, "voices": {"status": "waiting", "error": None}}})
+    assert not deps.character_voices_coming(b, ch)  # a step before it failed: the chain stopped
+    monkeypatch.setattr(deps.book_agent, "state", lambda *_: {**state, "steps": {
+        **state["steps"], "voices": {"status": "waiting", "error": None}}})
+    assert deps.character_voices_coming(b, ch)
+    monkeypatch.setattr(deps, "_owner_lets_claude_prepare", lambda book_id: False)
+    assert not deps.character_voices_coming(b, ch)  # Claude may not prepare on its own

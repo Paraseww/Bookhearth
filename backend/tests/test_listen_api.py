@@ -167,7 +167,8 @@ def test_narrator_mode_reads_quotes_in_character_voices(manager, client, dialogu
         ('"Hello there,"', "af_bella"), ("said Anna.", "am_michael")]
 
 
-def test_cast_not_ready_starts_with_narrator_and_is_taken_later(manager, client, dialogue):
+def test_cast_not_ready_starts_with_narrator_and_is_taken_later(manager, client, dialogue, monkeypatch):
+    monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: False)
     res = listen(client, dialogue, voice="am_michael")
     session = manager.sessions[res.json()["session_id"]]
     assert all(not u.pieces for u in session.units)
@@ -210,3 +211,26 @@ def test_waiting_for_the_cast_reads_the_chapter_only_when_the_cast_file_changes(
     path.write_text("{}")
     assert check() is None and calls == [1]
     assert check() is None and calls == [1]  # same file: not read again
+
+
+def test_listening_waits_while_the_character_voices_are_on_their_way(manager, client, dialogue, monkeypatch):
+    monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: True)
+    res = listen(client, dialogue, voice="af_heart")
+    assert res.json()["waiting_for_voices"] is True
+    session = manager.sessions[res.json()["session_id"]]
+    assert session.wait_for_cast is not None and session.wait_for_cast() is True
+    assert session.recast is not None
+
+
+def test_listening_does_not_wait_when_the_voices_are_not_coming(manager, client, dialogue, monkeypatch):
+    monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: False)
+    res = listen(client, dialogue, voice="af_heart")
+    assert res.json()["waiting_for_voices"] is False
+    assert manager.sessions[res.json()["session_id"]].wait_for_cast is None
+
+
+def test_listening_does_not_wait_when_the_cast_is_ready(manager, client, dialogue, monkeypatch):
+    monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: True)
+    _cast(dialogue)
+    res = listen(client, dialogue, voice="af_heart")
+    assert res.json()["waiting_for_voices"] is False

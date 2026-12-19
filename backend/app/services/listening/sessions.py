@@ -36,7 +36,8 @@ FILES_KEEP_S = 600.0
 IDLE_WAKE_S = 30.0
 SPARE_SKIPS_PER_STEP = 50  # cached units of the next chapter passed over in one step (a cheap exists check each)  # the idle worker still wakes now and then, so cleanup runs
 
-RECAST_EVERY_S = 5.0  # how often a playing chapter looks for its character voices
+RECAST_EVERY_S = 5.0  # how often a playing (or waiting) chapter looks for its character voices
+VOICES_WAIT_S = 180.0  # a session waits at most this long for character voices on their way, then the narrator reads
 Speak = Callable[[str, str, Optional[int]], Iterator[SpokenChunk]]
 
 
@@ -71,6 +72,10 @@ class Session:
     # with the cast; once it answers, units not begun yet are replaced (the narrator never waits for Claude).
     recast: Optional[Callable[[], Optional[List[Unit]]]] = None
     _recast_at: float = float("-inf")
+    # Character voices on their way (user, 2026-12-19: a man's lines must never be read in a woman's voice): nothing
+    # is read until the cast comes, while this says it is still coming and until ``wait_until``; then the narrator.
+    wait_for_cast: Optional[Callable[[], bool]] = None
+    wait_until: float = 0.0
     spare: Optional["Session"] = None  # the next chapter, made in spare time (prefetch=True)
     error: Optional[BaseException] = None
     done: bool = False
@@ -101,6 +106,10 @@ class Session:
     @property
     def active(self) -> bool:
         return not (self.done or self.stopped or self.error)
+
+    @property
+    def waiting(self) -> bool:
+        return self.wait_for_cast is not None
 
     def notify(self) -> None:
         self._changed.set()
@@ -211,14 +220,17 @@ class SessionManager:
                 logger.exception("Listening worker step failed")
                 worked = False
             if not worked:
+                waiting = any(s.active and s.waiting for s in self.sessions.values())
                 try:
-                    await asyncio.wait_for(self._wake.wait(), IDLE_WAKE_S)
+                    await asyncio.wait_for(self._wake.wait(), RECAST_EVERY_S if waiting else IDLE_WAKE_S)
                 except asyncio.TimeoutError:
                     pass
 
     async def step(self) -> bool:
         """One chunk of work; False when there was nothing to do."""
         self.cleanup()
+        for w in [s for s in self.sessions.values() if s.active and s.waiting]:
+            await self._check_waiting(w)
         s, spare = self._pick()
         if s is None:
             return False
@@ -233,12 +245,12 @@ class SessionManager:
     def _pick(self) -> Tuple[Optional[Session], bool]:
         """(session, for its next chapter?): (1) listeners less than 180 s ahead, smallest lead first;
         (2) the next chapter of the most recent session; (3) listeners to their end."""
-        live = [s for s in self.sessions.values() if s.active]
+        live = [s for s in self.sessions.values() if s.active and not s.waiting]
         behind = [s for s in live if s.lead_ms < SPARE_LEAD_S * 1000]
         if behind:
             return min(behind, key=lambda s: s.lead_ms), False
         latest = next(reversed(self.sessions.values()), None)
-        if latest is not None and latest.next_chapter is not None and latest.error is None \
+        if latest is not None and latest.next_chapter is not None and latest.error is None and not latest.waiting \
                 and (latest.spare is None or latest.spare.active):
             return latest, True
         if live:
@@ -348,6 +360,32 @@ class SessionManager:
                 yield from self.speak(unit.text[a:b], voice, first_limit if n == 0 else None)
 
         return pieces()
+
+    async def _check_waiting(self, s: Session) -> None:
+        """A waiting session: takes the cast for the whole chapter when it has come; stops waiting (the narrator
+        reads, the cast is still taken later) when it is no longer coming or the wait is over."""
+        now = self.clock()
+        if now - s._recast_at < RECAST_EVERY_S:
+            return
+        s._recast_at = now
+        fresh = None
+        if s.recast is not None:
+            try:
+                fresh = await asyncio.to_thread(s.recast)
+            except Exception as e:
+                logger.warning(f"Character voices for {s.book_id}/{s.chapter_id} could not be read: {e}")
+                s.recast = None
+        if fresh is not None and len(fresh) == len(s.units):
+            s.units, s.recast, s.wait_for_cast = fresh, None, None  # nothing made yet: every unit takes the cast
+            return
+        coming = False
+        if s.recast is not None and now < s.wait_until:
+            try:
+                coming = await asyncio.to_thread(s.wait_for_cast)
+            except Exception as e:
+                logger.warning(f"Could not tell whether {s.book_id}/{s.chapter_id}'s voices are coming: {e}")
+        if not coming:
+            s.wait_for_cast = None  # the narrator reads now
 
     async def _try_recast(self, s: Session) -> None:
         now = self.clock()

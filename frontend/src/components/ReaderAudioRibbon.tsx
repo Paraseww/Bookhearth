@@ -23,6 +23,8 @@ interface ReaderAudioRibbonProps {
   isSynthesizing: boolean;
   /** The voice waits for the next part of the chapter to be made. */
   waiting?: boolean;
+  /** A short line above the controls (e.g. the character voices are being made ready); null hides it. */
+  notice?: string | null;
   /** Seconds of the chapter made so far (the bar's length; seeking stops there); null: the audio's own length. */
   madeSeconds?: number | null;
   /** Skipping back past the start of the audio; true when handled (the voice starts earlier). */
@@ -62,6 +64,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   onOpenVoices,
   isSynthesizing,
   waiting = false,
+  notice = null,
   madeSeconds = null,
   onBeforeStart,
   onProgress,
@@ -301,6 +304,11 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
       />
 
       {progress && <ReaderProgressFooter {...progress} />}
+      {notice && (
+        <p role="status" className="mx-auto max-w-3xl px-3 pt-2 text-xs italic text-muted sm:px-6">
+          {notice}
+        </p>
+      )}
       <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
         {shelfLabel && (
           <button

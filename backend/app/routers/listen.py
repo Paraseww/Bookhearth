@@ -13,6 +13,7 @@ from app.accounts import User
 from app.models import ListenRequest, ListenResponse, PartInfo
 from app.routers.audio import _synthesis_text
 from app.services.kokoro.engine import VoicesNotReady
+from app.services.listening.sessions import VOICES_WAIT_S
 from app.services.listening.script import (Unit, find_start, narration_paragraphs, narrator_units,
                                            start_at_sentence, with_cast)
 from app.services.voices import DEFAULT_VOICE, resolve_voice
@@ -88,9 +89,16 @@ async def start_listening(book_id: str, chapter_id: str, req: ListenRequest, use
     characters = deps.accounts.get_prefs(user.id)["character_voices"]
     cast = await run_in_threadpool(_cast_units, book_id, chapter_id, voice) if characters else None
     units = cast if cast is not None else await run_in_threadpool(_narrator_units, book_id, chapter_id, voice)
+    wait = False
     if characters and cast is None:
-        # The narrator starts now; the characters' voices join when the agent has cast the chapter.
-        recast = _recast_when_ready(book_id, chapter_id, voice)
+        # The characters' voices join when the agent has cast the chapter. While that cast is on its way nothing is
+        # read (a man's lines never in a woman's narrator voice); else the narrator starts now.
+        check = _recast_when_ready(book_id, chapter_id, voice)
+        wait = await run_in_threadpool(deps.character_voices_coming, book_id, chapter_id)
+
+        def recast() -> Optional[List[Unit]]:
+            fresh = check()  # cut where the session starts, like ``units`` below
+            return start_at_sentence(fresh, start, req.from_sentence) if fresh is not None else None
     next_chapter = None
     if req.next_chapter_id:
         nxt = req.next_chapter_id
@@ -103,8 +111,11 @@ async def start_listening(book_id: str, chapter_id: str, req: ListenRequest, use
     units = start_at_sentence(units, start, req.from_sentence)
     session = deps.listening.start(user.id, book_id, chapter_id, units, start, next_chapter)
     session.recast = recast
+    if wait:
+        session.wait_for_cast = lambda: deps.character_voices_coming(book_id, chapter_id)
+        session.wait_until = deps.listening.clock() + VOICES_WAIT_S
     return ListenResponse(session_id=session.id, start_unit=start, unit_count=len(units),
-                          start_fraction=_start_fraction(units, start))
+                          start_fraction=_start_fraction(units, start), waiting_for_voices=wait)
 
 
 def _own_session(session_id: str, user: User):

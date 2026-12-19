@@ -281,4 +281,6 @@ export interface ListenStartResponse {
   start_unit: number;
   unit_count: number;
   start_fraction: number;
+  /** Character voices are on their way: nothing is read until they come. */
+  waiting_for_voices?: boolean;
 }
