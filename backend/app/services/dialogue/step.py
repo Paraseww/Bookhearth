@@ -3,7 +3,7 @@ quotes stays in one call when it fits); the book's cast grows."""
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.services.dialogue.cast import (GENDERS, aliases_of, apply_answer, apply_genders, assign_voices,
-                                        forget_chapter)
+                                        find_character, forget_chapter, voice_parts)
 from app.services.dialogue.quotes import Quote, exchanges, find_quotes
 
 QUOTES_PER_CALL = 120
@@ -82,14 +82,26 @@ def batches(quotes: List[Quote]) -> List[List[Quote]]:
     return out
 
 
-def _free_voices(cast: Dict[str, Any], female: List[str], male: List[str],
-                 notes: Optional[Dict[str, str]]) -> Optional[Dict[str, List[Dict[str, str]]]]:
-    """The voices no character has, by gender, with how each sounds; None without descriptions."""
+def _free_voices(cast: Dict[str, Any], female: List[str], male: List[str], notes: Optional[Dict[str, str]],
+                 characters: Sequence[Dict[str, str]] = ()) -> Optional[Dict[str, List[Dict[str, str]]]]:
+    """The voices no character has, by gender, with how each sounds; None without descriptions. Voices sharing a
+    part with the voice of a known character in this chapter (its guide's ``characters``) are left out, as they
+    would sound alike (unless that leaves none of a gender)."""
     if not notes:
         return None
-    taken = {c["voice"] for c in cast["characters"].values() if c["voice"]}
-    return {gender: [{"id": v, "sounds": notes[v]} for v in pool if v not in taken and v in notes]
-            for gender, pool in (("female", female), ("male", male))}
+    chars = cast["characters"]
+    taken = {c["voice"] for c in chars.values() if c["voice"]}
+    near: set = set()
+    for c in characters:
+        known = find_character(cast, c.get("name") or "")
+        if known is not None and chars[known]["voice"]:
+            near |= voice_parts(chars[known]["voice"])
+    out = {}
+    for gender, pool in (("female", female), ("male", male)):
+        free = [v for v in pool if v not in taken and v in notes]
+        apart = [v for v in free if not voice_parts(v) & near] or free
+        out[gender] = [{"id": v, "sounds": notes[v]} for v in apart]
+    return out
 
 
 def skips_claude(quote_count: int, cast: Dict[str, Any]) -> bool:
@@ -116,7 +128,7 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
     who: Dict[int, str] = {}
     for batch in batches(quotes):
         answer, used = ask(title, known_characters(cast), batch, summary=summary, characters=characters,
-                           free_voices=_free_voices(cast, female, male, voice_notes))
+                           free_voices=_free_voices(cast, female, male, voice_notes, characters))
         add_usage(usage, used)
         who.update(apply_answer(cast, answer, batch, chapter_id))
     assign_voices(cast, set(who.values()), female, male)

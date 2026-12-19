@@ -368,3 +368,58 @@ def test_cast_chapter_offers_the_free_voices_and_uses_the_choice():
     assert prompts[0] == {"female": [{"id": "af_bella", "sounds": "young"}, {"id": "af_nicole", "sounds": "older lady"}],
                           "male": [{"id": "am_puck", "sounds": "about 25-30"}]}  # Tom's am_fenrir is taken
     assert voice_of(cast, "Nan", "x") == "af_nicole"
+
+
+MALE_BLENDS = ["am_fenrir", "am_puck", "blend_am_fenrir_am_echo", "blend_am_puck_am_echo"]
+
+
+def _voiced(name, voice, lines=5):
+    return {name: {"gender": "male", "voice": voice, "lines": lines, "chapters": ["ch0"]}}
+
+
+def test_a_blend_holding_another_speakers_voice_is_not_given_in_the_same_chapter():
+    # Tom (Fenrir + Echo) and Edward (Fenrir) talk all through Prince and the Pauper ch III: they would sound alike.
+    cast = new_cast()
+    cast["characters"].update(_voiced("Edward", "am_fenrir"))
+    apply_answer(cast, _wish("Tom", "male", "blend_am_fenrir_am_echo"), _quotes(1), "ch1")
+    assign_voices(cast, {"Tom", "Edward"}, FEMALE, MALE_BLENDS)
+    assert voice_of(cast, "Tom", "x") == "am_puck"  # the first free voice sharing nothing with Fenrir
+
+
+def test_the_blend_is_fine_when_the_other_speaker_is_not_in_the_chapter():
+    cast = new_cast()
+    cast["characters"].update(_voiced("Edward", "am_fenrir"))
+    apply_answer(cast, _wish("Tom", "male", "blend_am_fenrir_am_echo"), _quotes(1), "ch1")
+    assign_voices(cast, {"Tom"}, FEMALE, MALE_BLENDS)
+    assert voice_of(cast, "Tom", "x") == "blend_am_fenrir_am_echo"
+
+
+def test_two_new_speakers_in_one_chapter_get_voices_sharing_nothing():
+    cast = new_cast()
+    apply_answer(cast, {"characters": [{"name": "Tom", "gender": "male", "voice": "am_puck"},
+                                       {"name": "John", "gender": "male", "voice": "blend_am_puck_am_echo"}],
+                        "quotes": [{"q": 1, "speaker": "Tom"}, {"q": 2, "speaker": "Tom"}, {"q": 3, "speaker": "John"}]},
+                 _quotes(3), "ch1")
+    assign_voices(cast, {"Tom", "John"}, FEMALE, MALE_BLENDS)
+    assert voice_of(cast, "Tom", "x") == "am_puck"  # speaks most: chooses first
+    assert voice_of(cast, "John", "x") == "am_fenrir"
+
+
+def test_when_every_free_voice_shares_a_part_one_is_still_given():
+    cast = new_cast()
+    cast["characters"].update(_voiced("Edward", "am_fenrir"))
+    apply_answer(cast, _wish("Tom", "male", ""), _quotes(1), "ch1")
+    assign_voices(cast, {"Tom", "Edward"}, FEMALE, ["am_fenrir", "blend_am_fenrir_am_echo"])
+    assert voice_of(cast, "Tom", "x") == "blend_am_fenrir_am_echo"  # better than the narrator's voice
+
+
+def test_claude_is_not_offered_voices_sharing_a_part_with_a_voiced_character_of_the_chapter():
+    from app.services.dialogue.step import _free_voices
+
+    cast = new_cast()
+    cast["characters"].update(_voiced("Edward Tudor", "am_fenrir"))
+    cast["characters"].update(_voiced("Old Man", "am_puck"))
+    notes = {v: "x" for v in MALE_BLENDS}
+    offered = _free_voices(cast, [], MALE_BLENDS, notes, [{"name": "Edward Tudor", "gender": "male"}])
+    # Edward is in this chapter: no Fenrir blend; the Old Man is not: Puck + Echo is offered.
+    assert [v["id"] for v in offered["male"]] == ["blend_am_puck_am_echo"]

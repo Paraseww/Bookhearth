@@ -10,6 +10,8 @@ Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"
   voices' descriptions, by its age and manner) when that voice is free and of its gender, else the next free one;
 - when a gender's voices are all taken, a new character shares the voice of the least-heard character who does
   not speak in this chapter (if every holder speaks in it, the least-heard one's voice is shared anyway);
+- voices sharing a part sound alike (Fenrir and the Fenrir + Echo blend): a character never gets a voice sharing a
+  part with the voice of another character speaking in the same chapter, unless no free voice is left without one;
 - a character with no known gender takes the next free voice of either gender (else the least-heard one's);
 - a gender Claude learns in a later chapter (it was "unknown") is kept for the rest of the book; a voice
   given before it was known that belongs to the other gender is swapped for one of the right gender;
@@ -19,6 +21,7 @@ Stored in the book's library entry as ``entry["cast"] = {"characters": {name: {"
 - another name Claude says is a known character's (``same_as``: "Darcy" for "Mr. Darcy") is kept in
   ``cast["aliases"]`` and always means that character, in later chapters too.
 """
+import re
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 from app.services.dialogue.quotes import Quote
@@ -33,6 +36,11 @@ def new_cast() -> Dict[str, Any]:
 
 def _key(name: str) -> str:
     return " ".join(name.lower().split())
+
+
+def voice_parts(voice: str) -> Set[str]:
+    """The real voices a voice is made of: itself, or a blend's two (``blend_am_fenrir_am_echo``)."""
+    return set(re.findall(r"a[fm]_[a-z]+", voice)) or ({voice} if voice else set())
 
 
 def find_character(cast: Dict[str, Any], name: str) -> Optional[str]:
@@ -167,12 +175,17 @@ def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], m
             continue
         taken = {c["voice"] for c in chars.values() if c["voice"]}
         free = [v for v in pool if v not in taken]
+        near: Set[str] = set()  # the parts of the voices heard with this character in this chapter
+        for other, c in chars.items():
+            if other != name and other in speaking and c["voice"]:
+                near |= voice_parts(c["voice"])
+        apart = [v for v in free if not voice_parts(v) & near] or free
         wish = chars[name].pop("wish", "")
-        if wish in free:
-            chars[name]["voice"] = wish  # Claude's choice: free and of the character's gender
+        if wish in apart:
+            chars[name]["voice"] = wish  # Claude's choice: free, of the character's gender, not alike
             continue
-        if free:
-            chars[name]["voice"] = free[0]
+        if apart:
+            chars[name]["voice"] = apart[0]
             continue
 
         chars[name]["voice"] = min(pool, key=lambda v, me=name: (_in_chapter(chars, v, speaking, me), _heard(chars, v)))

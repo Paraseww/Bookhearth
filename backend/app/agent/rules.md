@@ -98,7 +98,8 @@ under another name ("Darcy" for the known "Mr. Darcy"), list it with "same_as" s
 "gender" is "male" or "female", or "unknown" when the story does not show it.
 Each new character also gets "voice": the id of the free voice that suits them best, from "Free voices", of their
 gender. Each voice says how it sounds (its age and manner); match it to the character's age and manner from the
-chapter and the summary. Give two new characters two different voices. Never choose a voice that is not listed
-as free. For a character whose gender is "unknown", choose from either list.
+chapter and the summary. Give two new characters two different voices, and voices that share no part: a blend's id holds the
+two voices it is made of (blend_am_fenrir_am_echo is am_fenrir and am_echo), and voices sharing one sound alike.
+Never choose a voice that is not listed as free. For a character whose gender is "unknown", choose from either list.
 When a known character's gender is "unknown" and this chapter or its summary shows it, list that character in
 "characters" again, with its known name and its gender.
