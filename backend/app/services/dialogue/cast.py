@@ -186,6 +186,8 @@ def assign_voices(cast: Dict[str, Any], speaking: Set[str], female: List[str], m
                 near |= voice_parts(c["voice"])
         apart = [v for v in free if not voice_parts(v) & near] or free
         wish = chars[name].pop("wish", "")
+        if wish and wish not in apart:
+            chars[name]["refused_wish"] = wish  # kept so a surprising voice can be explained later
         if wish in apart:
             chars[name]["voice"] = wish  # Claude's choice: free, of the character's gender, not alike
             continue

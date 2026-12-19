@@ -1,7 +1,7 @@
 """Echo's voices: Kokoro-82M American voices, spoken on the user's own computer.
 
 Readers choose the narrator only as Female or Male (one clearest voice each, picked by ear on 2026-12-11).
-The other ten are character voices for dialogue, best-graded first. Voice ids saved by older Echo versions
+The others are character voices for dialogue: the ten the user described by ear first, then the eight added later. Voice ids saved by older Echo versions
 (Microsoft Edge voices such as ``en-US-ChristopherNeural``) are mapped by gender instead of being refused.
 """
 import re
@@ -29,6 +29,13 @@ FEMALE_CHARACTER_VOICES: List[Dict[str, str]] = [
         ("af_aoede", "Aoede", "sounds about 25-30"),
         ("af_kore", "Kore", "sounds about 30-40"),
         ("af_sarah", "Sarah", "sounds about 30-40"),
+        # Added 2026-12-19 (user: "add all of those voices"): described by Claude from measured pitch, liveliness
+        # and brightness, not by ear yet; Kokoro grades them C (Alloy, Nova), C- (Sky), D (River, Jessica).
+        ("af_alloy", "Alloy", "low, dark, calm and flat, sounds about 35-50"),
+        ("af_nova", "Nova", "low, dark and steady, sounds about 30-45"),
+        ("af_sky", "Sky", "low, dark, fairly lively, sounds about 25-40"),
+        ("af_river", "River", "steady and neutral, sounds about 25-35"),
+        ("af_jessica", "Jessica", "high and lively, young, sounds about 20-30"),
     ]
 ]
 MALE_CHARACTER_VOICES: List[Dict[str, str]] = [
@@ -39,6 +46,11 @@ MALE_CHARACTER_VOICES: List[Dict[str, str]] = [
         ("am_echo", "Echo", "sounds about 30-40"),
         ("am_eric", "Eric", "sounds about 30-40"),
         ("am_onyx", "Onyx", "sounds about 50-60, but not old"),
+        # Added 2026-12-19, described by Claude from measurements (see above); Kokoro grades Liam D, Santa D-,
+        # Adam F+ (the lowest).
+        ("am_santa", "Santa", "high, the liveliest, jolly and theatrical, older-sounding (a Santa Claus voice)"),
+        ("am_adam", "Adam", "flat and steady, sounds about 30-45"),
+        ("am_liam", "Liam", "lively, sounds about 20-30 (young men)"),
     ]
 ]
 

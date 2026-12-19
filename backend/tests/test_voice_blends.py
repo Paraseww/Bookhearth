@@ -56,7 +56,7 @@ def test_the_blends_picked_by_ear_are_on_as_even_mixes_of_their_gender():
             assert b["id"] == "blend_" + "_".join(b["mix"]) and set(b["mix"]) <= real
             assert list(b["mix"].values()) == [0.5, 0.5]
             assert voices.resolve_voice(b["id"]) == b["id"]
-        assert len(voices.character_pool(gender)) == 14
+        assert len(voices.character_pool(gender)) == {"Female": 10 + 9, "Male": 8 + 9}[gender]  # voices + blends
 
 
 def test_every_character_voice_has_its_description_and_narrators_are_not_offered():

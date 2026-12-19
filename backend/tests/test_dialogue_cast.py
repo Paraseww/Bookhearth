@@ -480,3 +480,13 @@ def test_quote_numbers_written_as_q12_are_read():
     who = apply_answer(cast, {"characters": [], "quotes": [{"q": "Q1", "speaker": "Tom"}, {"q": "q2", "speaker": "Nan"},
                                                            {"q": " 3 ", "speaker": "Tom"}]}, _quotes(3), "ch1")
     assert who == {1: "Tom", 2: "Nan", 3: "Tom"}
+
+
+def test_a_refused_voice_choice_is_kept_to_explain_the_voice_given():
+    # Desktop 2026-12-19: John Canty (about 45) got Fenrir; Claude's own choice was not saved, so nobody could tell why.
+    cast = new_cast()
+    cast["characters"].update(_voiced("Edward", "blend_am_puck_am_echo"))
+    apply_answer(cast, _wish("John", "male", "am_puck"), _quotes(1), "ch1")
+    assign_voices(cast, {"John", "Edward"}, FEMALE, MALE_BLENDS)
+    assert cast["characters"]["John"]["refused_wish"] == "am_puck"
+    assert voice_of(cast, "John", "x") == "am_fenrir"
