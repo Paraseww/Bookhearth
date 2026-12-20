@@ -19,7 +19,7 @@ NARRATOR_VOICES: List[Dict[str, str]] = [
 DEFAULT_VOICE = "af_heart"
 MALE_NARRATOR = "am_michael"
 
-# Descriptions from the user, by ear (2026-12-19, ``scripts/make_voice_samples.py``): Claude reads them to choose the
+# Descriptions from the user, by ear (2026-12-19, from sample pages of every voice): Claude reads them to choose the
 # voice that suits a character. The youngest voices sound about 25-30: boys and young men get those.
 FEMALE_CHARACTER_VOICES: List[Dict[str, str]] = [
     _voice(vid, name, "Female", "Character", description)
@@ -61,7 +61,7 @@ def _blend(a: str, b: str, name: str, gender: str, description: str) -> Dict[str
 
 
 # Blends: two character voices mixed 50/50 (their style vectors averaged), for more distinct characters. Only the
-# blends the user picked by ear (2026-12-19, ``scripts/make_voice_samples.py``), with their descriptions.
+# blends the user picked by ear (2026-12-19, from sample pages of every blend), with their descriptions.
 BLEND_VOICES: List[Dict[str, Any]] = [
     _blend("af_bella", "af_nicole", "Bella + Nicole", "Female", "sounds about 30-40"),
     _blend("af_bella", "af_kore", "Bella + Kore", "Female", "sounds about 50-55"),
