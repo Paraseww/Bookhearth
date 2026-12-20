@@ -8,7 +8,21 @@ import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
 import { PALETTES, THEME_LABELS, type ReaderTheme } from '@/lib/theme';
-import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
+import {
+  COVER_TITLE_BOX,
+  RING_SHARE,
+  TITLE_LINE_HEIGHT,
+  bookSize,
+  bookStep,
+  booksPerLedge,
+  chunkShelf,
+  displayTitle,
+  hoverShift,
+  ledgeCapacity,
+  shelfStyles,
+} from '@/lib/shelf';
+
+const pct = (f: number) => `${f * 100}%`;
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -284,9 +298,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
-        aria-label={isUploading ? 'Reading your book' : `${addWords.title}, ${addWords.tip}`}
+        aria-label={isUploading ? 'Reading your book' : addWords.label}
         style={{ width: w, height: h }}
-        className="group rounded-[2px] border-2 border-dashed border-line text-ink font-serif flex flex-col items-center justify-center gap-2 px-3 text-center cursor-pointer disabled:cursor-wait hover:border-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        className="group relative rounded-[2px_3px_3px_2px] border-2 border-dashed border-line text-ink font-serif flex flex-col items-center justify-center gap-2 px-3 text-center cursor-pointer disabled:cursor-wait hover:border-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
@@ -298,11 +312,39 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             </span>
           </>
         ) : (
-          <>
-            <span className="text-3xl leading-none" aria-hidden="true">+</span>
-            <span className="text-sm font-semibold leading-snug">{addWords.title}</span>
-            <span className="mt-3 text-[11px] italic leading-snug text-muted group-hover:text-ink">{addWords.tip}</span>
-          </>
+          // A ghost book laid out like a cover: dashed spine line, title top-left, a round + where the progress ring
+          // sits, the tip where the author goes.
+          <span aria-hidden="true" className="absolute inset-0 block text-left">
+            <span
+              className="absolute block border-l-2 border-dashed border-hairline group-hover:border-line"
+              style={{ left: Math.round(w * 0.05), top: 6, bottom: 6 }}
+            />
+            <span
+              className="absolute flex flex-col justify-between"
+              style={{ left: pct(COVER_TITLE_BOX.left), right: pct(COVER_TITLE_BOX.right), top: pct(COVER_TITLE_BOX.top), bottom: pct(COVER_TITLE_BOX.bottom) }}
+            >
+              <span
+                className="block font-cover font-extrabold uppercase text-muted group-hover:text-ink"
+                style={{ fontSize: Math.round(w * 0.115), lineHeight: TITLE_LINE_HEIGHT, letterSpacing: '0.01em' }}
+              >
+                {addWords.title}
+              </span>
+              <span
+                className="grid place-items-center rounded-full border-2 border-ink font-serif font-light"
+                style={{ width: Math.round(w * RING_SHARE), height: Math.round(w * RING_SHARE), fontSize: Math.round(w * 0.18), lineHeight: 1 }}
+              >
+                +
+              </span>
+              <span
+                className="block font-cover font-bold uppercase text-muted group-hover:text-ink"
+                style={{ fontSize: Math.max(7, Math.round(w * 0.062)), lineHeight: 1.2, letterSpacing: '0.04em' }}
+              >
+                {addWords.tip[0]}
+                <br />
+                {addWords.tip[1]}
+              </span>
+            </span>
+          </span>
         )}
       </button>
     </div>

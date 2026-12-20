@@ -85,7 +85,12 @@ test('dropMessage ends each reason with a full stop', () => {
   );
 });
 
-test('the add spot says what it does and that a book can be dropped on it', () => {
-  assert.deepEqual(addSpotWords(9), { title: 'Add a book', tip: 'or\u00a0drop\u00a0a\u00a0PDF or\u00a0EPUB\u00a0here' });
-  assert.deepEqual(addSpotWords(0), { title: 'Add your first book', tip: 'or\u00a0drop\u00a0a\u00a0PDF or\u00a0EPUB\u00a0here' });
+test('the add spot is laid out like a cover: a title, a tip where the author goes, and a spoken label', () => {
+  assert.deepEqual(addSpotWords(9), {
+    title: 'Your next book',
+    tip: ['Click to add', 'or drop a PDF / EPUB'],
+    label: 'Add a book, or drop a PDF or EPUB here',
+  });
+  assert.equal(addSpotWords(0).title, 'Your first book');
+  assert.equal(addSpotWords(0).label, 'Add your first book, or drop a PDF or EPUB here');
 });
