@@ -46,3 +46,10 @@ export function nextNarratedChapterId(chapters: { id: string; kind?: string | nu
   if (i < 0) return null;
   return chapters.slice(i + 1).find((c) => c.kind == null || c.kind === 'chapter')?.id ?? null;
 }
+
+/** The note under the shelf's "+" spot: the only button for adding a book, so it also tells readers they can drop one. */
+export function addSpotNote(bookCount: number, busy: boolean): string {
+  if (busy) return '';
+  // Kept on one line when the note wraps ("Add a book ·" / "or drop it anywhere").
+  return `${bookCount === 0 ? 'Add your first book' : 'Add a book'} · or\u00a0drop\u00a0it\u00a0anywhere`;
+}

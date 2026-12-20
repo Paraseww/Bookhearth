@@ -1,6 +1,6 @@
 'use client';
 
-import { bookFiles, dropMessage, hasDraggedFiles, BOOK_ACCEPT } from '@/lib/books';
+import { addSpotNote, bookFiles, dropMessage, hasDraggedFiles, BOOK_ACCEPT } from '@/lib/books';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
@@ -302,7 +302,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       </button>
     </div>
   );
-  const addNote = <BookNote note={isUploading || queue ? '' : books.length === 0 ? 'Add your first book' : 'Add a book'} />;
+  const addNote = <BookNote note={addSpotNote(books.length, isUploading || !!queue)} />;
 
   const byId = new Map(books.map((b) => [b.id, b]));
   const shelfOrder = shelfStyles(books.map((b) => b.book_id));
@@ -404,14 +404,6 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         </h1>
         <div className="flex items-center gap-3">
           <ThemeDots theme={theme} onPick={onPickTheme} />
-          <button
-            type="button"
-            onClick={pickFile}
-            disabled={isUploading}
-            className="px-3 py-1.5 text-sm border border-line rounded-sm text-ink hover:bg-paper disabled:opacity-50 disabled:cursor-wait"
-          >
-            + Add a book
-          </button>
           <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} />
         </div>
       </header>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT, bookFiles, dropMessage, hasDraggedFiles } from '../src/lib/books.ts';
+import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT, addSpotNote, bookFiles, dropMessage, hasDraggedFiles } from '../src/lib/books.ts';
 
 test('showsPages is false only for epub', () => {
   assert.equal(showsPages({ format: 'epub' }), false);
@@ -83,4 +83,10 @@ test('dropMessage ends each reason with a full stop', () => {
     dropMessage({ added: 1, failures: ['broken.pdf: File is not a PDF'], rejected: 1 }),
     '1 of 2 books added. broken.pdf: File is not a PDF. Echo reads PDF and EPUB files, so 1 file was left out.',
   );
+});
+
+test('the add spot note tells readers they can also drop a book', () => {
+  assert.equal(addSpotNote(9, false), 'Add a book · or\u00a0drop\u00a0it\u00a0anywhere');
+  assert.equal(addSpotNote(0, false), 'Add your first book · or\u00a0drop\u00a0it\u00a0anywhere');
+  assert.equal(addSpotNote(3, true), '');
 });
