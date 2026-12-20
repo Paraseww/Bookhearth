@@ -266,3 +266,16 @@ def test_bad_pieces_fall_back_to_the_narrator():
     text = 'Tom came in.\n\n"My dear Harriet, "You will laugh when you know where I am gone."'
     units, cast = _cast_units(text, {1: "Lydia", 2: "Lydia"}, {"Lydia": "af_bella"})
     assert cast[1] == units[1] and cast[1].pieces == ()
+
+
+def test_a_letter_over_several_paragraphs_is_one_quote_in_its_writer_voice():
+    from app.services.tts_service import TTSService
+
+    md = 'She wrote:\n\n"My dear Harriet,\n\n"You will laugh when you know where I am gone.\n\n"Lydia Bennet."'
+    prepared = TTSService(audio_dir="unused").prepare_text_for_speech(md)
+    units, cast = _cast_units(prepared, {1: "Lydia"}, {"Lydia": "af_bella"})
+    assert [u.text for u in cast] == ["She wrote:", '"My dear Harriet,',
+                                      '"You will laugh when you know where I am gone.', '"Lydia Bennet."']
+    assert cast[0] == units[0]
+    for u in cast[1:]:
+        assert [(u.text[a:b], v) for a, b, v in u.pieces] == [(u.text, "af_bella")]

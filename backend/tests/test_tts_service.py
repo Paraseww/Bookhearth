@@ -460,3 +460,21 @@ def test_heading_never_joined_to_the_next_paragraph(tmp_path, raw, expected):
 def test_sentence_cut_by_a_page_break_still_joins(tmp_path):
     tts = TTSService(audio_dir=str(tmp_path))
     assert tts.prepare_text_for_speech("He walked to the\n\nold mill and sat.") == "He walked to the old mill and sat."
+
+
+@pytest.mark.parametrize("raw, expected", [
+    # A letter (Pride and Prejudice ch 47): each paragraph opens with a quote mark. "My dear Harriet," ends with a
+    # comma, so it was glued to the next paragraph and the letter's body was read by the narrator.
+    ('"My dear Harriet,\n\n"You will laugh when you know where I am gone.',
+     '"My dear Harriet,\n\n"You will laugh when you know where I am gone.'),
+    ('"Your affectionate friend,\n\n"Lydia Bennet."', '"Your affectionate friend,\n\n"Lydia Bennet."'),
+    ("'My dear Sir,\n\n'I feel myself called upon.'", "'My dear Sir,\n\n'I feel myself called upon.'"),
+])
+def test_a_speech_going_on_in_the_next_paragraph_is_not_joined(tmp_path, raw, expected):
+    assert TTSService(audio_dir=str(tmp_path)).prepare_text_for_speech(raw) == expected
+
+
+def test_a_quote_after_a_cut_sentence_still_joins(tmp_path):
+    # Only a paragraph that itself opens a speech keeps the next speech paragraph apart.
+    tts = TTSService(audio_dir=str(tmp_path))
+    assert tts.prepare_text_for_speech('Then he said,\n\n"Come in."') == 'Then he said, "Come in."'
