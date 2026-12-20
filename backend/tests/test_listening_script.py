@@ -218,5 +218,51 @@ def test_note_number_ending_the_paragraph_stays_with_the_quote():
 
 def test_a_year_after_a_quote_is_not_a_note_number():
     text = 'He wrote "The End"1999 times, said Tom.'
-    _, cast = _cast_units(text, {1: "Tom"}, {"Tom": "am_fenrir"})
-    assert [cast[0].text[a:b] for a, b, _ in cast[0].pieces][1] == '"The End"'
+    units, cast = _cast_units(text, {1: "Tom"}, {"Tom": "am_fenrir"})
+    # Not swallowed as a note number; "1999" glued to the quote can't be cut off, so the narrator reads it all.
+    assert cast[0] == units[0] and cast[0].pieces == ()
+
+
+# ---------------------------------------------------------------- voice piece check (2026-12-20)
+def _problems(text, pieces):
+    from app.services.listening.script import piece_problems
+
+    return piece_problems(text, tuple(pieces))
+
+
+def test_good_pieces_have_no_problems():
+    text = '"Let me in!" cried Tom. "Now!"'
+    assert _problems(text, [(0, 12, "C"), (13, 23, "N"), (24, 30, "C")]) == []
+
+
+def test_lost_text_is_a_problem():
+    text = '"Let me in!" cried Tom. "Now!"'
+    assert _problems(text, [(0, 12, "C"), (24, 30, "C")])  # "cried Tom." never spoken
+
+
+def test_doubled_text_is_a_problem():
+    text = '"Let me in!" cried Tom.'
+    assert _problems(text, [(0, 12, "C"), (5, 23, "N")])
+
+
+def test_word_cut_between_voices_is_a_problem():
+    text = 'He cried, "I shall hang!"17 A voice came.'
+    assert _problems(text, [(0, 9, "N"), (10, 25, "C"), (25, 41, "N")])  # "17" alone in the narrator's piece
+
+
+def test_quote_mark_cut_from_its_word_is_a_problem():
+    # A letter: 'Harriet, "You' -> the second opening mark went to one voice, "You" to the other.
+    text = '"My dear Harriet, "You will laugh."'
+    assert _problems(text, [(0, 19, "C"), (19, 35, "N")])
+
+
+def test_a_dash_between_voices_is_fine():
+    text = '"I have seen them both\u2014" "Then it is so."'
+    assert _problems(text, [(0, 24, "C"), (25, 41, "D")]) == []
+
+
+def test_bad_pieces_fall_back_to_the_narrator():
+    # The letter case end to end: the whole paragraph is read by the narrator, every word once.
+    text = 'Tom came in.\n\n"My dear Harriet, "You will laugh when you know where I am gone."'
+    units, cast = _cast_units(text, {1: "Lydia", 2: "Lydia"}, {"Lydia": "af_bella"})
+    assert cast[1] == units[1] and cast[1].pieces == ()
