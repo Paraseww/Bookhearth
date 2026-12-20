@@ -355,3 +355,12 @@ export function latestEntry(all: LastChapters, bookIds: string[]): string | null
   return best;
 }
 
+
+/**
+ * How far right of its box a standing book's spine shows: books are turned (rotateY(-38deg) under perspective 900),
+ * which pulls their left edge in. Measured: 11.2px at 148 wide, 9.9 at 132, 8.1 at 112. The shelf pulls its first
+ * book left by this much, so the spine lines up with the shelf's start (user, 2026-12-20).
+ */
+export function turnInset(bookWidth: number): number {
+  return Math.round(bookWidth * 0.075);
+}

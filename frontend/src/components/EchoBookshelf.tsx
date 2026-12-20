@@ -20,6 +20,7 @@ import {
   hoverShift,
   ledgeCapacity,
   shelfStyles,
+  turnInset,
 } from '@/lib/shelf';
 
 const pct = (f: number) => `${f * 100}%`;
@@ -90,7 +91,8 @@ function useShelfLayout(ref: React.RefObject<HTMLElement | null>): { w: number; 
     const update = () => {
       const next = bookSize(window.innerWidth);
       setSize((s) => (s.w === next.w && s.h === next.h ? s : next));
-      if (el) setInner(Math.max(0, el.clientWidth - 2 * LEDGE_PAD));
+      // Room for books: the ledge less its right padding, plus the first book's pull to the left.
+      if (el) setInner(Math.max(0, el.clientWidth - LEDGE_PAD + turnInset(next.w)));
     };
     update();
     window.addEventListener('resize', update);
@@ -484,7 +486,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       <div ref={shelfRef} className="mt-8">
         {ledges.map((row, i) => (
-          <ShelfPlank key={i} slots={row} shift={hoverShift(w)} />
+          <ShelfPlank key={i} slots={row} shift={hoverShift(w)} inset={turnInset(w)} />
         ))}
       </div>
     </div>

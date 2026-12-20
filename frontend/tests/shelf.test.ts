@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  turnInset,
   COVER_PALETTE, COVER_GOLD, COVER_TEXT, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, continueLabel, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
   shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
@@ -322,4 +323,11 @@ test('authorPending: only books whose cover has not been read yet', () => {
   assert.equal(authorPending([{ author: 'Jane' }, {}]), true);
   assert.equal(authorPending([{ author: 'Jane' }]), false);
   assert.equal(authorPending([]), false);
+});
+
+test('a turned book shows its spine about 11px inside its box at full size, less on smaller books', () => {
+  // Measured in the desktop window (rotateY(-38deg) under perspective 900): spine at +11.2px (148), +9.9 (132), +8.1 (112).
+  assert.equal(turnInset(148), 11);
+  assert.equal(turnInset(132), 10);
+  assert.equal(turnInset(112), 8);
 });
