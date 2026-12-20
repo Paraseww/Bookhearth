@@ -215,3 +215,20 @@ export const VOICES_WAIT_TEXT = 'Getting the character voices ready…';
 export function stillWaitingForVoices(waiting: boolean, state: StreamState): boolean {
   return waiting && (state === 'starting' || state === 'waiting');
 }
+
+/**
+ * Whether the voice carries on after a voice change (narrator voice or Character voices): it does when it is playing,
+ * or when a session for this chapter is still starting, i.e. another change just restarted it. Without the second
+ * case, two changes at the same moment stopped the voice for good: the later one saw nothing playing yet.
+ */
+export function voiceCarriesOn(now: {
+  chapterId: string | null;
+  playing: boolean;
+  hasAudio: boolean;
+  session: { chapterId: string } | null;
+  starting: { chapterId: string } | null;
+}): boolean {
+  if (!now.chapterId) return false;
+  if (now.starting) return now.starting.chapterId === now.chapterId;
+  return now.playing && now.hasAudio && now.session?.chapterId === now.chapterId;
+}
