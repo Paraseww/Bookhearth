@@ -106,3 +106,68 @@ def test_narration_between_quotes_ends_the_exchange_and_no_lead_without_a_tag():
     units = exchanges(find_quotes(paragraphs))
     # Q1 is tagged but not next to the run (narration between): the run has no lead; a lone untagged quote stays alone.
     assert [[q.q for q in u] for u in units] == [[1], [2, 3, 4], [5]]
+
+
+# ---------------------------------------------------------------- single quotes, edge cases (2026-12-20)
+def test_dropped_g_does_not_close_a_single_quote():
+    # 'goin'' is "going" with the g left out (dialect): the speech goes on to "home,".
+    paras = ["'I'm goin' home,' said Jem. 'Nothin' to do here.'"]
+    assert _texts(paras) == ["I'm goin' home,", "Nothin' to do here."]
+
+
+def test_dropped_letters_in_short_words_do_not_close():
+    paras = ["'Bread an' butter,' said the cook. 'A cup o' tea.'"]
+    assert _texts(paras) == ["Bread an' butter,", "A cup o' tea."]
+
+
+def test_a_decade_does_not_close_a_single_quote():
+    paras = ["'Back in the '90s,' he said, 'we danced.'"]
+    assert _texts(paras) == ["Back in the '90s,", "we danced."]
+
+
+def test_plural_owner_before_the_comma_keeps_the_comma():
+    paras = ["'I took it from the Joneses',' said Tom."]
+    assert _texts(paras) == ["I took it from the Joneses',"]
+
+
+def test_double_quotes_inside_single_quote_speech():
+    # A British book: speech in single quotes, a quote inside it in double quotes. The chapter is single-quote.
+    paras = ["'He told me \"stop\" and left,' said Ann."]
+    assert _texts(paras) == ['He told me "stop" and left,']
+
+
+def test_single_quotes_inside_double_quote_speech_still_double():
+    paras = ['"He told me \'stop\' and left," said Ann.']
+    assert _texts(paras) == ["He told me 'stop' and left,"]
+
+
+def test_a_real_close_before_a_lowercase_word_still_closes():
+    # A close with no comma before the tag: "...tired' she said" is still the end of the speech.
+    paras = ["'I am so tired' she said, 'and cold.'"]
+    assert _texts(paras) == ["I am so tired", "and cold."]
+
+
+def test_a_name_ending_in_in_still_closes():
+    paras = ["'I saw Robin' she said, 'and Kevin.'"]
+    assert _texts(paras) == ["I saw Robin", "and Kevin."]
+
+
+def test_a_speech_starting_with_an_old_short_form():
+    # Printed "''Tis a pity!'"; speech preparation makes the two marks one. The speech closes later: it opens.
+    paras = ["'Tis a pity, 'tis a pity!' said the king. 'Come.'"]
+    assert _texts(paras) == ["Tis a pity, 'tis a pity!", "Come."]
+
+
+def test_speech_going_on_after_a_semicolon_or_a_dash():
+    paras = ["'Peace,' said he; 'trouble not thyself.'", "'Go,' said he\u2014'and quickly.'"]
+    assert _texts(paras) == ["Peace,", "trouble not thyself.", "Go,", "and quickly."]
+
+
+def test_dropped_letters_before_a_capital_do_not_close():
+    paras = ["'I thank thee, an' I may be so bold.' said Tom."]
+    assert _texts(paras) == ["I thank thee, an' I may be so bold."]
+
+
+def test_plural_owner_before_a_capital_does_not_close():
+    paras = ["'It is the ancient Grey Friars' Church, which the king gave,' said Edward."]
+    assert _texts(paras) == ["It is the ancient Grey Friars' Church, which the king gave,"]
