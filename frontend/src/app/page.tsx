@@ -62,7 +62,7 @@ import { linkTarget, needsChapterText } from '@/lib/epubHtml';
 import { ReaderCanvas } from '@/components/ReaderCanvas';
 import { ReaderAudioRibbon } from '@/components/ReaderAudioRibbon';
 import { EchoBookshelf } from '@/components/EchoBookshelf';
-import { nextNarratedChapterId, showsPages } from '@/lib/books';
+import { hasDraggedFiles, nextNarratedChapterId, showsPages } from '@/lib/books';
 import { ReaderTocDrawer } from '@/components/ReaderTocDrawer';
 import { ReaderNotesDrawer } from '@/components/ReaderNotesDrawer';
 import { ReaderDisplayModal } from '@/components/ReaderDisplayModal';
@@ -717,7 +717,25 @@ export default function Home() {
     setActiveChapter(bookChapters.find((c) => c.id === startId) ?? null);
   };
 
-  const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }) => {
+  // A dropped file must never be opened by the window itself (it would replace Echo): on every screen.
+  // The shelf adds dropped books; anywhere else a drop does nothing.
+  useEffect(() => {
+    const stop = (e: DragEvent) => {
+      if (hasDraggedFiles(e.dataTransfer?.types)) e.preventDefault();
+    };
+    window.addEventListener('dragover', stop);
+    window.addEventListener('drop', stop);
+    return () => {
+      window.removeEventListener('dragover', stop);
+      window.removeEventListener('drop', stop);
+    };
+  }, []);
+
+  const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }, open = true) => {
+    if (!open) {
+      addToLibrary(data.metadata); // several dropped books: each lands on the shelf, the reader stays there
+      return;
+    }
     openBookSeq.current++; // cancel any pending book open
     resetChapterState();
     setUseCleanScript(false);

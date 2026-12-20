@@ -1,6 +1,6 @@
 'use client';
 
-import { isBookFile, BOOK_ACCEPT } from '@/lib/books';
+import { bookFiles, hasDraggedFiles, isBookFile, BOOK_ACCEPT } from '@/lib/books';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
@@ -14,7 +14,8 @@ interface EchoBookshelfProps {
   books: BookMetadata[];
   onOpenBook: (book: BookMetadata) => void;
   onDeleteBook: (book: BookMetadata) => Promise<void>;
-  onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }) => void;
+  /** A book was added; `open` is false while several dropped books are added one after another. */
+  onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }, open: boolean) => void;
   onOpenGateway: () => void;
   user: AccountUser;
   onSignOut: () => void;
@@ -108,6 +109,10 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   onPickTheme,
 }) => {
   const [isUploading, setIsUploading] = useState(false);
+  // Several dropped books: which one is being read now ("2 of 3"); null for a single book.
+  const [queue, setQueue] = useState<{ at: number; of: number } | null>(null);
+  // A file is being dragged over the window: the "Drop to add" card shows.
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Book whose "Remove?" confirmation is showing, and the one being removed right now
@@ -156,10 +161,10 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
     }
   };
 
-  const processFile = async (file: File) => {
+  const processFile = async (file: File, open = true): Promise<boolean> => {
     if (!isBookFile(file.name)) {
       setError('Echo reads PDF and EPUB files.');
-      return;
+      return false;
     }
 
     setError(null);
@@ -167,17 +172,79 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
     try {
       const result = await uploadPdf(file);
-      onUploadSuccess({
-        metadata: result.book,
-        chapters: result.chapters,
-      });
+      onUploadSuccess({ metadata: result.book, chapters: result.chapters }, open);
+      return true;
     } catch (err: unknown) {
       // Shows the backend's 400/413 detail (e.g. "File is not a PDF", size limit).
-      setError(err instanceof Error && err.message ? err.message : 'Failed to import book');
+      const why = err instanceof Error && err.message ? err.message : 'Failed to import book';
+      setError(open ? why : `${file.name}: ${why}`);
+      return false;
     } finally {
       setIsUploading(false);
     }
   };
+
+  // Dropped files: one book is added and opened, as with "+"; several are added one after another and the
+  // reader stays on the shelf. Files Echo can't read are named in the message; the others are still added.
+  const processDropped = async (files: FileList) => {
+    if (isUploading) return;
+    const { books: dropped, rejected } = bookFiles(files);
+    if (dropped.length === 0) {
+      setError('Echo reads PDF and EPUB files.');
+      return;
+    }
+    if (dropped.length === 1) {
+      await processFile(dropped[0]);
+    } else {
+      let failed = false;
+      for (let i = 0; i < dropped.length; i++) {
+        setQueue({ at: i + 1, of: dropped.length });
+        if (!(await processFile(dropped[i], false))) failed = true;
+      }
+      setQueue(null);
+      if (failed) return; // the last failure's message stays
+    }
+    if (rejected > 0) setError(`Echo reads PDF and EPUB files, so ${rejected === 1 ? '1 file was' : `${rejected} files were`} left out.`);
+  };
+  const dropRef = useRef(processDropped);
+  dropRef.current = processDropped;
+
+  // Drag a file anywhere over the shelf. Counted, because the drag enters and leaves every element on its way.
+  useEffect(() => {
+    let depth = 0;
+    const enter = (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      depth++;
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const over = (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      if (e.dataTransfer?.files.length) void dropRef.current(e.dataTransfer.files);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
 
   const pickFile = () => fileInputRef.current?.click();
 
@@ -187,7 +254,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         type="button"
         data-echo-add=""
         onClick={pickFile}
-        disabled={isUploading}
+        disabled={isUploading || !!queue}
         aria-busy={isUploading}
         aria-label={isUploading ? 'Reading your book' : 'Add a book'}
         style={{ width: w, height: h }}
@@ -195,7 +262,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       >
         {isUploading ? (
           <>
-            <span className="text-[11px] leading-snug text-muted">Reading your book…</span>
+            <span className="text-[11px] leading-snug text-muted">
+              Reading your book…{queue ? ` (${queue.at} of ${queue.of})` : ''}
+            </span>
             <span className="block w-4/5 h-px bg-hairline relative overflow-hidden" aria-hidden="true">
               <span className="echo-progress-bar absolute inset-y-0 w-1/3 bg-accent" />
             </span>
@@ -206,7 +275,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       </button>
     </div>
   );
-  const addNote = <BookNote note={isUploading ? '' : books.length === 0 ? 'Add your first book' : 'Add a book'} />;
+  const addNote = <BookNote note={isUploading || queue ? '' : books.length === 0 ? 'Add your first book' : 'Add a book'} />;
 
   const byId = new Map(books.map((b) => [b.id, b]));
   const shelfOrder = shelfStyles(books.map((b) => b.book_id));
@@ -280,6 +349,18 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
       <CoverFilters />
+      {dragging && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[color-mix(in_srgb,var(--page)_80%,transparent)] p-8 pointer-events-none"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="rounded border-2 border-dashed border-ink bg-paper px-10 py-8 text-center">
+            <p className="text-xl font-semibold">Drop to add to your shelf</p>
+            <p className="mt-1 text-sm text-muted">PDF and EPUB books</p>
+          </div>
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"
@@ -299,7 +380,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           <button
             type="button"
             onClick={pickFile}
-            disabled={isUploading}
+            disabled={isUploading || !!queue}
             className="px-3 py-1.5 text-sm border border-line rounded-sm text-ink hover:bg-paper disabled:opacity-50 disabled:cursor-wait"
           >
             + Add a book

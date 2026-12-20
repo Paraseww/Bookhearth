@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT } from '../src/lib/books.ts';
+import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT, bookFiles, hasDraggedFiles } from '../src/lib/books.ts';
 
 test('showsPages is false only for epub', () => {
   assert.equal(showsPages({ format: 'epub' }), false);
@@ -38,4 +38,23 @@ test('test_next_narrated_chapter_skips_front_matter', async () => {
   assert.equal(nextNarratedChapterId(chapters, 'c1'), 'c2');
   assert.equal(nextNarratedChapterId(chapters, 'c2'), null);
   assert.equal(nextNarratedChapterId(chapters, 'missing'), null);
+});
+
+test('bookFiles keeps PDF and EPUB files in order and counts the rest', () => {
+  const files = [{ name: 'a.pdf' }, { name: 'notes.docx' }, { name: 'B.EPUB' }, { name: 'cover.png' }];
+  const { books, rejected } = bookFiles(files);
+  assert.deepEqual(books.map((f) => f.name), ['a.pdf', 'B.EPUB']);
+  assert.equal(rejected, 2);
+});
+
+test('bookFiles of nothing is nothing', () => {
+  assert.deepEqual(bookFiles([]), { books: [], rejected: 0 });
+});
+
+test('hasDraggedFiles only for a drag that carries files', () => {
+  assert.equal(hasDraggedFiles(['Files']), true);
+  assert.equal(hasDraggedFiles(['text/plain', 'Files']), true);
+  assert.equal(hasDraggedFiles(['text/plain']), false);
+  assert.equal(hasDraggedFiles(null), false);
+  assert.equal(hasDraggedFiles(undefined), false);
 });
