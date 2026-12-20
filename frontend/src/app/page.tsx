@@ -52,6 +52,7 @@ import {
   VOICES_WAIT_TEXT,
   createMediaSourceMedia,
   stillWaitingForVoices,
+  voiceCarriesOn,
   supportsParts,
 } from '@/lib/listenStream';
 import { onTime } from '@/lib/playbackClock';
@@ -373,6 +374,14 @@ export default function Home() {
   }, []);
 
   const stopListeningRef = useRef<() => void>(() => {});
+  // The session startSession is making, until the server answers (a change meanwhile restarts it, never drops it).
+  const startingSession = useRef<{
+    seq: number;
+    chapterId: string;
+    block: number;
+    word?: number;
+    overrides: Record<string, string>;
+  } | null>(null);
 
   // Back to the sign-in screen: forget everything that belonged to the signed-in person.
   const resetSession = useCallback(() => {
@@ -926,10 +935,15 @@ export default function Home() {
   // paused, Play later resumes there.
   const handleVoiceChange = (voiceId: string) => {
     const cur = listening.current;
-    const carryOn = isPlaying && !!audioUrl && !!cur && cur.chapterId === activeChapterId;
+    // A session another change just started (its first part not made yet) counts as playing: it carries on too.
+    const start = startingSession.current;
+    const starting = start && start.seq === synthSeq.current ? start : null;
+    const carryOn = voiceCarriesOn({ chapterId: activeChapterId, playing: isPlaying, hasAudio: !!audioUrl, session: cur, starting });
     const spoken = spokenBlock.current;
-    const here =
-      cur && spoken && spoken.chapterId === activeChapterId ? { block: spoken.block, word: spoken.word } : savedStart();
+    const here = starting
+      ? { block: starting.block, word: starting.word }
+      : cur && spoken && spoken.chapterId === activeChapterId ? { block: spoken.block, word: spoken.word } : savedStart();
+    const overrides = (cur ?? starting)?.overrides ?? {};
     if (cur) handleListenProgress(false); // saved before the session goes
     setSelectedVoice(voiceId);
     try {
@@ -943,8 +957,14 @@ export default function Home() {
     setIsSynthesizing(false);
     setAudioUrl(null);
     setIsPlaying(false);
-    if (carryOn) void startSession(here.block, playbackMode, cur.overrides, here.word, voiceId);
+    if (carryOn) void startSession(here.block, playbackMode, overrides, here.word, voiceId);
   };
+  // The newest render's handler and narrator: what an awaited change (the Character voices save) must use, not the
+  // ones of the render it started in.
+  const voiceChangeRef = useRef(handleVoiceChange);
+  voiceChangeRef.current = handleVoiceChange;
+  const selectedVoiceRef = useRef(selectedVoice);
+  selectedVoiceRef.current = selectedVoice;
 
   /**
    * Runs a fix request for one chapter and patches that chapter with the result.
@@ -1027,6 +1047,7 @@ export default function Home() {
     if (!bookId || !activeChapter) return;
     const chapterId = activeChapter.id;
     const seq = ++synthSeq.current;
+    startingSession.current = { seq, chapterId, block, word, overrides };
     stopListening();
     setAudioUrl(null);
     setAudioStart(null);
@@ -1039,6 +1060,7 @@ export default function Home() {
         ...listenStartAt(paras ?? [], block, word),
         next_chapter_id: mode === 'narrator' ? nextNarratedChapterId(chapters, chapterId) : null,
       });
+      if (startingSession.current?.seq === seq) startingSession.current = null;
       if (seq !== synthSeq.current || chapterId !== activeChapterIdRef.current) return;
       const media = supportsParts() ? createMediaSourceMedia(() => clockMs.current / 1000) : null;
       const stream = new ListenStream(res.session_id, {
@@ -1083,6 +1105,7 @@ export default function Home() {
         setIsPlaying(true);
       }
     } catch (err) {
+      if (startingSession.current?.seq === seq) startingSession.current = null;
       if (seq !== synthSeq.current) return;
       setErrorMessage(errorText(err, mode === 'cinematic' ? 'Character voices failed to play' : 'Speech synthesis failed'));
       setIsSynthesizing(false);
@@ -1137,7 +1160,7 @@ export default function Home() {
     }
     // Turned on: the agent casts the open chapter now (it was skipped while off); the voices join when ready.
     if (on && bookId && activeChapter) void focusAgent(bookId, activeChapter.id).catch(() => {});
-    handleVoiceChange(selectedVoice);
+    voiceChangeRef.current(selectedVoiceRef.current);
   };
 
   useEffect(() => {
