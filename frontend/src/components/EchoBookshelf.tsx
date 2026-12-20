@@ -1,6 +1,6 @@
 'use client';
 
-import { addSpotNote, bookFiles, dropMessage, hasDraggedFiles, BOOK_ACCEPT } from '@/lib/books';
+import { addSpotWords, bookFiles, dropMessage, hasDraggedFiles, BOOK_ACCEPT } from '@/lib/books';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
@@ -274,6 +274,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   }, []);
 
   const pickFile = () => fileInputRef.current?.click();
+  const addWords = addSpotWords(books.length);
 
   const addSpot = (
     <div style={{ width: w }}>
@@ -283,9 +284,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
-        aria-label={isUploading ? 'Reading your book' : 'Add a book'}
+        aria-label={isUploading ? 'Reading your book' : `${addWords.title}, ${addWords.tip}`}
         style={{ width: w, height: h }}
-        className="rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        className="group rounded-[2px] border-2 border-dashed border-line text-ink font-serif flex flex-col items-center justify-center gap-2 px-3 text-center cursor-pointer disabled:cursor-wait hover:border-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
@@ -297,12 +298,17 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             </span>
           </>
         ) : (
-          <span className="text-3xl leading-none" aria-hidden="true">+</span>
+          <>
+            <span className="text-3xl leading-none" aria-hidden="true">+</span>
+            <span className="text-sm font-semibold leading-snug">{addWords.title}</span>
+            <span className="mt-3 text-[11px] italic leading-snug text-muted group-hover:text-ink">{addWords.tip}</span>
+          </>
         )}
       </button>
     </div>
   );
-  const addNote = <BookNote note={addSpotNote(books.length, isUploading || !!queue)} />;
+  // The words are inside the box; the empty note keeps the row of notes lined up.
+  const addNote = <BookNote note="" />;
 
   const byId = new Map(books.map((b) => [b.id, b]));
   const shelfOrder = shelfStyles(books.map((b) => b.book_id));

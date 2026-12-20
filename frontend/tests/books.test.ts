@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT, addSpotNote, bookFiles, dropMessage, hasDraggedFiles } from '../src/lib/books.ts';
+import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT, addSpotWords, bookFiles, dropMessage, hasDraggedFiles } from '../src/lib/books.ts';
 
 test('showsPages is false only for epub', () => {
   assert.equal(showsPages({ format: 'epub' }), false);
@@ -85,8 +85,7 @@ test('dropMessage ends each reason with a full stop', () => {
   );
 });
 
-test('the add spot note tells readers they can also drop a book', () => {
-  assert.equal(addSpotNote(9, false), 'Add a book · or\u00a0drop\u00a0it\u00a0anywhere');
-  assert.equal(addSpotNote(0, false), 'Add your first book · or\u00a0drop\u00a0it\u00a0anywhere');
-  assert.equal(addSpotNote(3, true), '');
+test('the add spot says what it does and that a book can be dropped on it', () => {
+  assert.deepEqual(addSpotWords(9), { title: 'Add a book', tip: 'or\u00a0drop\u00a0a\u00a0PDF or\u00a0EPUB\u00a0here' });
+  assert.deepEqual(addSpotWords(0), { title: 'Add your first book', tip: 'or\u00a0drop\u00a0a\u00a0PDF or\u00a0EPUB\u00a0here' });
 });
