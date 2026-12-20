@@ -129,8 +129,6 @@ def test_upload_never_asks_claude_for_chapters(tmp_path, monkeypatch):
         def __init__(self, *a, **k):
             raise AssertionError("Claude must not be asked for the chapter list")
 
-    import app.services.structure_agent as sa
-    monkeypatch.setattr(sa, "DocumentStructureAgent", Boom)
     assert not hasattr(ps, "DocumentStructureAgent"), "upload no longer knows Claude's chapter guesser"
     service = PDFService(storage_dir=str(tmp_path))
     pages, total = _book_with_contents(offset=10)

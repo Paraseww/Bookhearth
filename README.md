@@ -18,7 +18,7 @@ backend/    FastAPI app (Python 3.12)
                      settings (provider, model, keys)
   app/services/      pdf_service (chapter extraction), docling_service (layout -> Markdown),
                      tts_service (Kokoro voices), cinematic_service, llm_service (multi-provider
-                     gateway), structure_agent (LLM table-of-contents detection)
+                     gateway)
   tests/             pytest suite (fully offline, see "Tests")
 scripts/    dev.sh (Linux/macOS/WSL) and dev.ps1 (Windows)
 ```
@@ -35,7 +35,6 @@ scripts/    dev.sh (Linux/macOS/WSL) and dev.ps1 (Windows)
 | `uploads/<id>.pdf` | uploaded PDFs; `<id>` is the first 16 hex characters of the file's SHA-256, so re-uploading the same file reuses the same book |
 | `library.json` | manifest of books and chapters, so the library survives restarts without re-parsing |
 | `audio/` | synthesized MP3s (content-addressed cache) |
-| `images/` | images extracted from PDFs, served at `/api/storage/images` |
 | `docling_cache/` | per-chapter Markdown produced by Docling |
 
 The storage folder is never cleaned up automatically. Delete files from it by hand if it grows too large.
