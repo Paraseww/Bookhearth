@@ -10,7 +10,8 @@ from typing import Callable, Dict, List, Tuple
 from app.services.kokoro.spoken import roman_value
 from app.services.tts_service import HEADING_GAP_S, PARAGRAPH_GAP_S, TURN_GAP_S, TTSService
 
-ENGINE = "kokoro-2"  # 2: Roman numerals and glued footnote numbers said right (kokoro/spoken.py)
+ENGINE = "kokoro-3"  # 2: Roman numerals and glued footnote numbers said right (kokoro/spoken.py); 3: note numbers
+# after a closing quote mark or a two-letter word silent too
 
 
 @dataclass(frozen=True)
@@ -115,12 +116,19 @@ def _pieces_key(voice: str, text: str, pieces: Tuple[Tuple[int, int, str], ...])
     return hashlib.sha256(f"v1|{ENGINE}|{voice}|{text}|{spoken}".encode("utf-8")).hexdigest()[:32]
 
 
+# A footnote number glued to the end of a quote: 1-3 digits, then a space, a dash or the end (not "1999").
+_NOTE_AFTER_QUOTE = re.compile(r"\d{1,3}(?=[\s\u2014]|$)")
+
+
 def _voice_pieces(text: str, voice: str, quoted: List[Tuple[int, int, str]]) -> Tuple[Tuple[int, int, str], ...]:
     """The paragraph as (start, end, voice) pieces: quoted spans in their voices, the rest in ``voice``; spaces
     between pieces dropped, neighbours with one voice joined. Empty when it is all one voice."""
     cuts: List[Tuple[int, int, str]] = []
     at = 0
     for a, b, v in sorted(quoted):
+        note = _NOTE_AFTER_QUOTE.match(text, b)
+        if note:  # 'hang!"17': the note number stays with its quote, where the voice knows to skip it
+            b = note.end()
         if a > at:
             cuts.append((at, a, voice))
         cuts.append((a, b, v))

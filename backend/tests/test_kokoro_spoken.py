@@ -70,12 +70,14 @@ def test_the_word_before_skips_punctuation():
     ('grievously!"3', 'grievously!"'),
     ("ended.12", "ended."),
     ("Darcy’s4", "Darcy’s"),
+    ("do.9", "do."),  # Prince and the Pauper ch XII: "none other may do.9" was read "do nine"
+    ("go!4", "go!"),
 ])
 def test_footnote_number_glued_to_a_word_is_not_read(word, said):
     assert respell([word]) == [said]
 
 
-@pytest.mark.parametrize("word", ["CC0", "MP3", "COVID19", "covid-19", "B12", "H2O", "2007", "1.0", "3rd", "mp3"])
+@pytest.mark.parametrize("word", ["CC0", "MP3", "COVID19", "covid-19", "B12", "H2O", "2007", "1.0", "3rd", "mp3", "No.5", "no.5", "v.2", "Ch.3", "pp.12", "vs.2"])
 def test_names_with_digits_stay(word):
     assert respell([word]) == [None]
 
@@ -121,3 +123,17 @@ def test_audio_made_before_the_fix_is_not_reused():
     assert _key("af_heart", "Chapter IV") != old_unit
     old_chapter = hashlib.sha256("v6-kokoro:af_heart:1.00:Chapter IV".encode("utf-8")).hexdigest()[:16]
     assert TTSService.generate_cache_key(TTSService.__new__(TTSService), "Chapter IV", "af_heart", 1.0) != old_chapter
+
+
+@pytest.mark.parametrize("tokens,said", [
+    # spaCy cuts 'livelihood."12' into 'livelihood.' + '"12': the number alone was read "twelve" (Prince ch XIV).
+    (["livelihood.", "”12"], [None, "”"]),
+    (["present.", "”14", "Then"], [None, "”", None]),
+    (["it.", ")3"], [None, ")"]),
+])
+def test_note_number_after_a_closing_mark_is_not_read(tokens, said):
+    assert respell(tokens) == said
+
+
+def test_a_quoted_number_is_still_read():
+    assert respell(["“", "12", "”"]) == [None, None, None]

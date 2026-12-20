@@ -199,3 +199,24 @@ def test_resume_inside_a_cast_paragraph_cuts_the_pieces():
     cut = start_at_sentence(cast, 0, "cried Tom")[0]
     assert cut.text == 'cried Tom. "Now!"'
     assert [(cut.text[a:b], v) for a, b, v in cut.pieces] == [("cried Tom.", "af_heart"), ('"Now!"', "am_fenrir")]
+
+
+def test_note_number_after_a_quote_stays_with_the_quote():
+    # Prince and the Pauper ch XVII: 'I shall hang!"17' put "17" in a narrator piece of its own, read "seventeen".
+    text = 'He cried, "I shall hang!"17 A voice came.'
+    _, cast = _cast_units(text, {1: "Hugo"}, {"Hugo": "am_puck"})
+    u = cast[0]
+    assert [(u.text[a:b], v) for a, b, v in u.pieces] == [
+        ("He cried,", "af_heart"), ('"I shall hang!"17', "am_puck"), ("A voice came.", "af_heart")]
+
+
+def test_note_number_ending_the_paragraph_stays_with_the_quote():
+    text = '"The Duke shall not die!"7'
+    _, cast = _cast_units(text, {1: "Edward"}, {"Edward": "am_fenrir"})
+    assert [(cast[0].text[a:b], v) for a, b, v in cast[0].pieces] == [('"The Duke shall not die!"7', "am_fenrir")]
+
+
+def test_a_year_after_a_quote_is_not_a_note_number():
+    text = 'He wrote "The End"1999 times, said Tom.'
+    _, cast = _cast_units(text, {1: "Tom"}, {"Tom": "am_fenrir"})
+    assert [cast[0].text[a:b] for a, b, _ in cast[0].pieces][1] == '"The End"'
