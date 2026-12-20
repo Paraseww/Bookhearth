@@ -3,6 +3,7 @@
 Each unit is spoken (and cached) on its own; the pauses between units come from the script.
 """
 import hashlib
+import logging
 import re
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Tuple
@@ -10,7 +11,10 @@ from typing import Callable, Dict, List, Tuple
 from app.services.kokoro.spoken import roman_value
 from app.services.tts_service import HEADING_GAP_S, PARAGRAPH_GAP_S, TURN_GAP_S, TTSService
 
-ENGINE = "kokoro-2"  # 2: Roman numerals and glued footnote numbers said right (kokoro/spoken.py)
+log = logging.getLogger(__name__)
+
+ENGINE = "kokoro-3"  # 2: Roman numerals and glued footnote numbers said right (kokoro/spoken.py); 3: note numbers
+# after a closing quote mark or a two-letter word silent too
 
 
 @dataclass(frozen=True)
@@ -115,12 +119,19 @@ def _pieces_key(voice: str, text: str, pieces: Tuple[Tuple[int, int, str], ...])
     return hashlib.sha256(f"v1|{ENGINE}|{voice}|{text}|{spoken}".encode("utf-8")).hexdigest()[:32]
 
 
+# A footnote number glued to the end of a quote: 1-3 digits, then a space, a dash or the end (not "1999").
+_NOTE_AFTER_QUOTE = re.compile(r"\d{1,3}(?=[\s\u2014]|$)")
+
+
 def _voice_pieces(text: str, voice: str, quoted: List[Tuple[int, int, str]]) -> Tuple[Tuple[int, int, str], ...]:
     """The paragraph as (start, end, voice) pieces: quoted spans in their voices, the rest in ``voice``; spaces
     between pieces dropped, neighbours with one voice joined. Empty when it is all one voice."""
     cuts: List[Tuple[int, int, str]] = []
     at = 0
     for a, b, v in sorted(quoted):
+        note = _NOTE_AFTER_QUOTE.match(text, b)
+        if note:  # 'hang!"17': the note number stays with its quote, where the voice knows to skip it
+            b = note.end()
         if a > at:
             cuts.append((at, a, voice))
         cuts.append((a, b, v))
@@ -142,6 +153,36 @@ def _voice_pieces(text: str, voice: str, quoted: List[Tuple[int, int, str]]) -> 
     return tuple(pieces) if len(pieces) > 1 or (pieces and pieces[0][2] != voice) else ()
 
 
+_QUOTE_MARKS = set('"“”\'‘’«»')
+_DASHES = set("\u2014\u2013-")
+
+
+def piece_problems(text: str, pieces: Tuple[Tuple[int, int, str], ...]) -> List[str]:
+    """What would be heard wrongly if ``text`` were spoken as these voice pieces: text spoken twice or never,
+    a word cut between two voices ('hang!"|17' reads "seventeen"), or a quote mark cut from its word
+    ('Harriet, "|You': a letter's body in the wrong voice). Empty when every word is spoken once, whole."""
+    problems: List[str] = []
+    at = 0
+    for a, b, _ in pieces:
+        if a < at:
+            problems.append(f"spoken twice: {text[a:at].strip()[:40]!r}")
+        elif text[at:a].strip():
+            problems.append(f"never spoken: {text[at:a].strip()[:40]!r}")
+        at = max(at, b)
+    if text[at:].strip():
+        problems.append(f"never spoken: {text[at:].strip()[:40]!r}")
+    for (_, b, _), (a, _, _) in zip(pieces, pieces[1:], strict=False):
+        if b != a or a == 0 or a >= len(text) or text[a - 1].isspace() or text[a].isspace():
+            continue  # the voices change at a space
+        left = re.search(r"\S*$", text[:a]).group()
+        right = re.match(r"\S*", text[a:]).group()
+        if left[-1] in _DASHES or right[0] in _DASHES:
+            continue  # 'both—|"Then': a long dash is a pause, spoken apart anyway
+        if any(c.isalnum() for c in right) and (any(c.isalnum() for c in left) or set(left) <= _QUOTE_MARKS):
+            problems.append(f"word cut between voices: {left + '|' + right!r}")
+    return problems
+
+
 def with_cast(units: List[Unit], paragraphs: List[str], quotes: List, who: Dict[int, str],
               voice_for: Callable[[str], str]) -> List[Unit]:
     """The narrator's units with each quote read in its speaker's voice (``who``: quote number -> speaker,
@@ -159,7 +200,10 @@ def with_cast(units: List[Unit], paragraphs: List[str], quotes: List, who: Dict[
     for para, spans in quoted.items():
         u = units[para]
         pieces = _voice_pieces(u.text, u.voice, spans)
-        if pieces:
+        problems = piece_problems(u.text, pieces) if pieces else []
+        if problems:  # safe: the narrator reads the whole paragraph, every word once
+            log.warning("Character voices left out of one paragraph (%s): %s", "; ".join(problems), u.text[:80])
+        elif pieces:
             out[para] = Unit(u.text, u.voice, u.gap_after_s, _pieces_key(u.voice, u.text, pieces), pieces)
     return out
 

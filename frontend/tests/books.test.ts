@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT } from '../src/lib/books.ts';
+import { fusesPageBreaks, showsPages, isBookFile, BOOK_ACCEPT, bookFiles, dropMessage, hasDraggedFiles } from '../src/lib/books.ts';
 
 test('showsPages is false only for epub', () => {
   assert.equal(showsPages({ format: 'epub' }), false);
@@ -38,4 +38,49 @@ test('test_next_narrated_chapter_skips_front_matter', async () => {
   assert.equal(nextNarratedChapterId(chapters, 'c1'), 'c2');
   assert.equal(nextNarratedChapterId(chapters, 'c2'), null);
   assert.equal(nextNarratedChapterId(chapters, 'missing'), null);
+});
+
+test('bookFiles keeps PDF and EPUB files in order and counts the rest', () => {
+  const files = [{ name: 'a.pdf' }, { name: 'notes.docx' }, { name: 'B.EPUB' }, { name: 'cover.png' }];
+  const { books, rejected } = bookFiles(files);
+  assert.deepEqual(books.map((f) => f.name), ['a.pdf', 'B.EPUB']);
+  assert.equal(rejected, 2);
+});
+
+test('bookFiles of nothing is nothing', () => {
+  assert.deepEqual(bookFiles([]), { books: [], rejected: 0 });
+});
+
+test('hasDraggedFiles only for a drag that carries files', () => {
+  assert.equal(hasDraggedFiles(['Files']), true);
+  assert.equal(hasDraggedFiles(['text/plain', 'Files']), true);
+  assert.equal(hasDraggedFiles(['text/plain']), false);
+  assert.equal(hasDraggedFiles(null), false);
+  assert.equal(hasDraggedFiles(undefined), false);
+});
+
+test('dropMessage: nothing to say when every dropped book was added', () => {
+  assert.equal(dropMessage({ added: 3, failures: [], rejected: 0 }), null);
+});
+
+test('dropMessage names every failure and keeps the count', () => {
+  assert.equal(
+    dropMessage({ added: 1, failures: ['A.pdf: This file is not a readable PDF.', 'C.epub: Too big.'], rejected: 0 }),
+    '1 of 3 books added. A.pdf: This file is not a readable PDF. C.epub: Too big.',
+  );
+});
+
+test('dropMessage adds the files Echo could not read', () => {
+  assert.equal(dropMessage({ added: 2, failures: [], rejected: 1 }), 'Echo reads PDF and EPUB files, so 1 file was left out.');
+  assert.equal(
+    dropMessage({ added: 0, failures: ['A.pdf: Not a PDF.'], rejected: 2 }),
+    '0 of 1 books added. A.pdf: Not a PDF. Echo reads PDF and EPUB files, so 2 files were left out.',
+  );
+});
+
+test('dropMessage ends each reason with a full stop', () => {
+  assert.equal(
+    dropMessage({ added: 1, failures: ['broken.pdf: File is not a PDF'], rejected: 1 }),
+    '1 of 2 books added. broken.pdf: File is not a PDF. Echo reads PDF and EPUB files, so 1 file was left out.',
+  );
 });

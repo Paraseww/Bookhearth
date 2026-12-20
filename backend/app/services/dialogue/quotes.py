@@ -9,8 +9,11 @@ Rules:
 - A speech over several paragraphs opens each one with ``"`` and closes only the last: one quote.
 - A quote left open when the next paragraph does not start with ``"`` ends with its paragraph.
 - The chapter's style is the mark with more complete pairs (books printed with single quotes; one stray ``"``
-  never decides it). An apostrophe inside a word (Tom's, don't) and old short forms ('Twas, 'Tis) never open or
-  close a single quote. Mistakes are cheap: Claude calls a span that
+  never decides it); a pair inside a quote of the other style is no vote. An apostrophe inside a word (Tom's,
+  don't), old short forms ('Twas, 'Tis), decades ('90s) and left-out letters before a lowercase word (goin' home,
+  an' butter, the boys' dog) never open or close a single quote; "Joneses',' said" closes at the second mark.
+  A single quote opens before a lowercase word only after ", " (the speech going on after its tag). Mistakes are
+  cheap: Claude calls a span that
   is not speech "narrator".
 - A quote is ``tagged`` when its paragraph has narration outside the quotes (``"Go," said Tom.``). Quotes in a
   row with no narration in their paragraphs ("Yes." / "No." / "Why?") form an exchange (``exchanges``), sent to
@@ -25,6 +28,9 @@ AFTER_CHARS = 120
 _OPENERS = " \t([{—-:;"
 # Old short forms that start with an apostrophe ('Twas, 'Tis): never the start of a quote.
 _SHORT_FORMS = {"tis", "twas", "twere", "twill", "twould", "twixt", "em", "til", "cause", "neath", "gainst", "bout"}
+# Words that end in an apostrophe because letters were left out: goin', nothin', an', o', th'.
+_DROPPED = re.compile(r"[a-z]{2,}in|an|o|th|ol|wi|fro")
+_DROPPED_SHORT = {"an", "o", "th", "wi", "fro", "ol"}
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -49,8 +55,17 @@ def _single_closes(text: str, i: int) -> bool:
         return False
     if nxt.isalpha():  # don't, Tom's
         return False
-    if prev == "s" and re.match(r" [a-z]", text[i + 1:i + 3]):
-        return False  # "the boys' dog": a plural owner
+    before = re.search(r"[A-Za-z]*$", text[:i]).group(0)
+    if before[:1].isupper() and re.search(r"(^|[.!?]\s+|')$", text[:i - len(before)]):
+        before = before.lower()  # "'Nothin' to do": a capital that only starts the sentence ("Robin'" is a name)
+    if re.match(r" [a-z]", text[i + 1:i + 3]) and (prev == "s" or _DROPPED.fullmatch(before)):
+        return False  # "the boys' dog" (a plural owner), "goin' home", "an' butter" (letters left out)
+    if re.match(r" [A-Za-z]", text[i + 1:i + 3]) and before.lower() in _DROPPED_SHORT:
+        return False  # "an' I may": a short word with letters left out, before any word
+    if re.match(r" [A-Z][a-z]", text[i + 1:i + 4]) and before.endswith(("ers", "ars", "ors", "ses", "ies")):
+        return False  # "Grey Friars' Church": a plural owner before a name (a speech ends with a comma first)
+    if re.match(r"[,.;:!?]'", text[i + 1:i + 3]):
+        return False  # "from the Joneses',' said": the next mark closes
     return True
 
 
@@ -59,12 +74,25 @@ def _single_opens(text: str, i: int) -> bool:
     word = re.match(r"[A-Za-z]*", text[i + 1:]).group(0).lower()
     if word in _SHORT_FORMS:
         return False
+    if re.match(r"\d0s\b|\d\d\b(?!\d)", text[i + 1:]):
+        return False  # a decade or a year cut short: '90s, '99
+    if nxt.islower():  # "he said, 'and cold.'", "said he; 'trouble not": the speech goes on after its tag
+        return text[max(0, i - 2):i] in (", ", "; ", ": ", "\u2014 ") or text[i - 1:i] == "\u2014"
     return _opens(text, i) and (nxt.isupper() or nxt.isdigit() or nxt in "\"'.")
 
 
+def _short_form_opens(text: str, i: int) -> bool:
+    """"'Tis a pity!' said he": printed ''Tis, made one mark by speech preparation. A capitalised short form can
+    start a speech when it stands where a quote opens."""
+    word = re.match(r"[A-Za-z]*", text[i + 1:]).group(0)
+    return word.lower() in _SHORT_FORMS and word[:1].isupper() and _opens(text, i)
+
+
 def _marks(text: str, mark: str) -> List[Tuple[int, bool]]:
-    """(position, opens) of each quote mark; for ``'`` only the ones that can open or close a quote."""
-    out = []
+    """(position, opens) of each quote mark; for ``'`` only the ones that can open or close a quote. A short form
+    that may start a speech ('Tis) opens only when the next mark closes, and never closes an open speech."""
+    out: List[Tuple[int, bool]] = []
+    maybe: List[int] = []
     for m in re.finditer(re.escape(mark), text):
         i = m.start()
         if mark == '"':
@@ -73,7 +101,22 @@ def _marks(text: str, mark: str) -> List[Tuple[int, bool]]:
             out.append((i, True))
         elif _single_closes(text, i):
             out.append((i, False))
-    return out
+        elif _short_form_opens(text, i):
+            maybe.append(i)
+    for i in maybe:
+        nxt = next((o for j, o in out if j > i), None)
+        before = [o for j, o in out if j < i]
+        if nxt is False and _open_after(before) is False:
+            out.append((i, True))
+    return sorted(out)
+
+
+def _open_after(marks: List[bool]) -> bool:
+    """Is a speech still open after these marks (read as ``_find`` reads them: any mark closes an open one)?"""
+    is_open = False
+    for o in marks:
+        is_open = (o is True) if not is_open else False
+    return is_open
 
 
 def _last_sentence(text: str, limit: int) -> str:
@@ -94,14 +137,19 @@ def find_quotes(paragraphs: List[str]) -> List[Quote]:
     if not any("'" in p for p in paragraphs):
         return double
     single = _find(paragraphs, "'")
-    return single if _closed(single, paragraphs, "'") > _closed(double, paragraphs, '"') else double
+    singles = _closed(single, paragraphs, "'", inside=double)
+    return single if singles > _closed(double, paragraphs, '"', inside=single) else double
 
 
-def _closed(quotes: List[Quote], paragraphs: List[str], mark: str) -> int:
-    """Quotes that end with their closing mark (a pair, not a lone mark)."""
+def _closed(quotes: List[Quote], paragraphs: List[str], mark: str, inside: List[Quote]) -> int:
+    """Quotes that end with their closing mark (a pair, not a lone mark), leaving out those inside a quote of
+    the other style ('He told me "stop",' is single-quote speech, not a vote for double quotes)."""
+    outer = [(p, a, b) for q in inside for p, a, b in q.spans]
     n = 0
     for q in quotes:
         para, start, end = q.spans[-1]
+        if any(p == para and a < start and end < b for p, a, b in outer):
+            continue
         if end - start >= 2 and paragraphs[para][end - 1] == mark:
             n += 1
     return n

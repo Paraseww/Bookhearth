@@ -4,7 +4,7 @@ the page text and word highlighting) stays as printed.
 - Roman numerals: misaki reads a word in capitals as an abbreviation, so "IV" came out as "I V". After a section
   word ("Chapter IV", "World War II") or alone as a heading it is a number ("4"); after a name ("Henry VIII")
   an ordinal ("the 8th"). Anywhere else it is left alone ("an IV drip", "MIX").
-- Footnote numbers glued to a word ("prentices1", 'grievously!"3'): the number is not read.
+- Footnote numbers glued to a word ("prentices1", 'grievously!"3', "do.9"): the number is not read.
 """
 import re
 from typing import List, Optional
@@ -17,8 +17,12 @@ SECTION_WORDS = {
     "lesson", "unit", "stage", "phase", "type", "class", "level", "grade", "war", "figure", "table", "psalm",
     "letter", "number", "no",
 }
-# A lower-case word of 3+ letters (capital first allowed, possessive allowed), closing punctuation, then 1-3 digits.
-_FOOTNOTE = re.compile(r"([A-Za-z][a-z]{2,}(?:['’]s)?[.,;:!?'\"’”)\]]*)(\d{1,3})")
+# A lower-case word of 3+ letters (capital first allowed, possessive allowed), closing punctuation, then 1-3 digits;
+# or a two-letter word, but only with closing punctuation before the digits ("do.9", not "mp3"), never "No.5" or "Ch.3".
+_FOOTNOTE = re.compile(r"([A-Za-z][a-z]{2,}(?:['’]s)?[.,;:!?'\"’”)\]]*|(?!(?i:no|ch|pp|op|vs)\W)[A-Za-z][a-z][.,;:!?'\"’”)\]]+)"
+                       r"(\d{1,3})")
+# The same number when spaCy cut it off with the closing mark before it ('livelihood."12' -> 'livelihood.' '"12').
+_NOTE_AFTER_MARK = re.compile(r"([’”'\")\]]+)\d{1,3}")
 
 
 def roman_value(word: str) -> int:
@@ -65,7 +69,7 @@ def respell(texts: List[str]) -> List[Optional[str]]:
     for i, text in enumerate(texts):
         said = _numeral(texts, i)
         if said is None:
-            m = _FOOTNOTE.fullmatch(text)
+            m = _FOOTNOTE.fullmatch(text) or _NOTE_AFTER_MARK.fullmatch(text)
             said = m.group(1) if m else None
         out.append(said)
     return out

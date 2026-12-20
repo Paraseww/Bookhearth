@@ -199,3 +199,83 @@ def test_resume_inside_a_cast_paragraph_cuts_the_pieces():
     cut = start_at_sentence(cast, 0, "cried Tom")[0]
     assert cut.text == 'cried Tom. "Now!"'
     assert [(cut.text[a:b], v) for a, b, v in cut.pieces] == [("cried Tom.", "af_heart"), ('"Now!"', "am_fenrir")]
+
+
+def test_note_number_after_a_quote_stays_with_the_quote():
+    # Prince and the Pauper ch XVII: 'I shall hang!"17' put "17" in a narrator piece of its own, read "seventeen".
+    text = 'He cried, "I shall hang!"17 A voice came.'
+    _, cast = _cast_units(text, {1: "Hugo"}, {"Hugo": "am_puck"})
+    u = cast[0]
+    assert [(u.text[a:b], v) for a, b, v in u.pieces] == [
+        ("He cried,", "af_heart"), ('"I shall hang!"17', "am_puck"), ("A voice came.", "af_heart")]
+
+
+def test_note_number_ending_the_paragraph_stays_with_the_quote():
+    text = '"The Duke shall not die!"7'
+    _, cast = _cast_units(text, {1: "Edward"}, {"Edward": "am_fenrir"})
+    assert [(cast[0].text[a:b], v) for a, b, v in cast[0].pieces] == [('"The Duke shall not die!"7', "am_fenrir")]
+
+
+def test_a_year_after_a_quote_is_not_a_note_number():
+    text = 'He wrote "The End"1999 times, said Tom.'
+    units, cast = _cast_units(text, {1: "Tom"}, {"Tom": "am_fenrir"})
+    # Not swallowed as a note number; "1999" glued to the quote can't be cut off, so the narrator reads it all.
+    assert cast[0] == units[0] and cast[0].pieces == ()
+
+
+# ---------------------------------------------------------------- voice piece check (2026-12-20)
+def _problems(text, pieces):
+    from app.services.listening.script import piece_problems
+
+    return piece_problems(text, tuple(pieces))
+
+
+def test_good_pieces_have_no_problems():
+    text = '"Let me in!" cried Tom. "Now!"'
+    assert _problems(text, [(0, 12, "C"), (13, 23, "N"), (24, 30, "C")]) == []
+
+
+def test_lost_text_is_a_problem():
+    text = '"Let me in!" cried Tom. "Now!"'
+    assert _problems(text, [(0, 12, "C"), (24, 30, "C")])  # "cried Tom." never spoken
+
+
+def test_doubled_text_is_a_problem():
+    text = '"Let me in!" cried Tom.'
+    assert _problems(text, [(0, 12, "C"), (5, 23, "N")])
+
+
+def test_word_cut_between_voices_is_a_problem():
+    text = 'He cried, "I shall hang!"17 A voice came.'
+    assert _problems(text, [(0, 9, "N"), (10, 25, "C"), (25, 41, "N")])  # "17" alone in the narrator's piece
+
+
+def test_quote_mark_cut_from_its_word_is_a_problem():
+    # A letter: 'Harriet, "You' -> the second opening mark went to one voice, "You" to the other.
+    text = '"My dear Harriet, "You will laugh."'
+    assert _problems(text, [(0, 19, "C"), (19, 35, "N")])
+
+
+def test_a_dash_between_voices_is_fine():
+    text = '"I have seen them both\u2014" "Then it is so."'
+    assert _problems(text, [(0, 24, "C"), (25, 41, "D")]) == []
+
+
+def test_bad_pieces_fall_back_to_the_narrator():
+    # The letter case end to end: the whole paragraph is read by the narrator, every word once.
+    text = 'Tom came in.\n\n"My dear Harriet, "You will laugh when you know where I am gone."'
+    units, cast = _cast_units(text, {1: "Lydia", 2: "Lydia"}, {"Lydia": "af_bella"})
+    assert cast[1] == units[1] and cast[1].pieces == ()
+
+
+def test_a_letter_over_several_paragraphs_is_one_quote_in_its_writer_voice():
+    from app.services.tts_service import TTSService
+
+    md = 'She wrote:\n\n"My dear Harriet,\n\n"You will laugh when you know where I am gone.\n\n"Lydia Bennet."'
+    prepared = TTSService(audio_dir="unused").prepare_text_for_speech(md)
+    units, cast = _cast_units(prepared, {1: "Lydia"}, {"Lydia": "af_bella"})
+    assert [u.text for u in cast] == ["She wrote:", '"My dear Harriet,',
+                                      '"You will laugh when you know where I am gone.', '"Lydia Bennet."']
+    assert cast[0] == units[0]
+    for u in cast[1:]:
+        assert [(u.text[a:b], v) for a, b, v in u.pieces] == [(u.text, "af_bella")]

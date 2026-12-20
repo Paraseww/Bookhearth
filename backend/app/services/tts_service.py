@@ -425,8 +425,13 @@ class TTSService:
                     fused[-1] = f"{prev} {p_clean}"
                 continue
 
+            # A speech going on in the next paragraph (a letter: '"My dear Harriet,' / '"You will laugh...'):
+            # both open with the same quote mark. Never a sentence cut by a page; joined, the quotes pair wrongly.
+            continues_speech = prev[:1] in ('"', "'") and p_clean[:1] == prev[:1]
             should_fuse = False
-            if not is_prev_caption and not is_curr_caption and not is_curr_list and not is_prev_subheading and not is_curr_subheading:
+            if continues_speech:
+                pass
+            elif not is_prev_caption and not is_curr_caption and not is_curr_list and not is_prev_subheading and not is_curr_subheading:
                 if hyphen_match:
                     fused[-1] = prev[:-1] + p_clean
                     continue
