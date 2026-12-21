@@ -27,10 +27,13 @@ test('no page code loads fonts or styles from the internet', () => {
   assert.deepEqual(found, [])
 })
 
-test('Inter and Lora ship with the app', () => {
+test('Lora ships with the app and Inter does not', () => {
   const css = readFileSync(join(SRC, 'app', 'globals.css'), 'utf8')
-  for (const font of ['@fontsource/inter/700.css', '@fontsource/inter/800.css', '@fontsource/lora/400.css',
-    '@fontsource/lora/700.css', '@fontsource/lora/400-italic.css', '@fontsource/lora/700-italic.css']) {
+  for (const font of ['@fontsource/lora/400.css', '@fontsource/lora/600.css', '@fontsource/lora/700.css',
+    '@fontsource/lora/400-italic.css', '@fontsource/lora/700-italic.css']) {
     assert.ok(css.includes(`@import '${font}'`), font)
   }
+  assert.ok(!css.includes('@fontsource/inter'), 'globals.css still imports Inter')
+  const pkg = readFileSync(join(SRC, '..', 'package.json'), 'utf8')
+  assert.ok(!pkg.includes('@fontsource/inter'), 'package.json still lists Inter')
 })

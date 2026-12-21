@@ -9,21 +9,23 @@ import {
 
 
 const INK = '#3A2E24';
-export const PAGE_LINES_ID = 'echo-page-lines';
+export const PAGE_EDGE_ID = 'echo-page-edge';
 
 /** Depth of spine and page edges as a share of the book's width. */
 const DEPTH_SHARE = 0.155;
 /** Title and author sizes are set for the smallest book and grow with it. */
 const BASE_W = bookSize(0).w;
 
-/** Hidden SVG defs, rendered once per page: the page lines on the books' page edges. */
+/** Hidden SVG defs, rendered once per page: the soft light and shade on the books' page edges (plain paper, no lines;
+ * user picked option B, 2026-12-21). */
 export const CoverFilters: React.FC = () => (
   <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
     <defs>
-      <pattern id={PAGE_LINES_ID} width="18" height="3" patternUnits="userSpaceOnUse">
-        <rect width="18" height="3" fill="#F3EAD3" />
-        <path d="M0 2.5H18" stroke="#CDBB95" strokeWidth="0.8" />
-      </pattern>
+      <linearGradient id={PAGE_EDGE_ID} x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0" stopColor="#E4D6B6" />
+        <stop offset="0.35" stopColor="#F6EEDB" />
+        <stop offset="1" stopColor="#EADDBF" />
+      </linearGradient>
     </defs>
   </svg>
 );
@@ -253,7 +255,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
   const startPx = Math.round(titleFontSize(text.title) * scale * 2) / 2;
   const authorPx = Math.round(9 * scale * 2) / 2;
 
-  // A long author name shrinks to fit its line ("FYODOR DOSTOEVSKY", "AUTHOR UNKNOWN"), down to 6px.
+  // A long author name shrinks to fit its line ("Fyodor Dostoevsky", "Ioannis Karafyllidis, Professor"), down to 6px.
   useShrinkToFit(authorBox, text.author, authorPx, authorOverflows, AUTHOR_MIN_PX);
 
   // Shrink the title until all of it fits the label with whole words. Never below 7px, unless it still overflows there:
@@ -310,7 +312,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
               <line x1={Math.round(W * 0.05)} y1="1" x2={Math.round(W * 0.05)} y2={H - 1} stroke="black" strokeOpacity="0.18" strokeWidth="1" />
               <line x1={Math.round(W * 0.085)} y1="1" x2={Math.round(W * 0.085)} y2={H - 1} stroke="white" strokeOpacity="0.35" strokeWidth="1" />
             </svg>
-            {/* Bold white title at the top-left; on a started book it stops above the ring. Author in small capitals at the bottom-left. */}
+            {/* Title in Lora at the top-left, as written; on a started book it stops above the ring. Author in Lora italic at the bottom-left. */}
             <span
               className="absolute flex flex-col"
               style={{
@@ -322,16 +324,16 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
             >
               <span
                 ref={titleBox}
-                className="min-h-0 flex-1 w-full overflow-hidden font-cover font-extrabold uppercase"
-                style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, letterSpacing: '0.01em', overflowWrap: breakWords ? 'break-word' : 'normal' }}
+                className="min-h-0 flex-1 w-full overflow-hidden font-serif font-semibold"
+                style={{ color: ink, fontSize: startPx, lineHeight: TITLE_LINE_HEIGHT, overflowWrap: breakWords ? 'break-word' : 'normal' }}
               >
                 <span className="block w-full">{text.title}</span>
               </span>
             </span>
             <span
               ref={authorBox}
-              className="absolute block truncate font-cover font-bold uppercase"
-              style={{ left: pct(box.left), right: pct(box.right), bottom: pct(box.bottom), color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT, letterSpacing: '0.05em' }}
+              className="absolute block truncate font-serif italic"
+              style={{ left: pct(box.left), right: pct(box.right), bottom: pct(box.bottom), color: ink, fontSize: authorPx, lineHeight: AUTHOR_LINE_HEIGHT }}
             >
               {text.author}
             </span>
@@ -351,7 +353,8 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
             }}
           >
             <svg width="100%" height="100%" focusable="false" className="block">
-              <rect width="100%" height="100%" fill={`url(#${PAGE_LINES_ID})`} />
+              <rect width="100%" height="100%" fill={`url(#${PAGE_EDGE_ID})`} />
+              <line x1="0" x2="100%" y1="50%" y2="50%" stroke="#D9C9A6" strokeWidth="0.5" strokeOpacity="0.6" />
             </svg>
           </span>
         </span>
@@ -400,7 +403,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
         dominantBaseline="central"
         textAnchor="middle"
         fill="#FFFFFF"
-        style={{ font: `800 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Inter, 'Helvetica Neue', Arial, sans-serif` }}
+        style={{ font: `600 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Lora, Georgia, serif` }}
       >
         {progress === 'done' ? '✓' : progress}
         {progress !== 'done' && (

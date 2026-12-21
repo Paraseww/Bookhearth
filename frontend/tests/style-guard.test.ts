@@ -61,3 +61,28 @@ test('no jargon words in visible text', () => {
   }
   assert.deepEqual(bad, [])
 })
+
+// One typeface on the shelf (user, 2026-12-21): covers, rings and the add spot use Lora like the rest of the page.
+test('the shelf uses one typeface', () => {
+  for (const name of ['BookCover.tsx', 'EchoBookshelf.tsx']) {
+    const code = readFileSync(join(SRC, 'components', name), 'utf8')
+    for (const re of [/font-cover/, /\bInter\b/, /\buppercase\b/]) assert.ok(!re.test(code), `${name}: ${re}`)
+  }
+  const config = readFileSync(join(SRC, '..', 'tailwind.config.ts'), 'utf8')
+  assert.ok(!/\bcover:/.test(config), 'tailwind.config.ts still has a cover font family')
+})
+
+// A short ledge stretches on hover only when something after the hovered book slides (review, 2026-12-21).
+test('a short ledge stretches only when a later item slides', () => {
+  const css = readFileSync(join(SRC, 'app', 'globals.css'), 'utf8')
+  const rules = css.split('\n').filter((l) => l.includes('.echo-ledge {') && l.includes(':has('))
+  assert.equal(rules.length, 2)
+  for (const r of rules) assert.ok(r.includes('.echo-shelf-book:not(:last-child)'), r)
+})
+
+// Page edges are plain paper with soft shading, not a grid of lines (user picked option B, 2026-12-21).
+test('page edges are plain shaded paper, not repeated lines', () => {
+  const code = readFileSync(join(SRC, 'components', 'BookCover.tsx'), 'utf8')
+  assert.ok(!/<pattern\b/.test(code), 'BookCover.tsx still draws a repeated line pattern')
+  assert.ok(/<linearGradient id=\{PAGE_EDGE_ID\}/.test(code), 'page edge shading missing')
+})

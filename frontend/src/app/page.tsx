@@ -1251,7 +1251,7 @@ export default function Home() {
     return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
   }
 
-  // No background on the frame: the body shows the page colour and its soft doodles.
+  // No background on the frame: the body shows the page colour (the shelf draws its window light over it).
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-200 text-ink`}>
       {errorMessage && (

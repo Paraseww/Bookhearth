@@ -94,14 +94,32 @@ export function hoverShift(w: number): number {
   return Math.round(0.3 * w);
 }
 
-/** Ledge width packed books may use: the hover shift is kept free so a moved last item stays on the ledge. */
-export function ledgeCapacity(ledgeInnerWidth: number, w: number): number {
-  return Math.max(0, ledgeInnerWidth - hoverShift(w));
+/**
+ * How far right of its box a standing (turned) book's page edges show. Measured: 142.2px at 148 wide, 126.4 at 132,
+ * 106.9 at 112.
+ */
+export function turnReach(w: number): number {
+  return Math.round(w * 0.958);
 }
 
-/** Packed books that fit a ledge this wide (always at least one). */
-export function booksPerLedge(ledgeInnerWidth: number, w: number): number {
-  return Math.max(1, Math.floor((ledgeInnerWidth - w) / bookStep(w)) + 1);
+/**
+ * How many books a ledge `ledgeWidth` px wide holds (packed `bookStep` apart, always at least one), and the step that
+ * spreads a full row so its last book's page edges end exactly at the ledge's right end (user, 2026-12-21). The first
+ * book is pulled left by `turnInset`, so its spine starts at the ledge's left end.
+ */
+/**
+ * How long a ledge that is not full is: it ends where its last item ends, so the shelf grows as books arrive (user,
+ * 2026-12-21). Each item takes its slot width; a first book is pulled left by `inset`; the "+" (not a book) after
+ * something else keeps `addGap` px of space before it.
+ */
+export function rowLength(items: { width: number; book: boolean }[], inset: number, addGap: number): number {
+  return items.reduce((sum, it, i) => sum + it.width + (i === 0 ? (it.book ? -inset : 0) : it.book ? 0 : addGap), 0);
+}
+
+export function ledgeRow(ledgeWidth: number, w: number): { perLedge: number; fullStep: number } {
+  const span = ledgeWidth + turnInset(w) - turnReach(w);
+  const perLedge = Math.max(1, Math.floor(span / bookStep(w)) + 1);
+  return { perLedge, fullStep: perLedge > 1 ? span / (perLedge - 1) : bookStep(w) };
 }
 
 /** A site name like "pdfdrive.com" or "www.z-lib.org": a known site ending after the last dot (so "3.12", "v2.0", "Node.js", "ASP.NET" are not), or a leading "www.". */
@@ -168,10 +186,10 @@ export function coverTitleBox(width: number, height: number, ring = false): { wi
   return { width: width * (1 - b.left - b.right), height: bottom - top };
 }
 
-/** True when the whole title, shown in capitals, fits the title box at `px` (by the greedy word-wrap estimate). */
+/** True when the whole title, as written, fits the title box at `px` (by the greedy word-wrap estimate). */
 export function titleFits(title: string, width: number, height: number, px: number = TITLE_MIN_PX, ring = false): boolean {
   const box = coverTitleBox(width, height, ring);
-  return estimateTitleLines(title.toUpperCase(), px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
+  return estimateTitleLines(title, px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
 }
 
 /** The shelf as ledges of `perLedge` books, in order. */
@@ -355,3 +373,12 @@ export function latestEntry(all: LastChapters, bookIds: string[]): string | null
   return best;
 }
 
+
+/**
+ * How far right of its box a standing book's spine shows: books are turned (rotateY(-38deg) under perspective 900),
+ * which pulls their left edge in. Measured: 11.2px at 148 wide, 9.9 at 132, 8.1 at 112. The shelf pulls its first
+ * book left by this much, so the spine lines up with the shelf's start (user, 2026-12-20).
+ */
+export function turnInset(bookWidth: number): number {
+  return Math.round(bookWidth * 0.075);
+}

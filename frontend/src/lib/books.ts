@@ -46,3 +46,16 @@ export function nextNarratedChapterId(chapters: { id: string; kind?: string | nu
   if (i < 0) return null;
   return chapters.slice(i + 1).find((c) => c.kind == null || c.kind === 'chapter')?.id ?? null;
 }
+
+/**
+ * The words on the shelf's add spot, drawn as a ghost book (user's pick B, 2026-12-20): a title where a cover's title
+ * goes, a tip in two lines where its author goes, and the button's spoken label.
+ */
+export function addSpotWords(bookCount: number): { title: string; tip: [string, string]; label: string } {
+  const first = bookCount === 0;
+  return {
+    title: first ? 'Your first book' : 'Your next book',
+    tip: ['Click to add', 'or drop a PDF / EPUB'],
+    label: `${first ? 'Add your first book' : 'Add a book'}, or drop a PDF or EPUB here`,
+  };
+}

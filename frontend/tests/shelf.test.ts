@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  turnInset,
   COVER_PALETTE, COVER_GOLD, COVER_TEXT, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, continueLabel, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
-  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, booksPerLedge, ledgeCapacity, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
+  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, ledgeRow, rowLength, turnReach, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
   TITLE_RESCUE_MIN_PX, COVER_TITLE_BOX, ringBox, AUTHOR_PX, bookStep,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
@@ -132,23 +133,33 @@ test('bookSize: one size per screen width', () => {
   }
 });
 
-test('booksPerLedge packs books a step of 0.62 x width apart', () => {
-  assert.equal(booksPerLedge(1000, 148), 10);
-  assert.equal(booksPerLedge(100, 148), 1);
+test('turnReach: a turned book shows its page edges at 0.958 of its width (measured)', () => {
+  assert.equal(turnReach(148), 142);
+  assert.equal(turnReach(132), 126);
+  assert.equal(turnReach(112), 107);
 });
 
-test('ledgeCapacity keeps room for the hover shift so the last item never moves past the ledge', () => {
-  // 1000 - 44 = 956 -> floor((956-148)/92)+1 = 9
+test("ledgeRow: a full row ends with the last book's page edges at the ledge's right end", () => {
+  // 944 + 11 - 142 = 813 of room for steps -> floor(813/92)+1 = 9 books, spread 813/8 apart
+  assert.deepEqual(ledgeRow(944, 148), { perLedge: 9, fullStep: 813 / 8 });
   assert.equal(hoverShift(148), 44);
-  assert.equal(ledgeCapacity(1000, 148), 956);
-  assert.equal(booksPerLedge(ledgeCapacity(1000, 148), 148), 9);
-  for (const inner of [300, 640, 912, 1200]) {
+  for (const ledge of [300, 455, 640, 720, 912, 944, 1200]) {
     for (const w of [112, 132, 148]) {
-      const n = booksPerLedge(ledgeCapacity(inner, w), w);
-      if (n > 1) assert.ok((n - 1) * Math.round(0.62 * w) + w + hoverShift(w) <= inner, `${inner}/${w}`);
+      const { perLedge: n, fullStep } = ledgeRow(ledge, w);
+      if (n < 2) continue;
+      // The first book is pulled left by turnInset; the last one's edge lands on the ledge's end.
+      const lastEdge = -turnInset(w) + (n - 1) * fullStep + turnReach(w);
+      assert.ok(Math.abs(lastEdge - ledge) < 1e-9, `${ledge}/${w}: ${lastEdge}`);
+      // Spreading only ever opens the books up, and one more packed book would not have fitted.
+      assert.ok(fullStep >= bookStep(w), `${ledge}/${w}`);
+      assert.ok(-turnInset(w) + n * bookStep(w) + turnReach(w) > ledge, `${ledge}/${w}`);
     }
   }
-  assert.equal(ledgeCapacity(10, 148), 0);
+});
+
+test('ledgeRow: a ledge too narrow for two books holds one, at the packed step', () => {
+  assert.deepEqual(ledgeRow(100, 148), { perLedge: 1, fullStep: bookStep(148) });
+  assert.deepEqual(ledgeRow(0, 112), { perLedge: 1, fullStep: bookStep(112) });
 });
 
 test('displayTitle drops bracketed site tags and keeps real brackets', () => {
@@ -322,4 +333,31 @@ test('authorPending: only books whose cover has not been read yet', () => {
   assert.equal(authorPending([{ author: 'Jane' }, {}]), true);
   assert.equal(authorPending([{ author: 'Jane' }]), false);
   assert.equal(authorPending([]), false);
+});
+
+test('a turned book shows its spine about 11px inside its box at full size, less on smaller books', () => {
+  // Measured in the desktop window (rotateY(-38deg) under perspective 900): spine at +11.2px (148), +9.9 (132), +8.1 (112).
+  assert.equal(turnInset(148), 11);
+  assert.equal(turnInset(132), 10);
+  assert.equal(turnInset(112), 8);
+});
+
+test('titleFits measures the title as written, not in capitals', () => {
+  const t = 'the quiet little book of small hours and long evenings';
+  const box = coverTitleBox(SMALL.w, SMALL.h);
+  let px = 20;
+  while (px > TITLE_MIN_PX && !titleFits(t, SMALL.w, SMALL.h, px)) px -= 0.5;
+  // At the largest size the written title fits, its capitals need more lines than the box holds.
+  assert.ok(titleFits(t, SMALL.w, SMALL.h, px));
+  assert.ok(estimateTitleLines(t.toUpperCase(), px, box.width) * TITLE_LINE_HEIGHT * px > box.height);
+});
+
+test('rowLength: a ledge that is not full ends where its last item ends', () => {
+  // A last book (148) pulled left by its turn (11), then the "+" (148) after a 14px gap.
+  assert.equal(rowLength([{ width: 148, book: true }, { width: 148, book: false }], 11, 14), 148 - 11 + 14 + 148);
+  // The "+" alone on a new ledge: no pull, no gap.
+  assert.equal(rowLength([{ width: 148, book: false }], 11, 14), 148);
+  // Packed books only: each shows its slot, the last one all of it.
+  assert.equal(rowLength([{ width: 92, book: true }, { width: 148, book: true }], 11, 14), 92 + 148 - 11);
+  assert.equal(rowLength([], 11, 14), 0);
 });

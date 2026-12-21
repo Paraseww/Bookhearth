@@ -1,14 +1,29 @@
 'use client';
 
-import { bookFiles, dropMessage, hasDraggedFiles, BOOK_ACCEPT } from '@/lib/books';
+import { addSpotWords, bookFiles, dropMessage, hasDraggedFiles, BOOK_ACCEPT } from '@/lib/books';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
-import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
+import { ShelfPlank, ADD_GAP, type PlankSlot } from './ShelfPlank';
+import { WindowLight } from './WindowLight';
 import { uploadPdf } from '@/lib/api';
 import { PALETTES, THEME_LABELS, type ReaderTheme } from '@/lib/theme';
-import { bookSize, bookStep, booksPerLedge, chunkShelf, displayTitle, hoverShift, ledgeCapacity, shelfStyles } from '@/lib/shelf';
+import {
+  COVER_TITLE_BOX,
+  RING_SHARE,
+  TITLE_LINE_HEIGHT,
+  bookSize,
+  bookStep,
+  chunkShelf,
+  displayTitle,
+  hoverShift,
+  ledgeRow,
+  shelfStyles,
+  turnInset,
+} from '@/lib/shelf';
+
+const pct = (f: number) => `${f * 100}%`;
 
 interface EchoBookshelfProps {
   books: BookMetadata[];
@@ -67,7 +82,7 @@ function ThemeDots({ theme, onPick }: { theme: ReaderTheme; onPick: (theme: Read
 const STAGGER_MS = 80;
 const STAGGER_CAP_MS = 600;
 
-/** Book size from the screen width, and the ledge's inner width measured from the shelf element. */
+/** Book size from the screen width, and the ledge's width measured from the shelf element. */
 function useShelfLayout(ref: React.RefObject<HTMLElement | null>): { w: number; h: number; inner: number } {
   const [size, setSize] = useState(() => bookSize(typeof window !== 'undefined' ? window.innerWidth : 0));
   const [inner, setInner] = useState(0);
@@ -76,7 +91,7 @@ function useShelfLayout(ref: React.RefObject<HTMLElement | null>): { w: number; 
     const update = () => {
       const next = bookSize(window.innerWidth);
       setSize((s) => (s.w === next.w && s.h === next.h ? s : next));
-      if (el) setInner(Math.max(0, el.clientWidth - 2 * LEDGE_PAD));
+      if (el) setInner(el.clientWidth);
     };
     update();
     window.addEventListener('resize', update);
@@ -130,9 +145,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   });
   const { w, h, inner } = useShelfLayout(shelfRef);
   const step = bookStep(w);
-  // Room for the hover shift is kept free, so a moved last book or "+" is never cut off by the ledge's edge.
-  const room = ledgeCapacity(inner, w);
-  const perLedge = booksPerLedge(room, w);
+  // A full row spreads out to the ledge's right end; a row that is not full stays packed from the left.
+  const { perLedge, fullStep } = ledgeRow(inner, w);
 
   const confirmDelete = async (book: BookMetadata) => {
     setError(null);
@@ -274,6 +288,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   }, []);
 
   const pickFile = () => fileInputRef.current?.click();
+  const addWords = addSpotWords(books.length);
 
   const addSpot = (
     <div style={{ width: w }}>
@@ -283,9 +298,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         onClick={pickFile}
         disabled={isUploading}
         aria-busy={isUploading}
-        aria-label={isUploading ? 'Reading your book' : 'Add a book'}
+        aria-label={isUploading ? 'Reading your book' : addWords.label}
         style={{ width: w, height: h }}
-        className="rounded-[2px] border-2 border-dashed border-line text-muted font-serif flex flex-col items-center justify-center gap-2 px-2 text-center cursor-pointer disabled:cursor-wait hover:text-ink hover:border-ink outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        className="group relative rounded-[2px_3px_3px_2px] border-2 border-dashed border-line text-ink font-serif flex flex-col items-center justify-center gap-2 px-3 text-center cursor-pointer disabled:cursor-wait hover:border-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
@@ -297,22 +312,55 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             </span>
           </>
         ) : (
-          <span className="text-3xl leading-none" aria-hidden="true">+</span>
+          // A ghost book laid out like a cover: dashed spine line, title top-left, a round + where the progress ring
+          // sits, the tip where the author goes.
+          <span aria-hidden="true" className="absolute inset-0 block text-left">
+            <span
+              className="absolute block border-l-2 border-dashed border-hairline group-hover:border-line"
+              style={{ left: Math.round(w * 0.05), top: 6, bottom: 6 }}
+            />
+            <span
+              className="absolute flex flex-col justify-between"
+              style={{ left: pct(COVER_TITLE_BOX.left), right: pct(COVER_TITLE_BOX.right), top: pct(COVER_TITLE_BOX.top), bottom: pct(COVER_TITLE_BOX.bottom) }}
+            >
+              <span
+                className="block font-serif italic font-semibold text-muted group-hover:text-ink"
+                style={{ fontSize: Math.round(w * 0.115), lineHeight: TITLE_LINE_HEIGHT }}
+              >
+                {addWords.title}
+              </span>
+              <span
+                className="grid place-items-center rounded-full border-2 border-ink font-serif font-light"
+                style={{ width: Math.round(w * RING_SHARE), height: Math.round(w * RING_SHARE), fontSize: Math.round(w * 0.18), lineHeight: 1 }}
+              >
+                +
+              </span>
+              <span
+                className="block font-serif text-muted group-hover:text-ink"
+                style={{ fontSize: Math.max(8, Math.round(w * 0.07)), lineHeight: 1.25 }}
+              >
+                {addWords.tip[0]}
+                <br />
+                {addWords.tip[1]}
+              </span>
+            </span>
+          </span>
         )}
       </button>
     </div>
   );
-  const addNote = <BookNote note={isUploading || queue ? '' : books.length === 0 ? 'Add your first book' : 'Add a book'} />;
+  // The words are inside the box; the empty note keeps the row of notes lined up.
+  const addNote = <BookNote note="" />;
 
   const byId = new Map(books.map((b) => [b.id, b]));
   const shelfOrder = shelfStyles(books.map((b) => b.book_id));
   const styles = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
 
-  // A packed book shows `step` px before the next one covers it; the last book on a ledge shows all of it.
-  const slotFor = (id: string, isLast: boolean): Omit<PlankSlot, 'delay'> => {
+  // A book shows `rowStep` px before the next one covers it; the last book on a ledge shows all of it.
+  const slotFor = (id: string, isLast: boolean, rowStep: number): Omit<PlankSlot, 'delay'> => {
     const book = byId.get(id)!;
     const title = displayTitle(book.title);
-    const width = isLast ? w : step;
+    const width = isLast ? w : rowStep;
     // A book waiting for its "Remove?" answer shows the question over its place until it is answered.
     if (book.id === confirmId || book.id === deletingId) {
       return {
@@ -365,16 +413,20 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   // Colours above follow the library's order (they never change when a book moves); places follow `order`.
   const shown = order ? [...order.filter((id) => byId.has(id)), ...books.map((b) => b.id).filter((id) => !order.includes(id))] : books.map((b) => b.id);
   const ledges: PlankSlot[][] = chunkShelf(shown, perLedge).map((ids) =>
-    ids.map((id, i) => ({ ...slotFor(id, i === ids.length - 1), delay: delay() })),
+    ids.map((id, i) => ({ ...slotFor(id, i === ids.length - 1, ids.length === perLedge ? fullStep : step), delay: delay() })),
   );
   const addSlot: PlankSlot = { key: 'add', kind: 'add', width: w, book: addSpot, note: addNote, delay: delay() };
   const last = ledges[ledges.length - 1];
-  const lastWidth = last ? (last.length - 1) * step + w : 0;
-  if (last && lastWidth + ADD_GAP + w <= room) last.push(addSlot);
+  // The "+" is flat, so its right edge is its box's; the first book's pull left gives the row turnInset px more.
+  if (last && last.length < perLedge && (last.length - 1) * step + w + ADD_GAP + w <= inner + turnInset(w)) last.push(addSlot);
   else ledges.push([addSlot]);
 
   return (
-    <div className="max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
+    // Clipped sideways at the page's edges: while a book is hovered, the books after it slide past the ledge's end.
+    <div className="w-full overflow-x-clip">
+    <WindowLight />
+    {/* Positioned and later than the window light, so the shelf always draws over it. */}
+    <div className="relative max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
       <CoverFilters />
       {dragging && (
         <div
@@ -404,14 +456,6 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         </h1>
         <div className="flex items-center gap-3">
           <ThemeDots theme={theme} onPick={onPickTheme} />
-          <button
-            type="button"
-            onClick={pickFile}
-            disabled={isUploading}
-            className="px-3 py-1.5 text-sm border border-line rounded-sm text-ink hover:bg-paper disabled:opacity-50 disabled:cursor-wait"
-          >
-            + Add a book
-          </button>
           <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} />
         </div>
       </header>
@@ -444,9 +488,10 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       <div ref={shelfRef} className="mt-8">
         {ledges.map((row, i) => (
-          <ShelfPlank key={i} slots={row} shift={hoverShift(w)} />
+          <ShelfPlank key={i} slots={row} shift={hoverShift(w)} inset={turnInset(w)} full={row.length === perLedge && row.every((s) => s.kind !== 'add')} />
         ))}
       </div>
+    </div>
     </div>
   );
 };
