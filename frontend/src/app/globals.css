@@ -1,6 +1,4 @@
-/* Fonts ship with the app (no internet needed): Inter for cover titles, Lora for everything else. */
-@import '@fontsource/inter/700.css';
-@import '@fontsource/inter/800.css';
+/* Fonts ship with the app (no internet needed): Lora everywhere (one typeface, user 2026-12-21). */
 @import '@fontsource/lora/400.css';
 @import '@fontsource/lora/500.css';
 @import '@fontsource/lora/600.css';

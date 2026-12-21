@@ -331,3 +331,13 @@ test('a turned book shows its spine about 11px inside its box at full size, less
   assert.equal(turnInset(132), 10);
   assert.equal(turnInset(112), 8);
 });
+
+test('titleFits measures the title as written, not in capitals', () => {
+  const t = 'the quiet little book of small hours and long evenings';
+  const box = coverTitleBox(SMALL.w, SMALL.h);
+  let px = 20;
+  while (px > TITLE_MIN_PX && !titleFits(t, SMALL.w, SMALL.h, px)) px -= 0.5;
+  // At the largest size the written title fits, its capitals need more lines than the box holds.
+  assert.ok(titleFits(t, SMALL.w, SMALL.h, px));
+  assert.ok(estimateTitleLines(t.toUpperCase(), px, box.width) * TITLE_LINE_HEIGHT * px > box.height);
+});

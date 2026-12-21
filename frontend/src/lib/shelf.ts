@@ -168,10 +168,10 @@ export function coverTitleBox(width: number, height: number, ring = false): { wi
   return { width: width * (1 - b.left - b.right), height: bottom - top };
 }
 
-/** True when the whole title, shown in capitals, fits the title box at `px` (by the greedy word-wrap estimate). */
+/** True when the whole title, as written, fits the title box at `px` (by the greedy word-wrap estimate). */
 export function titleFits(title: string, width: number, height: number, px: number = TITLE_MIN_PX, ring = false): boolean {
   const box = coverTitleBox(width, height, ring);
-  return estimateTitleLines(title.toUpperCase(), px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
+  return estimateTitleLines(title, px, box.width) * TITLE_LINE_HEIGHT * px <= box.height;
 }
 
 /** The shelf as ledges of `perLedge` books, in order. */

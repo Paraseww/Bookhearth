@@ -61,3 +61,13 @@ test('no jargon words in visible text', () => {
   }
   assert.deepEqual(bad, [])
 })
+
+// One typeface on the shelf (user, 2026-12-21): covers, rings and the add spot use Lora like the rest of the page.
+test('the shelf uses one typeface', () => {
+  for (const name of ['BookCover.tsx', 'EchoBookshelf.tsx']) {
+    const code = readFileSync(join(SRC, 'components', name), 'utf8')
+    for (const re of [/font-cover/, /\bInter\b/, /\buppercase\b/]) assert.ok(!re.test(code), `${name}: ${re}`)
+  }
+  const config = readFileSync(join(SRC, '..', 'tailwind.config.ts'), 'utf8')
+  assert.ok(!/\bcover:/.test(config), 'tailwind.config.ts still has a cover font family')
+})

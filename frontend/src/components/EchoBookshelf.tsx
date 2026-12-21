@@ -326,8 +326,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
               style={{ left: pct(COVER_TITLE_BOX.left), right: pct(COVER_TITLE_BOX.right), top: pct(COVER_TITLE_BOX.top), bottom: pct(COVER_TITLE_BOX.bottom) }}
             >
               <span
-                className="block font-cover font-extrabold uppercase text-muted group-hover:text-ink"
-                style={{ fontSize: Math.round(w * 0.115), lineHeight: TITLE_LINE_HEIGHT, letterSpacing: '0.01em' }}
+                className="block font-serif italic font-semibold text-muted group-hover:text-ink"
+                style={{ fontSize: Math.round(w * 0.115), lineHeight: TITLE_LINE_HEIGHT }}
               >
                 {addWords.title}
               </span>
@@ -338,8 +338,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
                 +
               </span>
               <span
-                className="block font-cover font-bold uppercase text-muted group-hover:text-ink"
-                style={{ fontSize: Math.max(7, Math.round(w * 0.062)), lineHeight: 1.2, letterSpacing: '0.04em' }}
+                className="block font-serif text-muted group-hover:text-ink"
+                style={{ fontSize: Math.max(8, Math.round(w * 0.07)), lineHeight: 1.25 }}
               >
                 {addWords.tip[0]}
                 <br />
