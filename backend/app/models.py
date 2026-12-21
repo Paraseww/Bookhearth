@@ -334,6 +334,8 @@ class ListenResponse(BaseModel):
     start_fraction: float
     # Character voices are on their way: nothing is read until they come (the reader says so meanwhile).
     waiting_for_voices: bool = False
+    # Roughly how many seconds until they are ready, while waiting (shown as "about 2 more minutes").
+    voices_eta_s: Optional[int] = None
 
 
 class PartInfo(BaseModel):

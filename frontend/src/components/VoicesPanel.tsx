@@ -23,8 +23,6 @@ interface VoicesPanelProps {
 const OVERLAY = { background: 'color-mix(in srgb, var(--ink) 20%, transparent)' };
 const FOCUS =
   'outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
-const SELECT = `w-full rounded border border-hairline bg-page px-2 py-1.5 font-serif text-sm text-ink ${FOCUS}`;
-
 const Switch: React.FC<{
   label: string;
   hint?: string;
@@ -118,21 +116,47 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto pr-1">
-          <label className="block">
-            <span className="mb-1 block text-sm text-ink">Narrator voice</span>
-            <select
-              value={narratorVoice}
-              onChange={(e) => onNarratorChange(e.target.value)}
-              disabled={isSynthesizing || voices.length === 0}
-              className={`${SELECT} disabled:opacity-50`}
+          {/* Themed buttons instead of a system dropdown: its dropdown's grey highlight can't take the theme's colours. */}
+          <div>
+            <span id="narrator-voice-label" className="mb-1.5 block text-sm text-ink">
+              Narrator voice
+            </span>
+            <div
+              role="radiogroup"
+              aria-labelledby="narrator-voice-label"
+              className="flex flex-wrap gap-2"
+              onKeyDown={(e) => {
+                if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key) || voices.length === 0) return;
+                e.preventDefault();
+                const at = voices.findIndex((v) => v.id === narratorVoice);
+                const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+                const next = voices[(at + step + voices.length) % voices.length];
+                onNarratorChange(next.id);
+                (e.currentTarget.querySelector(`[data-voice="${next.id}"]`) as HTMLElement | null)?.focus();
+              }}
             >
-              {voices.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              {voices.map((v) => {
+                const on = v.id === narratorVoice;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    data-voice={v.id}
+                    tabIndex={on || (!voices.some((x) => x.id === narratorVoice) && v === voices[0]) ? 0 : -1}
+                    disabled={isSynthesizing}
+                    onClick={() => onNarratorChange(v.id)}
+                    className={`min-w-[5.5rem] rounded border px-4 py-1.5 text-sm disabled:opacity-50 ${FOCUS} ${
+                      on ? 'border-ink bg-ink text-paper' : 'border-hairline bg-page text-ink hover:border-ink'
+                    }`}
+                  >
+                    {v.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <Switch
             label="Character voices"
@@ -141,16 +165,6 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
             onChange={onCharacterVoicesChange}
           />
 
-          {characterVoices && characters.length > 0 && (
-            <ul className="space-y-1 border-t border-hairline pt-4" aria-label="Characters">
-              {characters.map((c) => (
-                <li key={c.name} className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="truncate text-ink">{c.name}</span>
-                  <span className="shrink-0 text-xs italic text-muted">{c.voice_name}</span>
-                </li>
-              ))}
-            </ul>
-          )}
           {note && <p className="text-xs text-muted">{note}</p>}
 
           {characterVoices && chapter && choices && !aiAuto && (

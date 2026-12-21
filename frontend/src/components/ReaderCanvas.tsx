@@ -6,14 +6,12 @@ import { Chapter } from '@/lib/types';
 import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ChapterLoading } from '@/components/ChapterLoading';
 import { ContentsGrid } from './ContentsGrid';
-import { IssueMark } from './IssueMark';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
 import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
 import { blockText, htmlProp, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
 import { formulaUrl } from '@/lib/api';
-import { Mark, assignMarks, splitByAnchors } from '@/lib/issues';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
 import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
 import { onTime } from '@/lib/playbackClock';
@@ -22,6 +20,7 @@ import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/reading
 import type { Highlight, HighlightColor } from '@/lib/highlights';
 import { usePageHighlights } from './usePageHighlights';
 import { HighlightBar } from './HighlightBar';
+import { numberWord, dropChapterNumber, openingIndexes } from '@/lib/chapterHead';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -502,10 +501,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     if (chapter.chapter_number) {
       // "Chapter 3: Something", "Chapter IV - Something", "Chapter Three: Something"
       const subMatch = raw.match(/^chapter\s+[\w-]+\s*[:\-–—]\s*(.+)$/i);
-      return {
-        eyebrow: `CHAPTER ${chapter.chapter_number}`,
-        mainTitle: subMatch ? subMatch[1].trim() : raw.replace(/^chapter\s+[\w-]+\s*/i, '').trim() || `Chapter ${chapter.chapter_number}`,
-      };
+      const n = chapter.chapter_number;
+      const title = subMatch ? subMatch[1].trim() : raw.replace(/^chapter\s+[\w-]+\s*/i, '').trim() || `Chapter ${n}`;
+      // "Chapter Two" spelled out; a number in front of the title that repeats it ("II: …") is dropped.
+      return { eyebrow: `CHAPTER ${numberWord(n)}`, mainTitle: dropChapterNumber(title, n) };
     }
 
     // Pattern: "Chapter 8: Discovering Our Different Emotional Needs"
@@ -797,29 +796,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     fusedParagraphs.push(para);
   }
 
-  // Fixes Echo applied by itself (green), placed by the text they cover. Problems are
-  // fixed automatically, so they are never shown. Only on the extracted text: the AI speech script
-  // is a different text.
-  const showsExtractedText = !(useCleanScript && chapter.clean_script) && Boolean(chapter.enhanced_layout_text);
-  const fixes = showsExtractedText ? chapter.fixes ?? [] : [];
-  const fixByKey = new Map(fixes.map((f) => [`f:${f.id}`, f]));
-  const fixMarksPerPara = assignMarks(fusedParagraphs, fixes.map((f): Mark => ({ key: `f:${f.id}`, anchor: f.anchor })));
   const isFixing = (key: string) => Boolean(fixingKeys?.has(`${chapter.id}:${key}`));
   const extracting = isFixing('extract');
 
-  /** A paragraph's text with its marks; `text` is the paragraph or the part of it that is shown. */
-  const renderMarked = (text: string, idx: number): React.ReactNode => {
-    const marks = fixMarksPerPara[idx] ?? [];
-    if (marks.length === 0) return text;
-    return splitByAnchors(text, marks).map((part, i) => {
-      if (typeof part === 'string') return <React.Fragment key={i}>{part}</React.Fragment>;
-      const fix = fixByKey.get(part.key);
-      if (!fix) return <React.Fragment key={i}>{part.text}</React.Fragment>;
-      return (
-        <IssueMark key={part.key} text={part.text} fix={fix} />
-      );
-    });
-  };
+  // Only on the extracted text (the cleaned narration is a different text).
+  const showsExtractedText = !(useCleanScript && chapter.clean_script) && Boolean(chapter.enhanced_layout_text);
 
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
   const estMinutes = Math.max(1, Math.round((chapter.word_count || 1) / 150));
@@ -865,22 +846,37 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       </figure>
     ) : null;
 
+  // The chapter's first paragraph opens with a large letter (a drop cap), as in a printed novel; not in front or
+  // back matter (contents, notes) and not on the cleaned narration.
+  // A short first line ("Let us skip a number of years.") is set in small capitals instead, and the drop cap goes to
+  // the next paragraph (user picked the printed page, 2026-12-21).
+  const opening =
+    chapter.kind === 'front' || chapter.kind === 'back' || (useCleanScript && chapter.clean_script)
+      ? { lead: -1, drop: -1 }
+      : epubBlocks
+      ? openingIndexes(epubBlocks, (h) => h.startsWith('<p>'), blockText)
+      : openingIndexes(fusedParagraphs, isProse, (p) => p);
+  const dropCapIndex = opening.drop;
+  const leadIndex = opening.lead;
+
   const renderEpubBlock = (html: string, idx: number, all: string[]): React.ReactNode => {
     const picture = extractFormulas(html).formulas[0];
     if (picture) return renderPicture(picture, idx);
     // Like a printed book: a paragraph that follows another is indented instead of spaced. Lines the book
     // centres or sets right (a title page) follow each other closely, without an indent.
     const indented = html.startsWith('<p>') && (all[idx - 1] ?? '').startsWith('<p>');
+    const dropCap = idx === dropCapIndex;
+    const plain = html.startsWith('<p>');
     const align = /^<(?:p|h2|h3) data-align="(center|right)"/.exec(html)?.[1];
     const sameAlignAbove = !!align && new RegExp(`^<(?:p|h2|h3) data-align="${align}"`).test(all[idx - 1] ?? '');
     return (
       <div
         key={idx}
         data-para={idx}
-        className="echo-epub text-left [text-wrap:pretty]"
+        className={`echo-epub [text-wrap:pretty] ${plain ? 'text-left hyphens-auto sm:text-justify' : 'text-left'} ${dropCap ? 'echo-dropcap' : ''} ${idx === leadIndex ? 'echo-lead' : ''}`}
         style={{
           lineHeight: settings.lineHeight,
-          textIndent: indented ? '1.5em' : undefined,
+          textIndent: indented && !dropCap && idx !== leadIndex ? '1.5em' : undefined,
           marginTop: indented ? 0 : sameAlignAbove ? '0.35em' : undefined,
         }}
         // Cleaned on the server to a fixed list of tags with no attributes but table spans (epub_markdown.clean_html).
@@ -906,10 +902,15 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           </p>
         )}
         <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
-        <p className="font-serif text-xs text-muted sm:text-[13px]">
+        {/* A small diamond between two short lines, like a printed book's chapter opening. */}
+        <svg aria-hidden="true" className="mx-auto mb-2 block" width="90" height="12" viewBox="0 0 90 12">
+          <path d="M0 6h36M54 6h36" stroke="var(--hairline)" strokeWidth="1" />
+          <path d="M45 1l5 5-5 5-5-5z" fill="var(--accent)" />
+        </svg>
+        <p className="font-serif text-xs italic text-muted sm:text-[13px]">
           {showsPages(book) &&
             `Page ${chapter.start_page}${chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · `}
-          {chapter.word_count?.toLocaleString()} words · about {estMinutes} min to listen
+          {estMinutes} min listen
         </p>
         {useCleanScript && chapter.clean_script && (
           <p className="mt-3 font-serif text-xs text-muted">
@@ -1123,7 +1124,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                   style={{ lineHeight: settings.lineHeight }}
                   className="text-base sm:text-lg leading-relaxed flex-1 text-left [text-wrap:pretty]"
                 >
-                  {renderMarked(content, idx)}
+                  {/* Echo's own fixes are not marked: a system thing (user, 2026-12-21). */ content}
                 </p>
               </div>
             );
@@ -1139,13 +1140,13 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                 data-para={idx}
                 style={{
                   lineHeight: settings.lineHeight,
-                  textIndent: indented ? '1.5em' : undefined,
+                  textIndent: indented && idx !== dropCapIndex && idx !== leadIndex ? '1.5em' : undefined,
                   // No gap between consecutive prose paragraphs, like a printed page.
                   marginTop: indented ? 0 : undefined,
                 }}
-                className={`text-left [text-wrap:pretty] ${isLeadIn ? 'font-semibold' : ''}`}
+                className={`text-left hyphens-auto [text-wrap:pretty] sm:text-justify ${isLeadIn ? 'font-semibold' : ''} ${idx === dropCapIndex ? 'echo-dropcap' : ''} ${idx === leadIndex ? 'echo-lead' : ''}`}
               >
-                {renderMarked(para, idx)}
+                {para}
               </p>
 
               {showExtractedImages && (

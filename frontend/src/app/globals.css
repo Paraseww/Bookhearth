@@ -338,3 +338,35 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .echo-ledge { transition: none; }
 }
+
+/* The chapter's first letter, large, in the accent colour, like a printed novel's opening (ReaderCanvas). */
+/* Holds its own drop cap, so a one-line opening paragraph never pushes the next paragraph aside. */
+.echo-dropcap {
+  display: flow-root;
+}
+.echo-dropcap::first-letter {
+  float: left;
+  font-size: 3.3em;
+  line-height: 0.82;
+  font-weight: 600;
+  padding: 0.07em 0.08em 0 0;
+  color: var(--accent);
+}
+
+/* A short first line of a chapter, set in small capitals like a printed book's opening (ReaderCanvas). */
+.echo-lead::first-line {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
+}
+
+/* A line of a note taking its turn (ReaderAudioRibbon): fades and rises in. */
+@keyframes echo-turn-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+.echo-turn {
+  animation: echo-turn-in 0.45s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-turn { animation: none; }
+}

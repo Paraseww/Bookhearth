@@ -147,6 +147,17 @@ class BookAgent:
                 self._opened[book_id] = (first, time.monotonic())
             self._ensure_worker(book_id)
 
+    def dwell_left(self, book_id: str, chapter_id: str) -> float:
+        """Seconds before Claude may start on this chapter: the rest of its open-chapter wait (the whole wait when it
+        is not the open one), none when the reader asked for it."""
+        with self._cond:
+            if (book_id, chapter_id) in self._asked:
+                return 0.0
+            opened_id, at = self._opened.get(book_id, ("", 0.0))
+            if opened_id != chapter_id:
+                return float(self.dwell_s)
+            return max(0.0, self.dwell_s - (time.monotonic() - at))
+
     def prepare(self, book_id: str, chapter_id: str) -> Dict:
         """The reader asked Echo to prepare this chapter with Claude now (no wait, even in "only when I ask")."""
         with self._cond:

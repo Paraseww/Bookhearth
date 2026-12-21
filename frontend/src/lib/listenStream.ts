@@ -211,6 +211,19 @@ export class ListenStream {
  * narrator's voice meanwhile). */
 export const VOICES_WAIT_TEXT = 'Getting the character voices ready…';
 
+/** Roughly how long is left, in plain words (seconds from the server's estimate, counted down here). */
+export function timeToGo(seconds: number): string {
+  if (seconds >= 90) return `About ${Math.round(seconds / 60)} more minutes. Thanks for being patient.`;
+  if (seconds >= 60) return 'About a minute to go. Thanks for being patient.';
+  if (seconds >= 20) return `About ${Math.floor(seconds / 10) * 10} more seconds…`;
+  return 'Almost ready…';
+}
+
+/** The lines the waiting note takes turns with: what is happening, then how long is left (when known). */
+export function voicesWaitLines(secondsLeft: number | null): string[] {
+  return secondsLeft == null ? [VOICES_WAIT_TEXT] : [VOICES_WAIT_TEXT, timeToGo(secondsLeft)];
+}
+
 /** Whether the wait note stays: until the voice plays, ends, fails or the session is gone. */
 export function stillWaitingForVoices(waiting: boolean, state: StreamState): boolean {
   return waiting && (state === 'starting' || state === 'waiting');
