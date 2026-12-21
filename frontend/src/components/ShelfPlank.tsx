@@ -2,9 +2,6 @@
 
 import React from 'react';
 
-/** Space in px between the ledge's right end and the last thing on it. Its left end has none: the first book's spine
- * starts where the ledge starts (user, 2026-12-20). */
-export const LEDGE_PAD = 16;
 /** Room in px left of the ledge where a hovered first book (and its "⋯" button) may show. */
 const HOVER_ROOM = 40;
 /** Space in px between the last book and the "+" spot, which is never overlapped. */
@@ -35,14 +32,17 @@ export const ShelfPlank: React.FC<{ slots: PlankSlot[]; shift: number; inset: nu
   // A turned book's spine shows `inset` px inside its box: the first one is pulled left by that much, so its spine
   // starts where the ledge starts. The flat "+" spot needs no pull.
   const pull = (s: PlankSlot) => (s === slots[0] && s.kind !== 'add' ? -inset : gap(s));
-  const pad = { paddingRight: LEDGE_PAD };
   return (
-    // Clipped on the sides so a hover shift never makes the page scroll; the clip starts HOVER_ROOM px left of the
-    // ledge (negative margin, same padding) so the first book can still turn out past the ledge's start on hover.
-    <div className="mb-8" style={{ overflowX: 'clip', marginLeft: -HOVER_ROOM, paddingLeft: HOVER_ROOM }}>
+    // Clipped on the sides; the clip starts HOVER_ROOM px left of the ledge (negative margin, same padding) so the
+    // first book can turn out past the ledge's start on hover, and reaches `shift` px past its right end, where the
+    // books after a hovered one slide. A full row's last book ends at the ledge's end (user, 2026-12-21).
+    <div
+      className="mb-8"
+      style={{ overflowX: 'clip', marginLeft: -HOVER_ROOM, paddingLeft: HOVER_ROOM, marginRight: -(shift + 2), paddingRight: shift + 2 }}
+    >
       <div
         className="relative z-[1] -mb-[1px] flex items-end pt-4"
-        style={{ ...pad, '--echo-shift': `${shift}px` } as React.CSSProperties}
+        style={{ '--echo-shift': `${shift}px` } as React.CSSProperties}
       >
         {slots.map((s, i) => (
           <div
@@ -60,7 +60,7 @@ export const ShelfPlank: React.FC<{ slots: PlankSlot[]; shift: number; inset: nu
         aria-hidden="true"
         className="h-3 bg-paper border-t-[1.3px] border-t-ink border-b border-b-hairline"
       />
-      <div className="mt-2 flex items-start" style={pad}>
+      <div className="mt-2 flex items-start">
         {slots.map((s) => (
           <div
             key={s.key}

@@ -94,14 +94,23 @@ export function hoverShift(w: number): number {
   return Math.round(0.3 * w);
 }
 
-/** Ledge width packed books may use: the hover shift is kept free so a moved last item stays on the ledge. */
-export function ledgeCapacity(ledgeInnerWidth: number, w: number): number {
-  return Math.max(0, ledgeInnerWidth - hoverShift(w));
+/**
+ * How far right of its box a standing (turned) book's page edges show. Measured: 142.2px at 148 wide, 126.4 at 132,
+ * 106.9 at 112.
+ */
+export function turnReach(w: number): number {
+  return Math.round(w * 0.958);
 }
 
-/** Packed books that fit a ledge this wide (always at least one). */
-export function booksPerLedge(ledgeInnerWidth: number, w: number): number {
-  return Math.max(1, Math.floor((ledgeInnerWidth - w) / bookStep(w)) + 1);
+/**
+ * How many books a ledge `ledgeWidth` px wide holds (packed `bookStep` apart, always at least one), and the step that
+ * spreads a full row so its last book's page edges end exactly at the ledge's right end (user, 2026-12-21). The first
+ * book is pulled left by `turnInset`, so its spine starts at the ledge's left end.
+ */
+export function ledgeRow(ledgeWidth: number, w: number): { perLedge: number; fullStep: number } {
+  const span = ledgeWidth + turnInset(w) - turnReach(w);
+  const perLedge = Math.max(1, Math.floor(span / bookStep(w)) + 1);
+  return { perLedge, fullStep: perLedge > 1 ? span / (perLedge - 1) : bookStep(w) };
 }
 
 /** A site name like "pdfdrive.com" or "www.z-lib.org": a known site ending after the last dot (so "3.12", "v2.0", "Node.js", "ASP.NET" are not), or a leading "www.". */

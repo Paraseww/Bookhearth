@@ -5,7 +5,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
-import { ShelfPlank, ADD_GAP, LEDGE_PAD, type PlankSlot } from './ShelfPlank';
+import { ShelfPlank, ADD_GAP, type PlankSlot } from './ShelfPlank';
 import { uploadPdf } from '@/lib/api';
 import { PALETTES, THEME_LABELS, type ReaderTheme } from '@/lib/theme';
 import {
@@ -14,11 +14,10 @@ import {
   TITLE_LINE_HEIGHT,
   bookSize,
   bookStep,
-  booksPerLedge,
   chunkShelf,
   displayTitle,
   hoverShift,
-  ledgeCapacity,
+  ledgeRow,
   shelfStyles,
   turnInset,
 } from '@/lib/shelf';
@@ -82,7 +81,7 @@ function ThemeDots({ theme, onPick }: { theme: ReaderTheme; onPick: (theme: Read
 const STAGGER_MS = 80;
 const STAGGER_CAP_MS = 600;
 
-/** Book size from the screen width, and the ledge's inner width measured from the shelf element. */
+/** Book size from the screen width, and the ledge's width measured from the shelf element. */
 function useShelfLayout(ref: React.RefObject<HTMLElement | null>): { w: number; h: number; inner: number } {
   const [size, setSize] = useState(() => bookSize(typeof window !== 'undefined' ? window.innerWidth : 0));
   const [inner, setInner] = useState(0);
@@ -91,8 +90,7 @@ function useShelfLayout(ref: React.RefObject<HTMLElement | null>): { w: number; 
     const update = () => {
       const next = bookSize(window.innerWidth);
       setSize((s) => (s.w === next.w && s.h === next.h ? s : next));
-      // Room for books: the ledge less its right padding, plus the first book's pull to the left.
-      if (el) setInner(Math.max(0, el.clientWidth - LEDGE_PAD + turnInset(next.w)));
+      if (el) setInner(el.clientWidth);
     };
     update();
     window.addEventListener('resize', update);
@@ -146,9 +144,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   });
   const { w, h, inner } = useShelfLayout(shelfRef);
   const step = bookStep(w);
-  // Room for the hover shift is kept free, so a moved last book or "+" is never cut off by the ledge's edge.
-  const room = ledgeCapacity(inner, w);
-  const perLedge = booksPerLedge(room, w);
+  // A full row spreads out to the ledge's right end; a row that is not full stays packed from the left.
+  const { perLedge, fullStep } = ledgeRow(inner, w);
 
   const confirmDelete = async (book: BookMetadata) => {
     setError(null);
@@ -358,11 +355,11 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   const shelfOrder = shelfStyles(books.map((b) => b.book_id));
   const styles = new Map(books.map((b, i) => [b.id, shelfOrder[i]]));
 
-  // A packed book shows `step` px before the next one covers it; the last book on a ledge shows all of it.
-  const slotFor = (id: string, isLast: boolean): Omit<PlankSlot, 'delay'> => {
+  // A book shows `rowStep` px before the next one covers it; the last book on a ledge shows all of it.
+  const slotFor = (id: string, isLast: boolean, rowStep: number): Omit<PlankSlot, 'delay'> => {
     const book = byId.get(id)!;
     const title = displayTitle(book.title);
-    const width = isLast ? w : step;
+    const width = isLast ? w : rowStep;
     // A book waiting for its "Remove?" answer shows the question over its place until it is answered.
     if (book.id === confirmId || book.id === deletingId) {
       return {
@@ -415,15 +412,17 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   // Colours above follow the library's order (they never change when a book moves); places follow `order`.
   const shown = order ? [...order.filter((id) => byId.has(id)), ...books.map((b) => b.id).filter((id) => !order.includes(id))] : books.map((b) => b.id);
   const ledges: PlankSlot[][] = chunkShelf(shown, perLedge).map((ids) =>
-    ids.map((id, i) => ({ ...slotFor(id, i === ids.length - 1), delay: delay() })),
+    ids.map((id, i) => ({ ...slotFor(id, i === ids.length - 1, ids.length === perLedge ? fullStep : step), delay: delay() })),
   );
   const addSlot: PlankSlot = { key: 'add', kind: 'add', width: w, book: addSpot, note: addNote, delay: delay() };
   const last = ledges[ledges.length - 1];
-  const lastWidth = last ? (last.length - 1) * step + w : 0;
-  if (last && lastWidth + ADD_GAP + w <= room) last.push(addSlot);
+  // The "+" is flat, so its right edge is its box's; the first book's pull left gives the row turnInset px more.
+  if (last && last.length < perLedge && (last.length - 1) * step + w + ADD_GAP + w <= inner + turnInset(w)) last.push(addSlot);
   else ledges.push([addSlot]);
 
   return (
+    // Clipped sideways at the page's edges: while a book is hovered, the books after it slide past the ledge's end.
+    <div className="w-full overflow-x-clip">
     <div className="max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
       <CoverFilters />
       {dragging && (
@@ -489,6 +488,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           <ShelfPlank key={i} slots={row} shift={hoverShift(w)} inset={turnInset(w)} />
         ))}
       </div>
+    </div>
     </div>
   );
 };
