@@ -9,9 +9,9 @@ export interface BookCharacter {
 
 /** What the Voices panel says instead of the character list, or null when the list says it all. */
 export function charactersNote(count: number, characterVoices: boolean, aiAuto: boolean): string | null {
-  if (!characterVoices) return 'Character voices are off: the narrator reads everything.';
+  if (!characterVoices) return 'One voice reads the whole story.';
   if (count > 0) return null;
   return aiAuto
-    ? 'Echo finds who speaks once a chapter has been open 30 seconds.'
-    : 'Use “Prepare this chapter with Claude” to find who speaks.';
+    ? 'The characters’ voices will be ready soon. Just keep reading.'
+    : 'Press “Prepare this chapter with Claude” below to give the characters their own voices.';
 }
