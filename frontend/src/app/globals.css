@@ -53,11 +53,10 @@ body {
   font-family: 'Lora', Georgia, 'Times New Roman', serif;
 }
 
-/* Soft doodles on the app background, in the page's own tone (tiles made by scripts/make-doodles.mjs).
-   Paper surfaces (reader page, drawers, dialogs, ledge) keep their own plain background. */
-:root[data-theme='cream'] body { background-image: url('/doodles-cream.svg'); }
-:root[data-theme='sepia'] body { background-image: url('/doodles-sepia.svg'); }
-:root[data-theme='dark'] body { background-image: url('/doodles-dark.svg'); }
+/* The shelf's reading corner (a lamp and a plant, components/ReadingCorner.tsx) in each theme's soft tone and light. */
+:root, :root[data-theme='cream'] { --corner-line: #DFD1B3; --corner-light: #FFF6DD; --corner-light-op: 0.9; }
+:root[data-theme='sepia'] { --corner-line: #D6C4A0; --corner-light: #F6EBD2; --corner-light-op: 0.75; }
+:root[data-theme='dark'] { --corner-line: #2C2F36; --corner-light: #D9A04A; --corner-light-op: 0.1; }
 
 /* Custom scrollbars that blend invisibly like an e-reader */
 ::-webkit-scrollbar {

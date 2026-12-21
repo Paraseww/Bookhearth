@@ -6,6 +6,7 @@ import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
 import { AccountMenu } from './AccountMenu';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, type PlankSlot } from './ShelfPlank';
+import { ReadingCorner } from './ReadingCorner';
 import { uploadPdf } from '@/lib/api';
 import { PALETTES, THEME_LABELS, type ReaderTheme } from '@/lib/theme';
 import {
@@ -423,7 +424,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   return (
     // Clipped sideways at the page's edges: while a book is hovered, the books after it slide past the ledge's end.
     <div className="w-full overflow-x-clip">
-    <div className="max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
+    <ReadingCorner />
+    {/* Positioned and later than the corner, so the shelf always draws over it. */}
+    <div className="relative max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
       <CoverFilters />
       {dragging && (
         <div
