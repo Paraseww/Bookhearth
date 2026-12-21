@@ -9,21 +9,23 @@ import {
 
 
 const INK = '#3A2E24';
-export const PAGE_LINES_ID = 'echo-page-lines';
+export const PAGE_EDGE_ID = 'echo-page-edge';
 
 /** Depth of spine and page edges as a share of the book's width. */
 const DEPTH_SHARE = 0.155;
 /** Title and author sizes are set for the smallest book and grow with it. */
 const BASE_W = bookSize(0).w;
 
-/** Hidden SVG defs, rendered once per page: the page lines on the books' page edges. */
+/** Hidden SVG defs, rendered once per page: the soft light and shade on the books' page edges (plain paper, no lines;
+ * user picked option B, 2026-12-21). */
 export const CoverFilters: React.FC = () => (
   <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
     <defs>
-      <pattern id={PAGE_LINES_ID} width="18" height="3" patternUnits="userSpaceOnUse">
-        <rect width="18" height="3" fill="#F3EAD3" />
-        <path d="M0 2.5H18" stroke="#CDBB95" strokeWidth="0.8" />
-      </pattern>
+      <linearGradient id={PAGE_EDGE_ID} x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0" stopColor="#E4D6B6" />
+        <stop offset="0.35" stopColor="#F6EEDB" />
+        <stop offset="1" stopColor="#EADDBF" />
+      </linearGradient>
     </defs>
   </svg>
 );
@@ -351,7 +353,8 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
             }}
           >
             <svg width="100%" height="100%" focusable="false" className="block">
-              <rect width="100%" height="100%" fill={`url(#${PAGE_LINES_ID})`} />
+              <rect width="100%" height="100%" fill={`url(#${PAGE_EDGE_ID})`} />
+              <line x1="0" x2="100%" y1="50%" y2="50%" stroke="#D9C9A6" strokeWidth="0.5" strokeOpacity="0.6" />
             </svg>
           </span>
         </span>

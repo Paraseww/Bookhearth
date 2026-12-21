@@ -79,3 +79,10 @@ test('a short ledge stretches only when a later item slides', () => {
   assert.equal(rules.length, 2)
   for (const r of rules) assert.ok(r.includes('.echo-shelf-book:not(:last-child)'), r)
 })
+
+// Page edges are plain paper with soft shading, not a grid of lines (user picked option B, 2026-12-21).
+test('page edges are plain shaded paper, not repeated lines', () => {
+  const code = readFileSync(join(SRC, 'components', 'BookCover.tsx'), 'utf8')
+  assert.ok(!/<pattern\b/.test(code), 'BookCover.tsx still draws a repeated line pattern')
+  assert.ok(/<linearGradient id=\{PAGE_EDGE_ID\}/.test(code), 'page edge shading missing')
+})
