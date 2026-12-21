@@ -141,16 +141,6 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
             onChange={onCharacterVoicesChange}
           />
 
-          {characterVoices && characters.length > 0 && (
-            <ul className="space-y-1 border-t border-hairline pt-4" aria-label="Characters">
-              {characters.map((c) => (
-                // Only the character: the voice behind it (Fenrir, Eric + Onyx…) means nothing to readers (user, 2026-12-21).
-                <li key={c.name} className="truncate text-sm text-ink">
-                  {c.name}
-                </li>
-              ))}
-            </ul>
-          )}
           {note && <p className="text-xs text-muted">{note}</p>}
 
           {characterVoices && chapter && choices && !aiAuto && (
