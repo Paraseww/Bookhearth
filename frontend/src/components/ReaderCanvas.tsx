@@ -22,7 +22,7 @@ import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/reading
 import type { Highlight, HighlightColor } from '@/lib/highlights';
 import { usePageHighlights } from './usePageHighlights';
 import { HighlightBar } from './HighlightBar';
-import { numberWord, dropChapterNumber, firstIndex } from '@/lib/chapterHead';
+import { numberWord, dropChapterNumber, openingIndexes } from '@/lib/chapterHead';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -868,12 +868,16 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
   // The chapter's first paragraph opens with a large letter (a drop cap), as in a printed novel; not in front or
   // back matter (contents, notes) and not on the cleaned narration.
-  const dropCapIndex =
+  // A short first line ("Let us skip a number of years.") is set in small capitals instead, and the drop cap goes to
+  // the next paragraph (user picked the printed page, 2026-12-21).
+  const opening =
     chapter.kind === 'front' || chapter.kind === 'back' || (useCleanScript && chapter.clean_script)
-      ? -1
+      ? { lead: -1, drop: -1 }
       : epubBlocks
-      ? firstIndex(epubBlocks, (h) => h.startsWith('<p>'))
-      : firstIndex(fusedParagraphs, (p) => isProse(p) && /^[\p{L}\p{N}“"‘'(]/u.test(p));
+      ? openingIndexes(epubBlocks, (h) => h.startsWith('<p>'), blockText)
+      : openingIndexes(fusedParagraphs, (p) => isProse(p) && /^[\p{L}\p{N}“"‘'(]/u.test(p), (p) => p);
+  const dropCapIndex = opening.drop;
+  const leadIndex = opening.lead;
 
   const renderEpubBlock = (html: string, idx: number, all: string[]): React.ReactNode => {
     const picture = extractFormulas(html).formulas[0];
@@ -882,16 +886,17 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     // centres or sets right (a title page) follow each other closely, without an indent.
     const indented = html.startsWith('<p>') && (all[idx - 1] ?? '').startsWith('<p>');
     const dropCap = idx === dropCapIndex;
+    const plain = html.startsWith('<p>');
     const align = /^<(?:p|h2|h3) data-align="(center|right)"/.exec(html)?.[1];
     const sameAlignAbove = !!align && new RegExp(`^<(?:p|h2|h3) data-align="${align}"`).test(all[idx - 1] ?? '');
     return (
       <div
         key={idx}
         data-para={idx}
-        className={`echo-epub text-left [text-wrap:pretty] ${dropCap ? 'echo-dropcap' : ''}`}
+        className={`echo-epub [text-wrap:pretty] ${plain ? 'text-left hyphens-auto sm:text-justify' : 'text-left'} ${dropCap ? 'echo-dropcap' : ''} ${idx === leadIndex ? 'echo-lead' : ''}`}
         style={{
           lineHeight: settings.lineHeight,
-          textIndent: indented && !dropCap ? '1.5em' : undefined,
+          textIndent: indented && !dropCap && idx !== leadIndex ? '1.5em' : undefined,
           marginTop: indented ? 0 : sameAlignAbove ? '0.35em' : undefined,
         }}
         // Cleaned on the server to a fixed list of tags with no attributes but table spans (epub_markdown.clean_html).
@@ -1155,11 +1160,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
                 data-para={idx}
                 style={{
                   lineHeight: settings.lineHeight,
-                  textIndent: indented && idx !== dropCapIndex ? '1.5em' : undefined,
+                  textIndent: indented && idx !== dropCapIndex && idx !== leadIndex ? '1.5em' : undefined,
                   // No gap between consecutive prose paragraphs, like a printed page.
                   marginTop: indented ? 0 : undefined,
                 }}
-                className={`text-left [text-wrap:pretty] ${isLeadIn ? 'font-semibold' : ''} ${idx === dropCapIndex ? 'echo-dropcap' : ''}`}
+                className={`text-left hyphens-auto [text-wrap:pretty] sm:text-justify ${isLeadIn ? 'font-semibold' : ''} ${idx === dropCapIndex ? 'echo-dropcap' : ''} ${idx === leadIndex ? 'echo-lead' : ''}`}
               >
                 {renderMarked(para, idx)}
               </p>

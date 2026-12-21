@@ -13,7 +13,7 @@ export type { ReaderTheme } from '@/lib/theme';
 const THEMES: ReaderTheme[] = ['cream', 'sepia', 'dark'];
 const LINE_HEIGHTS: [number, string][] = [
   [1.5, 'Compact'],
-  [1.8, 'Normal'],
+  [1.65, 'Normal'],
   [2.1, 'Relaxed'],
 ];
 

@@ -352,3 +352,9 @@ body {
   padding: 0.07em 0.08em 0 0;
   color: var(--accent);
 }
+
+/* A short first line of a chapter, set in small capitals like a printed book's opening (ReaderCanvas). */
+.echo-lead::first-line {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.05em;
+}

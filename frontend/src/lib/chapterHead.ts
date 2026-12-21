@@ -38,3 +38,25 @@ export function dropChapterNumber(title: string, n: number): string {
 export function firstIndex<T>(items: readonly T[], pass: (item: T) => boolean): number {
   return items.findIndex(pass);
 }
+
+/** A paragraph this long or longer runs to at least two lines, so a drop cap can sit in it. */
+export const DROP_CAP_MIN_CHARS = 120;
+
+/**
+ * Where the chapter's opening marks go: `drop` is the paragraph that starts with a drop cap, `lead` a short first line
+ * before it set in small capitals ("LET US SKIP A NUMBER OF YEARS."), -1 for none. A short opening line never gets the
+ * drop cap; the next prose paragraph does, when it is long enough.
+ */
+export function openingIndexes<T>(
+  items: readonly T[],
+  isProse: (item: T) => boolean,
+  textOf: (item: T) => string,
+): { lead: number; drop: number } {
+  const first = items.findIndex(isProse);
+  if (first < 0) return { lead: -1, drop: -1 };
+  if (textOf(items[first]).trim().length >= DROP_CAP_MIN_CHARS) return { lead: -1, drop: first };
+  const nextOffset = items.slice(first + 1).findIndex(isProse);
+  const next = nextOffset < 0 ? -1 : first + 1 + nextOffset;
+  const drop = next >= 0 && textOf(items[next]).trim().length >= DROP_CAP_MIN_CHARS ? next : -1;
+  return { lead: first, drop };
+}

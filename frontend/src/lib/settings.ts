@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: ReaderDisplaySettings = {
   theme: 'cream',
   font: 'serif',
   fontSize: 18,
-  lineHeight: 1.8,
+  lineHeight: 1.65,
   maxWidth: 720,
 };
 
@@ -51,7 +51,8 @@ export function parseSavedSettings(raw: string | null, prefersDark = false): Rea
     theme: parseTheme(s.theme, first.theme),
     font: s.font === 'serif' || s.font === 'sans' ? s.font : DEFAULT_SETTINGS.font,
     fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
-    lineHeight: finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
+    // 1.8 was "Normal" until 2026-12-21; Normal is now the tighter printed-page spacing.
+    lineHeight: s.lineHeight === 1.8 ? 1.65 : finiteInRange(s.lineHeight, 1.2, 2.5) ? s.lineHeight : DEFAULT_SETTINGS.lineHeight,
     maxWidth: finiteInRange(s.maxWidth, 480, 1200) ? s.maxWidth : DEFAULT_SETTINGS.maxWidth,
   };
 }
