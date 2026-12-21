@@ -7,7 +7,7 @@ import { publishTime } from '@/lib/playbackClock';
 
 const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
-import { ReaderProgressFooter } from './ReaderProgressFooter';
+import { clock, timeLeft, voiceChip } from '@/lib/audioBar';
 interface ReaderAudioRibbonProps {
   currentChapter: Chapter | null;
   bookTitle: string;
@@ -274,6 +274,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
 
   const BTN =
     'rounded px-2 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
+  const ICON_BTN =
+    'flex h-9 w-9 items-center justify-center rounded-full text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-40';
 
   return (
     <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-serif text-ink">
@@ -303,81 +305,136 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
         }}
       />
 
-      {progress && <ReaderProgressFooter {...progress} />}
       {notice && (
-        <p role="status" className="mx-auto max-w-3xl px-3 pt-2 text-xs italic text-muted sm:px-6">
+        <p role="status" className="mx-auto max-w-4xl px-3 pt-2 text-center text-xs italic text-muted sm:px-6">
           {notice}
         </p>
       )}
-      <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
-        {shelfLabel && (
-          <button
-            type="button"
-            onClick={onOpenReader}
-            title="Back to the chapter"
-            className="min-w-0 max-w-[40%] shrink truncate text-left text-sm italic text-ink underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-          >
-            {shelfLabel}
-          </button>
-        )}
-        <button
-          type="button"
-          aria-label={isSynthesizing ? 'Preparing audio' : isPlaying ? (waiting ? 'Preparing audio, pause' : 'Pause') : 'Play'}
-          aria-busy={isSynthesizing || waiting}
-          onClick={onPlayPause}
-          disabled={isSynthesizing}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-ink text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-50"
+      <div className="mx-auto max-w-4xl px-3 pb-2 pt-2 sm:px-6">
+        {/* Row: what is playing | back 15, play, forward 15 | speed and voice. */}
+        <div
+          className={`grid items-center gap-3 sm:grid-cols-[1fr_auto_1fr] ${
+            shelfLabel ? 'grid-cols-[minmax(0,1fr)_auto_auto]' : 'grid-cols-[auto_1fr]'
+          }`}
         >
-          <span aria-hidden="true">{isSynthesizing || (isPlaying && waiting) ? '…' : isPlaying ? '❚❚' : '▶'}</span>
-        </button>
-
-        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted">
-          {formatSeconds(currentTime)}
-        </span>
-        <div className="relative flex h-4 min-w-0 flex-1 items-center">
-          <div
-            aria-hidden="true"
-            className="absolute inset-x-0 h-[2px]"
-            style={{ background: 'var(--hairline)' }}
-          />
-          <div
-            aria-hidden="true"
-            className="absolute left-0 h-[2px] bg-ink"
-            style={{ width: `${shownDuration > 0 ? Math.min(100, (currentTime / shownDuration) * 100) : 0}%` }}
-          />
-          <input
-            type="range"
-            min={0}
-            max={shownDuration || 100}
-            step={0.1}
-            value={currentTime}
-            onChange={handleSeek}
-            disabled={!audioUrl}
-            aria-label="Seek"
-            aria-valuetext={`${formatSeconds(currentTime)} of ${formatSeconds(shownDuration)}`}
-            className="echo-seek relative w-full"
-          />
+          {/* On phones only the shelf keeps it: there it is the way back to the reader. */}
+          <div className={shelfLabel ? 'min-w-0' : 'hidden min-w-0 sm:block'}>
+            {shelfLabel && onOpenReader ? (
+              <button
+                type="button"
+                onClick={onOpenReader}
+                title="Back to the chapter"
+                className="block max-w-full text-left underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+              >
+                <NowPlaying chapter={currentChapter.title} book={bookTitle} />
+              </button>
+            ) : (
+              <NowPlaying chapter={currentChapter.title} book={bookTitle} />
+            )}
+          </div>
+          <div className="flex items-center gap-3 sm:gap-4">
+            <button type="button" aria-label="Back 15 seconds" onClick={() => skipTime(-15)} disabled={!audioUrl} className={ICON_BTN}>
+              <SkipIcon forward={false} />
+            </button>
+            <button
+              type="button"
+              aria-label={isSynthesizing ? 'Preparing audio' : isPlaying ? (waiting ? 'Preparing audio, pause' : 'Pause') : 'Play'}
+              aria-busy={isSynthesizing || waiting}
+              onClick={onPlayPause}
+              disabled={isSynthesizing}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink text-paper outline-offset-2 hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-50"
+            >
+              {isSynthesizing || (isPlaying && waiting) ? (
+                <span aria-hidden="true" className="text-sm">…</span>
+              ) : isPlaying ? (
+                <svg aria-hidden="true" width="14" height="16" viewBox="0 0 14 16" fill="currentColor"><rect x="1" y="1" width="4" height="14" rx="1" /><rect x="9" y="1" width="4" height="14" rx="1" /></svg>
+              ) : (
+                <svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="currentColor"><path d="M3 1.5l12 7.5-12 7.5z" /></svg>
+              )}
+            </button>
+            <button type="button" aria-label="Forward 15 seconds" onClick={() => skipTime(15)} disabled={!audioUrl} className={ICON_BTN}>
+              <SkipIcon forward />
+            </button>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              aria-label={`Playback speed ${playbackRate}x, change speed`}
+              onClick={cycleSpeed}
+              className={`${BTN} shrink-0 tabular-nums`}
+            >
+              {playbackRate}×
+            </button>
+            <button
+              type="button"
+              onClick={onOpenVoices}
+              aria-label={`Voices, now ${mode === 'cinematic' ? 'Character voices' : 'Narrator'}`}
+              className="shrink-0 rounded-full border border-hairline px-3 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+            >
+              {voiceChip(mode)} <span aria-hidden="true">▾</span>
+            </button>
+          </div>
         </div>
-        <span className="w-10 shrink-0 text-xs tabular-nums text-muted">{formatSeconds(shownDuration)}</span>
 
-        <button
-          type="button"
-          aria-label={`Playback speed ${playbackRate}x, change speed`}
-          onClick={cycleSpeed}
-          className={`${BTN} shrink-0 tabular-nums`}
-        >
-          {playbackRate}x
-        </button>
-        <button
-          type="button"
-          onClick={onOpenVoices}
-          aria-label={`Voices, now ${mode === 'cinematic' ? 'Character voices' : 'Narrator'}`}
-          className={`${BTN} shrink-0`}
-        >
-          <span className="hidden sm:inline">{mode === 'cinematic' ? 'Character voices' : 'Narrator'} · </span>
-          Voice <span aria-hidden="true">▾</span>
-        </button>
+        {/* One seek line: time played, time left. */}
+        <div className="mt-1.5 flex items-center gap-3">
+          <span className="w-11 shrink-0 text-right text-xs tabular-nums text-muted">{audioUrl ? clock(currentTime) : clock(NaN)}</span>
+          <div className="relative flex h-4 min-w-0 flex-1 items-center">
+            <div aria-hidden="true" className="absolute inset-x-0 h-[2px] rounded" style={{ background: 'var(--hairline)' }} />
+            <div
+              aria-hidden="true"
+              className="absolute left-0 h-[2px] rounded bg-accent"
+              style={{ width: `${shownDuration > 0 ? Math.min(100, (currentTime / shownDuration) * 100) : 0}%` }}
+            />
+            <input
+              type="range"
+              min={0}
+              max={shownDuration || 100}
+              step={0.1}
+              value={currentTime}
+              onChange={handleSeek}
+              disabled={!audioUrl}
+              aria-label="Seek"
+              aria-valuetext={`${formatSeconds(currentTime)} of ${formatSeconds(shownDuration)}`}
+              className="echo-seek relative w-full"
+            />
+          </div>
+          <span className="w-11 shrink-0 text-xs tabular-nums text-muted">{audioUrl ? timeLeft(currentTime, shownDuration) : clock(NaN)}</span>
+        </div>
+
+        {/* Where the reader is in the chapter and the book, as one quiet line (was a second progress line). */}
+        {progress && (
+          <p
+            data-reading-progress
+            role="progressbar"
+            aria-label="Share of the book read"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, Math.max(0, progress.percent))}
+            aria-valuetext={`${progress.left}, ${progress.right}`}
+            className="mt-0.5 truncate text-center text-[11px] italic leading-tight text-muted"
+          >
+            {progress.left} · {progress.right}
+          </p>
+        )}
       </div>
     </div>
   );
 };
+
+/** What is playing: the chapter, and the book under it. */
+const NowPlaying: React.FC<{ chapter: string; book: string }> = ({ chapter, book }) => (
+  <span className="block min-w-0">
+    <span className="block truncate text-sm text-ink">{chapter}</span>
+    <span className="block truncate text-xs italic text-muted">{book}</span>
+  </span>
+);
+
+/** A round arrow with "15" inside, turning back or forward. */
+const SkipIcon: React.FC<{ forward: boolean }> = ({ forward }) => (
+  <svg aria-hidden="true" width="26" height="26" viewBox="-2 -4 24 26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M5 3.5A8 8 0 1 0 15 3.5" />
+    <path d={forward ? 'M15 3.5h3.5V0' : 'M5 3.5H1.5V0'} />
+    <text x="10" y="14.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none" fontFamily="Lora, Georgia, serif">15</text>
+  </svg>
+);
