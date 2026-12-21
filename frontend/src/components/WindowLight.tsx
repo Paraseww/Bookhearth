@@ -16,12 +16,14 @@ const SOFT_ID = 'echo-leaf-soft';
  * shelf scrolls, sits behind everything (the shelf comes later in the page) and catches no clicks.
  */
 export const WindowLight: React.FC = () => (
-  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0">
+  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
     <div className="relative mx-auto h-full max-w-5xl">
       {/* The band of light, slanting down to the left from the top right. */}
       <svg className="absolute top-0 h-full" style={{ right: -40, width: 640 }} viewBox="0 0 640 100" preserveAspectRatio="none">
         <polygon points="240,0 640,0 640,100 100,100" style={{ fill: 'var(--window-light)', opacity: 'var(--window-light-op)' }} />
       </svg>
+      {/* The rest of the band, from there to the window's right edge (user, 2026-12-21). */}
+      <div className="absolute top-0 bottom-0" style={{ left: 'calc(100% + 40px)', right: 'calc(50% - 50vw)', background: 'var(--window-light)', opacity: 'var(--window-light-op)' }} />
       {/* The leaf shadows, soft-edged, in the top right of the light. */}
       <svg className="absolute top-0" style={{ right: -40 }} width="620" height="620" viewBox="200 -10 330 330">
         <defs>
