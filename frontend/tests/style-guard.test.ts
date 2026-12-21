@@ -71,3 +71,11 @@ test('the shelf uses one typeface', () => {
   const config = readFileSync(join(SRC, '..', 'tailwind.config.ts'), 'utf8')
   assert.ok(!/\bcover:/.test(config), 'tailwind.config.ts still has a cover font family')
 })
+
+// A short ledge stretches on hover only when something after the hovered book slides (review, 2026-12-21).
+test('a short ledge stretches only when a later item slides', () => {
+  const css = readFileSync(join(SRC, 'app', 'globals.css'), 'utf8')
+  const rules = css.split('\n').filter((l) => l.includes('.echo-ledge {') && l.includes(':has('))
+  assert.equal(rules.length, 2)
+  for (const r of rules) assert.ok(r.includes('.echo-shelf-book:not(:last-child)'), r)
+})

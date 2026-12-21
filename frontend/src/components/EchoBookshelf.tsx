@@ -485,7 +485,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       <div ref={shelfRef} className="mt-8">
         {ledges.map((row, i) => (
-          <ShelfPlank key={i} slots={row} shift={hoverShift(w)} inset={turnInset(w)} />
+          <ShelfPlank key={i} slots={row} shift={hoverShift(w)} inset={turnInset(w)} full={row.length === perLedge && row.every((s) => s.kind !== 'add')} />
         ))}
       </div>
     </div>

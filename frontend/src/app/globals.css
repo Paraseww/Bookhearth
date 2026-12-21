@@ -322,3 +322,19 @@ body {
 ::highlight(echo-hl-green) { background-color: var(--hl-green); }
 ::highlight(echo-hl-blue) { background-color: var(--hl-blue); }
 ::highlight(echo-hl-pink) { background-color: var(--hl-pink); }
+
+/* A ledge that is not full ends where its last item ends and grows as books arrive (user, 2026-12-21). While a book on
+   it is hovered or focused, it stretches with the books sliding aside (only when something follows that book), so nothing stands past its end. */
+.echo-ledge {
+  width: var(--echo-row);
+  transition: width 0.35s ease;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .echo-plank:has(.echo-shelf-book:not(:last-child) .echo-book-hit:focus-visible) .echo-ledge { width: calc(var(--echo-row) + var(--echo-shift)); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .echo-plank:has(.echo-shelf-book:not(:last-child):hover) .echo-ledge { width: calc(var(--echo-row) + var(--echo-shift)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-ledge { transition: none; }
+}

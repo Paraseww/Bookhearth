@@ -4,7 +4,7 @@ import {
   turnInset,
   COVER_PALETTE, COVER_GOLD, COVER_TEXT, chapterPosition, parseLastChapters, recordChapter,
   shelfNote, continueLabel, resumeChapterId, coverText, latestEntry, titleFontSize, estimateTitleLines,
-  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, ledgeRow, turnReach, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
+  shelfStyles, coverTitleBox, titleFits, TITLE_LINE_HEIGHT, TITLE_MIN_PX, bookSize, ledgeRow, rowLength, turnReach, hoverShift, displayTitle, displayAuthor, authorPending, chunkShelf, rescueSteps, applyRescue,
   TITLE_RESCUE_MIN_PX, COVER_TITLE_BOX, ringBox, AUTHOR_PX, bookStep,
 } from '../src/lib/shelf.ts';
 import { contrastRatio } from '../src/lib/theme.ts';
@@ -350,4 +350,14 @@ test('titleFits measures the title as written, not in capitals', () => {
   // At the largest size the written title fits, its capitals need more lines than the box holds.
   assert.ok(titleFits(t, SMALL.w, SMALL.h, px));
   assert.ok(estimateTitleLines(t.toUpperCase(), px, box.width) * TITLE_LINE_HEIGHT * px > box.height);
+});
+
+test('rowLength: a ledge that is not full ends where its last item ends', () => {
+  // A last book (148) pulled left by its turn (11), then the "+" (148) after a 14px gap.
+  assert.equal(rowLength([{ width: 148, book: true }, { width: 148, book: false }], 11, 14), 148 - 11 + 14 + 148);
+  // The "+" alone on a new ledge: no pull, no gap.
+  assert.equal(rowLength([{ width: 148, book: false }], 11, 14), 148);
+  // Packed books only: each shows its slot, the last one all of it.
+  assert.equal(rowLength([{ width: 92, book: true }, { width: 148, book: true }], 11, 14), 92 + 148 - 11);
+  assert.equal(rowLength([], 11, 14), 0);
 });

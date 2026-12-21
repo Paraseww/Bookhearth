@@ -107,6 +107,15 @@ export function turnReach(w: number): number {
  * spreads a full row so its last book's page edges end exactly at the ledge's right end (user, 2026-12-21). The first
  * book is pulled left by `turnInset`, so its spine starts at the ledge's left end.
  */
+/**
+ * How long a ledge that is not full is: it ends where its last item ends, so the shelf grows as books arrive (user,
+ * 2026-12-21). Each item takes its slot width; a first book is pulled left by `inset`; the "+" (not a book) after
+ * something else keeps `addGap` px of space before it.
+ */
+export function rowLength(items: { width: number; book: boolean }[], inset: number, addGap: number): number {
+  return items.reduce((sum, it, i) => sum + it.width + (i === 0 ? (it.book ? -inset : 0) : it.book ? 0 : addGap), 0);
+}
+
 export function ledgeRow(ledgeWidth: number, w: number): { perLedge: number; fullStep: number } {
   const span = ledgeWidth + turnInset(w) - turnReach(w);
   const perLedge = Math.max(1, Math.floor(span / bookStep(w)) + 1);
