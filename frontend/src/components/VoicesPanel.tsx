@@ -144,9 +144,9 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
           {characterVoices && characters.length > 0 && (
             <ul className="space-y-1 border-t border-hairline pt-4" aria-label="Characters">
               {characters.map((c) => (
-                <li key={c.name} className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="truncate text-ink">{c.name}</span>
-                  <span className="shrink-0 text-xs italic text-muted">{c.voice_name}</span>
+                // Only the character: the voice behind it (Fenrir, Eric + Onyx…) means nothing to readers (user, 2026-12-21).
+                <li key={c.name} className="truncate text-sm text-ink">
+                  {c.name}
                 </li>
               ))}
             </ul>

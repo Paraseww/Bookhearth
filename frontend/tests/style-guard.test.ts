@@ -86,3 +86,8 @@ test('page edges are plain shaded paper, not repeated lines', () => {
   assert.ok(!/<pattern\b/.test(code), 'BookCover.tsx still draws a repeated line pattern')
   assert.ok(/<linearGradient id=\{PAGE_EDGE_ID\}/.test(code), 'page edge shading missing')
 })
+
+test('the Voices panel lists characters without their voice names (user, 2026-12-21)', () => {
+  const code = readFileSync(new URL('../src/components/VoicesPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(!code.includes('{c.voice_name}'));
+});
