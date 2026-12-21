@@ -571,6 +571,19 @@ def character_voices_coming(book_id: str, chapter_id: str) -> bool:
     return _owner_lets_claude_prepare(book_id)
 
 
+def voices_eta_s(book_id: str, chapter_id: str) -> int:
+    """Roughly how many seconds until this chapter's character voices are ready (the reader's waiting note)."""
+    from app.services.voices_eta import estimate_voices_wait
+
+    steps = {name: s["status"] for name, s in book_agent.state(book_id, chapter_id)["steps"].items()}
+    try:
+        _entry, chapter = resolve_book_chapter(book_id, chapter_id)
+        words = chapter.word_count or 0
+    except Exception:  # noqa: BLE001 - an estimate only
+        words = 0
+    return estimate_voices_wait(steps, words, book_agent.dwell_left(book_id, chapter_id))
+
+
 # One agent for the whole process.
 # Claude care (2026-12-17): Claude steps start only after a chapter has been open this long (flipping through
 # chapters spends nothing), and only when the book's owner lets Echo prepare automatically.

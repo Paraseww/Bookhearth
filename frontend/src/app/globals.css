@@ -358,3 +358,15 @@ body {
   font-variant-caps: all-small-caps;
   letter-spacing: 0.05em;
 }
+
+/* A line of a note taking its turn (ReaderAudioRibbon): fades and rises in. */
+@keyframes echo-turn-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+.echo-turn {
+  animation: echo-turn-in 0.45s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-turn { animation: none; }
+}

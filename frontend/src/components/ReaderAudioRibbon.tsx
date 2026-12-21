@@ -24,7 +24,7 @@ interface ReaderAudioRibbonProps {
   /** The voice waits for the next part of the chapter to be made. */
   waiting?: boolean;
   /** A short line above the controls (e.g. the character voices are being made ready); null hides it. */
-  notice?: string | null;
+  notice?: string | readonly string[] | null;
   /** Seconds of the chapter made so far (the bar's length; seeking stops there); null: the audio's own length. */
   madeSeconds?: number | null;
   /** Skipping back past the start of the audio; true when handled (the voice starts earlier). */
@@ -305,11 +305,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
         }}
       />
 
-      {notice && (
-        <p role="status" className="mx-auto max-w-4xl px-3 pt-2 text-center text-xs italic text-muted sm:px-6">
-          {notice}
-        </p>
-      )}
+      {notice && notice.length > 0 && <TakingTurns lines={typeof notice === 'string' ? [notice] : notice} />}
       <div className="mx-auto max-w-4xl px-3 pb-2 pt-2 sm:px-6">
         {/* Row: what is playing | back 15, play, forward 15 | speed and voice. */}
         <div
@@ -438,3 +434,29 @@ const SkipIcon: React.FC<{ forward: boolean }> = ({ forward }) => (
     <text x="10" y="14.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none" fontFamily="Lora, Georgia, serif">15</text>
   </svg>
 );
+
+/** How long each line of the note stays before the next one fades in. */
+const TURN_MS = 3500;
+
+/**
+ * A short note above the controls; several lines take turns, fading in one after another ("Getting the character
+ * voices ready…" / "About 2 more minutes. Thanks for being patient.", user 2026-12-21).
+ */
+const TakingTurns: React.FC<{ lines: readonly string[] }> = ({ lines }) => {
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (lines.length < 2) return;
+    const timer = window.setInterval(() => setTurn((t) => t + 1), TURN_MS);
+    return () => window.clearInterval(timer);
+  }, [lines.length]);
+  const line = lines[turn % lines.length];
+  return (
+    // Screen readers get all lines once (and again only when the time phrase changes), not every turn.
+    <p className="mx-auto max-w-4xl px-3 pt-2 text-center text-xs italic text-muted sm:px-6">
+      <span role="status" className="sr-only">{lines.join(' ')}</span>
+      <span key={line} aria-hidden="true" className="echo-turn inline-block">
+        {line}
+      </span>
+    </p>
+  );
+};

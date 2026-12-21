@@ -283,4 +283,6 @@ export interface ListenStartResponse {
   start_fraction: number;
   /** Character voices are on their way: nothing is read until they come. */
   waiting_for_voices?: boolean;
+  /** Roughly how many seconds until the character voices are ready (while waiting). */
+  voices_eta_s?: number | null;
 }

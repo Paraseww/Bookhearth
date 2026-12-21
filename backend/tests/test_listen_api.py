@@ -234,3 +234,14 @@ def test_listening_does_not_wait_when_the_cast_is_ready(manager, client, dialogu
     _cast(dialogue)
     res = listen(client, dialogue, voice="af_heart")
     assert res.json()["waiting_for_voices"] is False
+
+
+def test_waiting_tells_roughly_how_long(manager, client, dialogue, monkeypatch):
+    monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: True)
+    monkeypatch.setattr(deps, "voices_eta_s", lambda b, c: 75)
+    assert listen(client, dialogue, voice="af_heart").json()["voices_eta_s"] == 75
+
+
+def test_no_time_when_not_waiting(manager, client, dialogue, monkeypatch):
+    monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: False)
+    assert listen(client, dialogue, voice="af_heart").json()["voices_eta_s"] is None

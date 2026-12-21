@@ -111,11 +111,13 @@ async def start_listening(book_id: str, chapter_id: str, req: ListenRequest, use
     units = start_at_sentence(units, start, req.from_sentence)
     session = deps.listening.start(user.id, book_id, chapter_id, units, start, next_chapter)
     session.recast = recast
+    eta = await run_in_threadpool(deps.voices_eta_s, book_id, chapter_id) if wait else None
     if wait:
         session.wait_for_cast = lambda: deps.character_voices_coming(book_id, chapter_id)
         session.wait_until = deps.listening.clock() + VOICES_WAIT_S
     return ListenResponse(session_id=session.id, start_unit=start, unit_count=len(units),
-                          start_fraction=_start_fraction(units, start), waiting_for_voices=wait)
+                          start_fraction=_start_fraction(units, start), waiting_for_voices=wait,
+                          voices_eta_s=eta)
 
 
 def _own_session(session_id: str, user: User):

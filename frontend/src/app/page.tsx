@@ -49,7 +49,7 @@ import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSp
 import { listenFromDecision, type Word } from '@/lib/readalong';
 import {
   ListenStream,
-  VOICES_WAIT_TEXT,
+  voicesWaitLines,
   createMediaSourceMedia,
   stillWaitingForVoices,
   voiceCarriesOn,
@@ -225,6 +225,19 @@ export default function Home() {
   const [streamWaiting, setStreamWaiting] = useState(false);
   // The session waits for the chapter's character voices (nothing is read meanwhile): the audio bar says so.
   const [voicesWait, setVoicesWait] = useState(false);
+  // When the voices should be ready (ms clock time, from the server's estimate), and the seconds left now.
+  const [voicesReadyAt, setVoicesReadyAt] = useState<number | null>(null);
+  const [voicesLeft, setVoicesLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!voicesWait || voicesReadyAt == null) {
+      setVoicesLeft(null);
+      return;
+    }
+    const tick = () => setVoicesLeft(Math.round((voicesReadyAt - Date.now()) / 1000));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [voicesWait, voicesReadyAt]);
   // The playing time (ms of the session), for the parts asked for and how far ahead they are buffered.
   const clockMs = useRef(0);
   useEffect(() => onTime((ms) => void (clockMs.current = ms)), []);
@@ -1071,6 +1084,7 @@ export default function Home() {
       });
       listening.current = { stream, chapterId, startBlock: block, overrides };
       let waitingForVoices = !!res.waiting_for_voices;
+      setVoicesReadyAt(res.voices_eta_s != null ? Date.now() + res.voices_eta_s * 1000 : null);
       setVoicesWait(waitingForVoices);
       const mine = () => listening.current?.stream === stream;
       let words: Word[] = [];
@@ -1368,7 +1382,7 @@ export default function Home() {
           onOpenVoices={() => setIsVoicesOpen(true)}
           isSynthesizing={isSynthesizing}
           waiting={streamWaiting}
-          notice={voicesWait ? VOICES_WAIT_TEXT : null}
+          notice={voicesWait ? voicesWaitLines(voicesLeft) : null}
           madeSeconds={madeSeconds}
           onBeforeStart={handleBeforeStart}
           onProgress={handleListenProgress}
