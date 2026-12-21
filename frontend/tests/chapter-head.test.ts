@@ -68,3 +68,17 @@ test('prose is justified with word breaks; the short opening line is in small ca
   assert.match(code, /echo-lead/);
   assert.match(code, /hyphens-auto/);
 });
+
+test('a paragraph starting with a number never gets the drop cap (user, 2026-12-21: "5 Introduction A week…")', () => {
+  const prose = (p: string) => !p.startsWith('#');
+  const glued = '5 Introduction A week after our daughter Lauren was born, Bonnie and I were completely exhausted. Each night Lauren kept waking us up.';
+  assert.deepEqual(openingIndexes([glued, 'next'], prose, (p) => p), { lead: -1, drop: -1 });
+  assert.deepEqual(openingIndexes(['12.', glued], prose, (p) => p), { lead: -1, drop: -1 });
+  const quoted = '“Well,” said Tom, and he went on walking down the long road towards the bridge, where the houses were tall and old and dark.';
+  assert.deepEqual(openingIndexes([quoted], prose, (p) => p), { lead: -1, drop: 0 });
+});
+
+test('Echo’s own fixes are not marked on the page (user, 2026-12-21: a system thing)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderCanvas.tsx', import.meta.url), 'utf8');
+  assert.ok(!code.includes('IssueMark'));
+});

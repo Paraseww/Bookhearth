@@ -53,10 +53,18 @@ export function openingIndexes<T>(
   textOf: (item: T) => string,
 ): { lead: number; drop: number } {
   const first = items.findIndex(isProse);
-  if (first < 0) return { lead: -1, drop: -1 };
+  // A chapter that opens with a number (a page number or heading glued to the text: "5 Introduction A week…") gets
+  // no opening marks: a big "5" is not a drop cap (user, 2026-12-21).
+  if (first < 0 || !startsWithLetter(textOf(items[first]))) return { lead: -1, drop: -1 };
   if (textOf(items[first]).trim().length >= DROP_CAP_MIN_CHARS) return { lead: -1, drop: first };
   const nextOffset = items.slice(first + 1).findIndex(isProse);
   const next = nextOffset < 0 ? -1 : first + 1 + nextOffset;
-  const drop = next >= 0 && textOf(items[next]).trim().length >= DROP_CAP_MIN_CHARS ? next : -1;
+  const drop =
+    next >= 0 && startsWithLetter(textOf(items[next])) && textOf(items[next]).trim().length >= DROP_CAP_MIN_CHARS ? next : -1;
   return { lead: first, drop };
+}
+
+/** Starts with a letter, perhaps after an opening quote or bracket. */
+export function startsWithLetter(text: string): boolean {
+  return /^["“‘'(\[]?\p{L}/u.test(text.trim());
 }
