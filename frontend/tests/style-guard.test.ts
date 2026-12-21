@@ -92,3 +92,9 @@ test('the Voices panel shows no character list (user, 2026-12-21: not useful to 
   assert.ok(!code.includes('aria-label="Characters"'));
   assert.ok(!code.includes('{c.voice_name}'));
 });
+
+test('the narrator voice is chosen with themed buttons, not a grey system dropdown (user, 2026-12-21)', () => {
+  const code = readFileSync(new URL('../src/components/VoicesPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(!code.includes('<select'));
+  assert.match(code, /role="radiogroup"/);
+});
