@@ -46,6 +46,13 @@ def pdf_reader_backend() -> Optional[type]:
     if not forced:
         try:
             import docling_parse.pdf_parsers  # noqa: F401
+            # docling-parse may load and still be a version Docling can't use (desktop copy,
+            # 2026-12-21: docling 2.157 with docling-parse 5.6): Docling then refuses every PDF.
+            from docling.backend import docling_parse_backend
+
+            unusable = getattr(docling_parse_backend, "_DOCLING_PARSE_IMPORT_ERROR", None)
+            if unusable is not None:
+                raise ImportError(f"Docling can't use this docling-parse: {unusable}")
             return None
         except (ImportError, OSError) as e:
             logger.warning(f"docling-parse cannot load ({e}): Docling reads PDFs with pypdfium2.")

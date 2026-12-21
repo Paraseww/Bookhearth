@@ -196,3 +196,14 @@ def test_scanned_page_render_is_under_the_shared_lock(tmp_path):
         assert _waits_for_pdfium_lock(lambda: _render(pdf, 1, 1.0))
     finally:
         pdf.close()
+
+
+def test_reader_pdfium_when_docling_cannot_use_docling_parse(fresh_reader, monkeypatch):
+    # The desktop copy (2026-12-21): docling-parse 5.6 loads, but docling 2.157 needs a newer one
+    # ("cannot import name 'ContentConfig'"), so every PDF fell back to plain text.
+    from docling.backend import docling_parse_backend
+    from app.services.pdfium_reader import EchoPdfiumBackend
+
+    monkeypatch.setattr(docling_parse_backend, "_DOCLING_PARSE_IMPORT_ERROR",
+                        ImportError("cannot import name 'ContentConfig'"), raising=False)
+    assert pdf_reader_backend() is EchoPdfiumBackend
