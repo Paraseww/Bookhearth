@@ -338,3 +338,17 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .echo-ledge { transition: none; }
 }
+
+/* The chapter's first letter, large, in the accent colour, like a printed novel's opening (ReaderCanvas). */
+/* Holds its own drop cap, so a one-line opening paragraph never pushes the next paragraph aside. */
+.echo-dropcap {
+  display: flow-root;
+}
+.echo-dropcap::first-letter {
+  float: left;
+  font-size: 3.3em;
+  line-height: 0.82;
+  font-weight: 600;
+  padding: 0.07em 0.08em 0 0;
+  color: var(--accent);
+}
