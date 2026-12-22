@@ -46,6 +46,7 @@ import {
 } from '@/lib/highlights';
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
+import { usableSummary } from '@/lib/summaryResult';
 import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
 import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
 import { listenFromDecision, type Word } from '@/lib/readalong';
@@ -1343,7 +1344,7 @@ export default function Home() {
 
     setIsLoadingSummary(true);
     try {
-      const res = await getSummary(bookId, chapterId);
+      const res = usableSummary(await getSummary(bookId, chapterId));
       if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
       setChapterSummary(res);
     } catch (err) {
