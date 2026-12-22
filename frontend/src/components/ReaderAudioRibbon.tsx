@@ -35,7 +35,7 @@ interface ReaderAudioRibbonProps {
   startAt?: number | null;
   onStartApplied?: () => void;
   /** Time left and the book's percent from where the reader is now; null hides the line. */
-  progress?: { left: string; right: string; percent: number } | null;
+  progress?: { left: string; right: string; book: string; percent: number } | null;
   /** On the shelf (the voice keeps playing there): "Book · Chapter", a button back to the reader. */
   shelfLabel?: string;
   onOpenReader?: () => void;
@@ -398,7 +398,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
           <span className="w-11 shrink-0 text-xs tabular-nums text-muted">{audioUrl ? timeLeft(currentTime, shownDuration) : clock(NaN)}</span>
         </div>
 
-        {/* Where the reader is in the chapter and the book, as one quiet line (was a second progress line). */}
+        {/* How long the book still takes, as one quiet line (user picked A, 2026-12-22); the chapter's time
+            left is at the end of the seek line. Screen readers still hear the whole sentence. */}
         {progress && (
           <p
             data-reading-progress
@@ -410,7 +411,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             aria-valuetext={`${progress.left}, ${progress.right}`}
             className="mt-0.5 truncate text-center text-[11px] italic leading-tight text-muted"
           >
-            {progress.left} · {progress.right}
+            {progress.book}
           </p>
         )}
       </div>

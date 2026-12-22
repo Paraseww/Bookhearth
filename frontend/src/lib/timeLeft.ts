@@ -39,7 +39,7 @@ export function progressFooter(
   chapters: Section[],
   chapterId: string,
   at: FooterAt,
-): { left: string; right: string; percent: number } | null {
+): { left: string; right: string; book: string; percent: number } | null {
   const idx = chapters.findIndex((c) => c.id === chapterId);
   if (idx < 0 || chapters.filter(narrated).reduce((n, c) => n + words(c), 0) === 0) return null;
   const chapter = chapters[idx];
@@ -47,7 +47,7 @@ export function progressFooter(
   const listening = !!at.listening;
   const fraction = Math.min(1, Math.max(0, at.fraction));
   const percent = Math.round(bookPercent(chapters, chapterId, fraction));
-  if (percent >= FINISHED_PERCENT) return { left: 'End of the book', right: 'Finished', percent: 100 };
+  if (percent >= FINISHED_PERCENT) return { left: 'End of the book', right: 'Finished', book: 'Finished', percent: 100 };
   let chapterMin: number;
   let laterMin: number;
   if (listening) {
@@ -59,5 +59,7 @@ export function progressFooter(
   }
   // Front matter is not part of the book's time; the chapters after it all are.
   const bookMin = (narrated(chapter) ? chapterMin : 0) + laterMin;
-  return { left: formatChapterLeft(chapterMin), right: `${percent}% · ${formatBookLeft(bookMin)}`, percent };
+  // `book`: the listening bar's one quiet line; the chapter's time left is at the end of its seek line (user, 2026-12-22).
+  const book = bookMin < 1 ? 'Less than a minute left in book' : `${hoursMinutes(Math.round(bookMin))} left in book`;
+  return { left: formatChapterLeft(chapterMin), right: `${percent}% · ${formatBookLeft(bookMin)}`, book, percent };
 }

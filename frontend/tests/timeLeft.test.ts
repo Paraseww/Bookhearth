@@ -26,7 +26,7 @@ const book = [
 
 test('reading: the rest of this chapter plus the later chapters, front and back matter left out', () => {
   const f = progressFooter(book, 'c2', { fraction: 0.5 });
-  assert.deepEqual(f, { left: '10 min left in chapter', right: '50% · about 20 min left in book', percent: 50 });
+  assert.deepEqual(f, { left: '10 min left in chapter', right: '50% · about 20 min left in book', book: '20 min left in book', percent: 50 });
 });
 
 test('test_footer_from_fraction_while_listening', () => {
@@ -58,4 +58,12 @@ test('timeLeft handles empty books', () => {
   assert.equal(progressFooter([{ id: 'c', kind: 'chapter', word_count: 0 }], 'c', { fraction: 0.5 }), null);
   assert.equal(progressFooter([], 'c', { fraction: 0.5 }), null);
   assert.equal(progressFooter(book, 'missing', { fraction: 0.5 }), null);
+});
+
+test('the listening bar shows only the time left in the book (user picked A, 2026-12-22)', () => {
+  assert.equal(progressFooter(book, 'c2', { fraction: 0.5 })?.book, '20 min left in book');
+  assert.equal(progressFooter(book, 'f', { fraction: 0.5 })?.book, '40 min left in book');
+  assert.equal(progressFooter(book, 'c3', { fraction: 1 })?.book, 'Finished');
+  const long = [{ id: 'a', kind: 'chapter', word_count: 230 * 194 }];
+  assert.equal(progressFooter(long, 'a', { fraction: 0 })?.book, '3 h 14 min left in book');
 });
