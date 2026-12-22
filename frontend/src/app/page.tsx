@@ -275,6 +275,7 @@ export default function Home() {
   const summaryAudio = useRef<HTMLAudioElement | null>(null);
   const summaryAudioFor = useRef<string | null>(null);
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  const [summaryTime, setSummaryTime] = useState<{ t: number; d: number } | null>(null);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
   // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:all`.
@@ -581,6 +582,7 @@ export default function Home() {
     setChapterSummary(null);
     summaryAudio.current?.pause();
     summaryAudioFor.current = null;
+    setSummaryTime(null);
     setSummaryListen('idle');
   };
 
@@ -1517,7 +1519,15 @@ export default function Home() {
         preload="none"
         onPlay={() => setSummaryListen('playing')}
         onPause={() => setSummaryListen((s) => (s === 'playing' ? 'paused' : s))}
-        onEnded={() => setSummaryListen('idle')}
+        onEnded={() => {
+          setSummaryListen('idle');
+          setSummaryTime((v) => (v ? { t: 0, d: v.d } : v));
+        }}
+        onLoadedMetadata={(e) => setSummaryTime({ t: 0, d: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
+        onTimeUpdate={(e) => {
+          const a = e.currentTarget;
+          setSummaryTime({ t: a.currentTime, d: Number.isFinite(a.duration) ? a.duration : 0 });
+        }}
         className="hidden"
       />
 
@@ -1531,6 +1541,7 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         summaryListen={summaryListen}
         onListenSummary={handleListenSummary}
+        summaryTime={summaryAudioFor.current === activeChapterId ? summaryTime : null}
         chapterNotes={spots[bookId]?.chapter_notes ?? EMPTY_NOTES}
         onAddNote={(chapterId, text) => {
           if (bookId) updateSpots((prev) => addChapterNote(prev, bookId, chapterId, text));

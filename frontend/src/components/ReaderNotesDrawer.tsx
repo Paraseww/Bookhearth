@@ -26,6 +26,8 @@ interface ReaderNotesDrawerProps {
   /** The summary read aloud by the narrator voice. */
   summaryListen: 'idle' | 'loading' | 'playing' | 'paused';
   onListenSummary: () => void;
+  /** Where the summary's audio is (seconds), once it has loaded. */
+  summaryTime?: { t: number; d: number } | null;
   /** The reader's notes on this chapter, one bubble each (any order; shown oldest first). */
   chapterNotes: ChapterBubble[];
   onAddNote: (chapterId: string, text: string) => void;
@@ -187,6 +189,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   onGenerateSummary,
   summaryListen,
   onListenSummary,
+  summaryTime,
   chapterNotes,
   onAddNote,
   onEditNote,
@@ -220,9 +223,6 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
     requestAnimationFrame(() => list.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }));
   };
 
-  const actionButton =
-    'rounded border border-line px-3 py-2 text-sm text-ink hover:bg-page disabled:opacity-50 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
-  const card = 'rounded border border-hairline bg-page p-4';
   const label = 'mb-1.5 block text-[11px] uppercase tracking-[0.18em] text-muted';
   const tabClass = (t: Tab) =>
     `-mb-px border-b-2 px-1 pb-2 text-sm outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
@@ -390,31 +390,16 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         ) : (
           <div className="text-sm">
             {summary ? (
-              <div className="space-y-4">
-                <button
-                  type="button"
-                  onClick={onListenSummary}
-                  disabled={summaryListen === 'loading'}
-                  aria-pressed={summaryListen === 'playing'}
-                  className={`${actionButton} flex w-full items-center justify-center gap-2`}
-                >
-                  <span aria-hidden="true" className="text-accent">{summaryListen === 'playing' ? '❚❚' : '▶'}</span>
-                  {summaryListen === 'loading'
-                    ? 'Preparing the voice…'
-                    : summaryListen === 'playing'
-                      ? 'Pause'
-                      : summaryListen === 'paused'
-                        ? 'Go on listening'
-                        : 'Listen (about 2 minutes)'}
-                </button>
-                <div className={card}>
-                  <span className={label}>Summary</span>
+              <div className="space-y-3">
+                <SummaryPlayer state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} />
+                <div className="rounded-lg bg-page p-4">
+                  <h4 className="mb-1.5 font-semibold text-ink">The main idea</h4>
                   <p className="leading-relaxed">{summary.quick_summary}</p>
                 </div>
                 {summary.key_takeaways && summary.key_takeaways.length > 0 && (
-                  <div className={card}>
-                    <span className={label}>Key points</span>
-                    <ul className="list-inside list-disc space-y-2 leading-relaxed">
+                  <div className="rounded-lg bg-page p-4">
+                    <h4 className="mb-1.5 font-semibold text-ink">Key points</h4>
+                    <ul className="list-disc space-y-2 pl-5 leading-relaxed">
                       {summary.key_takeaways.map((point, idx) => (
                         <li key={idx}>{point}</li>
                       ))}
@@ -422,22 +407,28 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                   </div>
                 )}
                 {summary.discussion_question && (
-                  <div className={card}>
-                    <span className={label}>To think about</span>
-                    <p className="italic">&ldquo;{summary.discussion_question}&rdquo;</p>
+                  <div className="rounded-lg bg-page p-4">
+                    <h4 className="mb-1.5 font-semibold text-ink">To think about</h4>
+                    <p className="italic leading-relaxed">&ldquo;{summary.discussion_question}&rdquo;</p>
                   </div>
                 )}
               </div>
             ) : (
-              <>
-                <button type="button" onClick={onGenerateSummary} disabled={isLoadingSummary} className={`${actionButton} mb-5 w-full`}>
-                  {isLoadingSummary ? 'Summarizing…' : '2-minute summary'}
-                </button>
-                <p className="mt-2 text-center leading-relaxed text-muted">
-                  A short summary of this chapter, with its key points. Made once, then kept, so you can read or listen
-                  to it any time.
+              <div className="pt-10 text-center">
+                <SummaryArt />
+                <p className="mt-4 text-base text-ink">Short on time?</p>
+                <p className="mx-auto mt-1.5 max-w-[17rem] text-[13px] leading-relaxed text-muted">
+                  Get this chapter&rsquo;s main idea in 2 minutes, to read or to listen to on the way.
                 </p>
-              </>
+                <button
+                  type="button"
+                  onClick={onGenerateSummary}
+                  disabled={isLoadingSummary}
+                  className="mt-5 rounded-full bg-ink px-6 py-2.5 text-sm text-paper hover:opacity-90 disabled:opacity-60 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                >
+                  {isLoadingSummary ? 'Making the summary…' : '▶ Make a 2-minute summary'}
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -470,4 +461,50 @@ const EmptyNotebook: React.FC = () => (
       or add a note to remember a thought.
     </p>
   </div>
+);
+
+function clock(s: number): string {
+  const n = Math.max(0, Math.round(s));
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+}
+
+/** The summary's own small player (user picked mockup B, 2026-12-22): play, a progress line, the time. */
+const SummaryPlayer: React.FC<{
+  state: 'idle' | 'loading' | 'playing' | 'paused';
+  time: { t: number; d: number } | null;
+  onToggle: () => void;
+}> = ({ state, time, onToggle }) => {
+  const share = time && time.d > 0 ? Math.min(1, time.t / time.d) : 0;
+  const label = state === 'loading' ? 'Preparing the voice…' : state === 'playing' ? 'Pause the summary' : 'Listen to the summary';
+  return (
+    <div data-summary-player className="flex items-center gap-3 rounded-lg bg-page px-3.5 py-3">
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={state === 'loading'}
+        aria-label={label}
+        title={label}
+        aria-pressed={state === 'playing'}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] text-paper disabled:opacity-60 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+      >
+        <span aria-hidden="true">{state === 'playing' ? '❚❚' : state === 'loading' ? '…' : '▶'}</span>
+      </button>
+      <span aria-hidden="true" className="relative h-0.5 flex-1 rounded bg-hairline">
+        <span className="absolute inset-y-0 left-0 rounded bg-accent" style={{ width: `${share * 100}%` }} />
+      </span>
+      <span className="shrink-0 text-[11px] tabular-nums text-muted">
+        {state === 'loading' ? 'Preparing…' : time && time.d > 0 ? (state === 'idle' ? clock(time.d) : `${clock(time.t)} / ${clock(time.d)}`) : 'about 2 min'}
+      </span>
+    </div>
+  );
+};
+
+/** A small line drawing of a page with a play button, before a summary exists. Decoration only. */
+const SummaryArt: React.FC = () => (
+  <svg aria-hidden="true" width="120" height="70" viewBox="0 0 120 70" fill="none" strokeWidth="1.4" strokeLinecap="round" className="mx-auto">
+    <rect x="20" y="8" width="80" height="54" rx="4" stroke="var(--muted)" />
+    <path d="M32 24h56M32 34h48M32 44h30" stroke="var(--hairline)" />
+    <circle cx="92" cy="54" r="12" fill="var(--paper)" stroke="var(--accent)" />
+    <path d="M89 49v10l8-5z" fill="var(--accent)" stroke="none" />
+  </svg>
 );

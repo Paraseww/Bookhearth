@@ -113,3 +113,11 @@ test('an empty notebook shows a small highlight-and-note demo (user picked A, 20
   assert.match(css, /@keyframes echo-demo-sweep/);
   assert.match(css, /prefers-reduced-motion: no-preference\) \{[^}]*\.echo-demo/);
 });
+
+test('the Summary tab is an app-like player with soft boxes (user picked B, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNotesDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-summary-player/);
+  assert.match(code, /Short on time\?/);
+  assert.match(code, /The main idea/);
+  assert.match(code, /Make a 2-minute summary/);
+});
