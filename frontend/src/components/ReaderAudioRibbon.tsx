@@ -367,7 +367,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               aria-label={`Voices, now ${mode === 'cinematic' ? 'Character voices' : 'Narrator'}`}
               className="shrink-0 rounded-full border border-hairline px-3 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
             >
-              {voiceChip(mode)} <span aria-hidden="true">▾</span>
+              {voiceChip(mode)}
             </button>
           </div>
         </div>

@@ -50,3 +50,8 @@ test('the bar titles slide instead of ending in "…"', () => {
   const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
   assert.match(css, /@keyframes echo-slide/);
 });
+
+test('the voices button shows only its word, no dropdown arrow (user, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderAudioRibbon.tsx', import.meta.url), 'utf8');
+  assert.ok(!code.includes('▾'));
+});
