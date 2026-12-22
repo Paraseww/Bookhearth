@@ -291,6 +291,75 @@ CODE_WORD_GAP = 0.25
 """In an ordinary-font line inside a code box, a gap wider than this share of a code step is a space."""
 
 
+LINE_PT = 3.0
+"""Letters whose middles are this close (points) share a printed line."""
+RUN_GAP = 0.8
+"""A gap this wide (share of the line's height) splits a printed line into runs (table cells); word
+spaces, even in justified text, are far narrower."""
+WORD_GAP = 0.15
+"""A gap this wide (share of the line's height) between two letters of a run is a space."""
+
+
+def _pdf_lines_in(pdf_path: str, page_offset: int):
+    """``lines_in(page, box)``: the printed lines inside a box (points, bottom-left origin) of a Docling
+    page, top to bottom, each split into runs at wide gaps (see ``lineless_tables``). Empty when the
+    page has no letters there (a scan)."""
+    from app.services.lineless_tables import Line
+
+    opened: Dict[str, Any] = {}
+
+    def lines_in(page_no: int, box) -> List[Line]:
+        import pypdfium2
+
+        from app.services.finding.page_pictures import _pdfium_lock
+
+        left, top, right, bottom = box
+        letters = []  # (middle height, left, right, bottom, top, char)
+        with _pdfium_lock:
+            if "pdf" not in opened:
+                opened["pdf"] = pypdfium2.PdfDocument(pdf_path)
+            page = opened["pdf"][page_no + page_offset - 1]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    for i in range(textpage.count_chars()):
+                        char = textpage.get_text_range(i, 1)
+                        if not char.strip():
+                            continue
+                        x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
+                        middle = (y0 + y1) / 2
+                        if left - 1 <= (x0 + x1) / 2 <= right + 1 and bottom - 1 <= middle <= top + 1:
+                            letters.append((middle, x0, x1, y0, y1, char))
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+        rows: List[List[Tuple[float, float, float, float, float, str]]] = []
+        for letter in sorted(letters, key=lambda c: -c[0]):
+            if rows and abs(rows[-1][0][0] - letter[0]) <= LINE_PT:
+                rows[-1].append(letter)
+            else:
+                rows.append([letter])
+        out: List[Line] = []
+        for row in rows:
+            row.sort(key=lambda c: c[1])
+            height = max(1.0, max(c[4] for c in row) - min(c[3] for c in row))
+            runs: List[Tuple[float, float, str]] = []
+            start, text = row[0][1], row[0][5]
+            for a, b in zip(row, row[1:], strict=False):
+                gap = b[1] - a[2]
+                if gap >= RUN_GAP * height:
+                    runs.append((start, a[2], text))
+                    start, text = b[1], b[5]
+                else:
+                    text += (" " if gap > WORD_GAP * height else "") + b[5]
+            runs.append((start, row[-1][2], text))
+            out.append(Line(top=max(c[4] for c in row), bottom=min(c[3] for c in row), runs=runs))
+        return out
+
+    return lines_in
+
+
 def _pdf_code_in(pdf_path: str, page_offset: int):
     """``code_in(page, box)``: the code sample in a box (points, bottom-left origin) of a Docling page
     as the PDF prints it, one line per printed line, indented by its letters' position (a code font's
@@ -776,7 +845,8 @@ class DoclingService:
         formula = formula_writer(book_id, pdf_path, offset, self.cache_dir, doc=doc) if book_id else None
         split_titles(doc, pdf_path, page_offset=offset)  # a page-foot title Docling joined to the next page's text
         md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset),
-                                 formula=formula, code_in=_pdf_code_in(pdf_path, offset))
+                                 formula=formula, code_in=_pdf_code_in(pdf_path, offset),
+                                 lines_in=_pdf_lines_in(pdf_path, offset))
         self._last_regions = list(getattr(formula, "regions", []) or [])
         # Running headers and footers Docling recognised: the completeness guard never counts them as lost.
         from docling_core.types.doc import ContentLayer, DocItemLabel
