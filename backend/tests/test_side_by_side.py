@@ -600,3 +600,29 @@ def test_a_last_row_running_onto_the_next_page_stays_in_the_chart():
         "| She could say please stop talking to me like that. | He says sorry, take a breath and listen to her. |",
         "A paragraph after the chart runs across the whole page and is not part of it.",
     ]
+
+
+def test_numbered_lists_paired_row_by_row_are_a_chart():
+    """Chapter 8: 'She tries to change ...' (4 lines) on the left, 'He feels unloved ...' (2 lines) on
+    the right; the right column leaves a gap so item 3 still starts beside item 3. Read as one list,
+    each right item would lose the left item it answers."""
+    doc = DoclingDocument(name="t")
+    _page(doc)
+    _add(doc, "Mistakes Woman Commonly Make When He Doesn't Feel Loved", (58, 400), 520, 508,
+         DocItemLabel.SECTION_HEADER)
+    rows = [("She tries to improve his behavior.", 2, "He feels she doesn't trust him.", 2),
+            ("She tries to change his behavior by sharing her upset.", 4, "He feels she doesn't accept him.", 2),
+            ("She doesn't acknowledge what he does.", 2, "He feels taken for granted.", 2)]
+    top = 495
+    for n, (left, l_lines, right, r_lines) in enumerate(rows, start=1):
+        _add(doc, left, LEFT, top, top - 13 * l_lines, marker=f"{n}.")
+        _add(doc, right, RIGHT, top, top - 13 * r_lines, marker=f"{n}.")
+        top -= 13 * max(l_lines, r_lines) + 2
+    _body(doc, "When a man feels loved he is able to love in return.", 300)
+    assert _paragraphs(structured_markdown(doc))[1:] == [
+        "| 1. She tries to improve his behavior. | 1. He feels she doesn't trust him. |\n"
+        "| --- | --- |\n"
+        "| 2. She tries to change his behavior by sharing her upset. | 2. He feels she doesn't accept him. |\n"
+        "| 3. She doesn't acknowledge what he does. | 3. He feels taken for granted. |",
+        "When a man feels loved he is able to love in return.",
+    ]

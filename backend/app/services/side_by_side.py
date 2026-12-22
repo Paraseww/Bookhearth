@@ -269,9 +269,20 @@ def _chart(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float] = N
     if len(used) < 2 or aligned < MIN_ROWS or len(rows) < MIN_ROWS:
         return None
     pieces = [p for row in rows for cell in row for p in cell]
-    if all(p.label == DocItemLabel.LIST_ITEM for p in pieces):
+    if all(p.label == DocItemLabel.LIST_ITEM for p in pieces) and not _held_in_rows(rows):
         return pieces, _list_lines(rows)  # one list printed in columns, not a chart
     return pieces, _table(rows)
+
+
+def _held_in_rows(rows: List[Row]) -> bool:
+    """Items paired row by row: some column leaves an empty gap so that its next item still starts
+    beside the next item of the other column (a longer item on one side). A list simply printed in
+    two columns flows on with even gaps, so it is read as one list."""
+    for row, after in zip(rows, rows[1:], strict=False):
+        gaps = [cell[-1].bottom - after[k][0].top for k, cell in enumerate(row)]
+        if max(gaps) - min(gaps) > 2 * ROW_TOLERANCE:
+            return True
+    return False
 
 
 def _whole_chart(run: List[Tuple[_Piece, int]], columns: int, parts_of: Dict[str, int],
