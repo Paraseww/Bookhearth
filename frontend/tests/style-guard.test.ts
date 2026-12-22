@@ -98,3 +98,9 @@ test('the narrator voice is chosen with themed buttons, not a grey system dropdo
   assert.ok(!code.includes('<select'));
   assert.match(code, /role="radiogroup"/);
 });
+
+test('the Voices panel ends with a calm sound wave and one line (user picked C, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/VoicesPanel.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-voices-art/);
+  assert.match(code, /Every story sounds better/);
+});

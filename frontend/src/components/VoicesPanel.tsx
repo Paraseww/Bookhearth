@@ -183,7 +183,38 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
             </div>
           )}
         </div>
+
+        <VoicesArt />
       </div>
     </div>
   );
 };
+
+/** Heights of the sound wave's bars: quiet at the ends, loudest in the middle. */
+const WAVE = [6, 14, 24, 36, 30, 46, 58, 40, 64, 50, 34, 52, 30, 22, 38, 18, 10, 6];
+
+/** The panel's quiet foot: a sound wave and one line (user picked mockup C, 2026-12-22). Only decoration, so screen
+ * readers skip it; hidden when the window is too short to have the room. */
+const VoicesArt: React.FC = () => (
+  <div data-voices-art aria-hidden="true" className="hidden select-none flex-col items-center pt-6 [@media(min-height:560px)]:flex">
+    <svg viewBox="0 0 250 140" width="210" className="text-line">
+      {WAVE.map((h, k) => (
+        <rect
+          key={k}
+          x={12 + k * 13}
+          y={70 - h / 2}
+          width={5}
+          height={h}
+          rx={2.5}
+          fill="currentColor"
+          opacity={Math.min(0.9, 0.35 + 0.06 * Math.min(k, WAVE.length - 1 - k))}
+        />
+      ))}
+    </svg>
+    <p className="mt-1 text-center text-sm italic leading-relaxed text-muted">
+      &ldquo;Every story sounds better
+      <br />
+      when someone reads it to you.&rdquo;
+    </p>
+  </div>
+);
