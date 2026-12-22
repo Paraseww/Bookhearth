@@ -308,7 +308,21 @@ PANEL_TOLERANCE = 24
 """How far (0-255, per channel) a pixel may be from the panel's colour and still count as panel."""
 
 
-def _ink(rgba: Any, px: Tuple[int, ...]) -> Any:
+PANEL_WHITE = 235
+"""A background this light in every channel is white paper: a figure's own, never a panel."""
+
+
+def _has_colour(rgba: Any, box: Tuple[int, ...], colour: Tuple[int, ...]) -> bool:
+    """True when most of ``box`` (pixels) is painted ``colour`` (a text line on a panel)."""
+    x0, y0, x1, y1 = (max(0, box[0]), max(0, box[1]), min(rgba.width, box[2]), min(rgba.height, box[3]))
+    if x1 <= x0 or y1 <= y0:
+        return False
+    pixels = list(rgba.crop((x0, y0, x1, y1)).getdata())
+    same = sum(1 for p in pixels if p[3] > 200 and max(abs(p[k] - colour[k]) for k in range(3)) <= PANEL_TOLERANCE)
+    return same >= PANEL_SHARE * len(pixels)
+
+
+def _ink(rgba: Any, px: Tuple[int, ...], walls: Optional[List[Tuple[int, ...]]] = None) -> Any:
     """The page's ink as an alpha mask. On a coloured panel (a shaded box behind a picture and its text)
     the panel's flat colour is background, not ink, so the picture never grows over the panel's text.
     The plain page is see-through already; the strip is wide enough to reach past a picture's own white
@@ -334,6 +348,14 @@ def _ink(rgba: Any, px: Tuple[int, ...]) -> Any:
         return alpha
     near = [p[:3] for p in pixels if p[3] > 200 and (p[0] // 16, p[1] // 16, p[2] // 16) == shade]
     colour = tuple(sorted(c[k] for c in near)[len(near) // 2] for k in range(3))
+    if min(colour) >= PANEL_WHITE:
+        return alpha  # a figure's own white background: part of the figure
+    # A panel holds the page's text: a line Docling read (a wall) sits on that colour close beside the
+    # picture. A figure's own coloured background holds only the figure (its labels are inside it).
+    reach = round(GROW_MAX_PT * SCALE)
+    beside = [w for w in walls or [] if min(x1, w[2]) > max(x0, w[0]) and (0 <= y0 - w[3] <= reach or 0 <= w[1] - y1 <= reach)]
+    if not any(_has_colour(rgba, w, colour) for w in beside):
+        return alpha
     flat = Image.new("RGB", rgba.size, colour)
     diff = ImageChops.difference(rgba.convert("RGB"), flat).convert("L").point(lambda v: 255 if v > PANEL_TOLERANCE else 0)
     return ImageChops.multiply(alpha, diff)
@@ -370,7 +392,7 @@ def _cut(pdf_path: str, page_number: int, box: Box, walls: Optional[List[Box]] =
         finally:
             pdf.close()
     px = tuple(round(v * SCALE) for v in (left, top, right, bottom))
-    alpha = _ink(image.convert("RGBA"), px)
+    alpha = _ink(image.convert("RGBA"), px, [tuple(round(v * SCALE) for v in w) for w in walls or []])
     if alpha.crop(px).getbbox() is None:
         return None  # nothing drawn there
     # A text line's box stops at its letters' baseline: the tails below it (g, p, y) and accents above it are

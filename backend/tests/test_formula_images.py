@@ -308,7 +308,8 @@ def test_a_picture_on_a_coloured_panel_does_not_grow_into_the_panel_text(tmp_pat
     page.insert_text((80, 410), "Discussion: consider the following psychological claim.", fontsize=10)
     pdf = tmp_path / "panel.pdf"
     doc.save(str(pdf))
-    cut = fi._cut(str(pdf), 1, (92, 322, 148, 378))  # Docling's box, inside the white margin
+    lines = [(80, 291, 420, 300), (80, 401, 360, 410)]  # Docling's boxes for the two lines
+    cut = fi._cut(str(pdf), 1, (92, 322, 148, 378), lines)  # Docling's box, inside the white margin
     assert cut is not None
     left, top, right, bottom = cut[1]
     assert top > 302 and bottom < 400  # neither text line is taken in
@@ -329,3 +330,29 @@ def test_a_picture_keeps_clear_of_the_letter_tails_of_the_line_above(tmp_path):
     cut = fi._cut(str(pdf), 1, (90, 306, 150, 366), [line])
     assert cut is not None
     assert cut[1][1] >= 303  # below the tails of g, p and y
+
+
+def _figure_with_labels(tmp_path, background):
+    """A chart on its own background with an axis label and a scale well outside Docling's tight box
+    (Quantum p93), and no text line of the page beside it."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(pymupdf.Rect(100, 100, 500, 400), color=None, fill=background)
+    page.draw_rect(pymupdf.Rect(180, 140, 420, 340), color=(0, 0, 0), fill=(0.6, 0.6, 0.6))
+    page.insert_text((115, 250), "Qubits", fontsize=9)  # the axis label, 50 pt left of the box
+    page.draw_rect(pymupdf.Rect(450, 140, 465, 340), color=None, fill=(0, 0, 0))  # the scale bar
+    page.insert_text((250, 380), "Computation Steps", fontsize=9)
+    pdf = tmp_path / "figure.pdf"
+    doc.save(str(pdf))
+    return str(pdf)
+
+
+@pytest.mark.parametrize("background", [(1, 1, 1), (0.95, 0.92, 0.80)], ids=["white", "tinted"])
+def test_a_figure_on_its_own_background_still_takes_in_its_labels(tmp_path, background):
+    """The panel rule must not stop a tight box from growing over a figure's own background:
+    with no text line of the page beside it, the background belongs to the figure."""
+    pdf = _figure_with_labels(tmp_path, background)
+    cut = fi._cut(pdf, 1, (180, 140, 420, 340), [(72, 430, 520, 440)])  # a paragraph well below
+    assert cut is not None
+    left, top, right, bottom = cut[1]
+    assert left <= 116 and right >= 465 and bottom >= 380
