@@ -294,3 +294,38 @@ def test_a_later_piece_inside_an_equation_grown_over_it_is_left_out(tmp_path):
     d.add_text(label=DocItemLabel.FORMULA, text="", orig="0 1 1 0", prov=ProvenanceItem(page_no=1, bbox=box(308, 321, 220, 300), charspan=(0, 1)))
     write = fi.formula_writer("bk", str(path), page_offset=0, out_dir=str(out), doc=d)
     assert structured_markdown(d, formula=write).count("echo:formula") == 1
+
+
+def test_a_picture_on_a_coloured_panel_does_not_grow_into_the_panel_text(tmp_path):
+    """Research Methods p38: a QR code on a light-blue panel. The panel's colour is not ink, so the
+    picture must not grow over the lines of text above and below it (they were cut in half)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(pymupdf.Rect(50, 100, 550, 700), color=None, fill=(0.80, 0.87, 0.90))
+    page.insert_text((80, 300), "Reading in print? Go to the link or scan this code with your phone:", fontsize=10)
+    page.draw_rect(pymupdf.Rect(84, 314, 156, 386), color=None, fill=(1, 1, 1))  # the code's white margin
+    page.draw_rect(pymupdf.Rect(90, 320, 150, 380), color=None, fill=(0, 0, 0))
+    page.insert_text((80, 410), "Discussion: consider the following psychological claim.", fontsize=10)
+    pdf = tmp_path / "panel.pdf"
+    doc.save(str(pdf))
+    cut = fi._cut(str(pdf), 1, (92, 322, 148, 378))  # Docling's box, inside the white margin
+    assert cut is not None
+    left, top, right, bottom = cut[1]
+    assert top > 302 and bottom < 400  # neither text line is taken in
+    assert right < 200  # nor the panel's width
+
+
+def test_a_picture_keeps_clear_of_the_letter_tails_of_the_line_above(tmp_path):
+    """Research Methods p38: the line above a QR code ends 6 pt over it; its g/p/y tails hang below
+    Docling's box for the line, and the picture took them in (half a line at the top of the picture)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(pymupdf.Rect(84, 294, 156, 372), color=None, fill=(1, 1, 1))  # the code's white margin
+    page.insert_text((80, 300), "Reading in print? Go to the page, or simply copy the typed link", fontsize=10)
+    page.draw_rect(pymupdf.Rect(90, 306, 150, 366), color=None, fill=(0, 0, 0))
+    pdf = tmp_path / "tails.pdf"
+    doc.save(str(pdf))
+    line = (80, 292, 420, 300)  # Docling's box for the line: down to the baseline only
+    cut = fi._cut(str(pdf), 1, (90, 306, 150, 366), [line])
+    assert cut is not None
+    assert cut[1][1] >= 303  # below the tails of g, p and y
