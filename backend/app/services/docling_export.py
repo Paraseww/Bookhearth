@@ -182,26 +182,32 @@ _FURNITURE = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER}
 _HEADINGS = {DocItemLabel.SECTION_HEADER, DocItemLabel.TITLE}
 
 
-def _page_box(item: Any) -> Optional[Tuple[int, float, float]]:
+def _page_box(item: Any, heights: Optional[Dict[int, float]] = None) -> Optional[Tuple[int, float, float]]:
     """(page, top, bottom) of an item's first box, measured down from the top of the page (a smaller number is
-    higher on the page), whichever corner Docling measured it from; None without a box."""
+    higher on the page), whichever corner Docling measured it from; None without a box. With the page heights,
+    boxes measured from the bottom are turned round properly, so they compare with boxes measured from the top
+    (the contents step writes those: Mars p120, a caption under a table was taken for a heading above it)."""
     prov = getattr(item, "prov", None)
     if not prov:
         return None
     box = prov[0].bbox
     if box.coord_origin == CoordOrigin.BOTTOMLEFT:
+        height = (heights or {}).get(prov[0].page_no)
+        if height:
+            return prov[0].page_no, height - box.t, height - box.b
         return prov[0].page_no, -box.t, -box.b
     return prov[0].page_no, box.t, box.b
 
 
-def _page_top_headings_first(items: List[Any], labels: Dict[str, DocItemLabel]) -> List[Any]:
+def _page_top_headings_first(items: List[Any], labels: Dict[str, DocItemLabel],
+                             heights: Optional[Dict[int, float]] = None) -> List[Any]:
     """Docling sometimes lists a heading printed at the very top of a page after that page's text (a chapter
     title above its "Summary"); the chapter cut then dropped everything listed before it. Such a heading (wholly
     above every other piece of the page, running headers aside) goes back to the start of its page."""
     def label(it: Any) -> Any:
         return labels.get(getattr(it, "self_ref", ""), getattr(it, "label", None))
 
-    boxes = {id(it): _page_box(it) for it in items}
+    boxes = {id(it): _page_box(it, heights) for it in items}
     by_page: Dict[int, List[Any]] = {}
     for it in items:
         box = boxes[id(it)]
@@ -479,7 +485,8 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         blocks[-1] = paragraph.text
 
     walk = [item for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer), traverse_pictures=True)]
-    ordered = list(_page_top_headings_first(walk, labels))
+    heights = {no: page.size.height for no, page in (doc.pages or {}).items() if page.size}
+    ordered = list(_page_top_headings_first(walk, labels, heights))
     figure_bodies = _figure_bodies(ordered, labels, doc) if formula else set()
     for position, item in enumerate(ordered):
         ref = getattr(item, "self_ref", "")

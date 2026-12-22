@@ -356,3 +356,46 @@ def test_a_figure_on_its_own_background_still_takes_in_its_labels(tmp_path, back
     assert cut is not None
     left, top, right, bottom = cut[1]
     assert left <= 116 and right >= 465 and bottom >= 380
+
+
+def _two_page_table(tmp_path):
+    doc = pymupdf.open()
+    for n, rows in ((1, ("1. He makes a mistake      10-20", "7. When she has hurt him and apologizes and   10-40")),
+                    (2, ("gives him the love he needs.", "8. She asks for his support    10-20"))):
+        page = doc.new_page(width=600, height=800)
+        y = 680 if n == 1 else 60
+        for row in rows:
+            page.insert_text((80, y), row, fontsize=12)
+            y += 30
+    path = tmp_path / "two_pages.pdf"
+    doc.save(str(path))
+    return str(path)
+
+
+def _piece(page, top_from_top, bottom_from_top, kind=DocItemLabel.TEXT):
+    d = DoclingDocument(name="t")
+    box = BoundingBox(l=75, t=800 - top_from_top, r=520, b=800 - bottom_from_top, coord_origin=CoordOrigin.BOTTOMLEFT)
+    d.add_text(label=kind, text="x", prov=ProvenanceItem(page_no=page, bbox=box, charspan=(0, 1)))
+    return d.texts[0]
+
+
+@pytest.mark.parametrize("kind", ["contents", "chart", "table"])
+def test_a_table_running_on_to_the_next_page_is_one_picture(tmp_path, kind):
+    """Mars p119-120 (user, 2026-12-22): item 7 starts at the foot of page 119 and ends at the top of page 120;
+    shown as two pictures, its end looked like it belonged to the next part. The page pieces are stacked."""
+    pdf = _two_page_table(tmp_path)
+    write = fi.formula_writer("bk", pdf, page_offset=0, out_dir=str(tmp_path))
+    blocks = write([_piece(1, 665, 720), _piece(2, 45, 100)], kind=kind)
+    assert len(blocks) == 1
+    name, got_kind = fi.parse_figure(blocks[0])
+    assert got_kind == kind
+    w, h = Image.open(tmp_path / name).size
+    assert h >= (55 + 55) * fi.SCALE  # both pieces, one above the other
+    assert [p for p, _box, _b in write.regions] == [1, 2]  # each page's area still known
+    assert {b for _p, _box, b in write.regions} == {blocks[0]}
+
+
+def test_figures_on_following_pages_stay_separate_pictures(tmp_path):
+    pdf = _two_page_table(tmp_path)
+    write = fi.formula_writer("bk", pdf, page_offset=0, out_dir=str(tmp_path))
+    assert len(write([_piece(1, 665, 720), _piece(2, 45, 100)], kind="picture")) == 2

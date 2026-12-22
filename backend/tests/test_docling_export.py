@@ -328,3 +328,21 @@ def test_a_hash_without_a_space_stays_text():
     doc = DoclingDocument(name="t")
     _text(doc, "#1 on the list of best sellers.")
     assert _paragraphs(structured_markdown(doc)) == ["#1 on the list of best sellers."]
+
+
+def test_caption_under_a_box_measured_from_the_top_stays_under_it():
+    """Mars p120 (user, 2026-12-22): the contents step writes its block's box measured from the page's top,
+    Docling measures from the bottom. Compared as they were, the caption printed under the table looked like
+    a heading above everything and was moved before the table, between the two halves of a table."""
+    from docling_core.types.doc import Size
+
+    doc = DoclingDocument(name="t")
+    doc.add_page(page_no=120, size=Size(width=595, height=842))
+    top_box = BoundingBox(l=74, t=47, r=491, b=632, coord_origin=CoordOrigin.TOPLEFT)  # the table, near the top
+    doc.add_text(label=DocItemLabel.TEXT, text="The rest of the table.", prov=ProvenanceItem(page_no=120, bbox=top_box, charspan=(0, 22)))
+    _at(doc, "When a Woman Can Score More Points", 120, 189, 181, DocItemLabel.SECTION_HEADER)  # under it
+    _at(doc, "Each of the above examples reveals how men score points.", 120, 152, 97)
+    assert _paragraphs(structured_markdown(doc)) == [
+        "The rest of the table.", "## When a Woman Can Score More Points",
+        "Each of the above examples reveals how men score points.",
+    ]
