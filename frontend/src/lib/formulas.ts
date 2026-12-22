@@ -107,3 +107,40 @@ export function pictureWidth(naturalPx: number, bodyXPt: number | null | undefin
   if (!bodyXPt || bodyXPt <= 0 || !naturalPx || naturalPx <= 0 || !fontPx) return null;
   return Math.round((naturalPx / CUT_SCALE) * ((fontPx * READER_SMALL_LETTERS) / bodyXPt));
 }
+
+/** Room the enlarged view keeps free: the sides, the close bar on top, and the bottom. */
+export const ZOOM_SIDE_PX = 24;
+export const ZOOM_TOP_PX = 64;
+export const ZOOM_BOTTOM_PX = 24;
+
+/**
+ * How big a picture shows when the reader enlarges it (user, 2026-12-22: "the enlarged view should be clear to read";
+ * before it was only ~1.1x the page size, and a tall picture ran off the screen with no sign of the rest).
+ * The picture never goes past its own pixels (cut at 3x print, so still sharp). When the whole picture fits on the
+ * screen at a size clearly bigger than on the page (1.25x), it shows whole. Otherwise it fills the width and the rest
+ * is scrolled to (`scrolls`). Null when enlarging would not make it clearly bigger (1.15x), so the picture is not
+ * offered for enlarging at all.
+ */
+export function zoomView(
+  natural: { w: number; h: number },
+  shownW: number,
+  viewport: { w: number; h: number },
+): { w: number; h: number; scrolls: boolean } | null {
+  const { w: nw, h: nh } = natural;
+  if (!nw || !nh || !shownW || !viewport.w || !viewport.h) return null;
+  const availW = Math.max(1, viewport.w - 2 * ZOOM_SIDE_PX);
+  const availH = Math.max(1, viewport.h - ZOOM_TOP_PX - ZOOM_BOTTOM_PX);
+  const whole = Math.min(availW / nw, availH / nh, 1);
+  if (nw * whole >= shownW * 1.25) return { w: Math.round(nw * whole), h: Math.round(nh * whole), scrolls: false };
+  const wide = Math.min(availW / nw, 1);
+  if (nw * wide >= shownW * 1.15) {
+    const h = Math.round(nh * wide);
+    return { w: Math.round(nw * wide), h, scrolls: h > availH };
+  }
+  // A narrow screen (a phone): the screen is no wider than the page, so show it bigger and scroll both ways.
+  if (nw >= shownW * 1.25) {
+    const scale = Math.min(1, (shownW * 2) / nw);
+    return { w: Math.round(nw * scale), h: Math.round(nh * scale), scrolls: true };
+  }
+  return null;
+}

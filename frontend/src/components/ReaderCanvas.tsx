@@ -8,7 +8,7 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ChapterLoading } from '@/components/ChapterLoading';
 import { ContentsGrid } from './ContentsGrid';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
-import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, inkOnly, pictureWidth, type Formula } from '@/lib/formulas';
+import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, inkOnly, pictureWidth, zoomView, type Formula } from '@/lib/formulas';
 import { blockText, htmlProp, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
@@ -1255,8 +1255,11 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
 }) => {
   const [blends, setBlends] = React.useState(() => blendsLikeText(formula));
   const [natural, setNatural] = React.useState(0);
-  const [shrunk, setShrunk] = React.useState(false);
-  const [zoomed, setZoomed] = React.useState(false);
+  // Whether enlarging makes this picture clearly bigger (zoomView), and the enlarged size when open.
+  const [canZoom, setCanZoom] = React.useState(false);
+  const [zoom, setZoom] = React.useState<{ w: number; h: number; scrolls: boolean } | null>(null);
+  const [scrolledZoom, setScrolledZoom] = React.useState(false);
+  const zoomed = zoom != null;
   const imgRef = React.useRef<HTMLImageElement | null>(null);
   // One scale for every picture: its letters come out as big as the reader's text (user, 2026-12-22).
   const width = pictureWidth(natural, bodyXPt, fontPx);
@@ -1267,16 +1270,32 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
   }, [src]);
   React.useEffect(() => {
     const img = imgRef.current;
-    if (!img || width == null) return;
-    const check = () => setShrunk(img.clientWidth + 1 < width);
+    if (!img || width == null || !img.naturalWidth) return;
+    const check = () =>
+      setCanZoom(
+        zoomView({ w: img.naturalWidth, h: img.naturalHeight }, img.clientWidth, { w: window.innerWidth, h: window.innerHeight }) != null,
+      );
     check();
     const ro = new ResizeObserver(check);
     ro.observe(img);
-    return () => ro.disconnect();
-  }, [width]);
+    window.addEventListener('resize', check);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', check);
+    };
+  }, [width, natural]);
+  const openZoom = () => {
+    const img = imgRef.current;
+    if (!img) return;
+    const v = zoomView({ w: img.naturalWidth, h: img.naturalHeight }, img.clientWidth, { w: window.innerWidth, h: window.innerHeight });
+    if (v) {
+      setScrolledZoom(false);
+      setZoom(v);
+    }
+  };
   React.useEffect(() => {
     if (!zoomed) return;
-    const close = (e: KeyboardEvent) => e.key === 'Escape' && setZoomed(false);
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setZoom(null);
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [zoomed]);
@@ -1310,20 +1329,47 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
           setNatural(e.currentTarget.naturalWidth);
           look(e.currentTarget);
         }}
-        onClick={shrunk ? () => setZoomed(true) : undefined}
-        title={shrunk ? 'Show full size' : undefined}
-        className={`${look_} h-auto max-w-full ${shrunk ? 'cursor-zoom-in' : ''}`}
+        onClick={canZoom ? openZoom : undefined}
+        title={canZoom ? 'Enlarge' : undefined}
+        className={`${look_} h-auto max-w-full ${canZoom ? 'cursor-zoom-in' : ''}`}
         style={width != null ? { width: `${width}px` } : { width: 'auto', maxHeight: formula.kind ? '85vh' : '60vh' }}
       />
-      {zoomed && width != null && (
+      {zoom && (
         <div
           role="dialog"
-          aria-label="Picture at full size"
-          className="fixed inset-0 z-50 overflow-auto bg-page p-4"
-          onClick={() => setZoomed(false)}
+          aria-modal="true"
+          aria-label="Picture enlarged"
+          data-picture-zoom
+          className="fixed inset-0 z-50 overflow-auto bg-page"
+          onClick={() => setZoom(null)}
+          onScroll={() => setScrolledZoom(true)}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- same private picture, full size */}
-          <img src={src} alt={formulaAlt(formula)} className={`${look_} mx-auto block h-auto max-w-none cursor-zoom-out`} style={{ width: `${width}px` }} />
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setZoom(null)}
+            className="fixed right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-paper font-serif text-xl text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+          >
+            ×
+          </button>
+          {/* Whole on the screen when it fits clearly bigger; else the full width, scrolled to (user, 2026-12-22). */}
+          <div className={`flex min-h-full w-max min-w-full justify-center px-6 pb-6 pt-16 ${zoom.scrolls ? 'items-start' : 'items-center'}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- same private picture, enlarged */}
+            <img
+              src={src}
+              alt={formulaAlt(formula)}
+              className={`${look_} block h-auto max-w-none cursor-zoom-out`}
+              style={{ width: `${zoom.w}px` }}
+            />
+          </div>
+          {zoom.scrolls && !scrolledZoom && (
+            <p
+              aria-hidden
+              className="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-hairline bg-paper px-4 py-1.5 font-serif text-sm text-ink"
+            >
+              Scroll for the rest ↓
+            </p>
+          )}
         </div>
       )}
     </>
