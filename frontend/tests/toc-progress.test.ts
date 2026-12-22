@@ -80,3 +80,23 @@ test('the list line shows the time from here to the end, the same as the listeni
   const ch = { id: 'x', kind: 'chapter', word_count: 3500 };
   assert.equal(listSummary([ch], {}, 1, 128), '0 of 1 chapter read · about 2 h 8 min to the end');
 });
+
+import { chapterMatches } from '../src/lib/tocProgress.ts';
+
+test('chapter search: names, the shown label, and numbers (user, 2026-12-22)', () => {
+  const ch8 = { title: 'Chapter 8: Discovering Our Different Emotional Needs', chapter_number: 8 };
+  const ch10 = { title: 'Chapter 10: Scoring Points', chapter_number: 10 };
+  const portrait = { title: 'Chapter I', chapter_number: 2 };
+  assert.ok(chapterMatches(ch8, 'emotional'));
+  assert.ok(chapterMatches(ch8, '  EMOTIONAL   needs '));
+  assert.ok(chapterMatches(ch8, '8'));
+  assert.ok(chapterMatches(ch8, 'chapter 8'));
+  assert.ok(!chapterMatches(ch10, '1'), 'a number alone is that chapter, not every title with the digit');
+  assert.ok(!chapterMatches(ch10, 'chapter 1'));
+  assert.ok(chapterMatches(portrait, '2'), 'the number on the label finds it');
+  assert.ok(chapterMatches(portrait, 'chapter 2'));
+  assert.ok(chapterMatches(portrait, 'chapter i'));
+  assert.ok(chapterMatches({ title: 'Contents' }, 'cont'));
+  assert.ok(chapterMatches(ch8, ''));
+  assert.ok(!chapterMatches(ch8, 'zzz'));
+});

@@ -112,3 +112,19 @@ export function readShares(all: ChapterRead, bookId: string, chapters: Section[]
   }
   return out;
 }
+
+/**
+ * Whether a chapter matches the chapter list's search (user asked to check it, 2026-12-22). Looks at the name and at
+ * the "CHAPTER 8" label the list shows, so typing the number you see finds it even when the book names it "Chapter I".
+ * A number alone finds that chapter, not every title holding the digit ("1" is not chapters 10-13).
+ */
+export function chapterMatches(c: { title: string; chapter_number?: number | null }, query: string): boolean {
+  const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!q) return true;
+  const title = c.title.toLowerCase();
+  const label = c.chapter_number != null ? `chapter ${c.chapter_number}` : '';
+  if (/^\d+$/.test(q)) return String(c.chapter_number ?? '') === q || new RegExp(`(^|\\D)${q}(\\D|$)`).test(title);
+  const asLabel = q.match(/^chapter (\d+)$/);
+  if (asLabel) return label === q || new RegExp(`chapter ${asLabel[1]}(\\D|$)`).test(title);
+  return title.includes(q) || (!!label && label.includes(q));
+}

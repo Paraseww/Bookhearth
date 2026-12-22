@@ -5,7 +5,7 @@ import { Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
 import { othersLine, splitParts, startsOpen } from '@/lib/parts';
 import { barChapterName } from '@/lib/chapterHead';
-import { listSummary, rowNote } from '@/lib/tocProgress';
+import { chapterMatches, listSummary, rowNote } from '@/lib/tocProgress';
 
 interface ReaderTocDrawerProps {
   isOpen: boolean;
@@ -45,7 +45,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
 
   if (!isOpen) return null;
 
-  const matches = (c: Chapter) => c.title.toLowerCase().includes(query.trim().toLowerCase());
+  const matches = (c: Chapter) => chapterMatches(c, query);
   const { main, others } = splitParts(chapters);
   const othersOpen = othersToggled ?? startsOpen(others, activeChapterId, query);
   const shownMain = main.filter(matches);
@@ -113,6 +113,11 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
         )}
 
         <div className="flex-1 overflow-y-auto">
+          {query.trim() && shownMain.length === 0 && shownOthers.length === 0 && (
+            <p role="status" className="px-1 py-6 text-center text-sm text-muted">
+              No chapter matches &ldquo;{query.trim()}&rdquo;.
+            </p>
+          )}
           {shownMain.map((chapter) => (
             <PartRow
               key={chapter.id}
