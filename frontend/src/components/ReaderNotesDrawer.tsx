@@ -111,9 +111,9 @@ const NoteEditor: React.FC<{ initial: string; label: string; onSave: (text: stri
 /** One note bubble, with its time and Edit / Delete (an emptied note is deleted). */
 const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void; onRemove: () => void }> = ({ note, onEdit, onRemove }) => {
   const [editing, setEditing] = React.useState(false);
-  return (
-    <li className="rounded-lg border border-hairline bg-page px-3 py-2">
-      {editing ? (
+  if (editing) {
+    return (
+      <li className="rounded-2xl border border-hairline bg-page px-3 py-2">
         <NoteEditor
           initial={note.text}
           label="Change this note"
@@ -123,25 +123,44 @@ const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void
             setEditing(false);
           }}
         />
-      ) : (
-        <>
-          <p className="whitespace-pre-wrap break-words leading-relaxed text-ink">{note.text}</p>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-muted">{formatNoteTime(note.made)}</span>
-            <span className="flex gap-1">
-              <button type="button" onClick={() => setEditing(true)} aria-label={`Edit note: ${note.text.slice(0, 60)}`} className={smallButton}>
-                Edit
-              </button>
-              <button type="button" onClick={onRemove} aria-label={`Delete note: ${note.text.slice(0, 60)}`} className={smallButton}>
-                Delete
-              </button>
-            </span>
-          </div>
-        </>
-      )}
+      </li>
+    );
+  }
+  return (
+    <li className="flex flex-col items-end">
+      <p data-my-bubble className={MY_BUBBLE}>
+        {note.text}
+      </p>
+      <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
+        {formatNoteTime(note.made)}
+        <RoundIcon label={`Edit note: ${note.text.slice(0, 60)}`} onClick={() => setEditing(true)}>
+          ✎
+        </RoundIcon>
+        <RoundIcon label={`Delete note: ${note.text.slice(0, 60)}`} onClick={onRemove}>
+          ×
+        </RoundIcon>
+      </span>
     </li>
   );
 };
+
+/** The reader's own words in the notebook: a gold bubble on the right, like a reply (user picked chat bubbles, 2026-12-22).
+ * The gold is darkened toward the ink so the paper-coloured words stay readable (>= 4.5:1 in every theme). */
+const MY_BUBBLE =
+  'max-w-[88%] whitespace-pre-wrap break-words rounded-[18px_18px_4px_18px] bg-[color-mix(in_srgb,var(--accent)_70%,var(--ink))] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-paper';
+
+/** A small round icon button (edit, remove) under a bubble. */
+const RoundIcon: React.FC<{ label: string; onClick: () => void; children: React.ReactNode }> = ({ label, onClick, children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-label={label}
+    title={label.split(':')[0]}
+    className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-page text-[11px] text-muted hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+  >
+    <span aria-hidden="true">{children}</span>
+  </button>
+);
 
 /** Changing a highlight from the list: its colour and its note. */
 const HighlightEditor: React.FC<{ h: Highlight; onSave: (change: { color: HighlightColor; note: string }) => void; onCancel: () => void }> = ({
@@ -313,22 +332,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
               {highlights.length === 0 ? (
                 <p className="leading-relaxed text-muted">Select words on the page to highlight them.</p>
               ) : (
-                <ul className="space-y-3">
+                <ul className="space-y-4">
                   {highlights.map(({ h, at }) => {
-                    const body = (
-                      <>
-                        {/* The book's words: quoted, italic and quieter; the reader's own note: upright on a card. */}
-                        <span className="line-clamp-4 text-[13px] italic leading-relaxed text-muted">&ldquo;{h.text}&rdquo;</span>
-                        {h.note && (
-                          <span className="mt-2 block whitespace-pre-wrap rounded border border-hairline bg-paper px-2.5 py-2 leading-relaxed text-ink">
-                            <span className="sr-only">My note: </span>
-                            {h.note}
-                          </span>
-                        )}
-                        {!at && <span className="mt-1 block text-xs italic text-muted">text changed</span>}
-                      </>
-                    );
-                    const style = { borderLeftColor: `var(--hl-${h.color})`, background: `color-mix(in srgb, var(--hl-${h.color}) 45%, transparent)` };
                     if (editingHl === h.id) {
                       return (
                         <li key={h.id}>
@@ -343,42 +348,44 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                         </li>
                       );
                     }
+                    // The book's words: a bubble from the left, tinted with its highlight colour and topped with it.
+                    const style = { borderTopColor: `var(--hl-${h.color})`, background: `color-mix(in srgb, var(--hl-${h.color}) 45%, var(--page))` };
+                    const quote = <span className="line-clamp-5 text-[14px] leading-relaxed text-ink">{h.text}</span>;
                     return (
-                      <li key={h.id} className="flex items-start gap-1">
-                        <div className="min-w-0 flex-1">
-                        {at ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenHighlight(h, at)}
-                            style={style}
-                            className="block w-full rounded-r border-l-4 px-3 py-2 text-left hover:opacity-90 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-                          >
-                            {body}
-                          </button>
-                        ) : (
-                          <div style={style} className="rounded-r border-l-4 px-3 py-2 opacity-60">
-                            {body}
-                          </div>
-                        )}
+                      <li key={h.id} className="space-y-2">
+                        <div data-book-bubble style={style} className={`max-w-[94%] rounded-[18px_18px_18px_4px] border-t-[5px] px-3.5 pb-2 pt-2.5 ${at ? '' : 'opacity-60'}`}>
+                          {at ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenHighlight(h, at)}
+                              title="Show it on the page"
+                              className="block w-full text-left hover:opacity-90 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                            >
+                              {quote}
+                            </button>
+                          ) : (
+                            quote
+                          )}
+                          <span className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted">
+                            <span>{at ? formatNoteTime(h.at) : 'text changed'}</span>
+                            <span className="flex gap-1.5">
+                              <RoundIcon label={`Edit highlight: ${h.text.slice(0, 60)}`} onClick={() => setEditingHl(h.id)}>
+                                ✎
+                              </RoundIcon>
+                              <RoundIcon label={`Remove highlight: ${h.text.slice(0, 60)}`} onClick={() => onRemoveHighlight(h.id)}>
+                                ×
+                              </RoundIcon>
+                            </span>
+                          </span>
                         </div>
-                        <span className="flex shrink-0 flex-col items-stretch">
-                          <button
-                            type="button"
-                            onClick={() => setEditingHl(h.id)}
-                            aria-label={`Edit highlight: ${h.text.slice(0, 60)}`}
-                            className="rounded px-2 py-1 text-left text-xs text-muted hover:bg-page hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRemoveHighlight(h.id)}
-                            aria-label={`Remove highlight: ${h.text.slice(0, 60)}`}
-                            className="rounded px-2 py-1 text-left text-xs text-muted hover:bg-page hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-                          >
-                            Remove
-                          </button>
-                        </span>
+                        {h.note && (
+                          <p className="flex justify-end">
+                            <span className={MY_BUBBLE}>
+                              <span className="sr-only">My note: </span>
+                              {h.note}
+                            </span>
+                          </p>
+                        )}
                       </li>
                     );
                   })}

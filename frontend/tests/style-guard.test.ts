@@ -121,3 +121,10 @@ test('the Summary tab is an app-like player with soft boxes (user picked B, 2026
   assert.match(code, /The main idea/);
   assert.match(code, /Make a 2-minute summary/);
 });
+
+test('notebook notes and highlights are chat bubbles (user picked B, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNotesDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-book-bubble/);
+  assert.match(code, /data-my-bubble/);
+  assert.ok(!/>\s*Remove\s*</.test(code), 'actions are small round icons, not words beside the card');
+});
