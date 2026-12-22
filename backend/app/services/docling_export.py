@@ -340,11 +340,12 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
             if chart_picture:
                 queue(item, "chart")
                 continue
-        flush_formulas()
-        # Running headers and page numbers live outside the body ("furniture");
-        # only those the heading check kept as real text come back in.
-        if getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels:
+        # Running headers and page numbers live outside the body ("furniture"); only those the heading
+        # check kept as real text come back in. Skipped before the pictures waiting to be cut are
+        # written, so a chart going on over a page break stays one run (one picture per page).
+        if furniture:
             continue
+        flush_formulas()
         label = labels.get(ref, getattr(item, "label", None))
         if ref in chart_members:
             if isinstance(charts.get(ref), list):

@@ -115,33 +115,45 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
 
     def write(items: List[Any], kind: str = "formula") -> List[str]:
         groups: List[Tuple[int, Box, str]] = []  # (page, joined box, label), in reading order
+
+        def add_box(item: Any, page: int, box: Optional[Box]) -> None:
+            if box is None or _covered(box, shown.get(page, [])) >= OVERLAP:
+                return
+            if kind == "picture" and ((box[2] - box[0] < TINY_PT and box[3] - box[1] < TINY_PT)
+                                      or _covered(box, tables.get(page, [])) >= OVERLAP):
+                return
+            label = equation_label(getattr(item, "orig", "") or "") if kind == "formula" else ""
+            if kind in ("chart", "contents"):
+                # One picture of the whole chart per page, whatever order its pieces come in (a cell
+                # going on to the next page can come before the last cells of this one).
+                same = [k for k, g in enumerate(groups) if g[0] == page]
+                if same:
+                    groups[same[-1]] = (page, _union(groups[same[-1]][1], box), "")
+                    return
+            groups.append((page, box, label))
+
         for item in items:
             provs = getattr(item, "prov", None) or []
             if not provs:
                 continue
-            page = provs[0].page_no
-            try:
-                box = _top_left(pdf_path, page + page_offset, provs[0].bbox)
-                # A piece Docling gave a box per part on this page (a chart's two headers read as one
-                # line): the picture takes in every part, or the later ones are cut off.
-                for prov in provs[1:]:
-                    if box is not None and prov.page_no == page:
-                        part = _top_left(pdf_path, page + page_offset, prov.bbox)
-                        if part is not None:
-                            box = _union(box, part)
-            except Exception as e:  # a broken page: leave the equation out, as before
-                logger.warning(f"Could not read page {page + page_offset} for an equation: {e}")
-                continue
-            if box is None or _covered(box, shown.get(page, [])) >= OVERLAP:
-                continue
-            if kind == "picture" and ((box[2] - box[0] < TINY_PT and box[3] - box[1] < TINY_PT)
-                                      or _covered(box, tables.get(page, [])) >= OVERLAP):
-                continue
-            label = equation_label(getattr(item, "orig", "") or "") if kind == "formula" else ""
-            if kind in ("chart", "contents") and groups and groups[-1][0] == page:
-                groups[-1] = (page, _union(groups[-1][1], box), "")  # one picture of the whole chart per page
-                continue
-            groups.append((page, box, label))
+            # A piece Docling gave a box per part on a page (a chart's two headers read as one line)
+            # puts every part in the picture, or the later ones are cut off. A chart cell going on at
+            # the top of the next page also has its part there cut, with that page's picture.
+            pages = [provs[0].page_no]
+            if kind in ("chart", "contents"):
+                pages += [pr.page_no for pr in provs if pr.page_no not in pages]
+            for page in pages:
+                try:
+                    box = None
+                    for prov in provs:
+                        if prov.page_no == page:
+                            part = _top_left(pdf_path, page + page_offset, prov.bbox)
+                            if part is not None:
+                                box = part if box is None else _union(box, part)
+                except Exception as e:  # a broken page: leave the equation out, as before
+                    logger.warning(f"Could not read page {page + page_offset} for an equation: {e}")
+                    continue
+                add_box(item, page, box)
         # Join overlapping pieces until no two groups on a page overlap (a joined box can reach a group
         # that started earlier: line 1, line 2, then a piece straddling both).
         joined = True

@@ -518,3 +518,85 @@ def test_an_item_in_two_boxes_is_never_half_taken_by_a_chart():
     md = structured_markdown(doc)
     assert "Edges and simple textures" in md and "Early layers" in md
     assert md.count("Early layers") == 1
+
+
+def test_glued_cells_read_before_the_rest_of_their_row_still_join_the_chart():
+    """Page 148 read with pypdfium2 (desktop copy, 2026-12-22): the last rows' right cells come after a
+    piece that glued the next row's left and middle cells; the chart used to end there, cutting off
+    the last two rows."""
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    _add(doc, '"Would you clean up the backyard?"', COL1, 107, 84, DocItemLabel.TEXT)
+    _add(doc, '"The backyard is really a mess."', (208, 346), 107, 97, DocItemLabel.TEXT)
+    _add(doc, '"Would you bring in the mail?" "The mail is not in."', (73, 349), 53, 43, DocItemLabel.TEXT)
+    _add(doc, '"You didn\'t clean up the yard (rejection)."', COL3, 107, 57, DocItemLabel.TEXT)
+    _add(doc, '"You forgot the mail (disapproval)."', COL3, 53, 43, DocItemLabel.TEXT)
+    words = {COL1: '"Would you bring in the mail?"', COL2: '"The mail is not in."'}
+
+    def text_in(page, box):
+        left, _top, right, _bottom = box
+        return next((t for (lo, hi), t in words.items() if lo - 2 <= left and right <= hi + 2), "")
+
+    md = _paragraphs(structured_markdown(doc, text_in=text_in))
+    assert md[-1] == THREE_COLUMN_TABLE + (
+        '\n| "Would you clean up the backyard?" | "The backyard is really a mess." '
+        '| "You didn\'t clean up the yard (rejection)." |'
+        '\n| "Would you bring in the mail?" | "The mail is not in." | "You forgot the mail (disapproval)." |'
+    )
+
+
+def test_a_letter_just_past_a_tight_column_edge_does_not_stop_the_cut():
+    """pypdfium2 gives column boxes a few points tighter than the printed text: the last letter of a
+    cell reaches into the gap's edge (page 148, "…bring in the" ends at 199, the column at 195)."""
+    doc = DoclingDocument(name="t")
+    _three_column_chart(doc)
+    _add(doc, '"Would you bring in the mail?" "The mail is not in."', (73, 349), 53, 43, DocItemLabel.TEXT)
+    _add(doc, '"You forgot the mail (disapproval)."', COL3, 53, 43, DocItemLabel.TEXT)
+    words = {COL1: '"Would you bring in the mail?"', COL2: '"The mail is not in."'}
+
+    def text_in(page, box):
+        left, _top, right, _bottom = box
+        if 199 <= left < 201 and right <= 207:  # the gap after column 1: its first points hold the "e" of "the"
+            return "e"
+        return next((t for (lo, hi), t in words.items() if lo - 2 <= left and right <= hi + 2), "")
+
+    md = _paragraphs(structured_markdown(doc, text_in=text_in))
+    assert md[-1].endswith('\n| "Would you bring in the mail?" | "The mail is not in." | "You forgot the mail (disapproval)." |')
+
+
+def _cross_page(doc, parts):
+    """One piece Docling read over a page break: ``parts`` = [(text, side, top, bottom, page)], a box each."""
+    text = " ".join(t for t, *_ in parts)
+    provs, at = [], 0
+    for t, (left, right), top, bottom, page in parts:
+        box = BoundingBox(l=left, t=top, r=right, b=bottom, coord_origin=CoordOrigin.BOTTOMLEFT)
+        provs.append(ProvenanceItem(page_no=page, bbox=box, charspan=(at, at + len(t))))
+        at += len(t) + 1
+    item = doc.add_text(label=DocItemLabel.TEXT, text=text, prov=provs[0])
+    item.prov.extend(provs[1:])
+    return item
+
+
+def test_a_last_row_running_onto_the_next_page_stays_in_the_chart():
+    """Mars p101-102 and p102-103: the last row's cells go on at the top of the next page, and Docling
+    read a cell with its continuation as one piece with a box on each page. The chart used to end
+    before that row, and its words came out mixed as text."""
+    doc = DoclingDocument(name="t")
+    _page(doc, 1)
+    _page(doc, 2)
+    _add(doc, "Her Question", LEFT, 300, 289, DocItemLabel.SECTION_HEADER)
+    _add(doc, "What He Hears", RIGHT, 300, 289, DocItemLabel.SECTION_HEADER)
+    _add(doc, "When he is late she says why.", LEFT, 280, 260, DocItemLabel.TEXT)
+    _add(doc, "He hears there is no reason.", RIGHT, 280, 260, DocItemLabel.TEXT)
+    _add(doc, "She could say please stop", LEFT, 60, 36, DocItemLabel.TEXT)
+    _cross_page(doc, [("He says sorry, take a breath", RIGHT, 60, 36, 1), ("talking to me like that.", LEFT, 795, 760, 2)])
+    _add(doc, "and listen to her.", RIGHT, 795, 760, DocItemLabel.TEXT, page=2)
+    _body(doc, "A paragraph after the chart runs across the whole page and is not part of it.", 700, page=2)
+    md = _paragraphs(structured_markdown(doc))
+    assert md == [
+        "| Her Question | What He Hears |\n"
+        "| --- | --- |\n"
+        "| When he is late she says why. | He hears there is no reason. |\n"
+        "| She could say please stop talking to me like that. | He says sorry, take a breath and listen to her. |",
+        "A paragraph after the chart runs across the whole page and is not part of it.",
+    ]

@@ -61,3 +61,34 @@ export function formulaAlt(f: Formula): string {
 export function blendsLikeText(f: Formula): boolean {
   return !f.kind || f.kind === 'contents' || f.kind === 'chart';
 }
+
+/** A pixel counts as drawn above this opacity (0-255); the page around a cut picture is see-through. */
+const DRAWN_ALPHA = 32;
+/** A pixel this light in every channel is the page's paper (a table cut with its white background), not ink. */
+const PAPER = 235;
+/** More of the picture drawn than this share: a photo or a filled drawing, not ink on the page. */
+const MAX_DRAWN_SHARE = 0.4;
+/** A drawn pixel is coloured when its channels differ by more than this; ink is black or grey. */
+const COLOUR_SPREAD = 40;
+/** Drawn pixels allowed to be coloured before the picture keeps its card. */
+const MAX_COLOURED_SHARE = 0.02;
+
+/**
+ * True when a cut picture (RGBA pixels) is only dark or grey ink on the see-through or white page: text, rules and light
+ * shading, like a table or a chart. Such a picture blends in like text, whatever kind Docling gave it, so a chart
+ * Docling called a table on its next page looks the same as its first page. Colour or a filled picture keeps its card.
+ */
+export function inkOnly(rgba: ArrayLike<number>): boolean {
+  let drawn = 0;
+  let coloured = 0;
+  const total = rgba.length / 4;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3] <= DRAWN_ALPHA) continue;
+    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    if (r >= PAPER && g >= PAPER && b >= PAPER) continue;
+    drawn += 1;
+    if (Math.max(r, g, b) - Math.min(r, g, b) > COLOUR_SPREAD) coloured += 1;
+  }
+  if (drawn === 0 || drawn > total * MAX_DRAWN_SHARE) return false;
+  return coloured <= drawn * MAX_COLOURED_SHARE;
+}

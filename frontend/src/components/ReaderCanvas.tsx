@@ -7,7 +7,7 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ChapterLoading } from '@/components/ChapterLoading';
 import { ContentsGrid } from './ContentsGrid';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
-import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, type Formula } from '@/lib/formulas';
+import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, inkOnly, type Formula } from '@/lib/formulas';
 import { blockText, htmlProp, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
@@ -835,14 +835,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const renderPicture = (f: Formula | undefined, idx: number): React.ReactNode =>
     f && book?.book_id ? (
       <figure key={idx} data-para={idx} className="my-2 flex justify-center">
-        {/* eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset */}
-        <img
-          src={formulaUrl(book.book_id, f.name)}
-          alt={formulaAlt(f)}
-          loading="lazy"
-          className={`${blendsLikeText(f) ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
-          style={{ width: 'auto', maxHeight: f.kind ? '85vh' : '60vh' }}
-        />
+        <CutPicture src={formulaUrl(book.book_id, f.name)} formula={f} />
       </figure>
     ) : null;
 
@@ -1235,5 +1228,45 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       )}
       </div>
     </main>
+  );
+};
+
+/** Largest side (px) the picture is shrunk to before its pixels are looked at. */
+const INK_SAMPLE_PX = 240;
+
+/**
+ * A picture cut from the page. Equations, contents pages and charts blend in like text; any other picture that
+ * turns out to be only ink (a table, a chart's next page Docling called a table) blends in too, so one chart never
+ * shows in two styles. Pictures with colour keep their white card.
+ */
+const CutPicture: React.FC<{ src: string; formula: Formula }> = ({ src, formula }) => {
+  const [blends, setBlends] = React.useState(() => blendsLikeText(formula));
+  const look = (img: HTMLImageElement) => {
+    if (blendsLikeText(formula) || !img.naturalWidth) return;
+    try {
+      const scale = Math.min(1, INK_SAMPLE_PX / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, w, h);
+      if (inkOnly(ctx.getImageData(0, 0, w, h).data)) setBlends(true);
+    } catch {
+      // The pixels can't be read: keep the card.
+    }
+  };
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset
+    <img
+      src={src}
+      alt={formulaAlt(formula)}
+      loading="lazy"
+      onLoad={(e) => look(e.currentTarget)}
+      className={`${blends ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
+      style={{ width: 'auto', maxHeight: formula.kind ? '85vh' : '60vh' }}
+    />
   );
 };
