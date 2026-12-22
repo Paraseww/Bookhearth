@@ -888,7 +888,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const preparing = (isEnhancingLayout || chapter.extraction_status === 'extracting') && needsChapterText(chapter, book);
 
   return (
-    <main className="flex-1 w-full px-3 sm:px-6 py-6 sm:py-10 pb-36">
+    <main className="flex-1 w-full px-3 pb-44 pt-6 sm:px-6 sm:pt-10">
       <div
         className="mx-auto border border-hairline bg-paper px-6 py-10 sm:px-14 sm:py-14"
         style={{ maxWidth: `${settings.maxWidth || 720}px` }}

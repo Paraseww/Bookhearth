@@ -49,3 +49,10 @@ test('the last chapter shows The End instead of the "end of chapter" line', () =
   const code = readFileSync(new URL('../src/components/ReaderCanvas.tsx', import.meta.url), 'utf8');
   assert.match(code, /\{!preparing && !ending && \(/);
 });
+
+test('the page keeps room under it for the listening bar on every screen (user, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderCanvas.tsx', import.meta.url), 'utf8');
+  const main = code.match(/<main className="([^"]+)"/)![1];
+  assert.match(main, /\bpb-44\b/);
+  assert.ok(!/\b(sm|md|lg):(py|pb)-/.test(main), 'no wider-screen rule may shrink the bottom space');
+});
