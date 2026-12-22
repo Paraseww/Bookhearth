@@ -36,6 +36,8 @@ NAME = re.compile(r"^[0-9a-f]{16}_(?:formula_[0-9a-f]{16}\.png|figure_[0-9a-f]{1
 # Figures, pictures, tables, Echo's charts and contents pages, cut from the page the same way (user, 2026-12-02).
 FIGURE_KINDS = ("picture", "table", "chart", "contents")
 _FIGURE = re.compile(r"^<!-- echo:figure (\S+\.(?:png|jpg|gif|webp|svg)) (picture|table|chart|contents) -->$")
+STACKED_KINDS = ("table", "chart", "contents")  # page pieces of one run on following pages make one picture
+STACK_GAP_PT = 6.0  # space between the stacked page pieces
 TINY_PT = 30.0  # a picture smaller than this both ways is an icon or a bullet, not a figure
 
 
@@ -178,7 +180,23 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
                         break
                 if joined:
                     break
-        blocks = []
+        blocks: List[str] = []
+        # A table, chart or contents block running on to the next page (nothing between, so in one run) is shown
+        # as one picture, its page pieces stacked as printed (user, 2026-12-22: Mars p119-120, a row cut by the
+        # page break read as two pictures). Each page keeps its own area in ``regions``.
+        stack: List[Tuple[int, bytes, Box]] = []
+
+        def flush_stack() -> None:
+            if not stack:
+                return
+            png = stack[0][1] if len(stack) == 1 else _stack_pictures([(p, b) for _pg, p, b in stack])
+            name = save_picture(out_dir, book_id, png, kind)
+            block = figure_marker(name, kind)
+            for pg, _png, grown in stack:
+                regions.append((pg + page_offset, grown, block))
+            blocks.append(block)
+            stack.clear()
+
         for page, box, label in groups:
             # Its own pieces overlap it; everything else on the page is a wall.
             page_walls = [w for w in walls.get(page, []) if not _overlap(w, box)] + extra.get(page, [])
@@ -191,14 +209,41 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
                 continue
             png, grown = cut
             shown.setdefault(page, []).append(grown)  # the picture's real extent, after growing
+            if kind in STACKED_KINDS:
+                if stack and stack[-1][0] != page - 1:
+                    flush_stack()
+                stack.append((page, png, grown))
+                continue
             name = save_picture(out_dir, book_id, png, kind)
             block = formula_marker(name, label) if kind == "formula" else figure_marker(name, kind)
             regions.append((page + page_offset, grown, block))
             blocks.append(block)
+        flush_stack()
         return blocks
 
     write.regions = regions  # type: ignore[attr-defined]
     return write
+
+
+def _stack_pictures(pieces: List[Tuple[bytes, Box]]) -> bytes:
+    """Page pieces (PNG, box in points) one above the other, each at its printed distance from the left, so the
+    columns of a table running over a page break stay lined up."""
+    from PIL import Image
+
+    images = [Image.open(io.BytesIO(png)).convert("RGBA") for png, _ in pieces]
+    left = min(box[0] for _, box in pieces)
+    offsets = [round((box[0] - left) * SCALE) for _, box in pieces]
+    gap = round(STACK_GAP_PT * SCALE)
+    width = max(o + im.width for o, im in zip(offsets, images, strict=True))
+    height = sum(im.height for im in images) + gap * (len(images) - 1)
+    canvas = Image.new("RGBA", (width, height), (255, 255, 255, 0))
+    y = 0
+    for o, im in zip(offsets, images, strict=True):
+        canvas.paste(im, (o, y), im)
+        y += im.height + gap
+    buffer = io.BytesIO()
+    canvas.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
 
 
 def _top_left(pdf_path: str, page_number: int, bbox: Any) -> Optional[Box]:

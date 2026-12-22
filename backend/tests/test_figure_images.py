@@ -346,8 +346,9 @@ def test_a_chart_cell_running_onto_the_next_page_is_cut_on_both_pages(tmp_path, 
     out.mkdir()
     write = fi.formula_writer("bk", str(pdf), page_offset=0, out_dir=str(out), doc=d)
     blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
-    assert [fi.parse_figure(b)[1] for b in blocks[:2]] == ["chart", "chart"]
-    assert blocks[2] == "A paragraph after the chart."
+    # One picture, the two page pieces stacked (user, 2026-12-22); each page's area is still known.
+    assert fi.parse_figure(blocks[0])[1] == "chart"
+    assert blocks[1] == "A paragraph after the chart."
     pages = {page: box for page, box, _ in write.regions}
-    assert sorted(page for page, _, _ in write.regions) == [1, 2]  # one picture per page
+    assert sorted(page for page, _, _ in write.regions) == [1, 2]
     assert pages[2][0] <= 100 and pages[2][2] >= 500 and pages[2][3] < 190  # both continued cells, not the paragraph

@@ -145,7 +145,9 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 17: every chapter read again with 2026-12-22's rules (charts kept whole across pages, paired lists, panels,
 #     code lines, tables printed without lines, two-row tables, forms): those changes left this number at 16, so
 #     chapters read earlier that day kept the old text (Mars ch 10: a caption between the two halves of a table).
-EXPORT_VERSION = 17
+# 18: a caption printed under a contents-like table stays under it (boxes measured from the page's top and
+#     bottom were compared as if alike, so it moved between the two halves of a table; Mars p119-120).
+EXPORT_VERSION = 18
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
