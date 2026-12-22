@@ -129,3 +129,10 @@ test('notebook notes and highlights are chat bubbles (user picked B, 2026-12-22)
   assert.match(code, /data-hl-note-bubble style=\{\{ background: `var\(--hl-/);
   assert.ok(!/>\s*Remove\s*</.test(code), 'actions are small round icons, not words beside the card');
 });
+
+test('Text and colours: page swatches, pill switches and a live sample (user picked A, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderDisplayModal.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-text-sample/);
+  assert.match(code, /data-theme-swatch/);
+  assert.match(code, /aria-label=\{`Line spacing: \$\{name\}`\}/);
+});
