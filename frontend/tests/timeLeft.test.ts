@@ -26,7 +26,7 @@ const book = [
 
 test('reading: the rest of this chapter plus the later chapters, front and back matter left out', () => {
   const f = progressFooter(book, 'c2', { fraction: 0.5 });
-  assert.deepEqual(f, { left: '10 min left in chapter', right: '50% · about 20 min left in book', book: '20 min left in book', percent: 50 });
+  assert.deepEqual(f, { left: '10 min left in chapter', right: '50% · about 20 min left in book', book: '20 min left in book', bookMin: 20, percent: 50 });
 });
 
 test('test_footer_from_fraction_while_listening', () => {

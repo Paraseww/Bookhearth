@@ -35,18 +35,20 @@ export function rowNote(c: Section, share: number | undefined, rate = 1): string
   return `${Math.max(1, Math.round(m * (1 - share)))} min left`;
 }
 
-/** The list's top line: "8 of 13 chapters read · about 6 h 40 min to go". */
-export function listSummary(chapters: Section[], shares: Record<string, number>, rate = 1): string {
+/** The list's top line: "8 of 13 chapters read · about 2 h 8 min to the end". `leftMin`, when given, is the time from
+ * where the reader is to the end of the book, the same number the listening bar shows (user picked this over a total of
+ * every unheard chapter, which felt discouraging, 2026-12-22). */
+export function listSummary(chapters: Section[], shares: Record<string, number>, rate = 1, leftMin?: number | null): string {
   const parts = chapters.filter(narrated);
   const read = parts.filter((c) => (shares[c.id] ?? 0) >= 1).length;
-  const left = parts.reduce((n, c) => n + listenMinutes({ word_count: words(c) || 1000 }, rate) * (1 - (shares[c.id] ?? 0)), 0);
+  const left = leftMin ?? parts.reduce((n, c) => n + listenMinutes({ word_count: words(c) || 1000 }, rate) * (1 - (shares[c.id] ?? 0)), 0);
   const head = `${read} of ${parts.length} ${parts.length === 1 ? 'chapter' : 'chapters'} read`;
   if (left < 1) return `${head} · finished`;
-  const rounded = left < 60 ? Math.round(left) : Math.round(left / 10) * 10;
+  const rounded = Math.round(left);
   const h = Math.floor(rounded / 60);
   const m = rounded % 60;
   const time = h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
-  return `${head} · about ${time} to go`;
+  return `${head} · about ${time} to the end`;
 }
 
 /**

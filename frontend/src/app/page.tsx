@@ -1509,6 +1509,7 @@ export default function Home() {
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
         listenRate={listenRate}
+        minutesToEnd={readingProgress?.bookMin ?? null}
         readShares={bookId ? readShares(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
       />
 

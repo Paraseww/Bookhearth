@@ -18,6 +18,8 @@ interface ReaderTocDrawerProps {
   readShares?: Record<string, number>;
   /** Listening speed (1 = normal); the minutes follow it. */
   listenRate?: number;
+  /** Minutes from where the reader is to the end of the book (as the listening bar shows). */
+  minutesToEnd?: number | null;
 }
 
 const OVERLAY = { background: 'color-mix(in srgb, var(--ink) 20%, transparent)' };
@@ -31,6 +33,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   onSelectChapter,
   readShares,
   listenRate = 1,
+  minutesToEnd,
 }) => {
   const [query, setQuery] = useState('');
   // null: follow the default (open when the open part or a search result is among the other parts)
@@ -66,7 +69,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
               Chapters
             </h3>
             <span className="text-xs text-muted">
-              {listSummary(chapters, shares, listenRate)}
+              {listSummary(chapters, shares, listenRate, minutesToEnd)}
             </span>
           </div>
           <button
