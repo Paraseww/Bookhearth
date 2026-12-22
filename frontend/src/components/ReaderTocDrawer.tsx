@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
 import { othersLine, splitParts, startsOpen } from '@/lib/parts';
+import { barChapterName } from '@/lib/chapterHead';
+import { chapterShares, listSummary, rowNote } from '@/lib/tocProgress';
 
 interface ReaderTocDrawerProps {
   isOpen: boolean;
@@ -12,6 +14,8 @@ interface ReaderTocDrawerProps {
   showPages?: boolean;
   activeChapterId: string | null;
   onSelectChapter: (chapter: Chapter) => void;
+  /** How far through the book the reader is (0..100), for each chapter's read line. */
+  bookPercent?: number;
 }
 
 const OVERLAY = { background: 'color-mix(in srgb, var(--ink) 20%, transparent)' };
@@ -23,6 +27,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   showPages = true,
   activeChapterId,
   onSelectChapter,
+  bookPercent = 0,
 }) => {
   const [query, setQuery] = useState('');
   // null: follow the default (open when the open part or a search result is among the other parts)
@@ -41,6 +46,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   const shownOthers = others.filter(matches);
   const readyCount = chapters.filter((c) => c.extraction_status === 'ready' || Boolean(c.enhanced_layout_text)).length;
   const progressPct = chapters.length ? Math.round((readyCount / chapters.length) * 100) : 0;
+  const shares = chapterShares(chapters, bookPercent);
 
   return (
     <div onClick={onClose} style={OVERLAY} className="fixed inset-0 z-50 flex items-stretch justify-end">
@@ -57,7 +63,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
               Chapters
             </h3>
             <span className="text-xs text-muted">
-              {chapters.filter((c) => (c.kind ?? 'chapter') === 'chapter').length} chapters in this book
+              {listSummary(chapters, shares)}
             </span>
           </div>
           <button
@@ -70,14 +76,17 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
           </button>
         </div>
 
-        <input
-          type="text"
-          placeholder="Search chapters"
-          aria-label="Search chapters"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="mb-3 w-full rounded border border-hairline bg-page px-3 py-2 text-sm text-ink placeholder:text-muted outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-        />
+        <label className="mb-3 flex items-center gap-2 border-b border-hairline px-1 py-1.5 text-sm text-muted focus-within:border-ink">
+          <span aria-hidden="true">⌕</span>
+          <input
+            type="text"
+            placeholder="Find a chapter"
+            aria-label="Find a chapter"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full bg-transparent text-ink placeholder:italic placeholder:text-muted outline-none"
+          />
+        </label>
 
         {chapters.length > 0 && readyCount < chapters.length && (
           <div className="mb-4">
@@ -103,6 +112,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
               key={chapter.id}
               chapter={chapter}
               isActive={chapter.id === activeChapterId}
+              share={shares[chapter.id]}
               showPages={showPages}
               onSelect={() => {
                 onSelectChapter(chapter);
@@ -132,6 +142,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                       key={chapter.id}
                       chapter={chapter}
                       isActive={chapter.id === activeChapterId}
+                      share={shares[chapter.id]}
                       showPages={showPages}
                       onSelect={() => {
                         onSelectChapter(chapter);
@@ -149,32 +160,45 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   );
 };
 
-const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; showPages: boolean; onSelect: () => void }> = ({
+/** One chapter (user picked mockup B, 2026-12-22): a small label, its full name (wrapping, never "…") and a thin line
+ * showing how much of it is read. The open chapter has a soft gold background; page numbers show on hover. */
+const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; showPages: boolean; onSelect: () => void }> = ({
   chapter,
   isActive,
+  share,
   showPages,
   onSelect,
 }) => {
-  const minutes = Math.max(1, Math.round((chapter.word_count || 1000) / 150));
   const status = chapter.extraction_status || (chapter.enhanced_layout_text ? 'ready' : 'queued');
+  const pages =
+    showPages && chapter.start_page
+      ? `p. ${chapter.start_page}${chapter.end_page && chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''}`
+      : undefined;
+  const label = chapter.chapter_number ? `Chapter ${chapter.chapter_number}` : '';
+  const name = chapter.chapter_number ? barChapterName(chapter.title) : chapter.title;
+  const note = status === 'extracting' ? 'Preparing…' : status === 'queued' ? 'Waiting' : rowNote(chapter, share);
   return (
     <button
       type="button"
       aria-current={isActive ? 'true' : undefined}
       onClick={onSelect}
-      className={`flex w-full items-start justify-between gap-3 border-l-2 px-3 py-2.5 text-left text-sm hover:bg-page ${
-        isActive ? 'border-accent font-semibold' : 'border-transparent'
+      title={pages}
+      className={`-mx-2 block w-[calc(100%+1rem)] rounded-md px-3 py-2.5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+        isActive ? 'bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]' : 'hover:bg-page'
       }`}
     >
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{chapter.title}</span>
-        <span className="mt-0.5 block text-xs font-normal text-muted">
-          ~{minutes} min{showPages ? ` · p. ${chapter.start_page}` : ''}
-          {showPages && chapter.end_page !== chapter.start_page ? `-${chapter.end_page}` : ''}
-        </span>
+      {label && (
+        <span className={`block text-[10px] uppercase tracking-[0.15em] ${isActive ? 'text-accent' : 'text-muted'}`}>{label}</span>
+      )}
+      <span className="mt-0.5 block text-sm leading-snug text-ink">{name}</span>
+      <span className="mt-1.5 flex items-center gap-2">
+        {share !== undefined && (
+          <span data-chapter-progress aria-hidden="true" className="h-0.5 flex-1 bg-hairline">
+            <span className="block h-full bg-accent" style={{ width: `${Math.round(share * 100)}%` }} />
+          </span>
+        )}
+        <span className={`shrink-0 text-[11px] text-muted ${share === undefined ? 'italic' : ''}`}>{note}</span>
       </span>
-      {status === 'extracting' && <span className="shrink-0 pt-0.5 text-xs text-muted">Preparing…</span>}
-      {status === 'queued' && <span className="shrink-0 pt-0.5 text-xs text-muted">Waiting</span>}
     </button>
   );
 };

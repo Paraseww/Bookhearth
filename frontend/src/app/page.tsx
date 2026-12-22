@@ -1468,6 +1468,10 @@ export default function Home() {
         showPages={showsPages(activeBook)}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
+        bookPercent={(() => {
+          const p = bookId ? ringProgress(spots[bookId], lastChapters[bookId]) : null;
+          return p === 'done' ? 100 : (p ?? 0);
+        })()}
       />
 
       {/* Aa Display Settings Modal */}
