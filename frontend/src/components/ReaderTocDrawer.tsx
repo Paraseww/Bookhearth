@@ -16,6 +16,8 @@ interface ReaderTocDrawerProps {
   onSelectChapter: (chapter: Chapter) => void;
   /** How much of each chapter has really been read or listened to (0..1). */
   readShares?: Record<string, number>;
+  /** Listening speed (1 = normal); the minutes follow it. */
+  listenRate?: number;
 }
 
 const OVERLAY = { background: 'color-mix(in srgb, var(--ink) 20%, transparent)' };
@@ -28,6 +30,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   activeChapterId,
   onSelectChapter,
   readShares,
+  listenRate = 1,
 }) => {
   const [query, setQuery] = useState('');
   // null: follow the default (open when the open part or a search result is among the other parts)
@@ -63,7 +66,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
               Chapters
             </h3>
             <span className="text-xs text-muted">
-              {listSummary(chapters, shares)}
+              {listSummary(chapters, shares, listenRate)}
             </span>
           </div>
           <button
@@ -113,6 +116,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
               chapter={chapter}
               isActive={chapter.id === activeChapterId}
               share={shares[chapter.id]}
+              listenRate={listenRate}
               showPages={showPages}
               onSelect={() => {
                 onSelectChapter(chapter);
@@ -143,6 +147,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
                       chapter={chapter}
                       isActive={chapter.id === activeChapterId}
                       share={shares[chapter.id]}
+                      listenRate={listenRate}
                       showPages={showPages}
                       onSelect={() => {
                         onSelectChapter(chapter);
@@ -162,10 +167,11 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
 
 /** One chapter (user picked mockup B, 2026-12-22): a small label, its full name (wrapping, never "…") and a thin line
  * showing how much of it is read. The open chapter has a soft gold background; page numbers show on hover. */
-const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; showPages: boolean; onSelect: () => void }> = ({
+const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; listenRate?: number; showPages: boolean; onSelect: () => void }> = ({
   chapter,
   isActive,
   share,
+  listenRate = 1,
   showPages,
   onSelect,
 }) => {
@@ -176,7 +182,7 @@ const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; s
       : undefined;
   const label = chapter.chapter_number ? `Chapter ${chapter.chapter_number}` : '';
   const name = chapter.chapter_number ? barChapterName(chapter.title) : chapter.title;
-  const note = status === 'extracting' ? 'Preparing…' : status === 'queued' ? 'Waiting' : rowNote(chapter, share);
+  const note = status === 'extracting' ? 'Preparing…' : status === 'queued' ? 'Waiting' : rowNote(chapter, share, listenRate);
   return (
     <button
       type="button"

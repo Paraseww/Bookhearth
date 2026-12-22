@@ -4,10 +4,12 @@
  * holding it is part read, the rest are not started. Front and back matter have no share.
  */
 
+import { listenMinutes } from './listenTime.ts';
+
 type Section = { id: string; kind?: string | null; word_count?: number | null };
 const narrated = (c: Section) => c.kind == null || c.kind === 'chapter';
 const words = (c: Section) => Math.max(0, c.word_count ?? 0);
-const minutesOf = (c: Section) => Math.max(1, Math.round((words(c) || 1000) / 150));
+const minutesOf = (c: Section, rate = 1) => Math.max(1, Math.round(listenMinutes({ word_count: words(c) || 1000 }, rate)));
 
 /** Share read (0..1) of each narrated chapter at `percent` (0..100) of the book. */
 export function chapterShares(chapters: Section[], percent: number): Record<string, number> {
@@ -26,18 +28,18 @@ export function chapterShares(chapters: Section[], percent: number): Record<stri
 }
 
 /** A chapter row's quiet note: "Read", "13 min left" or "52 min". */
-export function rowNote(c: Section, share: number | undefined): string {
-  const m = minutesOf(c);
+export function rowNote(c: Section, share: number | undefined, rate = 1): string {
+  const m = minutesOf(c, rate);
   if (share === undefined || share <= 0) return `${m} min`;
   if (share >= 1) return 'Read';
   return `${Math.max(1, Math.round(m * (1 - share)))} min left`;
 }
 
 /** The list's top line: "8 of 13 chapters read · about 6 h 40 min to go". */
-export function listSummary(chapters: Section[], shares: Record<string, number>): string {
+export function listSummary(chapters: Section[], shares: Record<string, number>, rate = 1): string {
   const parts = chapters.filter(narrated);
   const read = parts.filter((c) => (shares[c.id] ?? 0) >= 1).length;
-  const left = parts.reduce((n, c) => n + minutesOf(c) * (1 - (shares[c.id] ?? 0)), 0);
+  const left = parts.reduce((n, c) => n + listenMinutes({ word_count: words(c) || 1000 }, rate) * (1 - (shares[c.id] ?? 0)), 0);
   const head = `${read} of ${parts.length} ${parts.length === 1 ? 'chapter' : 'chapters'} read`;
   if (left < 1) return `${head} · finished`;
   const rounded = left < 60 ? Math.round(left) : Math.round(left / 10) * 10;

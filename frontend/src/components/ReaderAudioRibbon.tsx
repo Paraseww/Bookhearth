@@ -26,6 +26,8 @@ interface ReaderAudioRibbonProps {
   /** A short line above the controls (e.g. the character voices are being made ready); null hides it. */
   notice?: string | readonly string[] | null;
   /** Seconds of the chapter made so far (the bar's length; seeking stops there); null: the audio's own length. */
+  /** Tells the page the listening speed, so time-left lines follow it. */
+  onRateChange?: (rate: number) => void;
   madeSeconds?: number | null;
   /** Skipping back past the start of the audio; true when handled (the voice starts earlier). */
   onBeforeStart?: () => boolean;
@@ -69,6 +71,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   waiting = false,
   notice = null,
   madeSeconds = null,
+  onRateChange,
   onBeforeStart,
   onProgress,
   startAt = null,
@@ -268,6 +271,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     const idx = SPEEDS.indexOf(playbackRate);
     const nextRate = SPEEDS[(idx + 1) % SPEEDS.length];
     setPlaybackRate(nextRate);
+    onRateChange?.(nextRate);
     if (audioRef.current) {
       audioRef.current.playbackRate = nextRate;
     }

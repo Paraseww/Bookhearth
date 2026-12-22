@@ -670,7 +670,7 @@ class TTSService:
             "voice": selected_voice,
             "speed": speed,
             "file_size_bytes": os.path.getsize(filepath),
-            "estimated_duration_seconds": round((word_count / 150) * 60 / max(0.5, speed), 1),
+            "estimated_duration_seconds": round((word_count / 175) * 60 / max(0.5, speed), 1),
             "chapter_id": chapter_id,
             "book_id": book_id
         }

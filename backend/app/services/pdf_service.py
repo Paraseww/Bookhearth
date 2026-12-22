@@ -23,7 +23,8 @@ PageText = Tuple[int, str, str]
 # 3: scanned books without bookmarks are detected from OCR'd page tops.
 STRUCTURE_VERSION = 3
 
-WORDS_PER_MINUTE = 150.0
+# Echo's voice reads about 175 words a minute (measured on 1,245 audio pieces, 2026-12-22; 150 was a guess).
+WORDS_PER_MINUTE = 175.0
 
 
 def _normalise_page_text(raw: str) -> str:

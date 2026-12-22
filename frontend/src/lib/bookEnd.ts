@@ -5,7 +5,8 @@
 
 type Section = { id: string; kind?: string | null; word_count?: number | null; estimated_listening_minutes?: number | null };
 const narrated = (c: Section) => c.kind == null || c.kind === 'chapter';
-const listenMin = (c: Section) => Math.max(0, c.estimated_listening_minutes ?? Math.max(0, c.word_count ?? 0) / 150);
+import { listenMinutes } from './listenTime.ts';
+const listenMin = (c: Section) => listenMinutes(c);
 
 export const END_SEEN_KEY = 'echo_book_end_seen_v1';
 

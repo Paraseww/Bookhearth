@@ -276,6 +276,8 @@ export default function Home() {
   const summaryAudio = useRef<HTMLAudioElement | null>(null);
   const summaryAudioFor = useRef<string | null>(null);
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  // The listening speed from the bar (1 = normal), so the time-left lines follow it.
+  const [listenRate, setListenRate] = useState(1);
   const [summaryTime, setSummaryTime] = useState<{ t: number; d: number } | null>(null);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
@@ -827,7 +829,7 @@ export default function Home() {
   const readingProgress = useMemo(() => {
     if (!activeChapterId || chapters.length === 0) return null;
     if (isPlaying && listenBlock && listenBlock.chapterId === activeChapterId && paras && listenBlock.block < paras.length) {
-      return progressFooter(chapters, activeChapterId, { fraction: paraFraction(paras, listenBlock.block), listening: true });
+      return progressFooter(chapters, activeChapterId, { fraction: paraFraction(paras, listenBlock.block), listening: true, rate: listenRate });
     }
     const now = chapterSpot(spots[bookId], activeChapterId)?.spot;
     let fraction = 0;
@@ -835,8 +837,9 @@ export default function Home() {
       const shown = findPara(paras, now);
       if (shown != null) fraction = paraFraction(paras, shown);
     }
-    return progressFooter(chapters, activeChapterId, { fraction });
-  }, [activeChapterId, chapters, isPlaying, listenBlock, spots, bookId, paras]);
+    // Always listening time: this line sits in the listening bar (it used to switch to reading speed when paused).
+    return progressFooter(chapters, activeChapterId, { fraction, listening: true, rate: listenRate });
+  }, [activeChapterId, chapters, isPlaying, listenBlock, spots, bookId, paras, listenRate]);
 
   // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
   // sent as the chapter closes, so the chapter is checked against this book, not against the open one). Not while
@@ -1471,6 +1474,7 @@ export default function Home() {
       {(currentView === 'reader' || audioUrl) && (
         <ReaderAudioRibbon
           currentChapter={activeChapter}
+          onRateChange={setListenRate}
           bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
           bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Echo'}
           audioUrl={audioUrl}
@@ -1504,6 +1508,7 @@ export default function Home() {
         showPages={showsPages(activeBook)}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
+        listenRate={listenRate}
         readShares={bookId ? readShares(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
       />
 

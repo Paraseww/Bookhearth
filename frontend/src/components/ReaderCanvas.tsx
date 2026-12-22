@@ -1,5 +1,6 @@
 'use client';
 
+import { listenMinutes } from '@/lib/listenTime';
 import { fusesPageBreaks, showsPages } from '@/lib/books';
 import React from 'react';
 import { Chapter } from '@/lib/types';
@@ -808,7 +809,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const showsExtractedText = !(useCleanScript && chapter.clean_script) && Boolean(chapter.enhanced_layout_text);
 
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
-  const estMinutes = Math.max(1, Math.round((chapter.word_count || 1) / 150));
+  const estMinutes = Math.max(1, Math.round(listenMinutes({ word_count: chapter.word_count || 1 })));
 
   const paragraphSpacing =
     settings.lineHeight <= 1.5

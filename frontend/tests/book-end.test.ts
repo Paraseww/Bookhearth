@@ -20,7 +20,7 @@ test('only the last real chapter ends the book; back matter after it does not co
 
 test('a book with sections of unknown kind counts them as chapters', () => {
   const plain = [{ id: 'a', word_count: 1500 }, { id: 'b', word_count: 3000 }];
-  assert.deepEqual(bookEnding(plain, 'b'), { chapters: 2, listening: 'about 30 min of listening' });
+  assert.deepEqual(bookEnding(plain, 'b'), { chapters: 2, listening: 'about 26 min of listening' });
 });
 
 test('the listening length reads naturally', () => {

@@ -12,7 +12,8 @@ const FINISHED_PERCENT = 99.5;
 type Section = { id: string; kind?: string | null; word_count?: number | null; estimated_listening_minutes?: number | null };
 const narrated = (c: Section) => c.kind == null || c.kind === 'chapter';
 const words = (c: Section) => Math.max(0, c.word_count ?? 0);
-const listenMin = (c: Section) => Math.max(0, c.estimated_listening_minutes ?? words(c) / 150);
+import { listenMinutes } from './listenTime.ts';
+const listenMin = (c: Section, rate = 1) => listenMinutes(c, rate);
 
 function hoursMinutes(min: number): string {
   const h = Math.floor(min / 60);
@@ -32,7 +33,7 @@ export function formatBookLeft(min: number): string {
 }
 
 /** Where the reader is in the chapter (0..1); `listening`: the voice reads it, so time left is listening time. */
-export type FooterAt = { fraction: number; listening?: boolean };
+export type FooterAt = { fraction: number; listening?: boolean; rate?: number };
 
 /** The footer's two texts and the book's percent at this spot, or null when the book has no words to count. */
 export function progressFooter(
@@ -51,8 +52,8 @@ export function progressFooter(
   let chapterMin: number;
   let laterMin: number;
   if (listening) {
-    chapterMin = listenMin(chapter) * (1 - fraction);
-    laterMin = later.reduce((n, c) => n + listenMin(c), 0);
+    chapterMin = listenMin(chapter, at.rate) * (1 - fraction);
+    laterMin = later.reduce((n, c) => n + listenMin(c, at.rate), 0);
   } else {
     chapterMin = (words(chapter) * (1 - fraction)) / READING_WPM;
     laterMin = later.reduce((n, c) => n + words(c), 0) / READING_WPM;

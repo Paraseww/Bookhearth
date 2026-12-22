@@ -20,17 +20,17 @@ test('chapters before the reader are read, the one they are in is part read', ()
 });
 
 test('row notes', () => {
-  assert.equal(rowNote(book[2], 0), '20 min');
-  assert.equal(rowNote(book[2], 0.5), '10 min left');
+  assert.equal(rowNote(book[2], 0), '17 min');
+  assert.equal(rowNote(book[2], 0.5), '9 min left');
   assert.equal(rowNote(book[2], 1), 'Read');
   assert.equal(rowNote(book[0], undefined), '1 min');
 });
 
 test('the list summary', () => {
-  assert.equal(listSummary(book, chapterShares(book, 50)), '1 of 3 chapters read · about 20 min to go');
+  assert.equal(listSummary(book, chapterShares(book, 50)), '1 of 3 chapters read · about 17 min to go');
   assert.equal(listSummary(book, chapterShares(book, 100)), '3 of 3 chapters read · finished');
   const long = [{ id: 'x', kind: 'chapter', word_count: 60000 }];
-  assert.equal(listSummary(long, {}), '0 of 1 chapter read · about 6 h 40 min to go');
+  assert.equal(listSummary(long, {}), '0 of 1 chapter read · about 5 h 40 min to go');
 });
 
 test('the chapter list shows each chapter with its progress line', () => {
@@ -44,7 +44,7 @@ test('skipped chapters are not read: only what was really reached counts (user, 
   let rec = recordRead({}, 'bk', 'c', shareInChapter(book, 'c', 87.5)!, 10);
   const shares = readShares(rec, 'bk', book);
   assert.deepEqual(shares, { a: 0, b: 0, c: 0.5 });
-  assert.equal(listSummary(book, shares), '0 of 3 chapters read · about 35 min to go');
+  assert.equal(listSummary(book, shares), '0 of 3 chapters read · about 30 min to go');
   // reading further keeps the furthest point; going back does not lower it
   rec = recordRead(rec, 'bk', 'c', 1, 20);
   assert.equal(recordRead(rec, 'bk', 'c', 0.2, 30), rec);
@@ -67,4 +67,11 @@ test('Read again starts the record over', () => {
 test('a damaged saved record is ignored', () => {
   assert.deepEqual(parseChapterRead('nonsense'), {});
   assert.deepEqual(parseChapterRead('{"bk":{"a":{"share":"x","at":1},"b":{"share":0.4,"at":2}}}'), { bk: { b: { share: 0.4, at: 2 } } });
+});
+
+test('chapter list minutes use the measured voice speed and follow the listening speed', () => {
+  const ch = { id: 'x', kind: 'chapter', word_count: 3500 }; // 3,500 words at 175 a minute = 20 min
+  assert.equal(rowNote(ch, 0), '20 min');
+  assert.equal(rowNote(ch, 0, 2), '10 min');
+  assert.equal(listSummary([ch], {}, 2), '0 of 1 chapter read · about 10 min to go');
 });
