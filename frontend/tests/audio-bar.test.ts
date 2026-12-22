@@ -31,3 +31,22 @@ test('the bar has 15-second skips, one seek line and no second progress line', (
   assert.ok(!code.includes('ReaderProgressFooter'), 'the old progress line is gone');
   assert.ok(!code.includes('· </span>'), 'no "Character voices · Voice" label');
 });
+
+// Long titles slide to show their end on hover, instead of "…" (user, 2026-12-22).
+import { slideMs } from '../src/lib/audioBar.ts';
+
+test('a long title slides at a calm, steady speed', () => {
+  assert.equal(slideMs(0), 0);
+  assert.equal(slideMs(40), 1600);   // short distances still take a moment
+  assert.equal(slideMs(200), 5000);  // 40 px a second
+  assert.equal(slideMs(2000), 12000); // never longer than 12 s
+});
+
+test('the bar titles slide instead of ending in "…"', () => {
+  const code = readFileSync(new URL('../src/components/ReaderAudioRibbon.tsx', import.meta.url), 'utf8');
+  const nowPlaying = code.slice(code.indexOf('const NowPlaying'), code.indexOf('const SkipIcon'));
+  assert.ok(!nowPlaying.includes('truncate'), 'no "…" on the titles');
+  assert.match(nowPlaying, /SlideText/);
+  const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+  assert.match(css, /@keyframes echo-slide/);
+});

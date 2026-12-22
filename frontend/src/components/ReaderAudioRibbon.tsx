@@ -7,7 +7,7 @@ import { publishTime } from '@/lib/playbackClock';
 
 const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
-import { clock, timeLeft, voiceChip } from '@/lib/audioBar';
+import { clock, slideMs, timeLeft, voiceChip } from '@/lib/audioBar';
 interface ReaderAudioRibbonProps {
   currentChapter: Chapter | null;
   bookTitle: string;
@@ -419,13 +419,41 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   );
 };
 
-/** What is playing: the chapter, and the book under it. */
+/** What is playing: the chapter, and the book under it. A title too long for its space slides to show its end
+ * while the pointer is on it, then back (user, 2026-12-22: no "…"). */
 const NowPlaying: React.FC<{ chapter: string; book: string }> = ({ chapter, book }) => (
-  <span className="block min-w-0">
-    <span className="block truncate text-sm text-ink">{chapter}</span>
-    <span className="block truncate text-xs italic text-muted">{book}</span>
+  <span className="echo-slide-group block min-w-0">
+    <SlideText text={chapter} className="text-sm text-ink" />
+    <SlideText text={book} className="text-xs italic text-muted" />
   </span>
 );
+
+/** One line of text, cut at its space's edge; when it doesn't fit it gets the distance and time to slide. */
+const SlideText: React.FC<{ text: string; className: string }> = ({ text, className }) => {
+  const box = useRef<HTMLSpanElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
+  const [distance, setDistance] = useState(0);
+  useEffect(() => {
+    const outer = box.current;
+    const line = inner.current;
+    if (!outer || !line) return;
+    const measure = () => setDistance(Math.max(0, Math.ceil(line.scrollWidth - outer.clientWidth)));
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(outer);
+    return () => watch.disconnect();
+  }, [text]);
+  const style = distance > 0
+    ? ({ '--slide-x': `-${distance}px`, '--slide-ms': `${slideMs(distance) * 2 + 1600}ms` } as React.CSSProperties)
+    : undefined;
+  return (
+    <span ref={box} title={distance > 0 ? text : undefined} className={`block overflow-hidden whitespace-nowrap ${className}`}>
+      <span ref={inner} data-slides={distance > 0 ? '' : undefined} style={style} className="echo-slide inline-block">
+        {text}
+      </span>
+    </span>
+  );
+};
 
 /** A round arrow with "15" inside, turning back or forward. */
 const SkipIcon: React.FC<{ forward: boolean }> = ({ forward }) => (

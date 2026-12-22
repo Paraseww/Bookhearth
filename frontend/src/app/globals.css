@@ -373,3 +373,15 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .echo-turn { animation: none; }
 }
+
+/* A bar title too long for its space slides to its end and back while the pointer is on it (user, 2026-12-22):
+   a pause at each end, then the slide; no "…". Reduced motion: no slide (the full title shows on hover). */
+@keyframes echo-slide {
+  0%, 25% { transform: translateX(0); }
+  75%, 100% { transform: translateX(var(--slide-x)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .echo-slide-group:hover .echo-slide[data-slides] {
+    animation: echo-slide var(--slide-ms) ease-in-out 0.3s infinite alternate;
+  }
+}
