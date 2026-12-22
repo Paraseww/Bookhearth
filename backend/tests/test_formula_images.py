@@ -294,3 +294,65 @@ def test_a_later_piece_inside_an_equation_grown_over_it_is_left_out(tmp_path):
     d.add_text(label=DocItemLabel.FORMULA, text="", orig="0 1 1 0", prov=ProvenanceItem(page_no=1, bbox=box(308, 321, 220, 300), charspan=(0, 1)))
     write = fi.formula_writer("bk", str(path), page_offset=0, out_dir=str(out), doc=d)
     assert structured_markdown(d, formula=write).count("echo:formula") == 1
+
+
+def test_a_picture_on_a_coloured_panel_does_not_grow_into_the_panel_text(tmp_path):
+    """Research Methods p38: a QR code on a light-blue panel. The panel's colour is not ink, so the
+    picture must not grow over the lines of text above and below it (they were cut in half)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(pymupdf.Rect(50, 100, 550, 700), color=None, fill=(0.80, 0.87, 0.90))
+    page.insert_text((80, 300), "Reading in print? Go to the link or scan this code with your phone:", fontsize=10)
+    page.draw_rect(pymupdf.Rect(84, 314, 156, 386), color=None, fill=(1, 1, 1))  # the code's white margin
+    page.draw_rect(pymupdf.Rect(90, 320, 150, 380), color=None, fill=(0, 0, 0))
+    page.insert_text((80, 410), "Discussion: consider the following psychological claim.", fontsize=10)
+    pdf = tmp_path / "panel.pdf"
+    doc.save(str(pdf))
+    lines = [(80, 291, 420, 300), (80, 401, 360, 410)]  # Docling's boxes for the two lines
+    cut = fi._cut(str(pdf), 1, (92, 322, 148, 378), lines)  # Docling's box, inside the white margin
+    assert cut is not None
+    left, top, right, bottom = cut[1]
+    assert top > 302 and bottom < 400  # neither text line is taken in
+    assert right < 200  # nor the panel's width
+
+
+def test_a_picture_keeps_clear_of_the_letter_tails_of_the_line_above(tmp_path):
+    """Research Methods p38: the line above a QR code ends 6 pt over it; its g/p/y tails hang below
+    Docling's box for the line, and the picture took them in (half a line at the top of the picture)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(pymupdf.Rect(84, 294, 156, 372), color=None, fill=(1, 1, 1))  # the code's white margin
+    page.insert_text((80, 300), "Reading in print? Go to the page, or simply copy the typed link", fontsize=10)
+    page.draw_rect(pymupdf.Rect(90, 306, 150, 366), color=None, fill=(0, 0, 0))
+    pdf = tmp_path / "tails.pdf"
+    doc.save(str(pdf))
+    line = (80, 292, 420, 300)  # Docling's box for the line: down to the baseline only
+    cut = fi._cut(str(pdf), 1, (90, 306, 150, 366), [line])
+    assert cut is not None
+    assert cut[1][1] >= 303  # below the tails of g, p and y
+
+
+def _figure_with_labels(tmp_path, background):
+    """A chart on its own background with an axis label and a scale well outside Docling's tight box
+    (Quantum p93), and no text line of the page beside it."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.draw_rect(pymupdf.Rect(100, 100, 500, 400), color=None, fill=background)
+    page.draw_rect(pymupdf.Rect(180, 140, 420, 340), color=(0, 0, 0), fill=(0.6, 0.6, 0.6))
+    page.insert_text((115, 250), "Qubits", fontsize=9)  # the axis label, 50 pt left of the box
+    page.draw_rect(pymupdf.Rect(450, 140, 465, 340), color=None, fill=(0, 0, 0))  # the scale bar
+    page.insert_text((250, 380), "Computation Steps", fontsize=9)
+    pdf = tmp_path / "figure.pdf"
+    doc.save(str(pdf))
+    return str(pdf)
+
+
+@pytest.mark.parametrize("background", [(1, 1, 1), (0.95, 0.92, 0.80)], ids=["white", "tinted"])
+def test_a_figure_on_its_own_background_still_takes_in_its_labels(tmp_path, background):
+    """The panel rule must not stop a tight box from growing over a figure's own background:
+    with no text line of the page beside it, the background belongs to the figure."""
+    pdf = _figure_with_labels(tmp_path, background)
+    cut = fi._cut(pdf, 1, (180, 140, 420, 340), [(72, 430, 520, 440)])  # a paragraph well below
+    assert cut is not None
+    left, top, right, bottom = cut[1]
+    assert left <= 116 and right >= 465 and bottom >= 380

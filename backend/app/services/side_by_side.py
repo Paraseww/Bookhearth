@@ -21,7 +21,7 @@ the chart. A piece below the columns ends the chart, so text after it stays text
 """
 import re
 from itertools import pairwise
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from docling_core.types.doc import DocItemLabel, DoclingDocument
 
@@ -180,8 +180,11 @@ def _split(piece: _Piece, columns: List[Tuple[float, float]], text_in: Optional[
     # Cells glued together leave the gaps between the columns empty on the page; a paragraph or a
     # heading running across them has letters there, and is never cut.
     for (_a, (_l1, right)), (_b, (left, _r2)) in pairwise(spanned):
+        # Only the middle half of the gap: a reader may draw column boxes a few points tighter than
+        # the printed text (pypdfium2), so a cell's last letter can reach into the gap's edges.
+        quarter = (left - right) / 4
         try:
-            ink = text_in(piece.page, (right + 0.5, piece.top, left - 0.5, piece.bottom))
+            ink = text_in(piece.page, (right + quarter, piece.top, left - quarter, piece.bottom))
         except Exception:
             return None
         if (ink or "").replace("\xa0", " ").strip():
@@ -199,12 +202,18 @@ def _split(piece: _Piece, columns: List[Tuple[float, float]], text_in: Optional[
     return parts
 
 
-def _on_a_row(piece: _Piece, run: List[Tuple[_Piece, int]], columns: List[Tuple[float, float]]) -> bool:
-    """A glued piece belongs to a row: a cell of a column it does not cover starts at its height, or it
-    covers every column right below the rows read so far (a whole row glued together)."""
+def _on_a_row(piece: _Piece, run: List[Tuple[_Piece, int]], columns: List[Tuple[float, float]],
+              later: Sequence[Optional[_Piece]] = ()) -> bool:
+    """A glued piece belongs to a row: a cell of a column it does not cover starts at its height (read
+    before it, or later on the page: pypdfium2's reading order puts it after), or it covers every column
+    right below the rows read so far (a whole row glued together)."""
     covered = {k for k, (left, right) in enumerate(columns) if piece.left < right and piece.right > left}
     if any(k not in covered and abs(p.top - piece.top) <= ROW_TOLERANCE for p, k in run):
         return True
+    for other in later:
+        k = _column_of(other, columns) if other is not None else None
+        if k is not None and k not in covered and abs(other.top - piece.top) <= ROW_TOLERANCE:  # type: ignore[union-attr]
+            return True
     lowest = min(p.bottom for p, _ in run)
     return len(covered) == len(columns) and lowest - piece.top <= MAX_GAP
 
@@ -260,9 +269,20 @@ def _chart(run: List[Tuple[_Piece, int]], columns: int, cut: Optional[float] = N
     if len(used) < 2 or aligned < MIN_ROWS or len(rows) < MIN_ROWS:
         return None
     pieces = [p for row in rows for cell in row for p in cell]
-    if all(p.label == DocItemLabel.LIST_ITEM for p in pieces):
+    if all(p.label == DocItemLabel.LIST_ITEM for p in pieces) and not _held_in_rows(rows):
         return pieces, _list_lines(rows)  # one list printed in columns, not a chart
     return pieces, _table(rows)
+
+
+def _held_in_rows(rows: List[Row]) -> bool:
+    """Items paired row by row: some column leaves an empty gap so that its next item still starts
+    beside the next item of the other column (a longer item on one side). A list simply printed in
+    two columns flows on with even gaps, so it is read as one list."""
+    for row, after in zip(rows, rows[1:], strict=False):
+        gaps = [cell[-1].bottom - after[k][0].top for k, cell in enumerate(row)]
+        if max(gaps) - min(gaps) > 2 * ROW_TOLERANCE:
+            return True
+    return False
 
 
 def _whole_chart(run: List[Tuple[_Piece, int]], columns: int, parts_of: Dict[str, int],
@@ -437,15 +457,18 @@ def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
         if len(provs) == 1:
             by_page.setdefault(provs[0].page_no, []).append(_Piece(item, label, *_box(doc, provs[0]), page=provs[0].page_no))
             continue
-        # One text with a box per part on the same page (two headers Docling read as one): a piece
-        # per box, its text cut by the box's characters. Across pages it is running text.
+        # One text with a box per part (two headers Docling read as one; a chart cell going on at the
+        # top of the next page): a piece per box, its text cut by the box's characters. A chart takes
+        # every part on its own page; parts on the next page join it as its last row's continuation.
         parts = [text[pr.charspan[0]:pr.charspan[1]].strip() if pr.charspan else "" for pr in provs]
-        if len({pr.page_no for pr in provs}) != 1 or not all(parts):
+        if not all(parts):
             by_page.setdefault(provs[0].page_no, []).append(None)
             continue
         for pr, part in zip(provs, parts, strict=True):
             by_page.setdefault(pr.page_no, []).append(_Piece(item, label, *_box(doc, pr), page=pr.page_no, text=part))
-        parts_of[item.self_ref] = len(provs)
+        on_first = sum(1 for pr in provs if pr.page_no == provs[0].page_no)
+        if on_first > 1:
+            parts_of[item.self_ref] = on_first
 
     tables: Dict[str, object] = {}
     members: Set[str] = set()
@@ -457,14 +480,15 @@ def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
             continue
         run: List[Tuple[_Piece, int]] = []
 
-        for piece in pieces + [None]:
+        for at, piece in enumerate(pieces + [None]):
             k = _column_of(piece, columns) if piece is not None else None
             if k is not None:
                 run.append((piece, k))
                 continue
             # Two cells Docling glued together: only inside a chart already under way, on a row of it.
             started = len({c for _, c in run}) >= 2
-            parts = _split(piece, columns, text_in) if piece is not None and started and _on_a_row(piece, run, columns) else None
+            parts = (_split(piece, columns, text_in) if piece is not None and started
+                     and _on_a_row(piece, run, columns, pieces[at + 1:]) else None)
             if parts:
                 run.extend((p, _column_of(p, columns)) for p in parts)  # type: ignore[misc]
                 continue
@@ -475,7 +499,48 @@ def chart_tables(doc: DoclingDocument, label_of: Callable[[object], object],
                    found_charts, parts_of)
             run = []
     _join_page_starts(by_page, found_charts, tables, members, text_in, parts_of)
+    _join_next_page_tops(by_page, found_charts, tables, members)
     return tables, members
+
+
+def _join_next_page_tops(by_page: Dict[int, List[Optional[_Piece]]], found_charts: List[Dict],
+                         tables: Dict[str, object], members: Set[str]) -> None:
+    """A chart ending at the foot of a page whose last row goes on at the top of the next page (one
+    line of cells, too little to count as a chart there): those cells join its last row."""
+    for chart in found_charts:
+        ref = chart["ref"]
+        if not isinstance(tables.get(ref), str):
+            continue
+        mine = [p for p, _ in chart["run"] if p.item.self_ref in members]
+        if not mine:
+            continue
+        page = mine[0].page
+        here = by_page.get(page, [])
+        last = max(i for i, p in enumerate(here) if p is not None and p.item.self_ref in members)
+        if any(p is not None for p in here[last + 1:]):
+            continue  # something follows the chart on its page: it does not run on
+        used = sorted({k for p, k in chart["run"] if p in mine})
+        lefts = [min(p.left for p, k in chart["run"] if k == u and p in mine) for u in used]
+        tops: List[Tuple[_Piece, int]] = []
+        for piece in by_page.get(page + 1, []):
+            if piece is None:
+                if tops:
+                    break
+                continue  # a running header before the page's text
+            k = _fits(piece, lefts)
+            if k is None or (tops and abs(piece.top - tops[0][0].top) > ROW_TOLERANCE):
+                break
+            if piece.item.self_ref in members and all(piece.item is not p.item for p in mine):
+                break  # the start of another chart: joined as a table later (continue_table)
+            tops.append((piece, k))
+        if not tops:
+            continue
+        rows = _rows(tables[ref])  # type: ignore[arg-type]
+        for piece, k in tops:
+            rows[-1][k] = f"{rows[-1][k]} {piece.text}".strip()
+        lines = ["| " + " | ".join(r) + " |" for r in rows]
+        tables[ref] = "\n".join(lines[:1] + [_separator(len(rows[0]))] + lines[1:])
+        members.update(p.item.self_ref for p, _ in tops)
 
 
 _OPEN_END = re.compile(r"[A-Za-z,;-]$")

@@ -2,7 +2,7 @@
 import os
 
 import pymupdf
-from docling_core.types.doc import BoundingBox, CoordOrigin, DocItemLabel, DoclingDocument, ProvenanceItem, TableData
+from docling_core.types.doc import BoundingBox, ContentLayer, CoordOrigin, DocItemLabel, DoclingDocument, ProvenanceItem, TableData
 from PIL import Image
 
 from app.services import formula_images as fi
@@ -306,3 +306,48 @@ def test_a_sentence_right_above_a_lone_caption_stays_text(tmp_path):
     write = fi.formula_writer("bk", _diagram_pdf(tmp_path), page_offset=0, out_dir=str(out), doc=d)
     blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
     assert blocks == ["The diagram below shows each variable and its value.", "*Figure 2.1: State diagram.*"]
+
+
+def test_a_chart_cell_running_onto_the_next_page_is_cut_on_both_pages(tmp_path, monkeypatch):
+    """Mars p101-102: a cell Docling read with its continuation on the next page as one piece. The
+    chart gets a picture on each page; the continuation used to be left out."""
+    from app.services import docling_export
+
+    doc = pymupdf.open()
+    for _ in range(2):
+        doc.new_page(width=600, height=800)
+    doc[0].insert_text((100, 700), "Her Question", fontsize=11)
+    doc[0].insert_text((350, 700), "What He Hears", fontsize=11)
+    doc[0].insert_text((100, 760), "She could say stop", fontsize=11)
+    doc[0].insert_text((350, 760), "He says sorry", fontsize=11)
+    doc[1].insert_text((100, 60), "talking like that.", fontsize=11)
+    doc[1].insert_text((350, 60), "and listen.", fontsize=11)
+    doc[1].insert_text((72, 200), "A paragraph after the chart.", fontsize=11)
+    pdf = tmp_path / "chart.pdf"
+    doc.save(str(pdf))
+
+    d = DoclingDocument(name="t")
+    cells = [d.add_text(label=DocItemLabel.TEXT, text=t, prov=_prov(top, top + 14, left, left + 150))
+             for t, top, left in (("Her Question", 690, 100), ("What He Hears", 690, 350), ("She could say stop", 750, 100))]
+    cross = d.add_text(label=DocItemLabel.TEXT, text="He says sorry talking like that.", prov=_prov(750, 764, 350, 500))
+    cross.prov[0].charspan = (0, 13)
+    cross.prov.append(ProvenanceItem(page_no=2, bbox=_box(50, 64, 100, 250), charspan=(14, 32)))
+    # Docling's order: the cell going on to page 2 comes before the last cell of page 1.
+    late = d.add_text(label=DocItemLabel.TEXT, text="last words.", prov=_prov(770, 784, 100, 250))
+    d.add_text(label=DocItemLabel.PAGE_FOOTER, text="101", prov=_prov(790, 798, 290, 310),
+               content_layer=ContentLayer.FURNITURE)  # the page number between the two pages' cells
+    tail = d.add_text(label=DocItemLabel.TEXT, text="and listen.", prov=_prov(50, 64, 350, 500, page=2))
+    d.add_text(label=DocItemLabel.TEXT, text="A paragraph after the chart.", prov=_prov(190, 204, 72, 400, page=2))
+    refs = [c.self_ref for c in cells] + [cross.self_ref, late.self_ref, tail.self_ref]
+    monkeypatch.setattr(docling_export, "chart_tables", lambda doc, label_of, text_in: (
+        {refs[0]: "| Her Question | What He Hears |\n|-|-|\n| She could say stop talking like that. | He says sorry and listen. |"},
+        set(refs)))
+    out = tmp_path / "out"
+    out.mkdir()
+    write = fi.formula_writer("bk", str(pdf), page_offset=0, out_dir=str(out), doc=d)
+    blocks = [b for b in structured_markdown(d, formula=write).split("\n\n") if b.strip()]
+    assert [fi.parse_figure(b)[1] for b in blocks[:2]] == ["chart", "chart"]
+    assert blocks[2] == "A paragraph after the chart."
+    pages = {page: box for page, box, _ in write.regions}
+    assert sorted(page for page, _, _ in write.regions) == [1, 2]  # one picture per page
+    assert pages[2][0] <= 100 and pages[2][2] >= 500 and pages[2][3] < 190  # both continued cells, not the paragraph

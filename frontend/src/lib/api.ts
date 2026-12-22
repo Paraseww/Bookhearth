@@ -177,6 +177,11 @@ export async function deleteBook(bookId: string): Promise<void> {
   }
 }
 
+/** One chapter as the server has it now (for fields the book listing leaves out, like `body_x_pt`). */
+export function getChapter(bookId: string, chapterId: string): Promise<Chapter> {
+  return request<Chapter>(bookPath(bookId, chapterId));
+}
+
 export async function getBook(bookId: string): Promise<BookDetailResponse> {
   const data = await request<{ book: RawBook; chapters?: Chapter[] }>(bookPath(bookId));
   return { book: normalizeBook(data.book), chapters: data.chapters || [] };

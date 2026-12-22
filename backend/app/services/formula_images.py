@@ -27,6 +27,7 @@ PAD_PT = 3.0
 GROW_STEP_PT = 2.0  # a box whose ink runs into an edge grows this much at a time...
 GROW_MAX_PT = 40.0  # ...up to this far up or down, until that edge is blank
 NEAR_PT = 6.0  # sideways, ink this close outside the box means the line goes on
+WALL_SLACK_PT = 3.0  # a neighbour's box grows this much up and down (letter tails and accents)
 GAP_PT = 30.0  # sideways, ink within this gap still belongs to the line (word gaps, the equation number)
 OVERLAP = 0.5  # a piece this much inside an equation already shown is a copy Docling returned twice
 _LABEL = re.compile(r"\((\d+(?:\.\d+)*[^\W\d_]?)\)\s*$")
@@ -115,33 +116,45 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
 
     def write(items: List[Any], kind: str = "formula") -> List[str]:
         groups: List[Tuple[int, Box, str]] = []  # (page, joined box, label), in reading order
+
+        def add_box(item: Any, page: int, box: Optional[Box]) -> None:
+            if box is None or _covered(box, shown.get(page, [])) >= OVERLAP:
+                return
+            if kind == "picture" and ((box[2] - box[0] < TINY_PT and box[3] - box[1] < TINY_PT)
+                                      or _covered(box, tables.get(page, [])) >= OVERLAP):
+                return
+            label = equation_label(getattr(item, "orig", "") or "") if kind == "formula" else ""
+            if kind in ("chart", "contents"):
+                # One picture of the whole chart per page, whatever order its pieces come in (a cell
+                # going on to the next page can come before the last cells of this one).
+                same = [k for k, g in enumerate(groups) if g[0] == page]
+                if same:
+                    groups[same[-1]] = (page, _union(groups[same[-1]][1], box), "")
+                    return
+            groups.append((page, box, label))
+
         for item in items:
             provs = getattr(item, "prov", None) or []
             if not provs:
                 continue
-            page = provs[0].page_no
-            try:
-                box = _top_left(pdf_path, page + page_offset, provs[0].bbox)
-                # A piece Docling gave a box per part on this page (a chart's two headers read as one
-                # line): the picture takes in every part, or the later ones are cut off.
-                for prov in provs[1:]:
-                    if box is not None and prov.page_no == page:
-                        part = _top_left(pdf_path, page + page_offset, prov.bbox)
-                        if part is not None:
-                            box = _union(box, part)
-            except Exception as e:  # a broken page: leave the equation out, as before
-                logger.warning(f"Could not read page {page + page_offset} for an equation: {e}")
-                continue
-            if box is None or _covered(box, shown.get(page, [])) >= OVERLAP:
-                continue
-            if kind == "picture" and ((box[2] - box[0] < TINY_PT and box[3] - box[1] < TINY_PT)
-                                      or _covered(box, tables.get(page, [])) >= OVERLAP):
-                continue
-            label = equation_label(getattr(item, "orig", "") or "") if kind == "formula" else ""
-            if kind in ("chart", "contents") and groups and groups[-1][0] == page:
-                groups[-1] = (page, _union(groups[-1][1], box), "")  # one picture of the whole chart per page
-                continue
-            groups.append((page, box, label))
+            # A piece Docling gave a box per part on a page (a chart's two headers read as one line)
+            # puts every part in the picture, or the later ones are cut off. A chart cell going on at
+            # the top of the next page also has its part there cut, with that page's picture.
+            pages = [provs[0].page_no]
+            if kind in ("chart", "contents"):
+                pages += [pr.page_no for pr in provs if pr.page_no not in pages]
+            for page in pages:
+                try:
+                    box = None
+                    for prov in provs:
+                        if prov.page_no == page:
+                            part = _top_left(pdf_path, page + page_offset, prov.bbox)
+                            if part is not None:
+                                box = part if box is None else _union(box, part)
+                except Exception as e:  # a broken page: leave the equation out, as before
+                    logger.warning(f"Could not read page {page + page_offset} for an equation: {e}")
+                    continue
+                add_box(item, page, box)
         # Join overlapping pieces until no two groups on a page overlap (a joined box can reach a group
         # that started earlier: line 1, line 2, then a piece straddling both).
         joined = True
@@ -260,12 +273,16 @@ def _grow(alpha: Any, x0: int, y0: int, x1: int, y1: int, walls: Optional[List[T
         box[1], grew = max(0, box[1] - step), True
     if grew:
         box[1] = max(0, box[1] - pad)
+        while box[1] < y0 and not free(box[0], box[1], box[2], box[1] + 1):
+            box[1] += 1
     grew = False
     while box[3] < height and box[3] - y1 < limit and _continues(alpha, box[0], box[2], box[3], min(height, box[3] + step)) \
             and free(box[0], box[3], box[2], min(height, box[3] + step)):
         box[3], grew = min(height, box[3] + step), True
     if grew:
         box[3] = min(height, box[3] + pad)
+        while box[3] > y1 and not free(box[0], box[3] - 1, box[2], box[3]):
+            box[3] -= 1
     return box[0], box[1], box[2], box[3]
 
 
@@ -281,6 +298,67 @@ def _covered(box: Box, others: List[Box], steps: int = 20) -> float:
             y = top + (j + 0.5) * (bottom - top) / steps
             hits += any(o[0] <= x <= o[2] and o[1] <= y <= o[3] for o in others)
     return hits / (steps * steps)
+
+
+PANEL_RING_PT = 18.0
+"""Width of the strip around a picture looked at to tell whether it sits on a coloured panel."""
+PANEL_SHARE = 0.5
+"""Share of that strip in one flat colour that makes it a panel (a shaded box), not ink."""
+PANEL_TOLERANCE = 24
+"""How far (0-255, per channel) a pixel may be from the panel's colour and still count as panel."""
+
+
+PANEL_WHITE = 235
+"""A background this light in every channel is white paper: a figure's own, never a panel."""
+
+
+def _has_colour(rgba: Any, box: Tuple[int, ...], colour: Tuple[int, ...]) -> bool:
+    """True when most of ``box`` (pixels) is painted ``colour`` (a text line on a panel)."""
+    x0, y0, x1, y1 = (max(0, box[0]), max(0, box[1]), min(rgba.width, box[2]), min(rgba.height, box[3]))
+    if x1 <= x0 or y1 <= y0:
+        return False
+    pixels = list(rgba.crop((x0, y0, x1, y1)).getdata())
+    same = sum(1 for p in pixels if p[3] > 200 and max(abs(p[k] - colour[k]) for k in range(3)) <= PANEL_TOLERANCE)
+    return same >= PANEL_SHARE * len(pixels)
+
+
+def _ink(rgba: Any, px: Tuple[int, ...], walls: Optional[List[Tuple[int, ...]]] = None) -> Any:
+    """The page's ink as an alpha mask. On a coloured panel (a shaded box behind a picture and its text)
+    the panel's flat colour is background, not ink, so the picture never grows over the panel's text.
+    The plain page is see-through already; the strip is wide enough to reach past a picture's own white
+    border (a QR code's margin) to the panel."""
+    from collections import Counter
+
+    from PIL import Image, ImageChops
+
+    alpha = rgba.getchannel("A")
+    ring = round(PANEL_RING_PT * SCALE)
+    x0, y0, x1, y1 = px
+    left, top = max(0, x0 - ring), max(0, y0 - ring)
+    right, bottom = min(rgba.width, x1 + ring), min(rgba.height, y1 + ring)
+    strips = [(left, top, right, y0), (left, y1, right, bottom), (left, y0, x0, y1), (x1, y0, right, y1)]
+    pixels = [p for box in strips if box[2] > box[0] and box[3] > box[1] for p in rgba.crop(box).getdata()]
+    if not pixels:
+        return alpha
+    shades = Counter((r // 16, g // 16, b // 16) for r, g, b, a in pixels if a > 200)
+    if not shades:
+        return alpha
+    shade, count = shades.most_common(1)[0]
+    if count < PANEL_SHARE * len(pixels):
+        return alpha
+    near = [p[:3] for p in pixels if p[3] > 200 and (p[0] // 16, p[1] // 16, p[2] // 16) == shade]
+    colour = tuple(sorted(c[k] for c in near)[len(near) // 2] for k in range(3))
+    if min(colour) >= PANEL_WHITE:
+        return alpha  # a figure's own white background: part of the figure
+    # A panel holds the page's text: a line Docling read (a wall) sits on that colour close beside the
+    # picture. A figure's own coloured background holds only the figure (its labels are inside it).
+    reach = round(GROW_MAX_PT * SCALE)
+    beside = [w for w in walls or [] if min(x1, w[2]) > max(x0, w[0]) and (0 <= y0 - w[3] <= reach or 0 <= w[1] - y1 <= reach)]
+    if not any(_has_colour(rgba, w, colour) for w in beside):
+        return alpha
+    flat = Image.new("RGB", rgba.size, colour)
+    diff = ImageChops.difference(rgba.convert("RGB"), flat).convert("L").point(lambda v: 255 if v > PANEL_TOLERANCE else 0)
+    return ImageChops.multiply(alpha, diff)
 
 
 def _cut(pdf_path: str, page_number: int, box: Box, walls: Optional[List[Box]] = None) -> Optional[Tuple[bytes, Box]]:
@@ -313,11 +391,14 @@ def _cut(pdf_path: str, page_number: int, box: Box, walls: Optional[List[Box]] =
                 page.close()
         finally:
             pdf.close()
-    alpha = image.convert("RGBA").getchannel("A")
     px = tuple(round(v * SCALE) for v in (left, top, right, bottom))
+    alpha = _ink(image.convert("RGBA"), px, [tuple(round(v * SCALE) for v in w) for w in walls or []])
     if alpha.crop(px).getbbox() is None:
         return None  # nothing drawn there
-    walls_px = [tuple(round(v * SCALE) for v in w) for w in walls or []]
+    # A text line's box stops at its letters' baseline: the tails below it (g, p, y) and accents above it are
+    # part of that line too, so the picture keeps clear of them.
+    walls_px = [tuple(round(v * SCALE) for v in (w[0], w[1] - WALL_SLACK_PT, w[2], w[3] + WALL_SLACK_PT))
+                for w in walls or []]
     grown = _grow(alpha, *px, walls=walls_px)
     crop = image.convert("RGBA").crop(grown)
     buffer = io.BytesIO()

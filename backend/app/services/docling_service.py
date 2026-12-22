@@ -46,6 +46,13 @@ def pdf_reader_backend() -> Optional[type]:
     if not forced:
         try:
             import docling_parse.pdf_parsers  # noqa: F401
+            # docling-parse may load and still be a version Docling can't use (desktop copy,
+            # 2026-12-21: docling 2.157 with docling-parse 5.6): Docling then refuses every PDF.
+            from docling.backend import docling_parse_backend
+
+            unusable = getattr(docling_parse_backend, "_DOCLING_PARSE_IMPORT_ERROR", None)
+            if unusable is not None:
+                raise ImportError(f"Docling can't use this docling-parse: {unusable}")
             return None
         except (ImportError, OSError) as e:
             logger.warning(f"docling-parse cannot load ({e}): Docling reads PDFs with pypdfium2.")
@@ -272,6 +279,92 @@ def finish_chapter_text(text: str, title: str = "", start_marker: str = "", end_
 
 # A block that an earlier word fix changed still looks this much like its extracted text.
 BLOCK_SIMILARITY = 0.8
+
+
+CODE_LINE_PT = 3.0
+"""Letters whose middles are this close in height sit on one line of a code sample."""
+CODE_STEP_SLACK = 0.2
+"""A code font's letters start a whole number of steps apart, give or take this share of a step."""
+CODE_OFF_SHARE = 0.1
+"""More letters than this share off the steps: not a code font."""
+CODE_WORD_GAP = 0.25
+"""In an ordinary-font line inside a code box, a gap wider than this share of a code step is a space."""
+
+
+def _pdf_code_in(pdf_path: str, page_offset: int):
+    """``code_in(page, box)``: the code sample in a box (points, bottom-left origin) of a Docling page
+    as the PDF prints it, one line per printed line, indented by its letters' position (a code font's
+    letters are all one width). None when the page has no letters there (a scan)."""
+
+    opened: Dict[str, Any] = {}
+
+    def code_in(page_no: int, box) -> Optional[str]:
+        import pypdfium2
+
+        from app.services.finding.page_pictures import _pdfium_lock
+
+        left, top, right, bottom = box
+        letters = []  # (middle height, left, right, char)
+        with _pdfium_lock:
+            if "pdf" not in opened:
+                opened["pdf"] = pypdfium2.PdfDocument(pdf_path)
+            page = opened["pdf"][page_no + page_offset - 1]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    for i in range(textpage.count_chars()):
+                        char = textpage.get_text_range(i, 1)
+                        if not char.strip():
+                            continue
+                        x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)  # the letter's whole slot
+                        middle = (y0 + y1) / 2
+                        if left - 1 <= (x0 + x1) / 2 <= right + 1 and bottom - 1 <= middle <= top + 1:
+                            letters.append((middle, x0, x1, char))
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+        if not letters:
+            return None
+        lines: List[List[Tuple[float, float, float, str]]] = []
+        for letter in sorted(letters, key=lambda c: -c[0]):
+            if lines and abs(lines[-1][0][0] - letter[0]) <= CODE_LINE_PT:
+                lines[-1].append(letter)
+            else:
+                lines.append([letter])
+        for line in lines:
+            line.sort(key=lambda c: c[1])
+        # A code font's letters stand one step apart: the usual distance from a letter to the next.
+        steps = sorted(b[1] - a[1] for line in lines for a, b in zip(line, line[1:], strict=False) if b[1] > a[1])
+        step = steps[len(steps) // 2] if steps else 0
+        if step <= 0:
+            return None
+
+        def code_font(line) -> bool:  # every letter a whole number of steps after the one before
+            pairs = list(zip(line, line[1:], strict=False))
+            off = sum(1 for x, y in pairs if abs((y[1] - x[1]) / step - round((y[1] - x[1]) / step)) > CODE_STEP_SLACK)
+            return off <= CODE_OFF_SHARE * len(pairs)
+
+        # Only a code font: elsewhere a wide letter would read as a space. A line or two in the book's
+        # font (an introduction Docling took into the box) are spaced by their word gaps.
+        coded = [code_font(line) for line in lines]
+        if sum(coded) < 0.5 * len(lines):
+            return None
+        start = min(x0 for _, x0, _, _ in letters)
+        out = []
+        for line, in_code in zip(lines, coded, strict=True):
+            pairs = list(zip(line, line[1:], strict=False))
+            text = line[0][3]
+            for x, y in pairs:
+                if in_code:  # spaces by steps
+                    text += " " * max(0, round((y[1] - x[1]) / step) - 1)
+                elif y[1] - x[2] > CODE_WORD_GAP * step:  # an ordinary line Docling took in: real word gaps
+                    text += " "
+                text += y[3]
+            out.append(" " * max(0, round((line[0][1] - start) / step)) + text)
+        return "\n".join(out)
+
+    return code_in
 
 
 def _pdf_text_in(pdf_path: str, page_offset: int):
@@ -683,7 +776,7 @@ class DoclingService:
         formula = formula_writer(book_id, pdf_path, offset, self.cache_dir, doc=doc) if book_id else None
         split_titles(doc, pdf_path, page_offset=offset)  # a page-foot title Docling joined to the next page's text
         md = structured_markdown(doc, label_fixes(doc, pdf_path, page_offset=offset), _pdf_text_in(pdf_path, offset),
-                                 formula=formula)
+                                 formula=formula, code_in=_pdf_code_in(pdf_path, offset))
         self._last_regions = list(getattr(formula, "regions", []) or [])
         # Running headers and footers Docling recognised: the completeness guard never counts them as lost.
         from docling_core.types.doc import ContentLayer, DocItemLabel

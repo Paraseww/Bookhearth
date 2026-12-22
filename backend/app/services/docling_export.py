@@ -232,8 +232,26 @@ def _page_top_headings_first(items: List[Any], labels: Dict[str, DocItemLabel]) 
     return out
 
 
+def _printed_code(item: Any, text: str, code_in: Optional[Callable[[int, Any], Optional[str]]]) -> str:
+    """A code sample's lines and indentation as printed. Docling joins its lines with spaces; the PDF's
+    letters still sit on their lines. Used only when the page holds the very same characters (spaces
+    aside), so a wrong box or a scan keeps Docling's text."""
+    provs = getattr(item, "prov", None) or []
+    if code_in is None or not text or len(provs) != 1:
+        return text
+    bbox = provs[0].bbox
+    try:
+        printed = code_in(provs[0].page_no, (bbox.l, bbox.t, bbox.r, bbox.b))
+    except Exception:  # an unreadable page: Docling's text
+        return text
+    if not printed or "".join(printed.split()) != "".join(text.split()):
+        return text
+    return printed
+
+
 def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None,
-                        text_in: Optional[TextIn] = None, formula: Optional[Callable[..., List[str]]] = None) -> str:
+                        text_in: Optional[TextIn] = None, formula: Optional[Callable[..., List[str]]] = None,
+                        code_in: Optional[Callable[[int, Any], Optional[str]]] = None) -> str:
     """Returns the document as markdown, one blank line between blocks.
 
     ``labels`` maps an item's reference to a corrected label (see
@@ -340,11 +358,12 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
             if chart_picture:
                 queue(item, "chart")
                 continue
-        flush_formulas()
-        # Running headers and page numbers live outside the body ("furniture");
-        # only those the heading check kept as real text come back in.
-        if getattr(item, "content_layer", None) == ContentLayer.FURNITURE and ref not in labels:
+        # Running headers and page numbers live outside the body ("furniture"); only those the heading
+        # check kept as real text come back in. Skipped before the pictures waiting to be cut are
+        # written, so a chart going on over a page break stays one run (one picture per page).
+        if furniture:
             continue
+        flush_formulas()
         label = labels.get(ref, getattr(item, "label", None))
         if ref in chart_members:
             if isinstance(charts.get(ref), list):
@@ -444,6 +463,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         elif label == DocItemLabel.FORMULA:
             add(f"$${text}$$" if text else "")
         elif label == DocItemLabel.CODE:
+            text = _printed_code(item, text, code_in)
             if comment_code and text and blocks:
                 blocks[-1] = blocks[-1].removesuffix("\n```") + f"\n{text}\n```"  # the code under its comment
                 comment_code = False

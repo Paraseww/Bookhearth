@@ -94,6 +94,7 @@ import {
   getVoices,
   listBooks,
   getBook,
+  getChapter,
   deleteBook,
   startListening,
   getPart,
@@ -641,6 +642,7 @@ export default function Home() {
                 ...c,
                 enhanced_layout_text: res.enhanced_layout_text,
                 html_blocks: res.html_blocks ?? [],
+                body_x_pt: res.body_x_pt ?? null,
                 extraction_status: 'ready',
                 issues: res.issues ?? [],
                 fixes: res.fixes ?? [],
@@ -670,6 +672,26 @@ export default function Home() {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
   const chapterReady = Boolean(activeChapter?.enhanced_layout_text);
+  // The book listing carries each chapter's text but not its text size: ask once when a PDF chapter opens, so
+  // pictures cut from its pages show their letters at the reader's size.
+  const needsBodySize = Boolean(activeChapter && activeBook?.format !== 'epub' && activeChapter.body_x_pt == null);
+  useEffect(() => {
+    if (!bookId || !activeChapterId || !needsBodySize) return;
+    let stopped = false;
+    getChapter(bookId, activeChapterId)
+      .then((c) => {
+        if (stopped || bookIdRef.current !== bookId) return;
+        const patch = (x: Chapter): Chapter => (x.id === activeChapterId ? { ...x, body_x_pt: c.body_x_pt ?? null } : x);
+        setChapters((prev) => prev.map(patch));
+        setActiveChapter((curr) => (curr ? patch(curr) : curr));
+      })
+      .catch(() => {
+        // Without the size, pictures keep their old sizing.
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [bookId, activeChapterId, needsBodySize]);
   const activeTextRef = useRef<string | undefined>(activeChapter?.enhanced_layout_text);
   useEffect(() => {
     activeTextRef.current = activeChapter?.enhanced_layout_text;
@@ -689,7 +711,7 @@ export default function Home() {
           if (!changed) return;
           const patch = (c: Chapter): Chapter =>
             c.id === activeChapterId
-              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, html_blocks: res.html_blocks ?? [], issues: res.issues ?? [], fixes: res.fixes ?? [] }
+              ? { ...c, enhanced_layout_text: res.enhanced_layout_text, html_blocks: res.html_blocks ?? [], body_x_pt: res.body_x_pt ?? null, issues: res.issues ?? [], fixes: res.fixes ?? [] }
               : c;
           setChapters((prev) => prev.map(patch));
           setActiveChapter((curr) => (curr ? patch(curr) : curr));

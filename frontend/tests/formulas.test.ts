@@ -62,3 +62,56 @@ test("an EPUB's own pictures (jpg, gif, webp, svg) are read too", () => {
     assert.deepEqual(formulas, [{ name, label: '', kind: 'picture' }]);
   }
 });
+
+// A cut picture that is only dark ink on the page blends in like text whatever Docling called it (user,
+// 2026-12-22: a chart's first page blended in and its next page, labelled a table, sat on a white card).
+import { inkOnly } from '../src/lib/formulas.ts';
+
+function picture(w: number, h: number, paint: (x: number, y: number) => [number, number, number, number]): Uint8ClampedArray {
+  const px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.set(paint(x, y), (y * w + x) * 4);
+  return px;
+}
+
+test('inkOnly: black text on a see-through page blends in', () => {
+  const text = picture(40, 20, (x, y) => (y % 5 === 0 && x % 3 !== 0 ? [20, 20, 20, 255] : [0, 0, 0, 0]));
+  assert.equal(inkOnly(text), true);
+});
+
+test('inkOnly: a little grey shading and grey lines still count as ink', () => {
+  const ruled = picture(40, 20, (x, y) => (y === 0 ? [120, 120, 120, 255] : x < 4 ? [235, 235, 235, 255] : [0, 0, 0, 0]));
+  assert.equal(inkOnly(ruled), true);
+});
+
+test('inkOnly: black text on a white page cut with its paper blends in too', () => {
+  const paper = picture(40, 20, (x, y) => (y % 5 === 0 && x % 3 !== 0 ? [10, 10, 10, 255] : [250, 250, 250, 255]));
+  assert.equal(inkOnly(paper), true);
+});
+
+test('inkOnly: colour, a photo or a filled picture keeps its card', () => {
+  const coloured = picture(40, 20, (x) => (x < 10 ? [200, 40, 40, 255] : [0, 0, 0, 0]));
+  const photo = picture(40, 20, (x, y) => [(x * 6) % 255, (y * 12) % 255, 90, 255]);
+  const greyPhoto = picture(40, 20, (x, y) => [(x * 6) % 255, (x * 6) % 255, (x * 6) % 255, 255]);
+  const empty = picture(10, 10, () => [0, 0, 0, 0]);
+  assert.equal(inkOnly(coloured), false);
+  assert.equal(inkOnly(photo), false);
+  assert.equal(inkOnly(greyPhoto), false);
+  assert.equal(inkOnly(empty), false);
+});
+
+// Pictures cut from a PDF page show their letters at the reader's text size (user, 2026-12-22).
+import { CUT_SCALE, pictureWidth } from '../src/lib/formulas.ts';
+
+test('pictureWidth: the book letters come out as big as the reader text', () => {
+  // A 300 pt wide picture from a book whose small letters are 5 pt high, read at 20 px (Lora's small
+  // letters are half its size: 10 px). 1 pt of the book shows as 2 px: 600 px.
+  assert.equal(pictureWidth(300 * CUT_SCALE, 5, 20), 600);
+  // Bigger reader text, bigger picture.
+  assert.equal(pictureWidth(300 * CUT_SCALE, 5, 24), 720);
+});
+
+test('pictureWidth: unknown sizes leave the picture as it is', () => {
+  assert.equal(pictureWidth(900, null, 20), null);
+  assert.equal(pictureWidth(900, 0, 20), null);
+  assert.equal(pictureWidth(0, 5, 20), null);
+});

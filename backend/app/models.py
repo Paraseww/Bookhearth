@@ -29,6 +29,9 @@ class Chapter(BaseModel):
     too_short: bool = False
     # EPUB books: the chapter's own HTML, cleaned (no book CSS), one entry per block, for the reader.
     html_blocks: Optional[List[str]] = None
+    # PDF books: the height (points) of the book's small letters on these pages, so pictures cut from
+    # them show their letters at the reader's text size. None for EPUBs and scans.
+    body_x_pt: Optional[float] = None
 
 class BookMetadata(BaseModel):
     book_id: str
@@ -90,6 +93,9 @@ class EnhancedLayoutResponse(BaseModel):
     too_short: bool = False
     # EPUB books: the chapter's own HTML, cleaned (no book CSS), one entry per block, for the reader.
     html_blocks: Optional[List[str]] = None
+    # PDF books: the height (points) of the book's small letters on these pages, so pictures cut from
+    # them show their letters at the reader's text size. None for EPUBs and scans.
+    body_x_pt: Optional[float] = None
 
 class AgentStepState(BaseModel):
     status: str  # "waiting", "running", "done" or "failed"
