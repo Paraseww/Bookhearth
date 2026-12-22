@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { scrollShare } from '@/lib/scrollLine';
 import { AccountMenu } from './AccountMenu';
 import type { AccountUser } from '@/lib/types';
 
@@ -58,5 +59,41 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
         <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} />
       </div>
     </div>
+    <ScrollLine />
   </header>
 );
+
+/** A thin gold line along the bar's bottom edge that grows as the reader scrolls down the chapter, like Kindle (user
+ * picked mockup A, 2026-12-22). Drawn straight on the element (no re-render per scroll). */
+const ScrollLine: React.FC = () => {
+  const line = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const draw = () => {
+      frame = 0;
+      const doc = document.documentElement;
+      const share = scrollShare(window.scrollY, doc.scrollHeight, window.innerHeight);
+      if (line.current) line.current.style.transform = `scaleX(${share})`;
+    };
+    const ask = () => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+    draw();
+    window.addEventListener('scroll', ask, { passive: true });
+    window.addEventListener('resize', ask);
+    // The chapter's length changes as its text and pictures load.
+    const grow = new ResizeObserver(ask);
+    grow.observe(document.body);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', ask);
+      window.removeEventListener('resize', ask);
+      grow.disconnect();
+    };
+  }, []);
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5">
+      <span ref={line} className="block h-full origin-left bg-accent" style={{ transform: 'scaleX(0)' }} />
+    </span>
+  );
+};
