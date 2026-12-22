@@ -149,6 +149,10 @@ const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void
 const MY_BUBBLE =
   'max-w-[88%] whitespace-pre-wrap break-words rounded-[18px_18px_4px_18px] bg-[color-mix(in_srgb,var(--accent)_70%,var(--ink))] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-paper';
 
+/** A note on a highlight: the same reply bubble, in the highlight's colour with ink words (readable in every theme). */
+const HL_NOTE_BUBBLE =
+  'max-w-[88%] whitespace-pre-wrap break-words rounded-[18px_18px_4px_18px] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink';
+
 /** A small round icon button (edit, remove) under a bubble. */
 const RoundIcon: React.FC<{ label: string; onClick: () => void; children: React.ReactNode }> = ({ label, onClick, children }) => (
   <button
@@ -380,7 +384,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                         </div>
                         {h.note && (
                           <p className="flex justify-end">
-                            <span className={MY_BUBBLE}>
+                            {/* The note wears its highlight's own colour (user, 2026-12-22), not the gold of chapter notes. */}
+                            <span data-hl-note-bubble style={{ background: `var(--hl-${h.color})` }} className={HL_NOTE_BUBBLE}>
                               <span className="sr-only">My note: </span>
                               {h.note}
                             </span>

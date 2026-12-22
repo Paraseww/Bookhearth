@@ -126,5 +126,6 @@ test('notebook notes and highlights are chat bubbles (user picked B, 2026-12-22)
   const code = readFileSync(new URL('../src/components/ReaderNotesDrawer.tsx', import.meta.url), 'utf8');
   assert.match(code, /data-book-bubble/);
   assert.match(code, /data-my-bubble/);
+  assert.match(code, /data-hl-note-bubble style=\{\{ background: `var\(--hl-/);
   assert.ok(!/>\s*Remove\s*</.test(code), 'actions are small round icons, not words beside the card');
 });
