@@ -949,6 +949,22 @@ export default function Home() {
     }
   };
 
+  // The bar's next-chapter button (user, 2026-12-22): opens the chapter after this one; listening carries on there.
+  const nextChapterId = activeChapterId ? nextChapterAfter(chapters, activeChapterId) : null;
+  const nextChapter = nextChapterId ? (chapters.find((c) => c.id === nextChapterId) ?? null) : null;
+  const [playNext, setPlayNext] = useState<string | null>(null);
+  const handleNextChapter = () => {
+    if (!nextChapter) return;
+    setPlayNext(isPlaying ? nextChapter.id : null);
+    handleSelectChapter(nextChapter);
+  };
+  useEffect(() => {
+    if (!playNext || playNext !== activeChapterId || !paras || paras.length === 0 || audioUrl || isSynthesizing) return;
+    setPlayNext(null);
+    handlePlayPause(); // the next chapter's voice starts at its top
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playNext, activeChapterId, paras, audioUrl, isSynthesizing]);
+
   const handleSelectChapter = (chapter: Chapter) => {
     if (chapter.id === activeChapterId) return;
     resetChapterState();
@@ -1413,6 +1429,8 @@ export default function Home() {
           progress={currentView === 'reader' ? readingProgress : null}
           shelfLabel={currentView === 'library' && activeChapter ? `${activeBook ? displayTitle(activeBook.title) : ''} · ${activeChapter.title}` : undefined}
           onOpenReader={() => setCurrentView('reader')}
+          nextChapter={nextChapter}
+          onNextChapter={handleNextChapter}
         />
       )}
 

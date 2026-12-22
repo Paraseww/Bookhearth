@@ -36,6 +36,9 @@ interface ReaderAudioRibbonProps {
   onStartApplied?: () => void;
   /** Time left and the book's percent from where the reader is now; null hides the line. */
   progress?: { left: string; right: string; book: string; percent: number } | null;
+  /** The chapter after this one (null at the book's end: no button), and opening it. */
+  nextChapter?: { title: string } | null;
+  onNextChapter?: () => void;
   /** On the shelf (the voice keeps playing there): "Book · Chapter", a button back to the reader. */
   shelfLabel?: string;
   onOpenReader?: () => void;
@@ -72,6 +75,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   progress = null,
   shelfLabel,
   onOpenReader,
+  nextChapter,
+  onNextChapter,
   onStartApplied,
 }) => {
   const lastReport = useRef(0);
@@ -351,6 +356,17 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             <button type="button" aria-label="Forward 15 seconds" onClick={() => skipTime(15)} disabled={!audioUrl} className={ICON_BTN}>
               <SkipIcon forward />
             </button>
+            {nextChapter && onNextChapter && (
+              <button
+                type="button"
+                aria-label={`Next chapter: ${nextChapter.title}`}
+                title={`Next: ${nextChapter.title}`}
+                onClick={onNextChapter}
+                className={ICON_BTN}
+              >
+                <NextIcon />
+              </button>
+            )}
           </div>
           <div className="flex items-center justify-end gap-2">
             <button
@@ -454,6 +470,14 @@ const SlideText: React.FC<{ text: string; className: string }> = ({ text, classN
     </span>
   );
 };
+
+/** Skip to the next chapter: a play triangle against a bar. */
+const NextIcon: React.FC = () => (
+  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
+    <path d="M5 5l9 6-9 6z" />
+    <path d="M17 5v12" />
+  </svg>
+);
 
 /** A round arrow with "15" inside, turning back or forward. */
 const SkipIcon: React.FC<{ forward: boolean }> = ({ forward }) => (

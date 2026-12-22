@@ -55,3 +55,11 @@ test('the voices button shows only its word, no dropdown arrow (user, 2026-12-22
   const code = readFileSync(new URL('../src/components/ReaderAudioRibbon.tsx', import.meta.url), 'utf8');
   assert.ok(!code.includes('▾'));
 });
+
+test('the listening bar has a next-chapter button after the skip buttons (user picked D, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderAudioRibbon.tsx', import.meta.url), 'utf8');
+  assert.match(code, /aria-label=\{`Next chapter: \$\{nextChapter\.title\}`\}/);
+  assert.ok(code.indexOf('Next chapter:') > code.indexOf('Forward 15 seconds'), 'after the forward button');
+  const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /onNextChapter=\{handleNextChapter\}/);
+});
