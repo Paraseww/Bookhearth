@@ -7,7 +7,7 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ChapterLoading } from '@/components/ChapterLoading';
 import { ContentsGrid } from './ContentsGrid';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
-import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, inkOnly, type Formula } from '@/lib/formulas';
+import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, inkOnly, pictureWidth, type Formula } from '@/lib/formulas';
 import { blockText, htmlProp, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
@@ -835,7 +835,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const renderPicture = (f: Formula | undefined, idx: number): React.ReactNode =>
     f && book?.book_id ? (
       <figure key={idx} data-para={idx} className="my-2 flex justify-center">
-        <CutPicture src={formulaUrl(book.book_id, f.name)} formula={f} />
+        <CutPicture src={formulaUrl(book.book_id, f.name)} formula={f} bodyXPt={chapter.body_x_pt} fontPx={settings.fontSize} />
       </figure>
     ) : null;
 
@@ -1239,8 +1239,39 @@ const INK_SAMPLE_PX = 240;
  * turns out to be only ink (a table, a chart's next page Docling called a table) blends in too, so one chart never
  * shows in two styles. Pictures with colour keep their white card.
  */
-const CutPicture: React.FC<{ src: string; formula: Formula }> = ({ src, formula }) => {
+const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | null; fontPx: number }> = ({
+  src,
+  formula,
+  bodyXPt,
+  fontPx,
+}) => {
   const [blends, setBlends] = React.useState(() => blendsLikeText(formula));
+  const [natural, setNatural] = React.useState(0);
+  const [shrunk, setShrunk] = React.useState(false);
+  const [zoomed, setZoomed] = React.useState(false);
+  const imgRef = React.useRef<HTMLImageElement | null>(null);
+  // One scale for every picture: its letters come out as big as the reader's text (user, 2026-12-22).
+  const width = pictureWidth(natural, bodyXPt, fontPx);
+  // A picture already in the browser's memory can finish loading before onLoad is attached.
+  React.useEffect(() => {
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth) setNatural(img.naturalWidth);
+  }, [src]);
+  React.useEffect(() => {
+    const img = imgRef.current;
+    if (!img || width == null) return;
+    const check = () => setShrunk(img.clientWidth + 1 < width);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(img);
+    return () => ro.disconnect();
+  }, [width]);
+  React.useEffect(() => {
+    if (!zoomed) return;
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setZoomed(false);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [zoomed]);
   const look = (img: HTMLImageElement) => {
     if (blendsLikeText(formula) || !img.naturalWidth) return;
     try {
@@ -1258,15 +1289,35 @@ const CutPicture: React.FC<{ src: string; formula: Formula }> = ({ src, formula 
       // The pixels can't be read: keep the card.
     }
   };
+  const look_ = blends ? 'echo-formula' : 'echo-figure';
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset
-    <img
-      src={src}
-      alt={formulaAlt(formula)}
-      loading="lazy"
-      onLoad={(e) => look(e.currentTarget)}
-      className={`${blends ? 'echo-formula' : 'echo-figure'} h-auto max-w-full`}
-      style={{ width: 'auto', maxHeight: formula.kind ? '85vh' : '60vh' }}
-    />
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a private API picture, not a static asset */}
+      <img
+        ref={imgRef}
+        src={src}
+        alt={formulaAlt(formula)}
+        loading="lazy"
+        onLoad={(e) => {
+          setNatural(e.currentTarget.naturalWidth);
+          look(e.currentTarget);
+        }}
+        onClick={shrunk ? () => setZoomed(true) : undefined}
+        title={shrunk ? 'Show full size' : undefined}
+        className={`${look_} h-auto max-w-full ${shrunk ? 'cursor-zoom-in' : ''}`}
+        style={width != null ? { width: `${width}px` } : { width: 'auto', maxHeight: formula.kind ? '85vh' : '60vh' }}
+      />
+      {zoomed && width != null && (
+        <div
+          role="dialog"
+          aria-label="Picture at full size"
+          className="fixed inset-0 z-50 overflow-auto bg-page p-4"
+          onClick={() => setZoomed(false)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- same private picture, full size */}
+          <img src={src} alt={formulaAlt(formula)} className={`${look_} mx-auto block h-auto max-w-none cursor-zoom-out`} style={{ width: `${width}px` }} />
+        </div>
+      )}
+    </>
   );
 };

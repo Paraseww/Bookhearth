@@ -92,3 +92,18 @@ export function inkOnly(rgba: ArrayLike<number>): boolean {
   if (drawn === 0 || drawn > total * MAX_DRAWN_SHARE) return false;
   return coloured <= drawn * MAX_COLOURED_SHARE;
 }
+
+/** Pictures are cut from PDF pages at this many pixels per point (formula_images.SCALE, 216 dpi). */
+export const CUT_SCALE = 3;
+/** Echo's text (Lora) has small letters half as high as its size. */
+const READER_SMALL_LETTERS = 0.5;
+
+/**
+ * Width (CSS px) at which a picture cut from a PDF page shows its letters as big as the reader's text:
+ * the book's small letters (`bodyXPt`, points) match the reader's (`fontPx` * 0.5). Null when either size is
+ * unknown (an EPUB's own picture, a scan): the picture keeps its own size.
+ */
+export function pictureWidth(naturalPx: number, bodyXPt: number | null | undefined, fontPx: number): number | null {
+  if (!bodyXPt || bodyXPt <= 0 || !naturalPx || naturalPx <= 0 || !fontPx) return null;
+  return Math.round((naturalPx / CUT_SCALE) * ((fontPx * READER_SMALL_LETTERS) / bodyXPt));
+}

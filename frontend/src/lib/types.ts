@@ -53,6 +53,8 @@ export interface Chapter {
   too_short?: boolean;
   /** EPUB books: the chapter's own HTML, cleaned on the server (no book CSS), one entry per block. */
   html_blocks?: string[] | null;
+  /** PDF books: height (pt) of the book's small letters, so cut pictures match the reader's text size. */
+  body_x_pt?: number | null;
 }
 
 export interface ChapterIssue {
@@ -222,6 +224,8 @@ export interface EnhancedLayoutResponse {
   too_short?: boolean;
   /** EPUB books: the chapter's own HTML, cleaned on the server, one entry per block. */
   html_blocks?: string[] | null;
+  /** PDF books: height (pt) of the book's small letters, so cut pictures match the reader's text size. */
+  body_x_pt?: number | null;
 }
 
 export interface SynthesizeResponse {

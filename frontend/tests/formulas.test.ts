@@ -98,3 +98,20 @@ test('inkOnly: colour, a photo or a filled picture keeps its card', () => {
   assert.equal(inkOnly(greyPhoto), false);
   assert.equal(inkOnly(empty), false);
 });
+
+// Pictures cut from a PDF page show their letters at the reader's text size (user, 2026-12-22).
+import { CUT_SCALE, pictureWidth } from '../src/lib/formulas.ts';
+
+test('pictureWidth: the book letters come out as big as the reader text', () => {
+  // A 300 pt wide picture from a book whose small letters are 5 pt high, read at 20 px (Lora's small
+  // letters are half its size: 10 px). 1 pt of the book shows as 2 px: 600 px.
+  assert.equal(pictureWidth(300 * CUT_SCALE, 5, 20), 600);
+  // Bigger reader text, bigger picture.
+  assert.equal(pictureWidth(300 * CUT_SCALE, 5, 24), 720);
+});
+
+test('pictureWidth: unknown sizes leave the picture as it is', () => {
+  assert.equal(pictureWidth(900, null, 20), null);
+  assert.equal(pictureWidth(900, 0, 20), null);
+  assert.equal(pictureWidth(0, 5, 20), null);
+});

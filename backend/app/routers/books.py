@@ -16,6 +16,7 @@ from app.auth import current_user
 from app.config import AUDIO_DIR, UPLOAD_DIR
 from app.deps import ai_for_user, book_agent, book_details, book_cast, character_voices_on, docling_service, narration_paragraphs_for, ensure_epub_text, is_epub, require_ai, pdf_service, resolve_book, resolve_book_chapter, store, voices_cast_path
 from app.models import AgentState, BookMetadata, BookStatusResponse, Chapter, EnhancedLayoutResponse, FixRequest, UploadResponse
+from app.services.body_text import body_x_height
 from app.services import epub_ingest, formula_images
 from app.services.dialogue import chapter_cast
 from app.services.epub_book import EpubError
@@ -229,7 +230,7 @@ def enhance_chapter_layout(book_id: str, chapter_id: str):
             focus_chapter_id=chapter.id,
         )
 
-        return EnhancedLayoutResponse(**res)
+        return EnhancedLayoutResponse(**res, body_x_pt=body_x_height(pdf_path, chapter.start_page, chapter.end_page))
     except Exception as e:
         logger.exception("Layout enhancement failed")
         raise HTTPException(status_code=500, detail=f"Failed to enhance layout: {str(e)}") from e
@@ -314,6 +315,8 @@ def get_chapter(book_id: str, chapter_id: str):
     _fill_quality(book_id, chapter)
     if is_epub(entry):
         chapter.html_blocks = epub_ingest.read_html(docling_service, book_id, chapter.id)
+    elif entry.get("file_path"):
+        chapter.body_x_pt = body_x_height(entry["file_path"], chapter.start_page, chapter.end_page)
     return chapter
 
 
