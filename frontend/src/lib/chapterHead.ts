@@ -68,3 +68,10 @@ export function openingIndexes<T>(
 export function startsWithLetter(text: string): boolean {
   return /^["“‘'(\[]?\p{L}/u.test(text.trim());
 }
+
+/** The chapter's own name for the top bar (user picked mockup A, 2026-12-22): "Chapter 8: Discovering…" and
+ * "VIII. Discovering…" become "Discovering…"; a title that is only a label ("Chapter 8") stays as it is. */
+export function barChapterName(title: string): string {
+  const m = /^(?:chapter|part|book)?\s*([ivxlcdm]+|\d+)\s*[:.\-–—]\s*(\S.*)$/i.exec(title.trim());
+  return m ? m[2].trim() : title.trim();
+}

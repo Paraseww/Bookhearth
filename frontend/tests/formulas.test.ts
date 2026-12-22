@@ -115,3 +115,19 @@ test('pictureWidth: unknown sizes leave the picture as it is', () => {
   assert.equal(pictureWidth(900, 0, 20), null);
   assert.equal(pictureWidth(0, 5, 20), null);
 });
+
+import { zoomView } from '../src/lib/formulas.ts';
+
+test('enlarged pictures are clearly bigger and never run off the screen unannounced (user, 2026-12-22)', () => {
+  const laptop = { w: 1536, h: 890 };
+  // Mars ch 11 chart: shown 727 px on the page; whole on the screen at 1171 px (1.6x).
+  assert.deepEqual(zoomView({ w: 1354, h: 927 }, 727, laptop), { w: 1171, h: 802, scrolls: false });
+  // Mars ch 10 tall chart: fitting it whole would make it smaller than the page, so fill the width and scroll.
+  assert.deepEqual(zoomView({ w: 1271, h: 1775 }, 757, laptop), { w: 1271, h: 1775, scrolls: true });
+  // Never past the picture's own pixels.
+  assert.deepEqual(zoomView({ w: 600, h: 200 }, 400, laptop), { w: 600, h: 200, scrolls: false });
+  // Hardly bigger: not offered.
+  assert.equal(zoomView({ w: 450, h: 200 }, 400, laptop), null);
+  // A phone: bigger than the screen, scrolled both ways.
+  assert.deepEqual(zoomView({ w: 1354, h: 927 }, 342, { w: 390, h: 800 }), { w: 684, h: 468, scrolls: true });
+});

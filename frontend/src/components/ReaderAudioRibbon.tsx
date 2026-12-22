@@ -7,7 +7,7 @@ import { publishTime } from '@/lib/playbackClock';
 
 const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
-import { clock, timeLeft, voiceChip } from '@/lib/audioBar';
+import { clock, slideMs, timeLeft, voiceChip } from '@/lib/audioBar';
 interface ReaderAudioRibbonProps {
   currentChapter: Chapter | null;
   bookTitle: string;
@@ -26,6 +26,8 @@ interface ReaderAudioRibbonProps {
   /** A short line above the controls (e.g. the character voices are being made ready); null hides it. */
   notice?: string | readonly string[] | null;
   /** Seconds of the chapter made so far (the bar's length; seeking stops there); null: the audio's own length. */
+  /** Tells the page the listening speed, so time-left lines follow it. */
+  onRateChange?: (rate: number) => void;
   madeSeconds?: number | null;
   /** Skipping back past the start of the audio; true when handled (the voice starts earlier). */
   onBeforeStart?: () => boolean;
@@ -35,7 +37,10 @@ interface ReaderAudioRibbonProps {
   startAt?: number | null;
   onStartApplied?: () => void;
   /** Time left and the book's percent from where the reader is now; null hides the line. */
-  progress?: { left: string; right: string; percent: number } | null;
+  progress?: { left: string; right: string; book: string; percent: number } | null;
+  /** The chapter after this one (null at the book's end: no button), and opening it. */
+  nextChapter?: { title: string } | null;
+  onNextChapter?: () => void;
   /** On the shelf (the voice keeps playing there): "Book · Chapter", a button back to the reader. */
   shelfLabel?: string;
   onOpenReader?: () => void;
@@ -66,12 +71,15 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   waiting = false,
   notice = null,
   madeSeconds = null,
+  onRateChange,
   onBeforeStart,
   onProgress,
   startAt = null,
   progress = null,
   shelfLabel,
   onOpenReader,
+  nextChapter,
+  onNextChapter,
   onStartApplied,
 }) => {
   const lastReport = useRef(0);
@@ -263,6 +271,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     const idx = SPEEDS.indexOf(playbackRate);
     const nextRate = SPEEDS[(idx + 1) % SPEEDS.length];
     setPlaybackRate(nextRate);
+    onRateChange?.(nextRate);
     if (audioRef.current) {
       audioRef.current.playbackRate = nextRate;
     }
@@ -351,6 +360,17 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             <button type="button" aria-label="Forward 15 seconds" onClick={() => skipTime(15)} disabled={!audioUrl} className={ICON_BTN}>
               <SkipIcon forward />
             </button>
+            {nextChapter && onNextChapter && (
+              <button
+                type="button"
+                aria-label={`Next chapter: ${nextChapter.title}`}
+                title={`Next: ${nextChapter.title}`}
+                onClick={onNextChapter}
+                className={ICON_BTN}
+              >
+                <NextIcon />
+              </button>
+            )}
           </div>
           <div className="flex items-center justify-end gap-2">
             <button
@@ -367,7 +387,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               aria-label={`Voices, now ${mode === 'cinematic' ? 'Character voices' : 'Narrator'}`}
               className="shrink-0 rounded-full border border-hairline px-3 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
             >
-              {voiceChip(mode)} <span aria-hidden="true">▾</span>
+              {voiceChip(mode)}
             </button>
           </div>
         </div>
@@ -398,7 +418,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
           <span className="w-11 shrink-0 text-xs tabular-nums text-muted">{audioUrl ? timeLeft(currentTime, shownDuration) : clock(NaN)}</span>
         </div>
 
-        {/* Where the reader is in the chapter and the book, as one quiet line (was a second progress line). */}
+        {/* How long the book still takes, as one quiet line (user picked A, 2026-12-22); the chapter's time
+            left is at the end of the seek line. Screen readers still hear the whole sentence. */}
         {progress && (
           <p
             data-reading-progress
@@ -410,7 +431,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             aria-valuetext={`${progress.left}, ${progress.right}`}
             className="mt-0.5 truncate text-center text-[11px] italic leading-tight text-muted"
           >
-            {progress.left} · {progress.right}
+            {progress.book}
           </p>
         )}
       </div>
@@ -418,12 +439,48 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   );
 };
 
-/** What is playing: the chapter, and the book under it. */
+/** What is playing: the chapter, and the book under it. A title too long for its space slides to show its end
+ * while the pointer is on it, then back (user, 2026-12-22: no "…"). */
 const NowPlaying: React.FC<{ chapter: string; book: string }> = ({ chapter, book }) => (
-  <span className="block min-w-0">
-    <span className="block truncate text-sm text-ink">{chapter}</span>
-    <span className="block truncate text-xs italic text-muted">{book}</span>
+  <span className="echo-slide-group block min-w-0">
+    <SlideText text={chapter} className="text-sm text-ink" />
+    <SlideText text={book} className="text-xs italic text-muted" />
   </span>
+);
+
+/** One line of text, cut at its space's edge; when it doesn't fit it gets the distance and time to slide. */
+const SlideText: React.FC<{ text: string; className: string }> = ({ text, className }) => {
+  const box = useRef<HTMLSpanElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
+  const [distance, setDistance] = useState(0);
+  useEffect(() => {
+    const outer = box.current;
+    const line = inner.current;
+    if (!outer || !line) return;
+    const measure = () => setDistance(Math.max(0, Math.ceil(line.scrollWidth - outer.clientWidth)));
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(outer);
+    return () => watch.disconnect();
+  }, [text]);
+  const style = distance > 0
+    ? ({ '--slide-x': `-${distance}px`, '--slide-ms': `${slideMs(distance) * 2 + 1600}ms` } as React.CSSProperties)
+    : undefined;
+  return (
+    <span ref={box} title={distance > 0 ? text : undefined} className={`block overflow-hidden whitespace-nowrap ${className}`}>
+      <span ref={inner} data-slides={distance > 0 ? '' : undefined} style={style} className="echo-slide inline-block">
+        {text}
+      </span>
+    </span>
+  );
+};
+
+/** Skip to the next chapter: a play triangle against a bar. */
+const NextIcon: React.FC = () => (
+  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
+    <path d="M5 5l9 6-9 6z" />
+    <path d="M17 5v12" />
+  </svg>
 );
 
 /** A round arrow with "15" inside, turning back or forward. */

@@ -90,13 +90,15 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   const note = charactersNote(characters.length, characterVoices, aiAuto);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" style={OVERLAY} onClick={onClose}>
+    // A card only as tall as what it holds, just above the listening bar by the button that opens it (user,
+    // 2026-12-22: "instead of giving a long panel we can make it short").
+    <div className="fixed inset-0 z-50 flex items-end justify-end p-3 pb-28 sm:p-6 sm:pb-32" style={OVERLAY} onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="voices-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-sm flex-col border-l border-hairline bg-paper p-6 font-serif text-ink sm:max-w-md"
+        className="flex max-h-full w-full max-w-sm flex-col rounded-lg border border-hairline bg-paper p-6 font-serif text-ink"
       >
         <div className="mb-4 flex items-start justify-between border-b border-hairline pb-4">
           <div>
@@ -115,7 +117,7 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 space-y-6 overflow-y-auto pr-1">
+        <div className="min-h-0 shrink space-y-6 overflow-y-auto pr-1">
           {/* Themed buttons instead of a system dropdown: its dropdown's grey highlight can't take the theme's colours. */}
           <div>
             <span id="narrator-voice-label" className="mb-1.5 block text-sm text-ink">
@@ -183,7 +185,38 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
             </div>
           )}
         </div>
+
+        <VoicesArt />
       </div>
     </div>
   );
 };
+
+/** Heights of the sound wave's bars: quiet at the ends, loudest in the middle. */
+const WAVE = [6, 14, 24, 36, 30, 46, 58, 40, 64, 50, 34, 52, 30, 22, 38, 18, 10, 6];
+
+/** A sound wave and one line under the controls (user picked mockup C, 2026-12-22). Only decoration, so screen
+ * readers skip it; hidden when the window is too short to have the room. */
+const VoicesArt: React.FC = () => (
+  <div data-voices-art aria-hidden="true" className="mt-6 hidden select-none flex-col items-center border-t border-hairline pt-6 [@media(min-height:560px)]:flex">
+    <svg viewBox="0 0 250 72" width="210" className="text-line">
+      {WAVE.map((h, k) => (
+        <rect
+          key={k}
+          x={12 + k * 13}
+          y={36 - h / 2}
+          width={5}
+          height={h}
+          rx={2.5}
+          fill="currentColor"
+          opacity={Math.min(0.9, 0.35 + 0.06 * Math.min(k, WAVE.length - 1 - k))}
+        />
+      ))}
+    </svg>
+    <p className="mt-4 text-center text-sm italic leading-relaxed text-muted">
+      &ldquo;Every story sounds better
+      <br />
+      when someone reads it to you.&rdquo;
+    </p>
+  </div>
+);

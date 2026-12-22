@@ -46,6 +46,9 @@ import {
 } from '@/lib/highlights';
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
+import { usableSummary } from '@/lib/summaryResult';
+import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
+import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
 import { listenFromDecision, type Word } from '@/lib/readalong';
 import {
   ListenStream,
@@ -273,6 +276,9 @@ export default function Home() {
   const summaryAudio = useRef<HTMLAudioElement | null>(null);
   const summaryAudioFor = useRef<string | null>(null);
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  // The listening speed from the bar (1 = normal), so the time-left lines follow it.
+  const [listenRate, setListenRate] = useState(1);
+  const [summaryTime, setSummaryTime] = useState<{ t: number; d: number } | null>(null);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
   // Fixes in progress, keyed `${chapterId}:${issueId}`, `${chapterId}:all`.
@@ -579,6 +585,7 @@ export default function Home() {
     setChapterSummary(null);
     summaryAudio.current?.pause();
     summaryAudioFor.current = null;
+    setSummaryTime(null);
     setSummaryListen('idle');
   };
 
@@ -822,7 +829,7 @@ export default function Home() {
   const readingProgress = useMemo(() => {
     if (!activeChapterId || chapters.length === 0) return null;
     if (isPlaying && listenBlock && listenBlock.chapterId === activeChapterId && paras && listenBlock.block < paras.length) {
-      return progressFooter(chapters, activeChapterId, { fraction: paraFraction(paras, listenBlock.block), listening: true });
+      return progressFooter(chapters, activeChapterId, { fraction: paraFraction(paras, listenBlock.block), listening: true, rate: listenRate });
     }
     const now = chapterSpot(spots[bookId], activeChapterId)?.spot;
     let fraction = 0;
@@ -830,8 +837,9 @@ export default function Home() {
       const shown = findPara(paras, now);
       if (shown != null) fraction = paraFraction(paras, shown);
     }
-    return progressFooter(chapters, activeChapterId, { fraction });
-  }, [activeChapterId, chapters, isPlaying, listenBlock, spots, bookId, paras]);
+    // Always listening time: this line sits in the listening bar (it used to switch to reading speed when paused).
+    return progressFooter(chapters, activeChapterId, { fraction, listening: true, rate: listenRate });
+  }, [activeChapterId, chapters, isPlaying, listenBlock, spots, bookId, paras, listenRate]);
 
   // Where the reader is now while reading: the block at the top of the screen once the reader's scrolling stops (also
   // sent as the chapter closes, so the chapter is checked against this book, not against the open one). Not while
@@ -948,6 +956,77 @@ export default function Home() {
       setActiveChapter(null);
     }
   };
+
+  // The bar's next-chapter button (user, 2026-12-22): opens the chapter after this one; listening carries on there.
+  const nextChapterId = activeChapterId ? nextChapterAfter(chapters, activeChapterId) : null;
+  const nextChapter = nextChapterId ? (chapters.find((c) => c.id === nextChapterId) ?? null) : null;
+  const [playNext, setPlayNext] = useState<string | null>(null);
+  const handleNextChapter = () => {
+    if (!nextChapter) return;
+    setPlayNext(isPlaying ? nextChapter.id : null);
+    handleSelectChapter(nextChapter);
+  };
+  useEffect(() => {
+    if (!playNext || playNext !== activeChapterId || !paras || paras.length === 0 || audioUrl || isSynthesizing) return;
+    setPlayNext(null);
+    handlePlayPause(); // the next chapter's voice starts at its top
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playNext, activeChapterId, paras, audioUrl, isSynthesizing]);
+
+  // What each chapter has really been read or listened to (user, 2026-12-22): every saved reading or listening
+  // spot moves its own chapter's furthest point; chapters skipped over stay unread. Kept on this device.
+  const [chapterRead, setChapterRead] = useState<ChapterRead>({});
+  useEffect(() => {
+    try {
+      setChapterRead(parseChapterRead(window.localStorage.getItem(CHAPTER_READ_KEY)));
+    } catch {
+      /* private mode: starts empty */
+    }
+  }, []);
+  const hereSpot = bookId ? spots[bookId]?.here : undefined;
+  const audioSpot = bookId ? spots[bookId]?.audio : undefined;
+  useEffect(() => {
+    if (!bookId || chapters.length === 0) return;
+    setChapterRead((prev) => {
+      let next = prev;
+      for (const spot of [hereSpot, audioSpot]) {
+        if (!spot) continue;
+        const share = spot.done ? 1 : shareInChapter(chapters, spot.chapter_id, spot.percent);
+        if (share !== null) next = recordRead(next, bookId, spot.chapter_id, share, spot.at);
+      }
+      if (next !== prev) {
+        try {
+          window.localStorage.setItem(CHAPTER_READ_KEY, JSON.stringify(next));
+        } catch {
+          /* private mode */
+        }
+      }
+      return next;
+    });
+  }, [bookId, chapters, hereSpot, audioSpot]);
+
+  // "The End" after the book's last real chapter; its words fade in only the first time (user, 2026-12-22).
+  const endingInfo = activeChapterId ? bookEnding(chapters, activeChapterId) : null;
+  const [endSeenBefore, setEndSeenBefore] = useState<{ chapterId: string; seen: boolean } | null>(null);
+  useEffect(() => {
+    if (!endingInfo || !bookId || !activeChapterId || endSeenBefore?.chapterId === activeChapterId) return;
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(END_SEEN_KEY);
+      window.localStorage.setItem(END_SEEN_KEY, markEndingSeen(raw, bookId));
+    } catch {
+      /* private mode: the words just fade in again */
+    }
+    setEndSeenBefore({ chapterId: activeChapterId, seen: seenEnding(raw, bookId) });
+  }, [endingInfo, bookId, activeChapterId, endSeenBefore]);
+  const ending =
+    endingInfo && activeBook
+      ? {
+          title: displayTitle(activeBook.title),
+          ...endingInfo,
+          firstTime: endSeenBefore?.chapterId === activeChapterId ? !endSeenBefore.seen : false,
+        }
+      : null;
 
   const handleSelectChapter = (chapter: Chapter) => {
     if (chapter.id === activeChapterId) return;
@@ -1268,7 +1347,7 @@ export default function Home() {
 
     setIsLoadingSummary(true);
     try {
-      const res = await getSummary(bookId, chapterId);
+      const res = usableSummary(await getSummary(bookId, chapterId));
       if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
       setChapterSummary(res);
     } catch (err) {
@@ -1347,6 +1426,8 @@ export default function Home() {
           {/* Central Editorial Reading Column */}
           <ReaderCanvas
             chapter={activeChapter}
+            ending={ending}
+            onBackToShelf={handleBackToShelf}
             book={activeBook}
             settings={displaySettings}
             useCleanScript={useCleanScript}
@@ -1393,6 +1474,7 @@ export default function Home() {
       {(currentView === 'reader' || audioUrl) && (
         <ReaderAudioRibbon
           currentChapter={activeChapter}
+          onRateChange={setListenRate}
           bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
           bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Echo'}
           audioUrl={audioUrl}
@@ -1413,6 +1495,8 @@ export default function Home() {
           progress={currentView === 'reader' ? readingProgress : null}
           shelfLabel={currentView === 'library' && activeChapter ? `${activeBook ? displayTitle(activeBook.title) : ''} · ${activeChapter.title}` : undefined}
           onOpenReader={() => setCurrentView('reader')}
+          nextChapter={nextChapter}
+          onNextChapter={handleNextChapter}
         />
       )}
 
@@ -1424,6 +1508,9 @@ export default function Home() {
         showPages={showsPages(activeBook)}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
+        listenRate={listenRate}
+        minutesToEnd={readingProgress?.bookMin ?? null}
+        readShares={bookId ? readShares(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
       />
 
       {/* Aa Display Settings Modal */}
@@ -1439,7 +1526,15 @@ export default function Home() {
         preload="none"
         onPlay={() => setSummaryListen('playing')}
         onPause={() => setSummaryListen((s) => (s === 'playing' ? 'paused' : s))}
-        onEnded={() => setSummaryListen('idle')}
+        onEnded={() => {
+          setSummaryListen('idle');
+          setSummaryTime((v) => (v ? { t: 0, d: v.d } : v));
+        }}
+        onLoadedMetadata={(e) => setSummaryTime({ t: 0, d: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
+        onTimeUpdate={(e) => {
+          const a = e.currentTarget;
+          setSummaryTime({ t: a.currentTime, d: Number.isFinite(a.duration) ? a.duration : 0 });
+        }}
         className="hidden"
       />
 
@@ -1453,6 +1548,7 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         summaryListen={summaryListen}
         onListenSummary={handleListenSummary}
+        summaryTime={summaryAudioFor.current === activeChapterId ? summaryTime : null}
         chapterNotes={spots[bookId]?.chapter_notes ?? EMPTY_NOTES}
         onAddNote={(chapterId, text) => {
           if (bookId) updateSpots((prev) => addChapterNote(prev, bookId, chapterId, text));

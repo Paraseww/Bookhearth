@@ -9,10 +9,12 @@ interface AccountMenuProps {
   user: AccountUser;
   onSignOut: () => void;
   onOpenClaudeSettings: () => void;
+  /** Only the round photo or initial, no name beside it (the reader's top bar). */
+  compact?: boolean;
 }
 
 /** Photo (or initial) and name; opens a small menu with Claude account and Sign out. */
-export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onSignOut, onOpenClaudeSettings }) => {
+export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onSignOut, onOpenClaudeSettings, compact = false }) => {
   const [open, setOpen] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -44,7 +46,8 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onSignOut, onOpe
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Account menu for ${user.name || user.email}`}
-        className="flex items-center gap-2 pl-1 pr-3 py-1 rounded-full border border-hairline bg-paper text-ink hover:bg-page text-xs font-medium transition"
+        title={compact ? user.name || user.email : undefined}
+        className={`flex items-center gap-2 rounded-full border border-hairline bg-paper text-ink hover:bg-page text-xs font-medium transition ${compact ? 'p-0.5' : 'pl-1 pr-3 py-1'}`}
       >
         {user.picture && !photoFailed ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -60,7 +63,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({ user, onSignOut, onOpe
             {initialOf(user.name, user.email)}
           </span>
         )}
-        <span className="hidden sm:inline max-w-[8rem] truncate">{user.name || user.email}</span>
+        {!compact && <span className="hidden sm:inline max-w-[8rem] truncate">{user.name || user.email}</span>}
       </button>
       {open && (
         <div

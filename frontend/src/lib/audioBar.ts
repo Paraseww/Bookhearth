@@ -19,3 +19,10 @@ export function timeLeft(current: number, total: number): string {
 export function voiceChip(mode: 'narrator' | 'cinematic'): string {
   return mode === 'cinematic' ? 'Characters' : 'Narrator';
 }
+
+/** How long a title too long for the bar takes to slide to its end and show it (user, 2026-12-22: no "…"):
+ * 40 px a second, at least 1.6 s, at most 12 s; 0 when it fits. */
+export function slideMs(distancePx: number): number {
+  if (distancePx <= 0) return 0;
+  return Math.round(Math.min(12000, Math.max(1600, (distancePx / 40) * 1000)));
+}

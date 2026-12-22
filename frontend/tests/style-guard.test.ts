@@ -98,3 +98,41 @@ test('the narrator voice is chosen with themed buttons, not a grey system dropdo
   assert.ok(!code.includes('<select'));
   assert.match(code, /role="radiogroup"/);
 });
+
+test('the Voices panel ends with a calm sound wave and one line (user picked C, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/VoicesPanel.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-voices-art/);
+  assert.match(code, /Every story sounds better/);
+});
+
+test('an empty notebook shows a small highlight-and-note demo (user picked A, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNotesDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-notebook-empty/);
+  assert.match(code, /Nothing saved yet/);
+  const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+  assert.match(css, /@keyframes echo-demo-sweep/);
+  assert.match(css, /prefers-reduced-motion: no-preference\) \{[^}]*\.echo-demo/);
+});
+
+test('the Summary tab is an app-like player with soft boxes (user picked B, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNotesDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-summary-player/);
+  assert.match(code, /Short on time\?/);
+  assert.match(code, /The main idea/);
+  assert.match(code, /Make a 2-minute summary/);
+});
+
+test('notebook notes and highlights are chat bubbles (user picked B, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNotesDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-book-bubble/);
+  assert.match(code, /data-my-bubble/);
+  assert.match(code, /data-hl-note-bubble style=\{\{ background: `var\(--hl-/);
+  assert.ok(!/>\s*Remove\s*</.test(code), 'actions are small round icons, not words beside the card');
+});
+
+test('Text and colours: page swatches, pill switches and a live sample (user picked A, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderDisplayModal.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-text-sample/);
+  assert.match(code, /data-theme-swatch/);
+  assert.match(code, /aria-label=\{`Line spacing: \$\{name\}`\}/);
+});

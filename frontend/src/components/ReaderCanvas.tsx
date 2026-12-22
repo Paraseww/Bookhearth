@@ -1,5 +1,6 @@
 'use client';
 
+import { listenMinutes } from '@/lib/listenTime';
 import { fusesPageBreaks, showsPages } from '@/lib/books';
 import React from 'react';
 import { Chapter } from '@/lib/types';
@@ -7,7 +8,7 @@ import { ReaderDisplaySettings } from './ReaderDisplayModal';
 import { ChapterLoading } from '@/components/ChapterLoading';
 import { ContentsGrid } from './ContentsGrid';
 import { contentsTokenIndex, extractContentsBlocks } from '@/lib/contents';
-import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, inkOnly, pictureWidth, type Formula } from '@/lib/formulas';
+import { blendsLikeText, extractFormulas, formulaAlt, formulaTokenIndex, inkOnly, pictureWidth, zoomView, type Formula } from '@/lib/formulas';
 import { blockText, htmlProp, needsChapterText } from '@/lib/epubHtml';
 import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
@@ -24,6 +25,9 @@ import { numberWord, dropChapterNumber, openingIndexes } from '@/lib/chapterHead
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
+  /** The book ends with this chapter: "The End" after its text (`firstTime`: the words fade in). */
+  ending?: { title: string; chapters: number; listening: string; firstTime: boolean } | null;
+  onBackToShelf?: () => void;
   book?: { format?: string | null; book_id?: string | null } | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
@@ -114,6 +118,8 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 const NO_HIGHLIGHTS: Highlight[] = [];
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
+  ending,
+  onBackToShelf,
   chapter,
   book,
   settings,
@@ -803,7 +809,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const showsExtractedText = !(useCleanScript && chapter.clean_script) && Boolean(chapter.enhanced_layout_text);
 
   const fontClass = settings.font === 'serif' ? 'font-bookerly' : 'font-reader-sans';
-  const estMinutes = Math.max(1, Math.round((chapter.word_count || 1) / 150));
+  const estMinutes = Math.max(1, Math.round(listenMinutes({ word_count: chapter.word_count || 1 })));
 
   const paragraphSpacing =
     settings.lineHeight <= 1.5
@@ -883,7 +889,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   const preparing = (isEnhancingLayout || chapter.extraction_status === 'extracting') && needsChapterText(chapter, book);
 
   return (
-    <main className="flex-1 w-full px-3 sm:px-6 py-6 sm:py-10 pb-36">
+    <main className="flex-1 w-full px-3 pb-44 pt-6 sm:px-6 sm:pt-10">
       <div
         className="mx-auto border border-hairline bg-paper px-6 py-10 sm:px-14 sm:py-14"
         style={{ maxWidth: `${settings.maxWidth || 720}px` }}
@@ -1196,6 +1202,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </span>
           </button>
         )}
+        {ending && <BookEnd ending={ending} onBackToShelf={onBackToShelf} />}
       </article>
 
       {pageHl.bar && (
@@ -1219,7 +1226,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         </button>
       )}
 
-      {!preparing && (
+      {/* The book's last chapter ends with "The End" instead (user, 2026-12-22). */}
+      {!preparing && !ending && (
       <footer className="mt-16 border-t border-hairline pt-8 text-center">
         <span className="font-serif text-xs tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
           end of {(eyebrow || mainTitle).toLowerCase()}
@@ -1247,8 +1255,11 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
 }) => {
   const [blends, setBlends] = React.useState(() => blendsLikeText(formula));
   const [natural, setNatural] = React.useState(0);
-  const [shrunk, setShrunk] = React.useState(false);
-  const [zoomed, setZoomed] = React.useState(false);
+  // Whether enlarging makes this picture clearly bigger (zoomView), and the enlarged size when open.
+  const [canZoom, setCanZoom] = React.useState(false);
+  const [zoom, setZoom] = React.useState<{ w: number; h: number; scrolls: boolean } | null>(null);
+  const [scrolledZoom, setScrolledZoom] = React.useState(false);
+  const zoomed = zoom != null;
   const imgRef = React.useRef<HTMLImageElement | null>(null);
   // One scale for every picture: its letters come out as big as the reader's text (user, 2026-12-22).
   const width = pictureWidth(natural, bodyXPt, fontPx);
@@ -1259,16 +1270,32 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
   }, [src]);
   React.useEffect(() => {
     const img = imgRef.current;
-    if (!img || width == null) return;
-    const check = () => setShrunk(img.clientWidth + 1 < width);
+    if (!img || width == null || !img.naturalWidth) return;
+    const check = () =>
+      setCanZoom(
+        zoomView({ w: img.naturalWidth, h: img.naturalHeight }, img.clientWidth, { w: window.innerWidth, h: window.innerHeight }) != null,
+      );
     check();
     const ro = new ResizeObserver(check);
     ro.observe(img);
-    return () => ro.disconnect();
-  }, [width]);
+    window.addEventListener('resize', check);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', check);
+    };
+  }, [width, natural]);
+  const openZoom = () => {
+    const img = imgRef.current;
+    if (!img) return;
+    const v = zoomView({ w: img.naturalWidth, h: img.naturalHeight }, img.clientWidth, { w: window.innerWidth, h: window.innerHeight });
+    if (v) {
+      setScrolledZoom(false);
+      setZoom(v);
+    }
+  };
   React.useEffect(() => {
     if (!zoomed) return;
-    const close = (e: KeyboardEvent) => e.key === 'Escape' && setZoomed(false);
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setZoom(null);
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [zoomed]);
@@ -1302,22 +1329,76 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
           setNatural(e.currentTarget.naturalWidth);
           look(e.currentTarget);
         }}
-        onClick={shrunk ? () => setZoomed(true) : undefined}
-        title={shrunk ? 'Show full size' : undefined}
-        className={`${look_} h-auto max-w-full ${shrunk ? 'cursor-zoom-in' : ''}`}
+        onClick={canZoom ? openZoom : undefined}
+        title={canZoom ? 'Enlarge' : undefined}
+        className={`${look_} h-auto max-w-full ${canZoom ? 'cursor-zoom-in' : ''}`}
         style={width != null ? { width: `${width}px` } : { width: 'auto', maxHeight: formula.kind ? '85vh' : '60vh' }}
       />
-      {zoomed && width != null && (
+      {zoom && (
         <div
           role="dialog"
-          aria-label="Picture at full size"
-          className="fixed inset-0 z-50 overflow-auto bg-page p-4"
-          onClick={() => setZoomed(false)}
+          aria-modal="true"
+          aria-label="Picture enlarged"
+          data-picture-zoom
+          className="fixed inset-0 z-50 overflow-auto bg-page"
+          onClick={() => setZoom(null)}
+          onScroll={() => setScrolledZoom(true)}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- same private picture, full size */}
-          <img src={src} alt={formulaAlt(formula)} className={`${look_} mx-auto block h-auto max-w-none cursor-zoom-out`} style={{ width: `${width}px` }} />
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setZoom(null)}
+            className="fixed right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-paper font-serif text-xl text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+          >
+            ×
+          </button>
+          {/* Whole on the screen when it fits clearly bigger; else the full width, scrolled to (user, 2026-12-22). */}
+          <div className={`flex min-h-full w-max min-w-full justify-center px-6 pb-6 pt-16 ${zoom.scrolls ? 'items-start' : 'items-center'}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- same private picture, enlarged */}
+            <img
+              src={src}
+              alt={formulaAlt(formula)}
+              className={`${look_} block h-auto max-w-none cursor-zoom-out`}
+              style={{ width: `${zoom.w}px` }}
+            />
+          </div>
+          {zoom.scrolls && !scrolledZoom && (
+            <p
+              aria-hidden
+              className="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-hairline bg-paper px-4 py-1.5 font-serif text-sm text-ink"
+            >
+              Scroll for the rest ↓
+            </p>
+          )}
         </div>
       )}
     </>
   );
 };
+
+/** "The End" after the book's last real chapter, like a printed book (user picked mockup A, 2026-12-22). */
+const BookEnd: React.FC<{ ending: NonNullable<ReaderCanvasProps['ending']>; onBackToShelf?: () => void }> = ({ ending, onBackToShelf }) => (
+  <section aria-label="The end of the book" className={`mt-14 text-center ${ending.firstTime ? 'echo-book-end' : ''}`}>
+    <div aria-hidden="true" className="mb-6 flex items-center justify-center gap-2">
+      <span className="h-px w-10 bg-hairline" />
+      <span className="text-[10px] text-accent">◆</span>
+      <span className="h-px w-10 bg-hairline" />
+    </div>
+    <p className="!indent-0 text-3xl tracking-wide text-ink" style={{ textAlign: 'center' }}>The End</p>
+    <p className="mt-3 !indent-0 text-sm italic text-muted" style={{ textAlign: 'center' }}>
+      You&rsquo;ve finished <span className="not-italic text-ink">{ending.title}</span>
+    </p>
+    <p className="mt-1 !indent-0 text-xs text-muted" style={{ textAlign: 'center' }}>
+      {ending.chapters} {ending.chapters === 1 ? 'chapter' : 'chapters'} · {ending.listening}
+    </p>
+    {onBackToShelf && (
+      <button
+        type="button"
+        onClick={onBackToShelf}
+        className="mt-6 rounded px-2 py-1 text-sm text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+      >
+        <span aria-hidden="true">← </span>Back to your shelf
+      </button>
+    )}
+  </section>
+);
