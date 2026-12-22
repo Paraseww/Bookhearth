@@ -100,3 +100,8 @@ test('chapter search: names, the shown label, and numbers (user, 2026-12-22)', (
   assert.ok(chapterMatches(ch8, ''));
   assert.ok(!chapterMatches(ch8, 'zzz'));
 });
+
+test('while searching, "Also in this book" shows only when one of its sections matches', () => {
+  const code = readFileSync(new URL('../src/components/ReaderTocDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(code, /\(query\.trim\(\) \? shownOthers\.length > 0 : others\.length > 0\) &&/);
+});

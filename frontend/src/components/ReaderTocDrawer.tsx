@@ -133,7 +133,8 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
             />
           ))}
 
-          {others.length > 0 && (
+          {/* While searching, only when one of these matches (user, 2026-12-22: an unrelated "Also in this book" under "No chapter matches" is noise). */}
+          {(query.trim() ? shownOthers.length > 0 : others.length > 0) && (
             <div className="mt-3 border-t border-hairline pt-2">
               <button
                 type="button"
