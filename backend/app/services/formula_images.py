@@ -116,6 +116,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
 
     def write(items: List[Any], kind: str = "formula") -> List[str]:
         groups: List[Tuple[int, Box, str]] = []  # (page, joined box, label), in reading order
+        extra: Dict[int, List[Box]] = {}  # page -> walls an item brought (the text lines around a table in a paragraph)
 
         def add_box(item: Any, page: int, box: Optional[Box]) -> None:
             if box is None or _covered(box, shown.get(page, [])) >= OVERLAP:
@@ -137,6 +138,13 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
             provs = getattr(item, "prov", None) or []
             if not provs:
                 continue
+            for wall in getattr(item, "walls", None) or []:
+                try:
+                    top_left = _top_left(pdf_path, provs[0].page_no + page_offset, wall)
+                except Exception:
+                    top_left = None
+                if top_left is not None:
+                    extra.setdefault(provs[0].page_no, []).append(top_left)
             # A piece Docling gave a box per part on a page (a chart's two headers read as one line)
             # puts every part in the picture, or the later ones are cut off. A chart cell going on at
             # the top of the next page also has its part there cut, with that page's picture.
@@ -173,7 +181,7 @@ def formula_writer(book_id: str, pdf_path: str, page_offset: int, out_dir: str,
         blocks = []
         for page, box, label in groups:
             # Its own pieces overlap it; everything else on the page is a wall.
-            page_walls = [w for w in walls.get(page, []) if not _overlap(w, box)]
+            page_walls = [w for w in walls.get(page, []) if not _overlap(w, box)] + extra.get(page, [])
             try:
                 cut = _cut(pdf_path, page + page_offset, box, page_walls)
             except Exception as e:
