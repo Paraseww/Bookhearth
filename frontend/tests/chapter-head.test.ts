@@ -98,3 +98,9 @@ test('the top bar uses icons and puts the book above the chapter', () => {
   assert.ok(!code.includes('>\n          Notebook\n'), 'Notebook is an icon now');
   assert.match(code, /aria-label="Notebook"/);
 });
+
+test('the top bar gives both sides equal room so the title is centred', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNavbar.tsx', import.meta.url), 'utf8');
+  const sides = code.match(/data-bar-side className="flex flex-1 basis-0/g) ?? [];
+  assert.equal(sides.length, 2);
+});

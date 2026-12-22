@@ -36,11 +36,14 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
 }) => (
   <header className="sticky top-0 z-30 w-full border-b border-hairline bg-page px-3 py-1.5 sm:px-6">
     <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-      <button type="button" onClick={onBackToLibrary} aria-label="Back to the shelf" title="Back to the shelf" className={`${ICON_BUTTON} shrink-0`}>
-        <Icon d="M12 4l-6 6 6 6" />
-      </button>
+      {/* Both sides take equal room, so the title sits in the bar's true middle (user, 2026-12-22). */}
+      <div data-bar-side className="flex flex-1 basis-0 items-center">
+        <button type="button" onClick={onBackToLibrary} aria-label="Back to the shelf" title="Back to the shelf" className={ICON_BUTTON}>
+          <Icon d="M12 4l-6 6 6 6" />
+        </button>
+      </div>
 
-      <p className="min-w-0 flex-1 text-center font-serif leading-tight">
+      <p className="min-w-0 max-w-[60%] shrink text-center font-serif leading-tight">
         {bookTitle && (
           <span data-bar-book className="block truncate text-[10px] uppercase tracking-[0.18em] text-muted">
             {bookTitle}
@@ -51,7 +54,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
         </span>
       </p>
 
-      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+      <div data-bar-side className="flex flex-1 basis-0 items-center justify-end gap-0.5 sm:gap-1.5">
         <button type="button" onClick={onOpenToc} aria-label="Chapters" title="Chapters" className={ICON_BUTTON}>
           <Icon d="M4 6h12M4 10h12M4 14h12" />
         </button>
