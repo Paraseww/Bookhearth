@@ -142,7 +142,10 @@ PLAIN_TEXT_ENGINE = "Plain text (pypdfium2)"
 # 15: a heading printed at the top of a page but listed after its text by Docling goes back to the top, so
 #     the chapter cut no longer drops that page (Karafyllidis ch 1, page 19; user, 2026-12-03).
 # 16: the completeness guard checks every chapter against the PDF's own words and puts lost text back.
-EXPORT_VERSION = 16
+# 17: every chapter read again with 2026-12-22's rules (charts kept whole across pages, paired lists, panels,
+#     code lines, tables printed without lines, two-row tables, forms): those changes left this number at 16, so
+#     chapters read earlier that day kept the old text (Mars ch 10: a caption between the two halves of a table).
+EXPORT_VERSION = 17
 
 
 def pdfium_page_texts(pdf_path: str, first_page: int = 1, last_page: Optional[int] = None) -> List[Tuple[int, str]]:
