@@ -82,3 +82,19 @@ test('Echo’s own fixes are not marked on the page (user, 2026-12-21: a system 
   const code = readFileSync(new URL('../src/components/ReaderCanvas.tsx', import.meta.url), 'utf8');
   assert.ok(!code.includes('IssueMark'));
 });
+
+test('the top bar shows the chapter by its own name', async () => {
+  const { barChapterName } = await import('../src/lib/chapterHead.ts');
+  assert.equal(barChapterName('Chapter 8: Discovering Our Different Emotional Needs'), 'Discovering Our Different Emotional Needs');
+  assert.equal(barChapterName('II: Tom’s Early Life'), 'Tom’s Early Life');
+  assert.equal(barChapterName('Chapter 8'), 'Chapter 8');
+  assert.equal(barChapterName('Introduction'), 'Introduction');
+  assert.equal(barChapterName('1984'), '1984');
+});
+
+test('the top bar uses icons and puts the book above the chapter', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNavbar.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-bar-book/);
+  assert.ok(!code.includes('>\n          Notebook\n'), 'Notebook is an icon now');
+  assert.match(code, /aria-label="Notebook"/);
+});
