@@ -90,13 +90,15 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   const note = charactersNote(characters.length, characterVoices, aiAuto);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" style={OVERLAY} onClick={onClose}>
+    // A card only as tall as what it holds, just above the listening bar by the button that opens it (user,
+    // 2026-12-22: "instead of giving a long panel we can make it short").
+    <div className="fixed inset-0 z-50 flex items-end justify-end p-3 pb-28 sm:p-6 sm:pb-32" style={OVERLAY} onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="voices-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-sm flex-col border-l border-hairline bg-paper p-6 font-serif text-ink sm:max-w-md"
+        className="flex max-h-full w-full max-w-sm flex-col rounded-lg border border-hairline bg-paper p-6 font-serif text-ink"
       >
         <div className="mb-4 flex items-start justify-between border-b border-hairline pb-4">
           <div>
@@ -193,10 +195,10 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
 /** Heights of the sound wave's bars: quiet at the ends, loudest in the middle. */
 const WAVE = [6, 14, 24, 36, 30, 46, 58, 40, 64, 50, 34, 52, 30, 22, 38, 18, 10, 6];
 
-/** A sound wave and one line in the middle of the panel's free space (user picked mockup C, then asked for the middle, 2026-12-22). Only decoration, so screen
+/** A sound wave and one line under the controls (user picked mockup C, 2026-12-22). Only decoration, so screen
  * readers skip it; hidden when the window is too short to have the room. */
 const VoicesArt: React.FC = () => (
-  <div data-voices-art aria-hidden="true" className="hidden flex-1 select-none flex-col items-center justify-center py-6 [@media(min-height:560px)]:flex">
+  <div data-voices-art aria-hidden="true" className="mt-6 hidden select-none flex-col items-center border-t border-hairline pt-6 [@media(min-height:560px)]:flex">
     <svg viewBox="0 0 250 72" width="210" className="text-line">
       {WAVE.map((h, k) => (
         <rect
