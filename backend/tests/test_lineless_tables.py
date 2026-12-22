@@ -64,14 +64,30 @@ def test_running_text_is_never_a_table():
 
 def test_justified_lines_with_a_wide_gap_here_and_there_are_not_a_table():
     # Justified text can leave a wide gap, but never at the same place three lines running.
-    lines = [_line(700, (72, 250, "a b c"), (266, 523, "d e f")), _line(686, (72, 380, "g h i"), (396, 523, "j k")),
-             _line(672, (72, 150, "l m"), (166, 523, "n o p")), _line(658, (72, 523, "q r s t"))]
+    lines = [_line(700, (72, 250, "the long road wound slowly over"), (266, 523, "the hills toward the distant town")),
+             _line(686, (72, 380, "where the old market still opened every"), (396, 523, "morning at dawn")),
+             _line(672, (72, 150, "and closed"), (166, 523, "again when the church bell rang for the evening")),
+             _line(658, (72, 523, "prayers and the traders packed their carts for home"))]
     assert find_block(lines) is None
 
 
-def test_two_lines_are_not_enough():
+def test_a_two_row_table_with_short_cells_and_a_wide_gap_is_a_table():
     lines = PROSE + [_line(656, (90, 125, "Monday"), (165, 210, "Swimming")),
                      _line(642, (90, 138, "Wednesday"), (165, 205, "Football"))] + PROSE
+    block = find_block(lines)
+    assert block is not None and block.kind == "picture" and (block.first, block.last) == (3, 4)
+
+
+def test_two_lines_of_sentences_sharing_a_gap_stay_text():
+    lines = [_line(656, (72, 100, "MARY"), (130, 300, "Where have you been all day?")),
+             _line(642, (72, 92, "TOM"), (130, 330, "Out by the river, watching the boats."))]
+    assert find_block(lines) is None
+
+
+def test_two_lines_with_a_narrow_gap_stay_text():
+    # A letter's heading: "Dear Tom" and a date, but the gap is only one line height wide.
+    lines = [_line(656, (72, 120, "Dear Tom,"), (130, 200, "12 May")),
+             _line(642, (72, 110, "Yours,"), (130, 190, "Anne"))]
     assert find_block(lines) is None
 
 
@@ -158,4 +174,93 @@ def test_gaps_that_share_a_band_but_whose_words_start_at_different_places_are_no
     lines = [_line(700, (51, 300, "first part of a sentence"), (312, 545, "rest of the line")),
              _line(686, (51, 290, "another line with maths"), (340, 545, "and more words")),
              _line(672, (51, 295, "a third line of prose"), (371, 545, "ending here."))]
+    assert find_block(lines) is None
+
+
+# Rows Docling left out of a table it recognised (user, 2026-12-22).
+from app.services.lineless_tables import find_blocks  # noqa: E402
+
+COLUMNS = [(90, 138), (165, 215)]
+
+
+def test_rows_under_a_recognised_table_are_cut_with_it():
+    lines = [_line(656, (90, 120, "Friday"), (165, 215, "Chess club")),
+             _line(642, (90, 128, "Saturday"), (165, 200, "Tennis"))] + PROSE
+    blocks = find_blocks(lines, above=COLUMNS)
+    assert [(b.first, b.last, b.kind) for b in blocks] == [(0, 1, "picture")]
+
+
+def test_a_single_leftover_row_counts():
+    lines = [_line(656, (90, 120, "Friday"), (165, 215, "Chess club"))] + PROSE
+    assert [(b.first, b.last) for b in find_blocks(lines, above=COLUMNS)] == [(0, 0)]
+
+
+def test_rows_above_a_recognised_table_are_cut_with_it():
+    lines = PROSE + [_line(600, (90, 120, "Day"), (165, 205, "Club"))]
+    assert [(b.first, b.last) for b in find_blocks(lines, below=COLUMNS)] == [(3, 3)]
+
+
+def test_prose_after_a_table_is_not_a_row():
+    assert find_blocks(PROSE, above=COLUMNS) == []
+
+
+# Scattered short pieces: a form, uneven columns, labels.
+def test_a_form_is_cut_as_a_picture():
+    lines = [_line(700, (72, 160, "Name ________"), (300, 400, "Date ______")),
+             _line(680, (72, 170, "Address ______"), (330, 420, "Phone _____")),
+             _line(660, (72, 140, "Signed ____"), (250, 330, "Witness ____"), (400, 480, "Seal"))]
+    block = find_block(lines)
+    assert block is not None and block.kind == "picture" and (block.first, block.last) == (0, 2)
+
+
+def test_two_scattered_lines_are_not_enough():
+    lines = [_line(700, (72, 160, "Name ________"), (300, 400, "Date ______")),
+             _line(680, (72, 170, "Address ______"), (330, 420, "Phone _____"))] + PROSE
+    assert find_block(lines) is None
+
+
+def test_the_exporter_cuts_rows_docling_left_out_of_its_table():
+    from docling_core.types.doc import TableCell, TableData
+
+    doc = DoclingDocument(name="t")
+    doc.add_page(page_no=1, size=Size(width=600, height=800))
+    cells = [TableCell(bbox=BoundingBox(l=left, t=t, r=r, b=t + 10, coord_origin=CoordOrigin.TOPLEFT), text=x,
+                       row_span=1, col_span=1, start_row_offset_idx=row, end_row_offset_idx=row + 1,
+                       start_col_offset_idx=col, end_col_offset_idx=col + 1)
+             for row, (t, a, b) in enumerate([(100, "Monday", "Swimming"), (114, "Wednesday", "Football")])
+             for col, (left, r, x) in enumerate([(90, 138, a), (165, 215, b)])]
+    doc.add_table(data=TableData(num_rows=2, num_cols=2, table_cells=cells),
+                  prov=ProvenanceItem(page_no=1, bbox=BoundingBox(l=90, t=700, r=215, b=672,
+                                                                 coord_origin=CoordOrigin.BOTTOMLEFT), charspan=(0, 0)))
+    text = f"Friday Chess club {AFTER}"
+    doc.add_text(label=DocItemLabel.TEXT, text=text,
+                 prov=ProvenanceItem(page_no=1, bbox=BoundingBox(l=72, t=666, r=523, b=600,
+                                                                coord_origin=CoordOrigin.BOTTOMLEFT),
+                                     charspan=(0, len(text))))
+    lines = [_line(656, (90, 120, "Friday"), (165, 215, "Chess club")), _line(612, (72, 400, AFTER))]
+    _cut.boxes = []
+    md = structured_markdown(doc, formula=_cut, lines_in=lambda page, box: lines)
+    assert md.split("\n\n") == ["<!-- echo:figure t_figure_1.png table -->",
+                                "<!-- echo:figure t_figure_1.png table -->", AFTER]
+    assert [k for k, _, _ in _cut.boxes] == ["table", "table"]
+
+
+def test_a_sentence_line_above_an_equation_docling_called_a_table_is_not_a_row():
+    # Research paper p37: the line ends a paragraph; Docling read the display equation below as a table.
+    # Its maths pieces happen to land on the "table's" column edges, but it starts at the text's margin.
+    columns = [(150, 300), (330, 520)]
+    lines = PROSE + [_line(600, (69, 150, "kt,n. If CO"), (154, 232, "-> Oc > 0, then"))]
+    assert find_blocks(lines, below=columns) == []
+
+
+def test_a_row_sticking_out_past_the_table_is_not_a_row():
+    lines = [_line(656, (90, 120, "Friday"), (165, 520, "Chess club and then a long sentence"))] + PROSE
+    assert find_blocks(lines, above=COLUMNS) == []
+
+
+def test_subscripts_and_powers_in_maths_are_not_a_form():
+    # Research paper p37: one printed line of maths read as three overlapping "lines" of short pieces.
+    lines = [Line(top=420, bottom=410, runs=[(115, 124, "Ω"), (143, 176, "T → Ω"), (186, 193, ">")]),
+             Line(top=416, bottom=406, runs=[(88, 104, ". If"), (197, 229, "0, then")]),
+             Line(top=411, bottom=404, runs=[(81, 83, ","), (127, 130, ",")])]
     assert find_block(lines) is None

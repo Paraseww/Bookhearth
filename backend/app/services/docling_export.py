@@ -13,7 +13,7 @@ items and writes each kind on purpose:
 - headings, lists, tables, captions, formulas and code keep their markdown form.
 """
 import re
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from docling_core.types.doc import ContentLayer, CoordOrigin, DocItemLabel, DoclingDocument, GroupLabel
 
@@ -253,14 +253,18 @@ class _BoxItem:
     """A part of a page to cut as a picture (a table Docling took into a paragraph): what the picture
     cutter reads from a Docling item."""
 
-    def __init__(self, page: int, box: Tuple[float, float, float, float]):
+    def __init__(self, page: int, box: Tuple[float, float, float, float],
+                 walls: Sequence[Tuple[float, float, float, float]] = ()):
         from docling_core.types.doc import BoundingBox
 
-        left, top, right, bottom = box
+        def bbox(b: Tuple[float, float, float, float]) -> Any:
+            return BoundingBox(l=b[0], t=b[1], r=b[2], b=b[3], coord_origin=CoordOrigin.BOTTOMLEFT)
+
         prov = type("Prov", (), {})()
         prov.page_no = page
-        prov.bbox = BoundingBox(l=left, t=top, r=right, b=bottom, coord_origin=CoordOrigin.BOTTOMLEFT)
+        prov.bbox = bbox(box)
         self.prov = [prov]
+        self.walls = [bbox(w) for w in walls]  # the paragraph's lines next to it: the picture never grows into them
         self.orig = ""
         self.label = DocItemLabel.TABLE
 
@@ -280,49 +284,93 @@ def _find(words: List[str], seq: List[str], start: int = 0) -> int:
     return -1
 
 
-def _lineless_table(item: Any, text: str, doc: DoclingDocument,
-                    lines_in: Callable[[int, Any], List[Any]]) -> Optional[Tuple[str, Any, str]]:
-    """``(text before, block, text after)`` when a paragraph holds a table printed without lines (see
-    ``lineless_tables``); None otherwise, or when Docling's words can't be matched to the page's (the
-    paragraph is then written as it is). The block gets ``page``: the item's Docling page number."""
-    from app.services.lineless_tables import find_block
+def _table_columns(item: Any) -> Optional[List[Tuple[float, float]]]:
+    """(left, right) of each column of a table Docling recognised, from its cells' boxes; None if unknown."""
+    cells = getattr(getattr(item, "data", None), "table_cells", None) or []
+    columns: Dict[int, Tuple[float, float]] = {}
+    for cell in cells:
+        box = getattr(cell, "bbox", None)
+        if box is None or getattr(cell, "col_span", 1) != 1:
+            continue
+        k = cell.start_col_offset_idx
+        left, right = columns.get(k, (box.l, box.r))
+        columns[k] = (min(left, box.l), max(right, box.r))
+    return [columns[k] for k in sorted(columns)] if len(columns) >= 2 else None
+
+
+def _neighbour(ordered: List[Any], position: int, step: int) -> Optional[Any]:
+    """The table Docling recognised right before (``step`` -1) or after (1) the item at ``position``, past
+    page headers and numbers; None when the neighbour is not a table."""
+    k = position + step
+    while 0 <= k < len(ordered) and getattr(ordered[k], "content_layer", None) == ContentLayer.FURNITURE:
+        k += step
+    if 0 <= k < len(ordered) and getattr(ordered[k], "label", None) == DocItemLabel.TABLE:
+        return ordered[k]
+    return None
+
+
+def _lineless_tables(item: Any, text: str, doc: DoclingDocument, lines_in: Callable[[int, Any], List[Any]],
+                     above: Optional[Any] = None, below: Optional[Any] = None) -> Optional[List[Tuple[str, Any]]]:
+    """The paragraph cut into ``("text", words)`` and ``("block", Block)`` parts when it holds tables
+    printed without lines, or rows left out of the table Docling recognised just ``above`` / ``below`` it
+    (see ``lineless_tables``). None when there is none, or when Docling's words can't be matched to the
+    page's (the paragraph is then written as it is). Each block gets ``page``: the item's Docling page."""
+    from app.services.lineless_tables import find_blocks
 
     provs = getattr(item, "prov", None) or []
     if len(provs) != 1:
         return None
     prov = provs[0]
     page = doc.pages.get(prov.page_no)
+
+    def columns(table: Any) -> Optional[List[Tuple[float, float]]]:
+        tprovs = getattr(table, "prov", None) or [] if table is not None else []
+        return _table_columns(table) if tprovs and any(p.page_no == prov.page_no for p in tprovs) else None
+
     try:
         box = prov.bbox.to_bottom_left_origin(page.size.height) if page is not None else prov.bbox
         lines = lines_in(prov.page_no, (box.l, box.t, box.r, box.b))
     except Exception:
         return None
-    block = find_block(lines) if lines else None
-    if block is None:
+    blocks = find_blocks(lines, columns(above), columns(below)) if lines else []
+    if not blocks:
         return None
-    # Cut Docling's own text where the table starts and ends: after the words printed before it and
-    # before the words printed after it.
+    # Cut Docling's own text around each block: after the last words printed before it and before the
+    # first words printed after it.
     words = text.split()
     index = [k for k, w in enumerate(words) for _ in _words(w)]  # word position of each plain word
     plain = [x for w in words for x in _words(w)]
-    before = [x for line in lines[:block.first] for r in line.runs for x in _words(r[2])]
-    after = [x for line in lines[block.last + 1:] for r in line.runs for x in _words(r[2])]
-    cut_a = 0
-    if before:
-        tail = before[-3:]
-        k = _find(plain, tail)
-        if k < 0:
-            return None
-        cut_a = index[k + len(tail) - 1] + 1
-    cut_b = len(words)
-    if after:
-        head = after[:3]
-        k = _find(plain, head, next((m for m, i in enumerate(index) if i >= cut_a), len(plain)))
-        if k < 0:
-            return None
-        cut_b = index[k]
-    block.page = prov.page_no
-    return " ".join(words[:cut_a]), block, " ".join(words[cut_b:])
+    parts: List[Tuple[str, Any]] = []
+    at = 0  # next word of Docling's text not yet written
+    for block in blocks:
+        before = [x for line in lines[:block.first] for r in line.runs for x in _words(r[2])]
+        after = [x for line in lines[block.last + 1:] for r in line.runs for x in _words(r[2])]
+        cut_a = at
+        if before:
+            tail = before[-3:]
+            start = next((m for m, i in enumerate(index) if i >= at), len(plain))
+            k = _find(plain, tail, max(0, start - len(tail)))
+            if k < 0:
+                return None
+            cut_a = max(at, index[k + len(tail) - 1] + 1)
+        cut_b = len(words)
+        if after:
+            head = after[:3]
+            k = _find(plain, head, next((m for m, i in enumerate(index) if i >= cut_a), len(plain)))
+            if k < 0:
+                return None
+            cut_b = index[k]
+        if cut_a > at:
+            parts.append(("text", " ".join(words[at:cut_a])))
+        block.page = prov.page_no
+        block.walls = [(min(r[0] for r in line.runs), line.top, max(r[1] for r in line.runs), line.bottom)
+                       for line in (lines[block.first - 1:block.first] + lines[block.last + 1:block.last + 2])
+                       if line.runs]
+        parts.append(("block", block))
+        at = cut_b
+    if at < len(words):
+        parts.append(("text", " ".join(words[at:])))
+    return parts
 
 
 def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItemLabel]] = None,
@@ -433,7 +481,7 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
     walk = [item for item, _ in doc.iterate_items(included_content_layers=set(ContentLayer), traverse_pictures=True)]
     ordered = list(_page_top_headings_first(walk, labels))
     figure_bodies = _figure_bodies(ordered, labels, doc) if formula else set()
-    for item in ordered:
+    for position, item in enumerate(ordered):
         ref = getattr(item, "self_ref", "")
         item_label = labels.get(ref, getattr(item, "label", None))
         if item_label != DocItemLabel.CAPTION and _inside_figure(item, doc):
@@ -505,19 +553,20 @@ def structured_markdown(doc: DoclingDocument, labels: Optional[Dict[str, DocItem
         if label in _PARAGRAPH or group:
             if not text:
                 continue
-            split = (_lineless_table(item, text, doc, lines_in)
+            parts = (_lineless_tables(item, text, doc, lines_in, _neighbour(ordered, position, -1),
+                                      _neighbour(ordered, position, 1))
                      if label in _PARAGRAPH and lines_in is not None and formula is not None and not group else None)
-            if split is None:
+            if parts is None:
                 write_paragraph(item, text, pages, group)
                 continue
-            before, block, after = split
-            if before:
-                write_paragraph(item, before, pages[:1], None)
-            made = formula([_BoxItem(block.page, block.box)], kind="table") if block.kind == "picture" else []
-            for made_block in made or block.rows:  # a page that can't be cut keeps its words, row by row
-                add(made_block)
-            if after:
-                write_paragraph(item, after, pages[-1:], None)
+            for n, (kind, part) in enumerate(parts):
+                if kind == "text":
+                    write_paragraph(item, part, pages[:1] if n == 0 else pages[-1:], None)
+                    continue
+                paragraph = None
+                made = formula([_BoxItem(part.page, part.box, part.walls)], kind="table") if part.kind == "picture" else []
+                for made_block in made or part.rows:  # a page that can't be cut keeps its words, row by row
+                    add(made_block)
             continue
 
         if label == DocItemLabel.LIST_ITEM:
