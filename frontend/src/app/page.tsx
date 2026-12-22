@@ -47,6 +47,7 @@ import {
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
 import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
+import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
 import { listenFromDecision, type Word } from '@/lib/readalong';
 import {
   ListenStream,
@@ -966,6 +967,38 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playNext, activeChapterId, paras, audioUrl, isSynthesizing]);
 
+  // What each chapter has really been read or listened to (user, 2026-12-22): every saved reading or listening
+  // spot moves its own chapter's furthest point; chapters skipped over stay unread. Kept on this device.
+  const [chapterRead, setChapterRead] = useState<ChapterRead>({});
+  useEffect(() => {
+    try {
+      setChapterRead(parseChapterRead(window.localStorage.getItem(CHAPTER_READ_KEY)));
+    } catch {
+      /* private mode: starts empty */
+    }
+  }, []);
+  const hereSpot = bookId ? spots[bookId]?.here : undefined;
+  const audioSpot = bookId ? spots[bookId]?.audio : undefined;
+  useEffect(() => {
+    if (!bookId || chapters.length === 0) return;
+    setChapterRead((prev) => {
+      let next = prev;
+      for (const spot of [hereSpot, audioSpot]) {
+        if (!spot) continue;
+        const share = spot.done ? 1 : shareInChapter(chapters, spot.chapter_id, spot.percent);
+        if (share !== null) next = recordRead(next, bookId, spot.chapter_id, share, spot.at);
+      }
+      if (next !== prev) {
+        try {
+          window.localStorage.setItem(CHAPTER_READ_KEY, JSON.stringify(next));
+        } catch {
+          /* private mode */
+        }
+      }
+      return next;
+    });
+  }, [bookId, chapters, hereSpot, audioSpot]);
+
   // "The End" after the book's last real chapter; its words fade in only the first time (user, 2026-12-22).
   const endingInfo = activeChapterId ? bookEnding(chapters, activeChapterId) : null;
   const [endSeenBefore, setEndSeenBefore] = useState<{ chapterId: string; seen: boolean } | null>(null);
@@ -1468,10 +1501,7 @@ export default function Home() {
         showPages={showsPages(activeBook)}
         activeChapterId={activeChapterId}
         onSelectChapter={handleSelectChapter}
-        bookPercent={(() => {
-          const p = bookId ? ringProgress(spots[bookId], lastChapters[bookId]) : null;
-          return p === 'done' ? 100 : (p ?? 0);
-        })()}
+        readShares={bookId ? readShares(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
       />
 
       {/* Aa Display Settings Modal */}

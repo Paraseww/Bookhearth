@@ -5,7 +5,7 @@ import { Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
 import { othersLine, splitParts, startsOpen } from '@/lib/parts';
 import { barChapterName } from '@/lib/chapterHead';
-import { chapterShares, listSummary, rowNote } from '@/lib/tocProgress';
+import { listSummary, rowNote } from '@/lib/tocProgress';
 
 interface ReaderTocDrawerProps {
   isOpen: boolean;
@@ -14,8 +14,8 @@ interface ReaderTocDrawerProps {
   showPages?: boolean;
   activeChapterId: string | null;
   onSelectChapter: (chapter: Chapter) => void;
-  /** How far through the book the reader is (0..100), for each chapter's read line. */
-  bookPercent?: number;
+  /** How much of each chapter has really been read or listened to (0..1). */
+  readShares?: Record<string, number>;
 }
 
 const OVERLAY = { background: 'color-mix(in srgb, var(--ink) 20%, transparent)' };
@@ -27,7 +27,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   showPages = true,
   activeChapterId,
   onSelectChapter,
-  bookPercent = 0,
+  readShares,
 }) => {
   const [query, setQuery] = useState('');
   // null: follow the default (open when the open part or a search result is among the other parts)
@@ -46,7 +46,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   const shownOthers = others.filter(matches);
   const readyCount = chapters.filter((c) => c.extraction_status === 'ready' || Boolean(c.enhanced_layout_text)).length;
   const progressPct = chapters.length ? Math.round((readyCount / chapters.length) * 100) : 0;
-  const shares = chapterShares(chapters, bookPercent);
+  const shares = readShares ?? {};
 
   return (
     <div onClick={onClose} style={OVERLAY} className="fixed inset-0 z-50 flex items-stretch justify-end">

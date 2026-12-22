@@ -46,3 +46,65 @@ export function listSummary(chapters: Section[], shares: Record<string, number>)
   const time = h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
   return `${head} · about ${time} to go`;
 }
+
+/**
+ * What each chapter has really been read or listened to (user, 2026-12-22: skipping ahead must not mark the
+ * skipped chapters read). Kept per device: book id -> chapter id -> the furthest share reached and when.
+ */
+export const CHAPTER_READ_KEY = 'echo_chapter_read_v1';
+export type ChapterRead = Record<string, Record<string, { share: number; at: number }>>;
+
+export function parseChapterRead(raw: string | null): ChapterRead {
+  try {
+    const v = JSON.parse(raw ?? '{}');
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    const out: ChapterRead = {};
+    for (const [book, chs] of Object.entries(v as Record<string, unknown>)) {
+      if (!chs || typeof chs !== 'object') continue;
+      const kept: Record<string, { share: number; at: number }> = {};
+      for (const [ch, r] of Object.entries(chs as Record<string, unknown>)) {
+        const rec = r as { share?: unknown; at?: unknown };
+        if (typeof rec?.share === 'number' && typeof rec?.at === 'number' && rec.share >= 0) kept[ch] = { share: Math.min(1, rec.share), at: rec.at };
+      }
+      out[book] = kept;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Where in its own chapter (0..1) a spot at `percent` of the book is; null for front or back matter. */
+export function shareInChapter(chapters: Section[], chapterId: string, percent: number): number | null {
+  const parts = chapters.filter(narrated);
+  const total = parts.reduce((n, c) => n + words(c), 0);
+  let before = 0;
+  for (const c of parts) {
+    if (c.id === chapterId) {
+      const w = words(c);
+      if (total === 0 || w === 0) return null;
+      const s = ((Math.min(100, Math.max(0, percent)) / 100) * total - before) / w;
+      return s >= 0.995 ? 1 : Math.min(1, Math.max(0, s));
+    }
+    before += words(c);
+  }
+  return null;
+}
+
+/** Keeps the furthest share reached in the chapter; the same object back when nothing changed. */
+export function recordRead(all: ChapterRead, bookId: string, chapterId: string, share: number, at: number): ChapterRead {
+  const now = all[bookId]?.[chapterId];
+  if (now && now.share >= share) return all;
+  return { ...all, [bookId]: { ...(all[bookId] ?? {}), [chapterId]: { share, at } } };
+}
+
+/** Each chapter's read share for the list; reading saved before "Read again" (`restart`) no longer counts. */
+export function readShares(all: ChapterRead, bookId: string, chapters: Section[], restart?: number): Record<string, number> {
+  const mine = all[bookId] ?? {};
+  const out: Record<string, number> = {};
+  for (const c of chapters.filter(narrated)) {
+    const r = mine[c.id];
+    out[c.id] = r && !(restart && r.at <= restart) ? r.share : 0;
+  }
+  return out;
+}

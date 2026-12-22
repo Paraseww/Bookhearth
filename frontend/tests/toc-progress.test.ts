@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { chapterShares, rowNote, listSummary } from '../src/lib/tocProgress.ts';
+import { chapterShares, rowNote, listSummary, shareInChapter, recordRead, readShares, parseChapterRead } from '../src/lib/tocProgress.ts';
 
 const book = [
   { id: 'toc', kind: 'front', word_count: 100 },
@@ -37,4 +37,34 @@ test('the chapter list shows each chapter with its progress line', () => {
   const code = readFileSync(new URL('../src/components/ReaderTocDrawer.tsx', import.meta.url), 'utf8');
   assert.match(code, /data-chapter-progress/);
   assert.ok(!code.includes('className="block truncate">{chapter.title}'), 'names wrap instead of "…"');
+});
+
+test('skipped chapters are not read: only what was really reached counts (user, 2026-12-22)', () => {
+  // the reader opens chapter c straight away and reads half of it
+  let rec = recordRead({}, 'bk', 'c', shareInChapter(book, 'c', 87.5)!, 10);
+  const shares = readShares(rec, 'bk', book);
+  assert.deepEqual(shares, { a: 0, b: 0, c: 0.5 });
+  assert.equal(listSummary(book, shares), '0 of 3 chapters read · about 35 min to go');
+  // reading further keeps the furthest point; going back does not lower it
+  rec = recordRead(rec, 'bk', 'c', 1, 20);
+  assert.equal(recordRead(rec, 'bk', 'c', 0.2, 30), rec);
+  assert.deepEqual(readShares(rec, 'bk', book), { a: 0, b: 0, c: 1 });
+});
+
+test('where a spot is inside its own chapter', () => {
+  assert.equal(shareInChapter(book, 'b', 50), 0.5);
+  assert.equal(shareInChapter(book, 'a', 25), 1);
+  assert.equal(shareInChapter(book, 'b', 10), 0);
+  assert.equal(shareInChapter(book, 'notes', 100), null);
+});
+
+test('Read again starts the record over', () => {
+  const rec = recordRead({}, 'bk', 'a', 1, 100);
+  assert.deepEqual(readShares(rec, 'bk', book, 150), { a: 0, b: 0, c: 0 });
+  assert.deepEqual(readShares(rec, 'bk', book, 50), { a: 1, b: 0, c: 0 });
+});
+
+test('a damaged saved record is ignored', () => {
+  assert.deepEqual(parseChapterRead('nonsense'), {});
+  assert.deepEqual(parseChapterRead('{"bk":{"a":{"share":"x","at":1},"b":{"share":0.4,"at":2}}}'), { bk: { b: { share: 0.4, at: 2 } } });
 });
