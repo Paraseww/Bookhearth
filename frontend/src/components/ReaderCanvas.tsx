@@ -24,6 +24,9 @@ import { numberWord, dropChapterNumber, openingIndexes } from '@/lib/chapterHead
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
+  /** The book ends with this chapter: "The End" after its text (`firstTime`: the words fade in). */
+  ending?: { title: string; chapters: number; listening: string; firstTime: boolean } | null;
+  onBackToShelf?: () => void;
   book?: { format?: string | null; book_id?: string | null } | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
@@ -114,6 +117,8 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 const NO_HIGHLIGHTS: Highlight[] = [];
 
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
+  ending,
+  onBackToShelf,
   chapter,
   book,
   settings,
@@ -1196,6 +1201,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </span>
           </button>
         )}
+        {ending && <BookEnd ending={ending} onBackToShelf={onBackToShelf} />}
       </article>
 
       {pageHl.bar && (
@@ -1219,7 +1225,8 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         </button>
       )}
 
-      {!preparing && (
+      {/* The book's last chapter ends with "The End" instead (user, 2026-12-22). */}
+      {!preparing && !ending && (
       <footer className="mt-16 border-t border-hairline pt-8 text-center">
         <span className="font-serif text-xs tracking-[0.2em] text-muted [font-variant-caps:all-small-caps]">
           end of {(eyebrow || mainTitle).toLowerCase()}
@@ -1321,3 +1328,30 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
     </>
   );
 };
+
+/** "The End" after the book's last real chapter, like a printed book (user picked mockup A, 2026-12-22). */
+const BookEnd: React.FC<{ ending: NonNullable<ReaderCanvasProps['ending']>; onBackToShelf?: () => void }> = ({ ending, onBackToShelf }) => (
+  <section aria-label="The end of the book" className={`mt-14 text-center ${ending.firstTime ? 'echo-book-end' : ''}`}>
+    <div aria-hidden="true" className="mb-6 flex items-center justify-center gap-2">
+      <span className="h-px w-10 bg-hairline" />
+      <span className="text-[10px] text-accent">◆</span>
+      <span className="h-px w-10 bg-hairline" />
+    </div>
+    <p className="!indent-0 text-3xl tracking-wide text-ink" style={{ textAlign: 'center' }}>The End</p>
+    <p className="mt-3 !indent-0 text-sm italic text-muted" style={{ textAlign: 'center' }}>
+      You&rsquo;ve finished <span className="not-italic text-ink">{ending.title}</span>
+    </p>
+    <p className="mt-1 !indent-0 text-xs text-muted" style={{ textAlign: 'center' }}>
+      {ending.chapters} {ending.chapters === 1 ? 'chapter' : 'chapters'} · {ending.listening}
+    </p>
+    {onBackToShelf && (
+      <button
+        type="button"
+        onClick={onBackToShelf}
+        className="mt-6 rounded px-2 py-1 text-sm text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+      >
+        <span aria-hidden="true">← </span>Back to your shelf
+      </button>
+    )}
+  </section>
+);

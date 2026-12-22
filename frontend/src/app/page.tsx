@@ -46,6 +46,7 @@ import {
 } from '@/lib/highlights';
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
+import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
 import { listenFromDecision, type Word } from '@/lib/readalong';
 import {
   ListenStream,
@@ -965,6 +966,29 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playNext, activeChapterId, paras, audioUrl, isSynthesizing]);
 
+  // "The End" after the book's last real chapter; its words fade in only the first time (user, 2026-12-22).
+  const endingInfo = activeChapterId ? bookEnding(chapters, activeChapterId) : null;
+  const [endSeenBefore, setEndSeenBefore] = useState<{ chapterId: string; seen: boolean } | null>(null);
+  useEffect(() => {
+    if (!endingInfo || !bookId || !activeChapterId || endSeenBefore?.chapterId === activeChapterId) return;
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(END_SEEN_KEY);
+      window.localStorage.setItem(END_SEEN_KEY, markEndingSeen(raw, bookId));
+    } catch {
+      /* private mode: the words just fade in again */
+    }
+    setEndSeenBefore({ chapterId: activeChapterId, seen: seenEnding(raw, bookId) });
+  }, [endingInfo, bookId, activeChapterId, endSeenBefore]);
+  const ending =
+    endingInfo && activeBook
+      ? {
+          title: displayTitle(activeBook.title),
+          ...endingInfo,
+          firstTime: endSeenBefore?.chapterId === activeChapterId ? !endSeenBefore.seen : false,
+        }
+      : null;
+
   const handleSelectChapter = (chapter: Chapter) => {
     if (chapter.id === activeChapterId) return;
     resetChapterState();
@@ -1363,6 +1387,8 @@ export default function Home() {
           {/* Central Editorial Reading Column */}
           <ReaderCanvas
             chapter={activeChapter}
+            ending={ending}
+            onBackToShelf={handleBackToShelf}
             book={activeBook}
             settings={displaySettings}
             useCleanScript={useCleanScript}
