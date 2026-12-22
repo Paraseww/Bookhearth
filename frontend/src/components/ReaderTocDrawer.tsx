@@ -183,7 +183,7 @@ const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; s
       aria-current={isActive ? 'true' : undefined}
       onClick={onSelect}
       title={pages}
-      className={`-mx-2 block w-[calc(100%+1rem)] rounded-md px-3 py-2.5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
+      className={`block w-full rounded-md px-3 py-2.5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
         isActive ? 'bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]' : 'hover:bg-page'
       }`}
     >
