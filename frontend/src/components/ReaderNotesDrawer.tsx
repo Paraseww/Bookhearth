@@ -266,7 +266,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         {tab === 'notes' ? (
           <div className="space-y-6 text-sm">
             <section aria-labelledby="chapter-notes-title">
-              <h4 id="chapter-notes-title" className={label}>
+              <h4 id="chapter-notes-title" className={notes.length || highlights.length ? label : 'sr-only'}>
                 My notes on this chapter{notes.length ? ` (${notes.length})` : ''}
               </h4>
               {notes.length > 0 && (
@@ -293,8 +293,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                 rows={1}
                 disabled={full}
                 aria-label="New note on this chapter (Enter to add, Shift+Enter for a new line)"
-                placeholder={full ? 'This chapter holds 200 notes, the most it can.' : 'Write a note… (Enter to add)'}
-                className="block w-full resize-none rounded border border-hairline bg-page px-3 py-2 leading-relaxed text-ink placeholder:italic placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-60"
+                placeholder={full ? 'This chapter holds 200 notes, the most it can.' : '✎ Write a note about this chapter…'}
+                className="block w-full resize-none border-0 border-b border-hairline bg-transparent px-1 py-2 leading-relaxed text-ink outline-none placeholder:italic placeholder:text-muted focus:border-ink disabled:opacity-60"
               />
               {draft.length > MAX_NOTE - 500 && (
                 <span className="mt-1 block text-right text-xs text-muted">
@@ -303,6 +303,9 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
               )}
             </section>
 
+            {notes.length === 0 && highlights.length === 0 ? (
+              <EmptyNotebook />
+            ) : (
             <section aria-labelledby="highlights-title">
               <h4 id="highlights-title" className={label}>
                 Highlights ({highlights.length})
@@ -382,6 +385,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                 </ul>
               )}
             </section>
+            )}
           </div>
         ) : (
           <div className="text-sm">
@@ -441,3 +445,29 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
     </div>
   );
 };
+
+/** While a chapter has no notes or highlights: a short looping demo on a sample sentence (a highlight sweeps across
+ * a few words, then a note bubble appears), so readers see what to do (user picked mockup A, 2026-12-22). The demo
+ * is decoration; the words under it say the same for screen readers. Still when motion is reduced. */
+const EmptyNotebook: React.FC = () => (
+  <div data-notebook-empty className="pt-8 text-center">
+    <div aria-hidden="true" className="relative mx-auto inline-block rounded-md border border-hairline bg-page px-4 py-3.5 text-left text-[15px] leading-relaxed">
+      <span className="text-muted">…the more she is able to</span>
+      <br />
+      <span className="relative inline-block">
+        <span className="echo-demo echo-demo-sweep absolute inset-y-0.5 left-0 rounded-sm bg-[color-mix(in_srgb,var(--accent)_50%,transparent)]" />
+        <span className="relative text-ink">express herself, the more</span>
+        <span className="echo-demo echo-demo-cursor absolute -top-0.5 h-6 w-0.5 bg-ink" />
+      </span>
+      <br />
+      <span className="text-muted">she feels heard.</span>
+      <span className="echo-demo echo-demo-bubble absolute -right-3.5 -top-4 rounded-full bg-accent px-2.5 py-1 text-[11px] text-paper">✎ Note</span>
+    </div>
+    <p className="mt-6 text-base text-ink">Nothing saved yet</p>
+    <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+      Select words on the page to highlight them,
+      <br />
+      or add a note to remember a thought.
+    </p>
+  </div>
+);

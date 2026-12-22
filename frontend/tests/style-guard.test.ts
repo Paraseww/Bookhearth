@@ -104,3 +104,12 @@ test('the Voices panel ends with a calm sound wave and one line (user picked C, 
   assert.match(code, /data-voices-art/);
   assert.match(code, /Every story sounds better/);
 });
+
+test('an empty notebook shows a small highlight-and-note demo (user picked A, 2026-12-22)', () => {
+  const code = readFileSync(new URL('../src/components/ReaderNotesDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(code, /data-notebook-empty/);
+  assert.match(code, /Nothing saved yet/);
+  const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+  assert.match(css, /@keyframes echo-demo-sweep/);
+  assert.match(css, /prefers-reduced-motion: no-preference\) \{[^}]*\.echo-demo/);
+});

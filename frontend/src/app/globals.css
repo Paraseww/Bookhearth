@@ -398,3 +398,16 @@ body {
   .echo-book-end > :nth-child(4) { animation-delay: 1.4s; }
   .echo-book-end > :nth-child(5) { animation-delay: 1.8s; }
 }
+
+/* The empty notebook's demo (user, 2026-12-22): a highlight sweeps across a few words, then a note bubble appears.
+   With reduced motion it shows still: the words highlighted, the bubble shown. */
+.echo-demo-sweep { width: 100%; }
+.echo-demo-cursor { display: none; }
+@keyframes echo-demo-sweep { 0%, 12% { width: 0; opacity: 1; } 38%, 85% { width: 100%; opacity: 1; } 100% { width: 100%; opacity: 0; } }
+@keyframes echo-demo-cursor { 0%, 10% { left: -4px; opacity: 0; } 14% { opacity: 1; } 38% { left: calc(100% - 4px); } 45%, 100% { left: calc(100% - 4px); opacity: 0; } }
+@keyframes echo-demo-bubble { 0%, 40% { opacity: 0; transform: translateY(6px) scale(0.9); } 50%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { .echo-demo { animation: 4.5s ease-in-out infinite; }
+  .echo-demo-sweep { animation-name: echo-demo-sweep; }
+  .echo-demo-cursor { display: block; animation-name: echo-demo-cursor; }
+  .echo-demo-bubble { animation-name: echo-demo-bubble; }
+}
