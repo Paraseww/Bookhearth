@@ -35,3 +35,5 @@ lxml>=5,<7
 # Google sign-in and signed-in sessions.
 authlib>=1.9.10,<2.0
 itsdangerous>=2.2,<3.0
+# Echo's own window (desktop.py).
+pywebview>=6.2,<7.0; sys_platform == "win32"
