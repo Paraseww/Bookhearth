@@ -3,8 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { scrollShare } from '@/lib/scrollLine';
 import { barChapterName } from '@/lib/chapterHead';
-import { AccountMenu } from './AccountMenu';
-import type { AccountUser } from '@/lib/types';
+import { ClaudeAccountButton } from './ClaudeAccountButton';
 
 interface ReaderNavbarProps {
   bookTitle?: string;
@@ -14,8 +13,6 @@ interface ReaderNavbarProps {
   onOpenDisplay: () => void;
   onOpenNotes: () => void;
   onOpenGateway: () => void;
-  user: AccountUser;
-  onSignOut: () => void;
 }
 
 const ICON_BUTTON =
@@ -31,8 +28,6 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   onOpenDisplay,
   onOpenNotes,
   onOpenGateway,
-  user,
-  onSignOut,
 }) => (
   <header className="sticky top-0 z-30 w-full border-b border-hairline bg-page px-3 py-1.5 sm:px-6">
     <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
@@ -67,7 +62,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
             <span className="text-xs">a</span>
           </span>
         </button>
-        <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} compact />
+        <ClaudeAccountButton onOpen={onOpenGateway} compact />
       </div>
     </div>
     <ScrollLine />

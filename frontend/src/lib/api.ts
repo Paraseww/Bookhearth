@@ -2,10 +2,8 @@ import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
 import type { ClaudeUsage } from './usage';
 import type { BookCharacter } from './characters';
-import { isSignedOutError } from './account.ts';
 import type { PartInfo } from './listenStream.ts';
 import type {
-  AccountUser,
   BookDetailResponse,
   BookMetadata,
   BookStatusResponse,
@@ -75,13 +73,6 @@ export function setAiRequiredHandler(handler: (() => void) | null): void {
   aiRequiredHandler = handler;
 }
 
-let signedOutHandler: (() => void) | null = null;
-
-/** Registers the function called when any request finds that nobody is signed in. */
-export function setSignedOutHandler(handler: (() => void) | null): void {
-  signedOutHandler = handler;
-}
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), { ...init, credentials: 'include' });
   if (!res.ok) {
@@ -91,28 +82,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Non-JSON error body
     }
-    if (isSignedOutError(res.status)) signedOutHandler?.();
     if (isAiRequiredError(res.status, detail)) aiRequiredHandler?.();
     throw new Error(detail || res.statusText || `Request failed (${res.status})`);
   }
   return (await res.json()) as T;
-}
-
-/** The signed-in person, or null when nobody is signed in (does not call the signed-out handler). */
-export async function getMe(): Promise<AccountUser | null> {
-  const res = await fetch(apiUrl('/api/auth/me'), { credentials: 'include' });
-  if (res.status === 401) return null;
-  if (!res.ok) throw new Error(res.statusText || `Request failed (${res.status})`);
-  return (await res.json()) as AccountUser;
-}
-
-export async function signOut(): Promise<void> {
-  await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
-}
-
-/** A browser navigation target (not a fetch): sends the person to Google. */
-export function googleSignInUrl(): string {
-  return apiUrl('/api/auth/google/login');
 }
 
 function postJson<T>(path: string, body?: unknown): Promise<T> {
@@ -207,7 +180,6 @@ export async function getSavedSummary(bookId: string, chapterId: string): Promis
     } catch {
       // Non-JSON error body
     }
-    if (isSignedOutError(res.status)) signedOutHandler?.();
     throw new Error(detail || res.statusText || `Request failed (${res.status})`);
   }
   return (await res.json()) as StudySummary;
@@ -370,7 +342,6 @@ export async function getPart(sessionId: string, n: number, heardMs: number): Pr
     { credentials: 'include' },
   );
   if (res.status === 204) return null;
-  if (isSignedOutError(res.status)) signedOutHandler?.();
   if (!res.ok) throw Object.assign(new Error(res.statusText || `Request failed (${res.status})`), { status: res.status });
   return (await res.json()) as PartInfo;
 }
@@ -378,7 +349,6 @@ export async function getPart(sessionId: string, n: number, heardMs: number): Pr
 /** The bytes of one part's MP3. */
 export async function fetchPartAudio(audioUrl: string): Promise<ArrayBuffer> {
   const res = await fetch(apiUrl(audioUrl), { credentials: 'include' });
-  if (isSignedOutError(res.status)) signedOutHandler?.();
   if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
   return res.arrayBuffer();
 }

@@ -2,8 +2,8 @@
 
 import { addSpotWords, bookFiles, dropMessage, hasDraggedFiles, BOOK_ACCEPT } from '@/lib/books';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AccountUser, BookMetadata, Chapter } from '@/lib/types';
-import { AccountMenu } from './AccountMenu';
+import { BookMetadata, Chapter } from '@/lib/types';
+import { ClaudeAccountButton } from './ClaudeAccountButton';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
 import { ShelfPlank, ADD_GAP, type PlankSlot } from './ShelfPlank';
 import { WindowLight } from './WindowLight';
@@ -32,8 +32,6 @@ interface EchoBookshelfProps {
   /** A book was added; `open` is false while several dropped books are added one after another. */
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }, open: boolean) => void;
   onOpenGateway: () => void;
-  user: AccountUser;
-  onSignOut: () => void;
   /** Shelf note per book id ("45% read", "✓ Finished" or "New"). */
   notes: Record<string, string>;
   /** Shown on hover per book id: where the reader is ("Chapter 2 of 9"). */
@@ -111,8 +109,6 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   onDeleteBook,
   onUploadSuccess,
   onOpenGateway,
-  user,
-  onSignOut,
   notes,
   continueBook,
   onContinue,
@@ -456,7 +452,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         </h1>
         <div className="flex items-center gap-3">
           <ThemeDots theme={theme} onPick={onPickTheme} />
-          <AccountMenu user={user} onSignOut={onSignOut} onOpenClaudeSettings={onOpenGateway} />
+          <ClaudeAccountButton onOpen={onOpenGateway} />
         </div>
       </header>
 
