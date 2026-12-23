@@ -31,7 +31,9 @@ _SHORT_FORMS = {"tis", "twas", "twere", "twill", "twould", "twixt", "em", "til",
 # Words that end in an apostrophe because letters were left out: goin', nothin', an', o', th'.
 _DROPPED = re.compile(r"[a-z]{2,}in|an|o|th|ol|wi|fro")
 _DROPPED_SHORT = {"an", "o", "th", "wi", "fro", "ol"}
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# Not after a title: "Lord St. John said" cut at "St." told the AI only "John said" (2026-12-23).
+_TITLES = ("St", "Mr", "Mrs", "Ms", "Dr", "Messrs", "Mme", "Mlle", "Rev", "Capt", "Col", "Gen", "Prof", "Lt", "Sgt")
+_SENTENCE_END = re.compile("".join(rf"(?<!\b{t}\.)" for t in _TITLES) + r"(?<=[.!?])\s+")
 
 
 @dataclass
