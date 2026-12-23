@@ -27,6 +27,14 @@ COULD_NOT_START = (
     "If this keeps happening, restart your computer. Your books are safe."
 )
 ALREADY_OPEN = "Echo is already open. If you can't see its window, wait a moment and try again."
+SEVERAL_READERS = (
+    "Echo found books that belong to more than one reader, so it can't tell which ones are yours.\n\n"
+    "Nothing was changed or deleted."
+)
+
+
+class CannotOpen(Exception):
+    """Echo must not open; the message is written for the reader."""
 
 
 class WindowOnly:
@@ -238,10 +246,13 @@ def storage_dir(environ, platform):
 def use_local_reader(app):
     """One reader per computer: no Google sign-in in the desktop app."""
     from app import deps
+    from app.accounts import SeveralReaders
     from app.auth import current_user
 
-    # The same record the test window has always used, so its books stay with it.
-    reader = deps.accounts.upsert_google_user("local", "local@echo", "Reader", "", True)
+    try:
+        reader = deps.accounts.local_reader()
+    except SeveralReaders:
+        raise CannotOpen(SEVERAL_READERS) from None
     app.dependency_overrides[current_user] = lambda: reader
 
 
@@ -306,6 +317,9 @@ def main():
     try:
         run_window(folder)
         return 0
+    except CannotOpen as reason:
+        tell_reader(str(reason))
+        return 1
     except Exception:
         traceback.print_exc()
         tell_reader(COULD_NOT_START)

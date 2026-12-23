@@ -149,14 +149,6 @@ export interface ClaudeAccountInfo {
   email?: string | null;
 }
 
-/** The person signed in to Echo with Google. */
-export interface AccountUser {
-  id: string;
-  name: string;
-  email: string;
-  picture: string;
-}
-
 export type ClaudeAccountChoice = 'app';
 
 export interface ClaudeEngineStatus {

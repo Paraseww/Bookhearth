@@ -259,6 +259,23 @@ def test_a_failed_start_tells_the_reader_plainly(tmp_path, monkeypatch):
     assert desktop.BookshelfLock(str(tmp_path)).acquire()  # let go, so the next start works
 
 
+def test_several_readers_stop_the_start_with_their_own_message(tmp_path, monkeypatch):
+    from app import deps
+    from app.accounts import AccountStore
+    from app.main import app
+
+    store = AccountStore(str(tmp_path / "accounts.db"))
+    store.upsert_google_user("s1", "a@example.com", "A", "", True)
+    store.upsert_google_user("s2", "b@example.com", "B", "", True)
+    monkeypatch.setattr(deps, "accounts", store)
+    messages = []
+    monkeypatch.setenv("ECHO_STORAGE_DIR", str(tmp_path))
+    monkeypatch.setattr(desktop, "tell_reader", messages.append)
+    monkeypatch.setattr(desktop, "run_window", lambda folder: desktop.use_local_reader(app))
+    assert desktop.main() == 1
+    assert messages == [desktop.SEVERAL_READERS]
+
+
 def test_a_second_start_opens_no_second_window(tmp_path, monkeypatch):
     ran, asked = [], []
     monkeypatch.setenv("ECHO_STORAGE_DIR", str(tmp_path))

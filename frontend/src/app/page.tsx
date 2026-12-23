@@ -80,11 +80,8 @@ import {
 import { VoicesPanel } from '@/components/VoicesPanel';
 import { ClaudeAccountModal } from '@/components/ClaudeAccountModal';
 import { AiGate } from '@/components/AiGate';
-import { SignIn } from '@/components/SignIn';
-import { signinNotice } from '@/lib/account';
 
 import {
-  AccountUser,
   BookMetadata,
   Chapter,
   VoiceInfo,
@@ -111,9 +108,6 @@ import {
   getBookStatus,
   extractAgain,
   setAiRequiredHandler,
-  setSignedOutHandler,
-  getMe,
-  signOut,
   syncReading,
   putReading,
   getEchoChoices,
@@ -256,9 +250,6 @@ export default function Home() {
   const [modelConfig, setModelConfig] = useState<ModelConfigResponse | null>(null);
   // False until the first status answer (or failure), so the sign-in screen does not flash.
   const [configChecked, setConfigChecked] = useState(false);
-  const [user, setUser] = useState<AccountUser | null>(null);
-  const [authChecked, setAuthChecked] = useState(false);
-  const [notice, setNotice] = useState<'failed' | 'not_set_up' | null>(null);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string>('af_heart');
 
@@ -376,21 +367,6 @@ export default function Home() {
     } catch (e) {
       console.warn('Could not read saved settings:', e);
     }
-
-    // Who is signed in? The Google redirect may leave ?signin=... behind: read it once, then clear it.
-    try {
-      const n = signinNotice(window.location.search);
-      if (n) {
-        setNotice(n);
-        window.history.replaceState(null, '', window.location.pathname);
-      }
-    } catch {
-      // No notice
-    }
-    getMe()
-      .then(setUser)
-      .catch((e) => console.warn('Backend currently offline or unreachable:', e))
-      .finally(() => setAuthChecked(true));
   }, []);
 
   const stopListeningRef = useRef<() => void>(() => {});
@@ -403,38 +379,8 @@ export default function Home() {
     overrides: Record<string, string>;
   } | null>(null);
 
-  // Back to the sign-in screen: forget everything that belonged to the signed-in person.
-  const resetSession = useCallback(() => {
-    stopListeningRef.current(); // the voice stops: no polling, no media left open
-    setUser(null);
-    setCurrentView('library');
-    setActiveBook(null);
-    setChapters([]);
-    setActiveChapter(null);
-    setLibraryBooks([]);
-    setModelConfig(null);
-    setConfigChecked(false);
-    setAudioUrl(null);
-    setIsPlaying(false);
-    setIsClaudeAccountOpen(false);
-    setErrorMessage(null);
-  }, []);
-
+  // Books, Claude status and voices.
   useEffect(() => {
-    setSignedOutHandler(resetSession);
-    return () => setSignedOutHandler(null);
-  }, [resetSession]);
-
-  const handleSignOut = () => {
-    signOut()
-      .catch((e) => console.warn('Sign-out request failed:', e))
-      .finally(resetSession);
-  };
-
-  // Books, Claude status and voices load only once someone is signed in.
-  const signedInId = user?.id ?? null;
-  useEffect(() => {
-    if (!signedInId) return;
     getModelConfig()
       .then(setModelConfig)
       .catch((e) => console.warn('Backend currently offline or unreachable:', e))
@@ -450,7 +396,7 @@ export default function Home() {
       })
       .catch((e) => console.warn('Could not load voices:', e));
 
-    // A new session (another account, or signed in again): nothing is sent until its own first sync.
+    // Nothing is sent until the first sync.
     sentReading.current = {};
     setReadingSynced(false);
     readingQueue.current = new SyncQueue(putReading, (id, data) => applyReading({ [id]: data }));
@@ -476,12 +422,12 @@ export default function Home() {
       .catch(() => {
         // Library listing is optional (older backends lack GET /api/books).
       });
-  }, [signedInId, applyReading]);
+  }, [applyReading]);
 
   // Every change of where the reader stopped is saved on the account, per book (after the first sync).
   useEffect(() => {
-    if (!signedInId || !readingSynced) return;
-    const mine = new Set(libraryBooks.map((b) => b.id)); // never another account's or a deleted book
+    if (!readingSynced) return;
+    const mine = new Set(libraryBooks.map((b) => b.id)); // never a deleted book
     const ids = new Set([...Object.keys(spots), ...Object.keys(lastChapters)]);
     for (const id of ids) {
       if (!mine.has(id)) continue;
@@ -491,7 +437,7 @@ export default function Home() {
       sentReading.current[id] = json;
       readingQueue.current?.push(id, data);
     }
-  }, [spots, lastChapters, signedInId, readingSynced, libraryBooks]);
+  }, [spots, lastChapters, readingSynced, libraryBooks]);
 
   // Changes made offline are sent when the connection comes back.
   useEffect(() => {
@@ -508,7 +454,7 @@ export default function Home() {
   // shelf every 5 s while some author is still pending (for at most 2 minutes).
   const authorsPending = currentView === 'library' && authorPending(libraryBooks);
   useEffect(() => {
-    if (!signedInId || !authorsPending) return;
+    if (!authorsPending) return;
     let tries = 0;
     const timer = setInterval(() => {
       tries += 1;
@@ -529,7 +475,7 @@ export default function Home() {
         });
     }, 5000);
     return () => clearInterval(timer);
-  }, [signedInId, authorsPending]);
+  }, [authorsPending]);
 
   // Any request that finds Claude disconnected (signed out, account removed) brings the
   // sign-in screen back. The open book and chapter stay in state, so signing in resumes them.
@@ -1359,8 +1305,6 @@ export default function Home() {
   };
 
   // The gate comes first: nothing else shows until a Claude account is connected.
-  if (!authChecked) return <div className="min-h-screen" />;
-  if (!user) return <SignIn notice={notice} />;
   if (!configChecked) return <div className="min-h-screen" />;
   if (!isAiReady) {
     return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
@@ -1402,8 +1346,6 @@ export default function Home() {
           onContinue={() => continueBook && handleContinue(continueBook.book)}
           hints={shelfHints}
           progress={shelfProgress}
-          user={user}
-          onSignOut={handleSignOut}
           theme={displaySettings.theme}
           onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme })}
         />
@@ -1419,8 +1361,6 @@ export default function Home() {
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
             onOpenGateway={() => setIsClaudeAccountOpen(true)}
-            user={user}
-            onSignOut={handleSignOut}
           />
 
           {/* Central Editorial Reading Column */}
