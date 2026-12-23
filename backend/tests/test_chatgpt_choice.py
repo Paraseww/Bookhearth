@@ -109,7 +109,7 @@ def test_chatgpt_gets_the_extra_lines_it_needs_and_claude_does_not(world):
     assert "alternatives" not in prompt(world.gateway, "fix", "Reply type: BLIND.\nx")
     assert "alternatives" not in prompt(world.gateway, "fix", "Reply type: PICTURE_BATCH.\nx", images=[b"p"])
     assert "crowd" in prompt(world.gateway, "voices", "x")
-    assert "crowd" not in prompt(world.gateway, "guide", "x")
+    assert "one person once" in prompt(world.gateway, "guide", "x")
     world.gateway.use_claude_subscription("app")
     assert prompt(world.gateway, "voices", "x").startswith("RULES\n\nx\n\nReply with JSON")
 

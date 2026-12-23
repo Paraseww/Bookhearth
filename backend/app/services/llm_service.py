@@ -371,11 +371,15 @@ CHATGPT_NOTES: Tuple[Tuple[str, str, str], ...] = (
     ("fix", "Reply type: PROPOSE",
      'Always fill "alternatives" for a change: name the other words you considered for the spot, even ones you '
      "rejected (at least one). Never leave it empty."),
+    ("guide", "",
+     'In "characters", list one person once. When the story also calls them by a role or a family word ("the '
+     'Director", "her father"), that is not another character: use their name, and say the role in the description.'),
     ("voices", "",
      'Words shouted, murmured or called out by a crowd or by several people together are "narrator": never make a '
      "crowd or a group a character. A single person who speaks is a character even when only their role is given "
      '("the official", "the page"). Before listing a new character, check the known characters: a shorter, longer or '
-     "titled form of a known name is that same character when the story shows it."),
+     "titled form of a known name is that same character when the story shows it. One person has one name in your "
+     'whole answer, also when some lines call them by a role or a family word ("the Director", "her father").'),
 )
 
 CUSTOM_BASE_URL_NEEDS_KEY = "Provide the API key together with a custom base URL"
