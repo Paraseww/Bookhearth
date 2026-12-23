@@ -200,6 +200,19 @@ class ClaudeLoginState(BaseModel):
 class ClaudeLoginCodeRequest(BaseModel):
     code: str = Field(..., min_length=8, max_length=1024)
 
+class ChatGptStatus(BaseModel):
+    """OpenAI's program on this computer: is it there, is the reader signed in, is it the AI in use."""
+    installed: bool
+    signed_in: bool
+    active: bool = False
+
+class ChatGptLoginRequest(BaseModel):
+    confirm: bool
+    device: bool = False  # type a short code on OpenAI's page (when the browser can't come back to Echo)
+
+class ChatGptLoginState(ClaudeLoginState):
+    user_code: Optional[str] = None
+
 class ConfirmRequest(BaseModel):
     confirm: bool
 

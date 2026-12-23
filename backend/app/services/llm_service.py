@@ -455,6 +455,7 @@ class UniversalAIGateway:
         self._env_file = env_file
         self.claude_code = claude_code or ClaudeCodeEngine()
         self.codex = codex or CodexEngine()
+        self.settled_sign_ins: set = set()  # sign-ins already followed by a choice (routers/settings.py)
         # Per-user mode (``save`` given): one person's own Claude or ChatGPT only. Nothing is read from
         # or written to the shared .env; the choice lives in that person's account record.
         self._save = save
@@ -1354,11 +1355,11 @@ class UniversalAIGateway:
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
         if pid == CHATGPT:
-            return "ChatGPT is not connected. Open AI settings and sign in."
+            return "ChatGPT is not connected. Open “Your AI” and sign in."
         if is_cli_provider(pid):
-            return "Claude is not connected. Open AI settings and choose or sign in to a Claude account."
+            return "Claude is not connected. Open “Your AI” and sign in."
         name = POPULAR_PROVIDERS.get(pid, {}).get("name", pid)
-        return f"{name} is not configured. Open AI settings and sign in with your Claude account."
+        return f"{name} is not configured. Open “Your AI” and sign in."
 
     # ==============================================================
     # Pillar 1: Metadata Detective

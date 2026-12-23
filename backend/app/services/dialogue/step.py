@@ -175,7 +175,7 @@ def cast_chapter(paragraphs: List[str], title: str, chapter_id: str, cast: Dict[
             if answered_share(again, batch) > share:
                 answer, share = again, answered_share(again, batch)
         if share < FAIL_BELOW:
-            raise RuntimeError("Claude's answer about who speaks left out most quotes.")
+            raise RuntimeError("The answer about who speaks left out most quotes.")
         who.update(apply_answer(cast, answer, batch, chapter_id))
     speaking = set(who.values())
     ages, guide_of = _ages(cast, characters)

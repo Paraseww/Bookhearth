@@ -98,7 +98,7 @@ def test_b_not_connected_gets_409_while_a_works(user_client, sample_pdf, books_d
     assert ok.status_code == 200, ok.text
     no = cb.post("/api/upload", files={"file": ("book.pdf", data, "application/pdf")})
     assert no.status_code == 409
-    assert no.json()["detail"] == "Connect Claude to use Echo."
+    assert no.json()["detail"] == "Choose your AI to use Echo."
 
 
 class _StubGateway:

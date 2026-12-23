@@ -451,7 +451,7 @@ class ClaudeCodeEngine:
             raise ContentFilterBlocked("Claude's content filter blocked the answer.")
         if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
             self._forget_status(account)
-            raise ClaudeCodeError("Claude is not signed in. Open AI settings and sign in.")
+            raise ClaudeCodeError("Claude is not signed in. Open “Your AI” and sign in.")
         if "limit" in lowered and ("usage" in lowered or "rate" in lowered or "reached" in lowered):
             raise ClaudeCodeError(f"Your Claude plan's usage limit was reached. {detail[:200]}")
         raise ClaudeCodeError(f"Claude Code returned an error: {detail[:300] or f'exit code {proc.returncode}'}")

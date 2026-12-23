@@ -1,4 +1,4 @@
-"""Claude use by Echo, per user (2026-12-17): every Claude call is one JSON line in the user's ledger.
+"""AI use by Echo, per user (2026-12-17): every Claude or ChatGPT call is one JSON line in the user's ledger.
 
 Tokens counted are input + output + cache-creation; cache reads are kept apart (they are cheap). The book, chapter
 and step a call was made for come from ``label(...)`` around the work (a context variable, so threads started inside
@@ -12,6 +12,8 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, Optional
+
+CLAUDE = "claude_code"  # lines written before ChatGPT came (2026-12-23) name no AI: they were all Claude's
 
 _LABEL: contextvars.ContextVar[Optional[Dict[str, str]]] = contextvars.ContextVar("echo_usage_label", default=None)
 
@@ -49,11 +51,12 @@ class UsageLedger:
         return os.path.join(self.folder, f"{safe}.jsonl")
 
     def record(self, user_id: str, usage: Optional[Dict[str, Any]], *, book_id: Optional[str] = None,
-               chapter_id: Optional[str] = None, task: Optional[str] = None,
+               chapter_id: Optional[str] = None, task: Optional[str] = None, ai: str = CLAUDE,
                at: Optional[datetime] = None) -> None:
         usage = usage or {}
         where = current_label()
         line = {
+            "ai": ai,
             "at": (at or datetime.now(timezone.utc)).isoformat(),
             "book_id": book_id if book_id is not None else where["book_id"],
             "chapter_id": chapter_id if chapter_id is not None else where["chapter_id"],
@@ -69,8 +72,9 @@ class UsageLedger:
                 f.write(json.dumps(line) + "\n")
 
     def totals(self, user_id: str, now: Optional[datetime] = None,
-               book_id: Optional[str] = None) -> Dict[str, Dict[str, int]]:
-        """Calls and tokens today (since local midnight of ``now``), in the last 7 days, and for ``book_id``."""
+               book_id: Optional[str] = None, ai: Optional[str] = None) -> Dict[str, Dict[str, int]]:
+        """Calls and tokens today (since local midnight of ``now``), in the last 7 days, and for ``book_id``;
+        with ``ai``, only that AI's."""
         now = now or datetime.now(timezone.utc).astimezone()
         day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         week_start = now - timedelta(days=7)
@@ -85,6 +89,8 @@ class UsageLedger:
                 line = json.loads(raw)
                 at = datetime.fromisoformat(line["at"])
             except (ValueError, KeyError, TypeError):
+                continue
+            if ai and line.get("ai", CLAUDE) != ai:
                 continue
             buckets = []
             if at >= day_start:
