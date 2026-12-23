@@ -63,7 +63,7 @@ class WindowOnly:
                     await _answer(send, 204)
                     return
             elif self._has_cookie(headers):
-                await self.inner(scope, receive, send)
+                await self.inner(scope, receive, _always_checked(scope["path"], send))
                 return
             await _answer(send, 403, [(b"content-type", b"text/plain; charset=utf-8")],
                           b"Echo opens in its own window.")
@@ -71,6 +71,21 @@ class WindowOnly:
             await self.inner(scope, receive, send)
         else:
             await send({"type": "websocket.close", "code": 1008})
+
+
+def _always_checked(path, send):
+    """The window keeps files between starts: it must ask for the page again, or an update would show old screens."""
+    if path.startswith("/_next/static/"):  # these names change with their content
+        return send
+
+    async def checked(message):
+        if message["type"] == "http.response.start":
+            headers = list(message.get("headers", []))
+            if not any(name.lower() == b"cache-control" for name, _ in headers):
+                message = dict(message, headers=[*headers, (b"cache-control", b"no-cache")])
+        await send(message)
+
+    return checked
 
 
 async def _answer(send, status, headers=(), body=b""):
@@ -150,6 +165,39 @@ def free_socket():
     return sock
 
 
+def window_socket(folder):
+    """Echo's own port, the same at every start: the window keeps its settings per address."""
+    path = os.path.join(folder, "port.txt")
+    with contextlib.suppress(OSError, ValueError):
+        with open(path, encoding="utf-8") as f:
+            saved = int(f.read())
+        if 1024 <= saved <= 65535:
+            # Taken by another program: a different one for this start only, the saved one stays.
+            return _bound(saved) or free_socket()
+    # Below the range Windows hands out to other programs, so it is likely to stay free.
+    for _ in range(50):
+        port = 20000 + secrets.randbelow(20000)
+        sock = _bound(port)
+        if sock is not None:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(str(port))
+            return sock
+    return free_socket()
+
+
+def _bound(port):
+    sock = socket.socket()
+    try:
+        if sys.platform != "win32":  # on Windows this option would let two programs share a port
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+        sock.listen()
+    except OSError:
+        sock.close()
+        return None
+    return sock
+
+
 class RunningServer:
     def __init__(self, server, thread, port):
         self._server, self._thread, self.port = server, thread, port
@@ -219,7 +267,7 @@ def bring_to_front(window):
 
 def run_window(folder):
     """Starts Echo and returns when its window is closed."""
-    sock = free_socket()
+    sock = window_socket(folder)
     # Read by app.config when the app is loaded.
     os.environ["ECHO_LOAD_DOTENV"] = "0"
     os.environ["ECHO_STORAGE_DIR"] = folder
@@ -242,7 +290,7 @@ def run_window(folder):
         save_window_address(folder, server.port, key)
         windows.append(webview.create_window("Echo", f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
                                              width=1280, height=860, text_select=True))
-        webview.start()
+        webview.start(private_mode=False, storage_path=os.path.join(folder, "window"))
     finally:
         server.stop()
 

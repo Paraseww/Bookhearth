@@ -7,6 +7,7 @@ import sys
 
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 import desktop
@@ -134,6 +135,60 @@ def test_the_saved_address_names_this_program(tmp_path):
     desktop.save_window_address(str(tmp_path), 1234, KEY)
     with open(tmp_path / "window.json", encoding="utf-8") as f:
         assert json.load(f) == {"port": 1234, "key": KEY, "pid": os.getpid()}
+
+
+# --- the window remembers its settings ------------------------------------------------------------
+
+
+def test_echo_keeps_the_same_address_between_starts(tmp_path):
+    # The window keeps theme, text size and narrator per address, port included.
+    first = desktop.window_socket(str(tmp_path))
+    port = first.getsockname()[1]
+    first.close()
+    again = desktop.window_socket(str(tmp_path))
+    assert again.getsockname() == ("127.0.0.1", port)
+    again.close()
+
+
+def test_a_taken_address_is_only_replaced_for_that_start(tmp_path):
+    first = desktop.window_socket(str(tmp_path))
+    port = first.getsockname()[1]
+    other = desktop.window_socket(str(tmp_path))  # the first still holds the port
+    assert other.getsockname()[1] != port
+    first.close()
+    other.close()
+    back = desktop.window_socket(str(tmp_path))
+    assert back.getsockname()[1] == port
+    back.close()
+
+
+@pytest.mark.parametrize("saved", ["", "rubbish", "99999999", "-1", "0"])
+def test_a_damaged_address_file_is_replaced(tmp_path, saved):
+    (tmp_path / "port.txt").write_text(saved)
+    first = desktop.window_socket(str(tmp_path))
+    port = first.getsockname()[1]
+    first.close()
+    again = desktop.window_socket(str(tmp_path))
+    assert again.getsockname()[1] == port
+    again.close()
+
+
+def test_an_updated_echo_never_shows_old_screens():
+    app = _plain_app()
+
+    @app.get("/_next/static/app-1a2b.js")
+    def script():
+        return {}
+
+    @app.get("/own")
+    def own():
+        return JSONResponse({}, headers={"cache-control": "private, max-age=60"})
+
+    client = TestClient(desktop.WindowOnly(app, KEY, on_show=lambda: None), base_url="http://127.0.0.1")
+    client.get(f"/echo-window/open?key={KEY}")
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/_next/static/app-1a2b.js").headers  # its name changes with its content
+    assert client.get("/own").headers["cache-control"] == "private, max-age=60"
 
 
 # --- the server ----------------------------------------------------------------------------------
