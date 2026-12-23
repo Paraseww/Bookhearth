@@ -1,6 +1,8 @@
 import sqlite3
 
-from app.accounts import SESSION_DAYS, AccountStore
+import pytest
+
+from app.accounts import SESSION_DAYS, AccountStore, SeveralReaders
 
 DAY = 86400.0
 
@@ -39,6 +41,34 @@ def test_first_user_id(tmp_path):
     sign_in(store, sub="s2")
     assert store.first_user_id() == a.id
     assert store.get_user("nope") is None
+
+
+def test_a_new_pc_gets_its_own_reader(tmp_path):
+    store = make(tmp_path)
+    reader = store.local_reader()
+    assert reader.id
+    assert reader.email == ""
+    assert store.get_user(reader.id) == reader
+    assert make(tmp_path).local_reader() == reader  # the next start: the same one
+
+
+def test_the_reader_already_there_is_kept_unchanged(tmp_path):
+    store = make(tmp_path)
+    before = sign_in(store, sub="any-sub", email="me@example.com", name="Me")
+    store.put_reading(before.id, "book-1", {"best": 71})
+    store.set_ai_settings(before.id, {"claude_account": "app"})
+    reader = store.local_reader()
+    assert reader == before
+    assert store.get_reading(reader.id) == {"book-1": {"best": 71}}
+    assert store.get_ai_settings(reader.id) == {"claude_account": "app"}
+
+
+def test_several_readers_are_never_guessed_between(tmp_path):
+    store = make(tmp_path)
+    a, b = sign_in(store, sub="s1"), sign_in(store, sub="s2")
+    with pytest.raises(SeveralReaders):
+        store.local_reader()
+    assert store.get_user(a.id) == a and store.get_user(b.id) == b
 
 
 def test_session_round_trip(tmp_path):

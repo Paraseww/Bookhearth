@@ -39,6 +39,10 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+class SeveralReaders(Exception):
+    """More than one reader is stored, so Echo can't know whose books to show."""
+
+
 class AccountStore:
     def __init__(self, db_path: str):
         self.db_path = db_path
@@ -91,6 +95,23 @@ class AccountStore:
         with self._connect() as con:
             row = con.execute(f"SELECT {_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
         return _user(row) if row else None
+
+    def local_reader(self) -> User:
+        """The one reader of this computer: the one already stored, or a new one on a new computer."""
+        with self._connect() as con:
+            rows = con.execute(f"SELECT {_COLUMNS} FROM users LIMIT 2").fetchall()
+            if len(rows) > 1:
+                raise SeveralReaders
+            if rows:
+                return _user(rows[0])
+            now = time.time()
+            reader = User(uuid.uuid4().hex, "local", "", "Reader", "", False)
+            con.execute(
+                "INSERT INTO users (id, google_sub, email, name, picture, email_verified, created_at, last_seen) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (reader.id, reader.google_sub, reader.email, reader.name, reader.picture, 0, now, now),
+            )
+            return reader
 
     def first_user_id(self) -> Optional[str]:
         with self._connect() as con:
