@@ -28,6 +28,7 @@ async def lifespan(_app: FastAPI):
         worker.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await worker
+        deps.user_ai.close()
 
 
 app = FastAPI(
