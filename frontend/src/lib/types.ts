@@ -134,13 +134,27 @@ export interface ModelProviderInfo {
   plan?: string | null;
 }
 
-/** State of a running "Sign in with Claude" flow. */
-export interface ClaudeLoginState {
+/** State of a running sign-in (Claude or ChatGPT). */
+export interface AiLoginState {
   phase: 'idle' | 'starting' | 'waiting' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
   flow_id?: string | null;
   authorization_url?: string | null;
   expires_at?: number | null;
   message: string;
+  /** ChatGPT's code way only: the code to type on OpenAI's page. */
+  user_code?: string | null;
+}
+
+export interface ChatGptStatus {
+  installed: boolean;
+  signed_in: boolean;
+  /** ChatGPT is the AI in use. */
+  active: boolean;
+}
+
+export interface AiUsage {
+  today: { calls: number };
+  week: { calls: number };
 }
 
 export interface ClaudeAccountInfo {
@@ -174,14 +188,6 @@ export interface ModelConfigResponse {
   active_base_url: string;
   configured: boolean;
   providers: ModelProviderInfo[];
-}
-
-export interface VerifyConnectionResponse {
-  success: boolean;
-  latency_ms?: number | null;
-  message: string;
-  provider: string;
-  model: string;
 }
 
 export interface StudySummary {

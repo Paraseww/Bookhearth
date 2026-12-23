@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { scrollShare } from '@/lib/scrollLine';
 import { barChapterName } from '@/lib/chapterHead';
-import { ClaudeAccountButton } from './ClaudeAccountButton';
+import { YourAiButton } from './YourAiButton';
 
 interface ReaderNavbarProps {
   bookTitle?: string;
@@ -12,7 +12,9 @@ interface ReaderNavbarProps {
   onOpenToc: () => void;
   onOpenDisplay: () => void;
   onOpenNotes: () => void;
-  onOpenGateway: () => void;
+  onOpenAi: () => void;
+  /** The AI in use ("Claude", "ChatGPT"). */
+  aiName: string;
 }
 
 const ICON_BUTTON =
@@ -27,7 +29,8 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   onOpenToc,
   onOpenDisplay,
   onOpenNotes,
-  onOpenGateway,
+  onOpenAi,
+  aiName,
 }) => (
   <header className="sticky top-0 z-30 w-full border-b border-hairline bg-page px-3 py-1.5 sm:px-6">
     <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
@@ -62,7 +65,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
             <span className="text-xs">a</span>
           </span>
         </button>
-        <ClaudeAccountButton onOpen={onOpenGateway} compact />
+        <YourAiButton onOpen={onOpenAi} name={aiName} compact />
       </div>
     </div>
     <ScrollLine />

@@ -78,8 +78,9 @@ import {
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
-import { ClaudeAccountModal } from '@/components/ClaudeAccountModal';
-import { AiGate } from '@/components/AiGate';
+import { YourAi } from '@/components/YourAi';
+import { ChooseAi } from '@/components/ChooseAi';
+import { aiName } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -258,7 +259,7 @@ export default function Home() {
   const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
-  const [isClaudeAccountOpen, setIsClaudeAccountOpen] = useState(false);
+  const [isAiOpen, setIsAiOpen] = useState(false);
 
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
@@ -379,7 +380,7 @@ export default function Home() {
     overrides: Record<string, string>;
   } | null>(null);
 
-  // Books, Claude status and voices.
+  // Books, AI status and voices.
   useEffect(() => {
     getModelConfig()
       .then(setModelConfig)
@@ -450,7 +451,7 @@ export default function Home() {
     };
   }, []);
 
-  // Claude reads each new book's cover for the author in the background: refresh the
+  // The AI reads each new book's cover for the author in the background: refresh the
   // shelf every 5 s while some author is still pending (for at most 2 minutes).
   const authorsPending = currentView === 'library' && authorPending(libraryBooks);
   useEffect(() => {
@@ -477,7 +478,7 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [authorsPending]);
 
-  // Any request that finds Claude disconnected (signed out, account removed) brings the
+  // Any request that finds the AI disconnected (signed out, account removed) brings the
   // sign-in screen back. The open book and chapter stay in state, so signing in resumes them.
   useEffect(() => {
     setAiRequiredHandler(() => {
@@ -488,11 +489,11 @@ export default function Home() {
     return () => setAiRequiredHandler(null);
   }, []);
 
-  // Back at the gate: close the AI dialog and drop any "Connect Claude" error behind it.
+  // Back at the gate: close the AI dialog and drop any "Choose your AI" error behind it.
   const isAiReady = Boolean(modelConfig?.configured);
   useEffect(() => {
     if (isAiReady) return;
-    setIsClaudeAccountOpen(false);
+    setIsAiOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
 
@@ -1062,7 +1063,7 @@ export default function Home() {
       return res;
     } catch (err) {
       const message = errorText(err, 'Could not fix this');
-      if (message === 'Connect AI to fix this.') setIsClaudeAccountOpen(true);
+      if (message === 'Connect AI to fix this.') setIsAiOpen(true);
       else setErrorMessage(message);
       return null;
     } finally {
@@ -1240,7 +1241,7 @@ export default function Home() {
     }
   };
 
-  // A summary made before shows at once (no Claude).
+  // A summary made before shows at once (no AI).
   useEffect(() => {
     if (!bookId || !activeChapterId) return;
     const seq = summarySeq.current;
@@ -1304,10 +1305,10 @@ export default function Home() {
     }
   };
 
-  // The gate comes first: nothing else shows until a Claude account is connected.
+  // The gate comes first: nothing else shows until an AI is chosen.
   if (!configChecked) return <div className="min-h-screen" />;
   if (!isAiReady) {
-    return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
+    return <ChooseAi onConfigUpdated={setModelConfig} />;
   }
 
   // No background on the frame: the body shows the page colour (the shelf draws its window light over it).
@@ -1340,7 +1341,8 @@ export default function Home() {
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
-          onOpenGateway={() => setIsClaudeAccountOpen(true)}
+          onOpenAi={() => setIsAiOpen(true)}
+          aiName={aiName(modelConfig)}
           notes={NO_NOTES}
           continueBook={continueBook}
           onContinue={() => continueBook && handleContinue(continueBook.book)}
@@ -1360,7 +1362,8 @@ export default function Home() {
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
-            onOpenGateway={() => setIsClaudeAccountOpen(true)}
+            onOpenAi={() => setIsAiOpen(true)}
+          aiName={aiName(modelConfig)}
           />
 
           {/* Central Editorial Reading Column */}
@@ -1524,16 +1527,10 @@ export default function Home() {
         chapter={activeChapter}
         bookId={bookId}
         isSynthesizing={isSynthesizing}
+        aiName={aiName(modelConfig)}
       />
 
-      {/* Claude account dialog */}
-      <ClaudeAccountModal
-        isOpen={isClaudeAccountOpen}
-        onClose={() => setIsClaudeAccountOpen(false)}
-        config={modelConfig}
-        onConfigUpdated={setModelConfig}
-        bookId={currentView === 'reader' ? bookId : null}
-      />
+      {isAiOpen && <YourAi onClose={() => setIsAiOpen(false)} config={modelConfig} onConfigUpdated={setModelConfig} />}
     </div>
   );
 }
