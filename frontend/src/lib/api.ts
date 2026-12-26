@@ -1,7 +1,7 @@
 import type { Word } from './readalong';
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
-import type { AiId } from './ai';
+import type { AiId, AiProgramState } from './ai';
 import type { BookCharacter } from './characters';
 import type { PartInfo } from './listenStream.ts';
 import type {
@@ -384,6 +384,21 @@ export async function fetchPartAudio(audioUrl: string): Promise<ArrayBuffer> {
   const res = await fetch(apiUrl(audioUrl), { credentials: 'include' });
   if (!res.ok) throw Object.assign(new Error(`Request failed (${res.status})`), { status: res.status });
   return res.arrayBuffer();
+}
+
+const PROGRAM = '/api/settings/ai/program';
+
+/** Is Echo getting this AI's own program, and how far is it? */
+export function getAiProgram(ai: AiId): Promise<AiProgramState> {
+  return request<AiProgramState>(`${PROGRAM}?ai=${ai}`);
+}
+
+export function startAiProgram(ai: AiId): Promise<AiProgramState> {
+  return postJson<AiProgramState>(`${PROGRAM}/start`, { ai, confirm: true });
+}
+
+export function cancelAiProgram(ai: AiId): Promise<AiProgramState> {
+  return postJson<AiProgramState>(`${PROGRAM}/cancel`, { ai, confirm: true });
 }
 
 /** How much Echo used one AI for this reader. */

@@ -65,3 +65,30 @@ const CLAUDE_HOSTS = ['claude.com', 'claude.ai', 'console.anthropic.com', 'platf
 export const claudeSignInLink = (value: string | null | undefined) =>
   httpsLink(value, (host) => CLAUDE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)));
 export const chatgptSignInLink = (value: string | null | undefined) => httpsLink(value, (host) => host === 'auth.openai.com');
+
+/** The download of an AI's own program, for a reader who does not have it. */
+export interface AiProgramState {
+  /** Echo can get it for this computer. */
+  can_download: boolean;
+  phase: 'idle' | 'downloading' | 'checking' | 'ready' | 'failed';
+  done_bytes: number;
+  total_bytes: number;
+  disk_bytes: number;
+  seconds_left: number | null;
+  message: string;
+}
+
+const tens = (bytes: number) => Math.round(bytes / 1e7) * 10;
+
+export function downloadOffer(s: AiProgramState): string {
+  const disk = s.disk_bytes > s.total_bytes ? ` It takes about ${tens(s.disk_bytes)} MB on your computer.` : '';
+  return `One-time download, about ${tens(s.total_bytes)} MB.${disk}`;
+}
+
+export function downloadLine(s: AiProgramState): string {
+  if (s.phase === 'checking') return 'Checking the download…';
+  const far = `${Math.floor(s.done_bytes / 1e6)} of ${Math.floor(s.total_bytes / 1e6)} MB`;
+  if (s.seconds_left === null) return far;
+  const minutes = Math.ceil(s.seconds_left / 60);
+  return `${far}, ${s.seconds_left < 55 ? 'less than a minute' : `about ${minutes} minute${minutes === 1 ? '' : 's'}`} left`;
+}

@@ -224,11 +224,13 @@ class ClaudeCodeEngine:
         account: Optional[str] = None,
         *,
         per_user: bool = False,
+        own_copy: Optional[Callable[[], Optional[str]]] = None,
     ):
         self._fixed_command = list(command) if command else None
         # One person's own engine (Echo accounts): only the "app" account in its own folder,
         # never the computer's sign-in, never a server-wide API key.
         self._per_user = per_user
+        self._own_copy = own_copy or (lambda: None)  # the program Echo downloaded itself (services/ai_programs.py)
         self._command: Optional[List[str]] = None
         self._command_checked_at = 0.0
         self._via: Optional[str] = None
@@ -267,7 +269,11 @@ class ClaudeCodeEngine:
         if found:
             self._via = "local"
             return [found]
-        if os.name == "nt":
+        found = self._own_copy()
+        if found:
+            self._via = "echo"
+            return [found]
+        if os.name == "nt" and not self._per_user:  # the one inside WSL shares one sign-in: not for readers
             wsl = shutil.which("wsl.exe")
             if wsl:
                 try:
@@ -287,7 +293,7 @@ class ClaudeCodeEngine:
         """The command that starts Claude Code, or ``None`` when it is not installed."""
         with self._resolve_lock:
             now = time.time()
-            if self._command is None and now - self._command_checked_at >= NOT_FOUND_RETRY_SECONDS:
+            if self._command is None and (now - self._command_checked_at >= NOT_FOUND_RETRY_SECONDS or self._own_copy()):
                 self._command = self._resolve()
                 self._command_checked_at = now
             return self._command
@@ -332,6 +338,8 @@ class ClaudeCodeEngine:
             script = _WSL_APP_SCRIPT if account == ACCOUNT_APP else _WSL_SYSTEM_SCRIPT
             # "$@" hands every argument to claude untouched.
             return cmd + ["-e", "bash", "-lc", script, "claude"], env
+        if self._via == "echo":
+            env["DISABLE_UPDATES"] = "1"  # stays the version Echo was tested with
         if account == ACCOUNT_APP:
             env["CLAUDE_CONFIG_DIR"] = self.app_config_dir()
         return list(cmd), env

@@ -3,7 +3,7 @@
 Handlers are plain ``def`` so FastAPI runs them in its threadpool
 (``verify`` makes a blocking network call).
 """
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +16,8 @@ from app.services.claude_code import ACCOUNT_APP, ACCOUNT_SYSTEM, ClaudeCodeErro
 from app.services.codex_engine import CodexError
 from app.services.llm_service import CHATGPT, CLAUDE_CODE
 from app.models import (
+    AiProgramRequest,
+    AiProgramState,
     AiState,
     ChatGptLoginRequest,
     ChatGptLoginState,
@@ -215,6 +217,27 @@ def claude_logout(req: SignOutRequest, user: User = _User):
 # ------------------------------------------------------------------
 # Sign in with a ChatGPT plan (through OpenAI's own program)
 # ------------------------------------------------------------------
+
+# ------------------------------------------------------------------
+# Getting the program of an AI that is not on this computer yet
+# ------------------------------------------------------------------
+
+@router.get("/api/settings/ai/program", response_model=AiProgramState)
+def ai_program(ai: Literal["claude_code", "chatgpt"], user: User = _User):
+    return deps.ai_programs.state(ai)
+
+
+@router.post("/api/settings/ai/program/start", response_model=AiProgramState)
+def ai_program_start(req: AiProgramRequest, user: User = _User):
+    if not req.confirm:
+        raise HTTPException(status_code=400, detail="Confirmation required.")
+    return deps.ai_programs.start(req.ai)
+
+
+@router.post("/api/settings/ai/program/cancel", response_model=AiProgramState)
+def ai_program_cancel(req: AiProgramRequest, user: User = _User):
+    return deps.ai_programs.cancel(req.ai)
+
 
 def _chatgpt_status(llm, force: bool = False) -> ChatGptStatus:
     status = llm.codex.status(force=force)

@@ -5,6 +5,7 @@ import { AI_NAMES, FREE_CLAUDE, cardState, refusedText, type AiId, type AiStatus
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AiProblem, AiSignIn, LINK, PRIMARY, QUIET } from './AiSignIn';
+import { GetProgram } from './GetProgram';
 
 const CARDS: { id: AiId; by: string; plan: string }[] = [
   { id: 'claude_code', by: 'by Anthropic', plan: 'Needs a paid Claude plan, such as Pro or Max.' },
@@ -18,23 +19,7 @@ export const ChooseAi: React.FC<{ onConfigUpdated: (updated: ModelConfigResponse
   const button = (id: AiId, status: AiStatus | null) => {
     if (!status) return <p className="py-2.5 text-center text-sm text-muted">One moment…</p>;
     const state = cardState(status);
-    if (state === 'missing') {
-      return (
-        <div className="space-y-2 text-xs leading-relaxed text-muted">
-          <p>
-            The {AI_NAMES[id]} program isn’t on this computer yet.{' '}
-            {id === 'claude_code' && ai.claude && (
-              <a href={ai.claude.install_url} target="_blank" rel="noopener noreferrer" className="text-ink underline">
-                Get it from Anthropic
-              </a>
-            )}
-          </p>
-          <button type="button" onClick={ai.reload} disabled={ai.busy !== null} className={QUIET}>
-            {ai.busy === 'load' ? 'Checking…' : 'Check again'}
-          </button>
-        </div>
-      );
-    }
+    if (state === 'missing') return <GetProgram id={id} ai={ai} button={`${PRIMARY} w-full`} />;
     if (state === 'free-plan' || state === 'refused') {
       return (
         <div className="space-y-2">

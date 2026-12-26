@@ -1,9 +1,10 @@
 """Each user's own AI: one gateway per account, with a Claude Code folder and a ChatGPT (Codex) folder of its own."""
 import os
 import threading
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from app.accounts import AccountStore
+from app.services.ai_programs import AiPrograms
 from app.services.claude_code import ClaudeCodeEngine
 from app.services.codex_engine import CodexEngine
 from app.services.llm_service import CHATGPT, CLAUDE_CODE, UniversalAIGateway
@@ -19,12 +20,14 @@ class UserAI:
     """
 
     def __init__(self, root_dir: str, accounts: AccountStore, *, command: Optional[List[str]] = None,
-                 codex_command: Optional[List[str]] = None, ledger: Optional[UsageLedger] = None):
+                 codex_command: Optional[List[str]] = None, ledger: Optional[UsageLedger] = None,
+                 programs: Optional[AiPrograms] = None):
         self.root_dir = root_dir
         self.chatgpt_root = os.path.join(os.path.dirname(os.path.abspath(root_dir)), "chatgpt_accounts")
         self.accounts = accounts
         self._command = command  # tests only: a fake Claude Code program
         self._codex_command = codex_command  # tests only: a fake Codex program
+        self._programs = programs  # the programs Echo downloaded itself
         self.ledger = ledger  # every AI call is recorded here for its user
         self._gateways: Dict[str, UniversalAIGateway] = {}
         self._lock = threading.Lock()
@@ -40,14 +43,19 @@ class UserAI:
         os.chmod(path, 0o700)  # makedirs' mode is reduced by the umask
         return path
 
+    def _own_copy(self, ai: str) -> Callable[[], Optional[str]]:
+        return lambda: self._programs.path(ai) if self._programs else None
+
     def gateway_for(self, user_id: str) -> UniversalAIGateway:
         if self.shared is not None:
             return self.shared
         with self._lock:
             gateway = self._gateways.get(user_id)
             if gateway is None:
-                engine = ClaudeCodeEngine(command=self._command, app_config_dir=self._folder(self.root_dir, user_id), per_user=True)
-                codex = CodexEngine(command=self._codex_command, config_dir=self._folder(self.chatgpt_root, user_id))
+                engine = ClaudeCodeEngine(command=self._command, app_config_dir=self._folder(self.root_dir, user_id), per_user=True,
+                                          own_copy=self._own_copy(CLAUDE_CODE))
+                codex = CodexEngine(command=self._codex_command, config_dir=self._folder(self.chatgpt_root, user_id),
+                                    own_copy=self._own_copy(CHATGPT))
                 if self.ledger is not None:
                     engine.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage, ai=CLAUDE_CODE)
                     codex.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage, ai=CHATGPT)

@@ -230,6 +230,19 @@ class ConfirmRequest(BaseModel):
 class SignOutRequest(ConfirmRequest):
     again: bool = False  # only to sign in again: the reader's books stay open
 
+class AiProgramRequest(ConfirmRequest):
+    ai: Literal["claude_code", "chatgpt"]
+
+class AiProgramState(BaseModel):
+    """The download of an AI's own program, for a reader who does not have it."""
+    can_download: bool  # Echo has a tested version for this computer
+    phase: Literal["idle", "downloading", "checking", "ready", "failed"]
+    done_bytes: int
+    total_bytes: int
+    disk_bytes: int
+    seconds_left: Optional[int] = None
+    message: str = ""
+
 class AiState(BaseModel):
     configured: bool
     set_up: bool
