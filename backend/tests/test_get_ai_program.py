@@ -10,7 +10,7 @@ from app.services import claude_code, codex_engine
 from app.services.ai_programs import AiPrograms
 from app.services.claude_code import ClaudeCodeEngine
 from app.services.codex_engine import CodexEngine
-from tests.test_ai_programs import PROGRAM, _end, _release
+from test_ai_programs import PROGRAM, _end, _release
 
 URL = "/api/settings/ai/program"
 
