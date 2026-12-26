@@ -30,7 +30,7 @@ def main():
     args = sys.argv[1:]
     if args[:2] == ["auth", "status"]:
         if signed_in():
-            print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": PLAN,
+            print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": None if PLAN == "none" else PLAN,
                               "email": EMAIL}))
         else:
             print(json.dumps({"loggedIn": False}))

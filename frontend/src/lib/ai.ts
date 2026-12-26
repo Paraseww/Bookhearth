@@ -7,7 +7,7 @@ export interface AiStatus {
   installed: boolean;
   signed_in: boolean;
   active: boolean;
-  /** Claude only: "free", "pro", "max"… */
+  /** Claude only: "free", "pro", "max"…, null when the account names none. */
   plan?: string | null;
 }
 
@@ -23,11 +23,11 @@ export function aiName(config: ModelConfigResponse | null): string {
 export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'use' | 'in-use' {
   if (!s.installed) return 'missing';
   if (!s.signed_in) return 'sign-in';
-  if (s.plan?.toLowerCase() === 'free') return 'free-plan';
+  if (s.plan !== undefined && ['', 'free'].includes((s.plan ?? '').toLowerCase())) return 'free-plan';
   return s.active ? 'in-use' : 'use';
 }
 
-export const FREE_CLAUDE = 'You are signed in with a free Claude account. Claude needs a paid plan to work in Echo, such as Pro or Max.';
+export const FREE_CLAUDE = 'This Claude account has no paid plan. Claude needs one to work in Echo, such as Pro or Max.';
 
 /** "Today: 6 requests". */
 export function requestsLine(calls: number): string {

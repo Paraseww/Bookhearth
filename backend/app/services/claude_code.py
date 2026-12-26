@@ -115,9 +115,10 @@ _RESETS_RE = re.compile(r"\bresets\s+(?:at\s+)?(?:(mon|tue|wed|thu|fri|sat|sun)[
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
-def is_free_plan(plan: Optional[str]) -> bool:
-    """Anthropic's free plan does not include the program Echo works through. A plan that cannot be read is let in."""
-    return (plan or "").strip().lower() == "free"
+def has_paid_plan(plan: Optional[str]) -> bool:
+    """Anthropic's free plan does not include the program Echo works through, so an account without a named paid plan
+    is not let in. Any name but "free" counts: a new paid plan must not lock its reader out."""
+    return (plan or "").strip().lower() not in ("", "free")
 
 
 def limit_reached(text: str) -> bool:
@@ -402,7 +403,7 @@ class ClaudeCodeEngine:
 
     def is_ready(self) -> bool:
         status = self.status()
-        return bool(status.get("signed_in")) and not is_free_plan(status.get("plan"))
+        return bool(status.get("signed_in")) and has_paid_plan(status.get("plan"))
 
     def _forget_status(self, account: Optional[str] = None) -> None:
         with self._status_lock:

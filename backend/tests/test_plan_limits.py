@@ -92,6 +92,21 @@ def test_a_free_claude_plan_is_not_used(reader, monkeypatch):  # noqa: F811
     assert not reader.client.get("/api/llm/status").json()["configured"]
 
 
+@pytest.mark.parametrize("plan", ["none", "FREE"])
+def test_only_an_account_with_a_named_paid_plan_is_used(reader, monkeypatch, plan):  # noqa: F811
+    monkeypatch.setenv("FAKE_CLAUDE_PLAN", plan)
+    (reader.claude / "signed-in").write_text("")
+    assert reader.client.post(f"{CLAUDE_URL}/use", json={"account": "app"}).status_code == 409
+    assert not reader.gateway.is_configured()
+
+
+@pytest.mark.parametrize("plan", ["pro", "max", "ultra", "team"])
+def test_paid_plans_are_used(reader, monkeypatch, plan):  # noqa: F811
+    monkeypatch.setenv("FAKE_CLAUDE_PLAN", plan)
+    (reader.claude / "signed-in").write_text("")
+    assert reader.client.post(f"{CLAUDE_URL}/use", json={"account": "app"}).status_code == 200
+
+
 def test_a_plan_that_became_free_is_not_ready(reader, monkeypatch):  # noqa: F811
     (reader.claude / "signed-in").write_text("")
     assert reader.client.post(f"{CLAUDE_URL}/use", json={"account": "app"}).status_code == 200

@@ -41,7 +41,7 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     async (fresh = false) => {
       const [c, g] = await Promise.all([getClaudeStatus(fresh), getChatGptStatus(fresh)]);
       const config = await getModelConfig();
-      setClaude({ ...c, signed_in: c.app.signed_in, plan: c.app.plan }); // Claude has one sign-in inside Echo
+      setClaude({ ...c, signed_in: c.app.signed_in, plan: c.app.plan ?? null }); // Claude has one sign-in inside Echo
       setChatgpt(g);
       onConfigUpdated(config);
     },

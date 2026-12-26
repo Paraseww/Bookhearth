@@ -16,7 +16,7 @@ from app.services.claude_code import MODEL_CHOICES as CLAUDE_CODE_MODELS
 from app.services.claude_code import ACCOUNT_APP
 from app.services.claude_code import ACCOUNTS as CLAUDE_ACCOUNTS
 from app.services.claude_code import (ClaudeCodeEngine, ClaudeCodeError, ContentFilterBlocked,  # noqa: F401
-                                      UsageLimitReached, is_free_plan)
+                                      UsageLimitReached, has_paid_plan)
 from app.services.codex_engine import DEFAULT_MODEL as CHATGPT_MODEL
 from app.services.codex_engine import MODEL_CHOICES as CHATGPT_MODELS
 from app.services.codex_engine import NOT_INSTALLED as CHATGPT_NOT_INSTALLED
@@ -628,7 +628,7 @@ class UniversalAIGateway:
         status = self.claude_code.account_status(account, force=True)
         if not status["signed_in"]:
             raise ClaudeCodeError("That Claude account is not signed in.")
-        if is_free_plan(status["plan"]):
+        if not has_paid_plan(status["plan"]):
             raise ClaudeCodeError(CLAUDE_NEEDS_PAID)
         self._rests.pop(CLAUDE_CODE, None)  # chosen (again): it may be another account by now
         self.claude_code.select_account(account)

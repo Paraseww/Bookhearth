@@ -23,7 +23,7 @@ test('a free Claude plan cannot be used, whatever else is true', () => {
   assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: 'free' }), 'free-plan');
   assert.equal(cardState({ installed: true, signed_in: true, active: true, plan: 'Free' }), 'free-plan');
   assert.equal(cardState({ installed: true, signed_in: true, active: true, plan: 'max' }), 'in-use');
-  assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: null }), 'use');
+  assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: null }), 'free-plan');
   assert.equal(cardState({ installed: true, signed_in: false, active: false, plan: 'free' }), 'sign-in');
 });
 
