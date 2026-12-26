@@ -8,6 +8,7 @@ import { useEscapeKey } from '@/lib/hooks';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AiProblem, AiSignIn, LINK, QUIET } from './AiSignIn';
+import { GetProgram } from './GetProgram';
 
 interface YourAiProps {
   onClose: () => void;
@@ -58,7 +59,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
     const signedIn = state === 'use' || state === 'in-use' || state === 'free-plan' || state === 'refused';
     const line =
       !state ? 'One moment…'
-      : state === 'missing' ? `The ${name} program isn’t on this computer yet`
+      : state === 'missing' ? 'Not on this computer yet'
       : !signedIn ? 'Not signed in'
       : (id === 'claude_code' && ai.claude?.app.email) || `Signed in with your ${name} plan`;
     const models = config?.providers.find((p) => p.id === id)?.popular_models ?? [];
@@ -85,12 +86,12 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
               {ai.busy === `sign-in:${id}` ? 'One moment…' : state === 'refused' ? 'Sign in again' : 'Use another account'}
             </button>
           )}
-          {state === 'missing' && id === 'claude_code' && ai.claude && (
-            <a href={ai.claude.install_url} target="_blank" rel="noopener noreferrer" className={`${QUIET} shrink-0`}>
-              Get it from Anthropic
-            </a>
-          )}
         </div>
+        {state === 'missing' && (
+          <div className="mt-3">
+            <GetProgram id={id} ai={ai} button={QUIET} />
+          </div>
+        )}
         {state === 'refused' && <p className="mt-2 text-xs leading-relaxed">{refusedText(id)}</p>}
         {state === 'free-plan' && <p className="mt-2 text-xs leading-relaxed">{FREE_CLAUDE}</p>}
         {state === 'in-use' && id === 'claude_code' && models.length > 1 && (

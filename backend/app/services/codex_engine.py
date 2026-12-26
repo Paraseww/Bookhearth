@@ -97,12 +97,13 @@ class _LoginFlow:
 
 class CodexEngine:
     def __init__(self, command: Optional[List[str]] = None, config_dir: Optional[str] = None,
-                 workdir: Optional[str] = None):
+                 workdir: Optional[str] = None, own_copy: Optional[Callable[[], Optional[str]]] = None):
         self._fixed_command = list(command) if command else None
         self._command: Optional[List[str]] = None
         self._command_checked_at = 0.0
         self._config_dir = config_dir
         self._workdir = workdir
+        self._own_copy = own_copy or (lambda: None)  # the program Echo downloaded itself (services/ai_programs.py)
         # Called with each finished call's usage (the user's usage ledger; services/usage_ledger.py).
         self.on_usage: Optional[Callable[[Dict[str, Any]], None]] = None
         self._lock = threading.Lock()
@@ -121,14 +122,14 @@ class CodexEngine:
         if os.environ.get("ECHO_DISABLE_CODEX") == "1":
             return None
         custom = (os.environ.get("ECHO_CODEX_CLI") or "").strip().strip('"')
-        found = custom or shutil.which("codex")
+        found = custom or shutil.which("codex") or self._own_copy()
         return [found] if found else None
 
     def command(self) -> Optional[List[str]]:
         """The command that starts Codex, or ``None`` when it is not on this computer."""
         with self._lock:
             now = time.time()
-            if self._command is None and now - self._command_checked_at >= NOT_FOUND_RETRY_SECONDS:
+            if self._command is None and (now - self._command_checked_at >= NOT_FOUND_RETRY_SECONDS or self._own_copy()):
                 self._command = self._resolve()
                 self._command_checked_at = now
             return self._command

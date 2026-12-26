@@ -30,6 +30,7 @@ from app.services.pdf_service import PDFService
 from app.services.quality_check import FREE, find_issues, free_fix, split_blocks
 from app.services.tts_service import TTSService
 from app.store import BookStore
+from app.services.ai_programs import AiPrograms
 from app.user_ai import UserAI
 
 logger = logging.getLogger("echo.api")
@@ -52,8 +53,9 @@ docling_service = DoclingService(storage_dir=STORAGE_DIR)
 store = BookStore(pdf_service, docling_service, UPLOAD_DIR)
 accounts = AccountStore(os.path.join(STORAGE_DIR, "accounts.db"))
 # Each user's own Claude (gateway + Claude Code folder); there is no shared one.
+ai_programs = AiPrograms(os.path.join(STORAGE_DIR, "programs"))
 user_ai = UserAI(os.path.join(STORAGE_DIR, "claude_accounts"), accounts,
-                 ledger=UsageLedger(os.path.join(STORAGE_DIR, "usage")))
+                 ledger=UsageLedger(os.path.join(STORAGE_DIR, "usage")), programs=ai_programs)
 
 from app.auth import current_user  # noqa: E402  (auth reads deps only at call time)
 
