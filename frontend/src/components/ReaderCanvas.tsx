@@ -1214,7 +1214,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             </span>
           </button>
         )}
-        {ending && <BookEnd ending={ending} onBackToShelf={onBackToShelf} />}
+        {ending && !preparing && <BookEnd ending={ending} onBackToShelf={onBackToShelf} />}
       </article>
 
       {pageHl.bar && (

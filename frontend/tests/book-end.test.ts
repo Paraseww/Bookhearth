@@ -50,6 +50,14 @@ test('the last chapter shows The End instead of the "end of chapter" line', () =
   assert.match(code, /\{!preparing && !ending && \(/);
 });
 
+test('The End waits until the last chapter is prepared (user, 2026-12-26)', () => {
+  const reader = readFileSync(new URL('../src/components/ReaderCanvas.tsx', import.meta.url), 'utf8');
+  assert.match(reader, /\{ending && !preparing && <BookEnd /);
+  // Nor does it count as seen before its text is there, or its one fade-in would be lost.
+  const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /const endingInfo = activeChapterId && !needsEnhancement \? bookEnding/);
+});
+
 test('the page keeps room under it for the listening bar on every screen (user, 2026-12-22)', () => {
   const code = readFileSync(new URL('../src/components/ReaderCanvas.tsx', import.meta.url), 'utf8');
   const main = code.match(/<main className="([^"]+)"/)![1];
