@@ -6,7 +6,7 @@ import { useEscapeKey } from '@/lib/hooks';
 import type { Word } from '@/lib/readalong';
 import { PACE_KEY, parsePace, spokenWords, voiceSeconds, voiceWait } from '@/lib/summaryVoice';
 import { summarySeconds, summaryWait, takesAbout } from '@/lib/summaryWait';
-import { useSummaryReadAlong } from '@/lib/useSummaryReadAlong';
+import { summaryLineTaps, useSummaryReadAlong } from '@/lib/useSummaryReadAlong';
 import {
   HIGHLIGHT_COLORS,
   MAX_CHAPTER_NOTES,
@@ -30,6 +30,10 @@ interface ReaderNotesDrawerProps {
   /** The summary read aloud by the narrator voice. */
   summaryListen: 'idle' | 'loading' | 'playing' | 'paused';
   onListenSummary: () => void;
+  /** A line of the summary was tapped: listen from page word `from` of the words shown. */
+  onListenSummaryFrom: (from: number, page: string[]) => void;
+  /** The summary's playing line was moved to this second. */
+  onSeekSummary: (seconds: number) => void;
   /** When each word of the summary is spoken, and where its audio is (ms), for the highlight. */
   summaryWords: Word[] | null;
   summaryClock: () => number;
@@ -224,6 +228,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   onGenerateSummary,
   summaryListen,
   onListenSummary,
+  onListenSummaryFrom,
+  onSeekSummary,
   summaryWords,
   summaryClock,
   voiceStarted,
@@ -252,7 +258,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   React.useLayoutEffect(() => grow(box.current), [draft, isOpen, tab]);
 
   const summaryText = React.useRef<HTMLDivElement>(null);
-  useSummaryReadAlong(summaryText, summaryWords, summaryListen, summaryClock, isOpen && tab === 'summary' && summary);
+  useSummaryReadAlong(summaryText, summaryWords, summaryListen, summaryClock, isOpen && tab === 'summary' && summary, summaryListen === 'paused' ? (summaryTime?.t ?? 0) : 0);
+  const lineTaps = summaryLineTaps(summaryText, onListenSummaryFrom);
 
   const close = onClose;
   useEscapeKey(isOpen, close);
@@ -425,8 +432,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         ) : (
           <div className="text-sm">
             {summary ? (
-              <div ref={summaryText} className="space-y-3">
-                <SummaryPlayer words={spokenWords(summary)} firstVoice={!voiceStarted} state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} speed={summarySpeed} onSpeed={onSummarySpeed} />
+              <div ref={summaryText} {...lineTaps} className="space-y-3">
+                <SummaryPlayer words={spokenWords(summary)} firstVoice={!voiceStarted} state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} onSeek={onSeekSummary} speed={summarySpeed} onSpeed={onSummarySpeed} />
                 <div className="rounded-lg bg-page p-4">
                   <h4 className="mb-1.5 font-semibold text-ink">The main idea</h4>
                   <p data-say className="leading-relaxed">{summary.quick_summary}</p>
@@ -563,12 +570,13 @@ const SummaryPlayer: React.FC<{
   state: 'idle' | 'loading' | 'playing' | 'paused';
   time: { t: number; d: number } | null;
   onToggle: () => void;
+  onSeek: (seconds: number) => void;
   speed: number;
   onSpeed: () => void;
   /** How many words the narrator says (for the time to prepare the voice). */
   words: number;
   firstVoice: boolean;
-}> = ({ state, time, onToggle, speed, onSpeed, words, firstVoice }) => {
+}> = ({ state, time, onToggle, onSeek, speed, onSpeed, words, firstVoice }) => {
   const share = time && time.d > 0 ? Math.min(1, time.t / time.d) : 0;
   const label = state === 'loading' ? 'Preparing the voice…' : state === 'playing' ? 'Pause the summary' : 'Listen to the summary';
   return (
@@ -587,9 +595,22 @@ const SummaryPlayer: React.FC<{
           >
             <span aria-hidden="true">{state === 'playing' ? '❚❚' : state === 'loading' ? '…' : '▶'}</span>
           </button>
-          <span aria-hidden="true" className="relative h-0.5 flex-1 rounded bg-hairline">
-            <span className="absolute inset-y-0 left-0 rounded bg-accent" style={{ width: `${share * 100}%` }} />
-          </span>
+          <div className="relative flex min-w-0 flex-1 items-center">
+            <span aria-hidden="true" className="absolute inset-x-0 h-0.5 rounded bg-hairline" />
+            <span aria-hidden="true" className="absolute left-0 h-0.5 rounded bg-accent" style={{ width: `${share * 100}%` }} />
+            <input
+              type="range"
+              min={0}
+              max={time?.d || 100}
+              step={0.1}
+              value={time?.t ?? 0}
+              onChange={(e) => onSeek(Number(e.target.value))}
+              disabled={!time || time.d <= 0 || state === 'loading'}
+              aria-label="Seek in the summary"
+              aria-valuetext={time ? `${clock(time.t)} of ${clock(time.d)}` : undefined}
+              className="echo-seek relative w-full"
+            />
+          </div>
           <span className="shrink-0 text-[11px] tabular-nums text-muted">
             {state === 'loading' ? 'Preparing…' : time && time.d > 0 ? (state === 'idle' ? clock(time.d) : `${clock(time.t)} / ${clock(time.d)}`) : 'about 2 min'}
           </span>
@@ -597,7 +618,7 @@ const SummaryPlayer: React.FC<{
             {speed}×
           </button>
         </div>
-        {state === 'loading' && <VoiceWait words={words} first={firstVoice} />}
+        {state === 'loading' ? <VoiceWait words={words} first={firstVoice} /> : <p className="mt-1.5 text-[11px] text-muted">Tap a line to listen from there</p>}
       </div>
     </div>
   );

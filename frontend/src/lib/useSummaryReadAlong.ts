@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, type RefObject } from 'react';
-import type { Word } from './readalong.ts';
+import { normWord, type Word } from './readalong.ts';
 import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceRangeOf, wordRange } from './readalongDom.ts';
 
 const WORD = 'echo-summary-word';
@@ -17,6 +17,8 @@ export function useSummaryReadAlong(
   state: 'idle' | 'loading' | 'playing' | 'paused',
   clock: () => number,
   shown: unknown,
+  /** Changes when the place in the audio is moved while it is paused, so the marks move too. */
+  moved: number,
 ) {
   const active = state === 'playing' || state === 'paused';
   useEffect(() => {
@@ -57,7 +59,43 @@ export function useSummaryReadAlong(
       reg.delete(WORD);
       reg.delete(SENTENCE);
     };
-  }, [root, words, state, active, clock, shown]);
+  }, [root, words, state, active, clock, shown, moved]);
+}
+
+const HOVER = 'echo-summary-hover';
+
+/** The line (sentence) of the summary under the pointer: its first word's number and all the words shown. */
+function lineAt(root: HTMLElement, x: number, y: number): { from: number; page: string[]; range: Range } | null {
+  const caret = document.caretRangeFromPoint?.(x, y);
+  if (!caret || !(caret.startContainer instanceof Text)) return null;
+  const blocks = [...root.querySelectorAll<HTMLElement>('[data-say]')].map((el, block) => ({ el, block }));
+  if (!blocks.some((b) => b.el.contains(caret.startContainer))) return null;
+  const { index } = buildReadAlong(blocks, []);
+  const here = index.tokens.findIndex((t) => t.node === caret.startContainer && t.end >= caret.startOffset);
+  if (here < 0) return null;
+  const range = sentenceRangeOf(index, here);
+  // Beside or below the text the caret is only the nearest one: the pointer must be on the line itself.
+  if (![...range.getClientRects()].some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 3 && y <= r.bottom + 3)) return null;
+  return { from: index.first[index.sentence[here]], page: index.tokens.map((t) => normWord(t.node.data.slice(t.start, t.end))), range };
+}
+
+/** Tap a line of the summary to listen from there; the line under a mouse is softly marked. */
+export function summaryLineTaps(root: RefObject<HTMLElement | null>, onListenFrom: (from: number, page: string[]) => void) {
+  const clear = () => highlights()?.delete(HOVER);
+  return {
+    onClick: (e: { clientX: number; clientY: number }) => {
+      if (!root.current || !window.getSelection()?.isCollapsed) return; // selecting words, not tapping
+      const line = lineAt(root.current, e.clientX, e.clientY);
+      if (line) onListenFrom(line.from, line.page);
+    },
+    onPointerMove: (e: { clientX: number; clientY: number; pointerType: string }) => {
+      const line = root.current && e.pointerType === 'mouse' ? lineAt(root.current, e.clientX, e.clientY) : null;
+      if (root.current) root.current.style.cursor = line ? 'pointer' : '';
+      if (line) highlights()?.set(HOVER, new (HighlightCtor())(line.range));
+      else clear();
+    },
+    onPointerLeave: clear,
+  };
 }
 
 function keepInView(el: HTMLElement, range: Range, handsOff: boolean) {
@@ -65,7 +103,7 @@ function keepInView(el: HTMLElement, range: Range, handsOff: boolean) {
   if (!scroller || handsOff) return;
   const box = range.getBoundingClientRect();
   const view = scroller.getBoundingClientRect();
-  const top = view.top + 90; // under the player, which stays at the top
+  const top = view.top + 115; // under the player, which stays at the top
   if (box.top >= top && box.bottom <= view.bottom - 24) return;
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   scroller.scrollBy({ top: box.top - top - view.height * 0.2, behavior: still ? 'auto' : 'smooth' });

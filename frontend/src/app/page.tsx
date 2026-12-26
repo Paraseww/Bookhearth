@@ -51,7 +51,7 @@ import { PACE_KEY, learnPace, parsePace, spokenWords } from '@/lib/summaryVoice'
 import { usableSummary } from '@/lib/summaryResult';
 import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
 import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
-import { listenFromDecision, type Word } from '@/lib/readalong';
+import { listenFromDecision, spokenStartMs, type Word } from '@/lib/readalong';
 import {
   ListenStream,
   voicesWaitLines,
@@ -570,6 +570,7 @@ export default function Home() {
     setChapterSummary(null);
     summaryAudio.current?.pause();
     summaryAudioFor.current = null;
+    summaryFrom.current = null;
     setSummaryWords(null);
     setSummaryTime(null);
     setSummaryListen('idle');
@@ -1300,6 +1301,29 @@ export default function Home() {
     if (isPlaying && summaryListen === 'playing') summaryAudio.current?.pause();
   }, [isPlaying, summaryListen]);
 
+  /** A line of the summary was tapped: the voice goes there, now or as soon as it is prepared. */
+  const summaryFrom = useRef<{ from: number; page: string[] } | null>(null);
+  const goToSummaryLine = (words: Word[] | null) => {
+    const a = summaryAudio.current;
+    const line = summaryFrom.current;
+    summaryFrom.current = null;
+    const ms = line && words ? spokenStartMs(words, line.page, line.from) : null;
+    if (a && ms !== null) a.currentTime = ms / 1000 + 0.001;
+  };
+  const handleListenSummaryFrom = (from: number, page: string[]) => {
+    summaryFrom.current = { from, page };
+    if (summaryListen === 'loading') return; // it starts there once the voice is ready
+    if (summaryListen === 'playing') goToSummaryLine(summaryWords);
+    else void handleListenSummary();
+  };
+  /** The playing line was moved by hand. */
+  const handleSeekSummary = (seconds: number) => {
+    const a = summaryAudio.current;
+    if (!a) return;
+    a.currentTime = seconds;
+    setSummaryListen((s) => (s === 'idle' ? 'paused' : s));
+  };
+
   const handleListenSummary = async () => {
     const a = summaryAudio.current;
     if (!a || !bookId || !activeChapterId) return;
@@ -1309,6 +1333,7 @@ export default function Home() {
     }
     setIsPlaying(false);
     if (summaryAudioFor.current === activeChapterId && a.src) {
+      goToSummaryLine(summaryWords);
       void a.play().catch(() => setSummaryListen('paused'));
       return;
     }
@@ -1326,16 +1351,17 @@ export default function Home() {
           localStorage.setItem(PACE_KEY, String(learnPace(parsePace(localStorage.getItem(PACE_KEY)), spokenWords(chapterSummary), took, !voiceStarted)));
         } catch {} // only the next estimate would be better
       }
-      if (res.words_url)
-        getAudioWords(res.words_url)
-          .then((w) => seq === summarySeq.current && setSummaryWords(w))
-          .catch(() => {}); // it is read aloud without the highlight
+      const spoken = res.words_url ? await getAudioWords(res.words_url).catch(() => null) : null; // null: read without the highlight
+      if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
+      setSummaryWords(spoken);
       summaryAudioFor.current = chapterId;
       a.src = res.audio_url;
       a.defaultPlaybackRate = a.playbackRate = summarySpeed;
+      goToSummaryLine(spoken);
       await a.play();
     } catch (err) {
       if (seq !== summarySeq.current) return;
+      summaryFrom.current = null;
       setSummaryListen('idle');
       setErrorMessage(errorText(err, 'The summary could not be read aloud'));
     }
@@ -1528,7 +1554,7 @@ export default function Home() {
           setSummaryListen('idle');
           setSummaryTime((v) => (v ? { t: 0, d: v.d } : v));
         }}
-        onLoadedMetadata={(e) => setSummaryTime({ t: 0, d: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
+        onLoadedMetadata={(e) => setSummaryTime({ t: e.currentTarget.currentTime, d: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
         onTimeUpdate={(e) => {
           const a = e.currentTarget;
           setSummaryTime({ t: a.currentTime, d: Number.isFinite(a.duration) ? a.duration : 0 });
@@ -1546,6 +1572,8 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         summaryListen={summaryListen}
         onListenSummary={handleListenSummary}
+        onListenSummaryFrom={handleListenSummaryFrom}
+        onSeekSummary={handleSeekSummary}
         summaryWords={summaryWords}
         summaryClock={summaryClock}
         voiceStarted={voiceStarted}

@@ -217,6 +217,12 @@ export function blockStartMs(words: Word[], paras: string[], block: number): num
   return null;
 }
 
+/** When the voice reaches page word `from` (or the first word after it that it says as written); null when never. */
+export function spokenStartMs(words: Word[], page: string[], from: number): number | null {
+  const at = alignWords(words.map((w) => normWord(w[2])), page).findIndex((p) => p >= from);
+  return at < 0 ? null : words[at][0];
+}
+
 /** A seek lands this long before the block's first word, so its start is heard. */
 const LEAD_MS = 150;
 
