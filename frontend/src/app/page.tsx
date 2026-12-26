@@ -995,7 +995,8 @@ export default function Home() {
   }, [bookId, chapters, hereSpot, audioSpot]);
 
   // "The End" after the book's last real chapter; its words fade in only the first time (user, 2026-12-22).
-  const endingInfo = activeChapterId ? bookEnding(chapters, activeChapterId) : null;
+  // Not while the chapter is still being prepared: nothing has been read yet (user, 2026-12-26).
+  const endingInfo = activeChapterId && !needsEnhancement ? bookEnding(chapters, activeChapterId) : null;
   const [endSeenBefore, setEndSeenBefore] = useState<{ chapterId: string; seen: boolean } | null>(null);
   useEffect(() => {
     if (!endingInfo || !bookId || !activeChapterId || endSeenBefore?.chapterId === activeChapterId) return;
