@@ -225,20 +225,19 @@ def test_a_chosen_books_folder_wins():
     assert desktop.storage_dir({"ECHO_STORAGE_DIR": "/x", "LOCALAPPDATA": "/y"}, "win32") == "/x"
 
 
-def test_the_local_reader_needs_no_sign_in(tmp_path, monkeypatch):
+def test_there_is_one_reader_and_no_sign_in(tmp_path, monkeypatch):
     from app import deps
     from app.accounts import AccountStore
+    from app.auth import current_user
     from app.main import app
 
     monkeypatch.setattr(deps, "accounts", AccountStore(str(tmp_path / "accounts.db")))
     monkeypatch.setattr(app, "dependency_overrides", {})
-    client = TestClient(app)
-    assert client.get("/api/books").status_code == 401
-    desktop.use_local_reader(app)
-    assert client.get("/api/books").status_code == 200
-    first = client.get("/api/auth/me").json()["id"]
-    desktop.use_local_reader(app)  # the next start: the same reader, so the same books
-    assert client.get("/api/auth/me").json()["id"] == first
+    desktop.check_reader()
+    assert TestClient(app).get("/api/books").status_code == 200
+    first = current_user()
+    desktop.check_reader()  # the next start: the same reader, so the same books
+    assert current_user() == first
 
 
 # --- when something goes wrong --------------------------------------------------------------------
@@ -261,17 +260,17 @@ def test_a_failed_start_tells_the_reader_plainly(tmp_path, monkeypatch):
 
 def test_several_readers_stop_the_start_with_their_own_message(tmp_path, monkeypatch):
     from app import deps
+    from readers import add_reader
+
     from app.accounts import AccountStore
-    from app.main import app
 
     store = AccountStore(str(tmp_path / "accounts.db"))
-    store.upsert_google_user("s1", "a@example.com", "A", "", True)
-    store.upsert_google_user("s2", "b@example.com", "B", "", True)
+    add_reader(store, "a"), add_reader(store, "b")
     monkeypatch.setattr(deps, "accounts", store)
     messages = []
     monkeypatch.setenv("ECHO_STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(desktop, "tell_reader", messages.append)
-    monkeypatch.setattr(desktop, "run_window", lambda folder: desktop.use_local_reader(app))
+    monkeypatch.setattr(desktop, "run_window", lambda folder: desktop.check_reader())
     assert desktop.main() == 1
     assert messages == [desktop.SEVERAL_READERS]
 

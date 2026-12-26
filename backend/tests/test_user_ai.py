@@ -4,7 +4,7 @@ import stat
 import sys
 
 import pytest
-from fastapi.testclient import TestClient
+from readers import add_reader
 
 from app import deps
 from app.accounts import AccountStore
@@ -25,7 +25,7 @@ def no_shared(monkeypatch, tmp_path):
 
 
 def _users(store, *emails):
-    return [store.upsert_google_user(f"sub-{e}", e, e.split("@")[0], "", True) for e in emails]
+    return [add_reader(store, e) for e in emails]
 
 
 def _sign_in_app(ua, user_id):
@@ -89,7 +89,7 @@ def test_b_not_connected_gets_409_while_a_works(user_client, sample_pdf, books_d
     app.dependency_overrides.pop(require_ai, None)  # the real gate
     ca = user_client("ready-a@example.com")
     cb = user_client("not-ready-b@example.com")
-    a = deps.accounts.upsert_google_user("sub-ready-a@example.com", "ready-a@example.com", "a", "", True)
+    a = add_reader(deps.accounts, "ready-a@example.com")
     _sign_in_app(deps.user_ai, a.id)
     deps.user_ai.gateway_for(a.id).use_claude_subscription("app")
     with open(sample_pdf, "rb") as f:
@@ -191,16 +191,10 @@ def test_key_routes_removed(client, path):
     assert client.post(path, json={}).status_code in (404, 405)
 
 
-def test_llm_status_needs_sign_in():
-    from app.main import app
-
-    assert TestClient(app).get("/api/llm/status").status_code == 401
-
-
 def test_login_state_is_per_user(user_client):
     ca = user_client("login-a@example.com")
     cb = user_client("login-b@example.com")
-    a = deps.accounts.upsert_google_user("sub-login-a@example.com", "login-a@example.com", "a", "", True)
+    a = add_reader(deps.accounts, "login-a@example.com")
     try:
         started = ca.post("/api/settings/claude/login", json={"confirm": True})
         assert started.status_code == 200, started.text
@@ -211,25 +205,6 @@ def test_login_state_is_per_user(user_client):
         assert other.json()["phase"] == "idle"
     finally:
         deps.user_ai.gateway_for(a.id).claude_code.cancel_login()
-
-
-def test_every_api_route_needs_sign_in():
-    import re
-
-    from app.main import app
-
-    assert not app.dependency_overrides
-    c = TestClient(app)
-    checked = 0
-    for path, methods in app.openapi()["paths"].items():
-        if path.startswith("/api/auth/") or path.startswith("/api/voices"):
-            continue
-        url = re.sub(r"\{[^}]+\}", "x", path)
-        for method in methods:
-            res = c.request(method.upper(), url)
-            assert res.status_code == 401, f"{method.upper()} {path} -> {res.status_code}"
-            checked += 1
-    assert checked > 20
 
 
 def test_computer_sign_in_never_shown(user_client, tmp_path):

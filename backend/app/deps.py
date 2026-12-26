@@ -61,7 +61,7 @@ from app.auth import current_user  # noqa: E402  (auth reads deps only at call t
 
 
 def ai_for_user(user_id: str) -> UniversalAIGateway:
-    """The signed-in user's own AI gateway."""
+    """The reader's own AI gateway."""
     return user_ai.gateway_for(user_id)
 
 

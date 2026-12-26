@@ -1,10 +1,12 @@
 """Claude use shown to the reader, and their Echo choices (automatic preparing, character voices)."""
+from readers import add_reader
+
 from app import deps
 
 
 def test_usage_route_gives_today_week_and_book(user_client):
     c = user_client("usage@example.com")
-    user = deps.accounts.upsert_google_user("sub-usage@example.com", "usage@example.com", "usage", "", True)
+    user = add_reader(deps.accounts, "usage@example.com")
     deps.user_ai.ledger.record(user.id, {"input_tokens": 900, "output_tokens": 100}, book_id="b1", task="guide")
     r = c.get("/api/settings/ai/usage", params={"book_id": "b1"})
     assert r.status_code == 200, r.text
@@ -16,7 +18,7 @@ def test_usage_route_gives_today_week_and_book(user_client):
 def test_usage_is_per_user(user_client):
     a = user_client("ua@example.com")
     user_client("ub@example.com")
-    ub = deps.accounts.upsert_google_user("sub-ub@example.com", "ub@example.com", "ub", "", True)
+    ub = add_reader(deps.accounts, "ub@example.com")
     deps.user_ai.ledger.record(ub.id, {"input_tokens": 5}, task="guide")
     assert a.get("/api/settings/ai/usage").json()["today"]["calls"] == 0
 

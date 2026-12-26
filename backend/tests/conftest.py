@@ -50,8 +50,7 @@ for _var in _SCRUBBED_VARS:
 
 from app.accounts import User  # noqa: E402  (pure module; safe after the env setup above)
 
-TEST_USER = User(id="test-user", google_sub="sub-test", email="owner@example.com", name="Test Owner",
-                 picture="", email_verified=True)
+TEST_USER = User(id="test-user", name="Test Reader")
 
 # Guard the real .env files: hash bytes only, never print contents.
 _REAL_ENV_FILES = (
@@ -203,26 +202,37 @@ def client(signed_in):
 
 @pytest.fixture
 def user_client(signed_in):
-    """Factory: a client really signed in as the Google account (email, sub); no current_user override."""
+    """Factory: a client of the reader called ``name``. Each has their own books, AI and places in books."""
     from fastapi.testclient import TestClient
 
+    from fastapi import Request
+    from readers import READER_HEADER, add_reader
+
     from app import deps
-    from app.auth import SESSION_COOKIE
+    from app.accounts import User
+    from app.auth import current_user
     from app.main import app
 
+    def reader_of(request: Request):
+        return User(request.headers[READER_HEADER], "")
+
+    before = app.dependency_overrides.get(current_user)
+    app.dependency_overrides[current_user] = reader_of
     made = []
 
-    def make(email="reader@example.com", sub=None):
-        user = deps.accounts.upsert_google_user(sub or f"sub-{email}", email, email.split("@")[0], "", True)
-        c = TestClient(app)
+    def make(name="reader@example.com"):
+        c = TestClient(app, headers={READER_HEADER: add_reader(deps.accounts, name).id})
         c.__enter__()
         made.append(c)
-        c.cookies.set(SESSION_COOKIE, deps.accounts.create_session(user.id))
         return c
 
     yield make
     for c in made:
         c.__exit__(None, None, None)
+    if before is None:
+        app.dependency_overrides.pop(current_user, None)
+    else:
+        app.dependency_overrides[current_user] = before
 
 
 @pytest.fixture

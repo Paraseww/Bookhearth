@@ -107,22 +107,6 @@ class BookStore:
         owner = (rec or {}).get("owner_id") or (entry or {}).get("owner_id")
         return owner or None
 
-    def claim_unowned(self, user_id: str) -> int:
-        """Gives every book without an owner to ``user_id``. Returns how many (one save)."""
-        count = 0
-        with self._lock:
-            for book_id, rec in self._records.items():
-                if not rec.get("owner_id"):
-                    rec["owner_id"] = user_id
-                    count += 1
-                    entry = self.books.get(book_id)
-                    if entry is not None:
-                        entry["owner_id"] = user_id
-        if count:
-            self.save()
-            logger.info(f"Gave {count} unowned book(s) to user {user_id}.")
-        return count
-
     def put(self, book_id: str, entry: BookEntry, owner_id: str) -> None:
         """Registers a book in memory and in the persisted manifest, owned by ``owner_id``."""
         entry["owner_id"] = owner_id

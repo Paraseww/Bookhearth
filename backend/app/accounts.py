@@ -1,42 +1,16 @@
-"""Users and sessions for Echo, kept in a small SQLite file.
+"""The reader of this computer: their choices and their places in books, kept in a small SQLite file."""
 
-Only the SHA-256 of a session token is stored; the raw token lives in the cookie.
-"""
-
-import hashlib
 import json
 import os
-import secrets
 import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Optional
-
-SESSION_DAYS = 30
-_DAY = 86400.0
-_SLIDE_AFTER = _DAY  # renew a session at most once a day
-
 
 @dataclass(frozen=True)
 class User:
     id: str
-    google_sub: str
-    email: str
     name: str
-    picture: str
-    email_verified: bool
-
-
-_COLUMNS = "id, google_sub, email, name, picture, email_verified"
-
-
-def _user(row) -> User:
-    return User(row[0], row[1], row[2] or "", row[3] or "", row[4] or "", bool(row[5]))
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 class SeveralReaders(Exception):
@@ -47,14 +21,11 @@ class AccountStore:
     def __init__(self, db_path: str):
         self.db_path = db_path
         with self._connect() as con:
+            # Some columns are from the time Echo was a website (Google sign-in); the libraries of that time still open.
             con.execute(
                 "CREATE TABLE IF NOT EXISTS users ("
                 "id TEXT PRIMARY KEY, google_sub TEXT UNIQUE NOT NULL, email TEXT, name TEXT, "
                 "picture TEXT, email_verified INTEGER, created_at REAL, last_seen REAL, ai_settings TEXT)"
-            )
-            con.execute(
-                "CREATE TABLE IF NOT EXISTS sessions ("
-                "token_hash TEXT PRIMARY KEY, user_id TEXT, created_at REAL, expires_at REAL, renewed_at REAL)"
             )
             con.execute(
                 "CREATE TABLE IF NOT EXISTS reading ("
@@ -62,7 +33,6 @@ class AccountStore:
                 "PRIMARY KEY (user_id, book_id))"
             )
             con.execute("CREATE TABLE IF NOT EXISTS prefs (user_id TEXT PRIMARY KEY, data TEXT NOT NULL)")
-            con.execute("DELETE FROM sessions WHERE expires_at <= ?", (time.time(),))
         try:
             os.chmod(db_path, 0o600)  # best effort: not every platform has chmod
         except OSError:
@@ -72,88 +42,19 @@ class AccountStore:
         # A fresh connection per call; `with` commits, closing() releases the file.
         return closing_connection(self.db_path)
 
-    def upsert_google_user(self, sub: str, email: str, name: str, picture: str, email_verified: bool) -> User:
-        now = time.time()
-        with self._connect() as con:
-            row = con.execute("SELECT id FROM users WHERE google_sub = ?", (sub,)).fetchone()
-            if row:
-                con.execute(
-                    "UPDATE users SET email=?, name=?, picture=?, email_verified=?, last_seen=? WHERE id=?",
-                    (email, name, picture, int(bool(email_verified)), now, row[0]),
-                )
-                user_id = row[0]
-            else:
-                user_id = uuid.uuid4().hex
-                con.execute(
-                    "INSERT INTO users (id, google_sub, email, name, picture, email_verified, created_at, last_seen) "
-                    "VALUES (?,?,?,?,?,?,?,?)",
-                    (user_id, sub, email, name, picture, int(bool(email_verified)), now, now),
-                )
-            return _user(con.execute(f"SELECT {_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone())
-
-    def get_user(self, user_id: str) -> Optional[User]:
-        with self._connect() as con:
-            row = con.execute(f"SELECT {_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
-        return _user(row) if row else None
-
     def local_reader(self) -> User:
         """The one reader of this computer: the one already stored, or a new one on a new computer."""
         with self._connect() as con:
-            rows = con.execute(f"SELECT {_COLUMNS} FROM users LIMIT 2").fetchall()
+            rows = con.execute("SELECT id, name FROM users LIMIT 2").fetchall()
             if len(rows) > 1:
                 raise SeveralReaders
             if rows:
-                return _user(rows[0])
+                return User(rows[0][0], rows[0][1] or "")
             now = time.time()
-            reader = User(uuid.uuid4().hex, "local", "", "Reader", "", False)
-            con.execute(
-                "INSERT INTO users (id, google_sub, email, name, picture, email_verified, created_at, last_seen) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (reader.id, reader.google_sub, reader.email, reader.name, reader.picture, 0, now, now),
-            )
+            reader = User(uuid.uuid4().hex, "Reader")
+            con.execute("INSERT INTO users (id, google_sub, name, created_at, last_seen) VALUES (?, 'local', ?, ?, ?)",
+                        (reader.id, reader.name, now, now))
             return reader
-
-    def first_user_id(self) -> Optional[str]:
-        with self._connect() as con:
-            row = con.execute("SELECT id FROM users ORDER BY created_at ASC, rowid ASC LIMIT 1").fetchone()
-        return row[0] if row else None
-
-    def create_session(self, user_id: str, now: Optional[float] = None) -> str:
-        now = time.time() if now is None else now
-        token = secrets.token_urlsafe(32)
-        with self._connect() as con:
-            con.execute(
-                "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, renewed_at) VALUES (?,?,?,?,?)",
-                (_hash(token), user_id, now, now + SESSION_DAYS * _DAY, now),
-            )
-        return token
-
-    def user_for_token(self, token: str, now: Optional[float] = None) -> Optional[User]:
-        if not token:
-            return None
-        now = time.time() if now is None else now
-        digest = _hash(token)
-        with self._connect() as con:
-            row = con.execute(
-                "SELECT user_id, expires_at, renewed_at FROM sessions WHERE token_hash = ?", (digest,)
-            ).fetchone()
-            if not row:
-                return None
-            user_id, expires_at, renewed_at = row
-            if expires_at <= now:
-                con.execute("DELETE FROM sessions WHERE token_hash = ?", (digest,))
-                return None
-            if now - renewed_at > _SLIDE_AFTER:
-                con.execute(
-                    "UPDATE sessions SET expires_at = ?, renewed_at = ? WHERE token_hash = ?",
-                    (now + SESSION_DAYS * _DAY, now, digest),
-                )
-            user_row = con.execute(f"SELECT {_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
-        return _user(user_row) if user_row else None
-
-    def delete_session(self, token: str) -> None:
-        with self._connect() as con:
-            con.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(token or ""),))
 
     def get_ai_settings(self, user_id: str) -> dict:
         with self._connect() as con:

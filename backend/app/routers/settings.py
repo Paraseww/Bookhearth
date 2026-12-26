@@ -36,7 +36,7 @@ from app.models import (
 
 router = APIRouter(tags=["settings"])
 
-# Every route works on the signed-in user's own AI only.
+# Every route works on the reader's own AI only.
 _User = Depends(current_user)
 
 

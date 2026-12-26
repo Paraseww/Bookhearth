@@ -1,9 +1,10 @@
-"""Every book belongs to one account; everyone else gets 404."""
+"""Every book belongs to one reader; a book of another reader is never shown."""
 import hashlib
 import json
 import os
 
 import pytest
+from readers import READER_HEADER
 
 from app import deps
 from app.main import app
@@ -35,17 +36,7 @@ def _upload(c, pdf_path):
 
 
 def _me(c):
-    return c.get("/api/auth/me").json()["id"]
-
-
-def test_signed_out_gets_401(shelf):
-    from fastapi.testclient import TestClient
-
-    with TestClient(app) as c:
-        assert c.get("/api/books").status_code == 401
-        assert c.post("/api/upload", files={"file": ("b.pdf", b"%PDF-", "application/pdf")}).status_code == 401
-        assert c.get("/api/books/0123456789abcdef").status_code == 401
-        assert c.get("/api/audio/audio_0123456789abcdef_c_v_k.mp3").status_code == 401
+    return c.headers[READER_HEADER]
 
 
 def test_bookshelves_are_separate(shelf, user_client, sample_pdf):
@@ -121,40 +112,6 @@ def test_owner_survives_save_and_reload(shelf, user_client, sample_pdf):
     fresh.save()
     assert BookStore(deps.pdf_service, deps.docling_service, str(upload_dir)).owner_of(book_id) == _me(a)
     assert fresh.books[book_id]["owner_id"] == _me(a)
-
-
-def test_first_user_claims_old_books_once(shelf, user_client, sample_pdf):
-    store, upload_dir, _ = shelf
-    a = user_client("a@example.com")
-    book_id = _upload(a, sample_pdf)[0]["book"]["book_id"]
-    manifest = json.load(open(store.manifest_path))
-    del manifest[book_id]["owner_id"]
-    json.dump(manifest, open(store.manifest_path, "w"))
-    old = BookStore(deps.pdf_service, deps.docling_service, str(upload_dir))
-    assert old.owner_of(book_id) is None
-    assert old.claim_unowned("first") == 1
-    assert old.owner_of(book_id) == "first"
-    assert old.claim_unowned("second") == 0
-    assert old.owner_of(book_id) == "first"
-    assert BookStore(deps.pdf_service, deps.docling_service, str(upload_dir)).owner_of(book_id) == "first"
-
-
-def test_sign_in_hook_claims_only_for_first_user(shelf, monkeypatch):
-    from app.accounts import User
-    from app.routers import auth as auth_router
-
-    store, _, _ = shelf
-    calls = []
-    monkeypatch.setattr(store, "claim_unowned", lambda uid: calls.append(uid) or 0)
-
-    class _Accounts:
-        def first_user_id(self):
-            return "u1"
-
-    monkeypatch.setattr(deps, "accounts", _Accounts())
-    for uid in ("u2", "u1"):
-        auth_router.on_sign_in(User(id=uid, google_sub="s", email="e", name="n", picture="", email_verified=True))
-    assert calls == ["u1"]
 
 
 def test_legacy_book_dedupe(shelf, user_client, sample_pdf):
