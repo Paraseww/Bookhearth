@@ -44,3 +44,17 @@ export function markEndingSeen(raw: string | null, bookId: string): string {
   const list = seenList(raw);
   return JSON.stringify(list.includes(bookId) ? list : [...list, bookId]);
 }
+
+export const LAST_CHAPTER_SEEN_KEY = 'echo_last_chapter_seen_v1';
+
+/**
+ * Whether opening `chapterId` deserves the last chapter's small surprise (user picked mockup A, 2026-12-26): it is the
+ * book's last real chapter, barely started, and most chapters before it were really read, so "You've come all this
+ * way" is true. A chapter counts as read from half on: a page's saved spot is its top line, so it rarely reaches 1.
+ */
+export function earnedLastChapter(chapters: Section[], chapterId: string, shares: Record<string, number>): boolean {
+  const real = chapters.filter(narrated);
+  if (real.length < 3 || real[real.length - 1].id !== chapterId || (shares[chapterId] ?? 0) >= 0.5) return false;
+  const before = real.slice(0, -1);
+  return before.filter((c) => (shares[c.id] ?? 0) >= 0.5).length / before.length >= 0.6;
+}
