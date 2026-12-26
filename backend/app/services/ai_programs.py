@@ -65,7 +65,7 @@ RELEASES: Dict[Tuple[str, str], Dict[str, Release]] = {
             version="0.180.0",
             url="https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-package-x86_64-pc-windows-msvc.tar.gz",
             hosts=("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"),
-            size=209_374_184, disk_size=600_000_000,
+            size=209_374_184, disk_size=602_559_705,
             sha256="d2a45511115ca306fe7827d55e202af3ac25a200962a6ac4cdbb35a621dcfa8b",
             program="bin/codex.exe", signer="OpenAI OpCo, LLC", archive=True,
         ),
