@@ -187,6 +187,8 @@ export interface ModelConfigResponse {
   active_model: string;
   active_base_url: string;
   configured: boolean;
+  /** An AI was chosen here before: the reader's books stay open even when it cannot be used now. */
+  set_up?: boolean;
   providers: ModelProviderInfo[];
 }
 

@@ -13,8 +13,8 @@ interface ReaderNavbarProps {
   onOpenDisplay: () => void;
   onOpenNotes: () => void;
   onOpenAi: () => void;
-  /** The AI in use ("Claude", "ChatGPT"). */
-  aiName: string;
+  /** "Your AI: Claude", or "Check your AI" when it cannot be used now. */
+  aiLabel: string;
 }
 
 const ICON_BUTTON =
@@ -30,7 +30,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   onOpenDisplay,
   onOpenNotes,
   onOpenAi,
-  aiName,
+  aiLabel,
 }) => (
   <header className="sticky top-0 z-30 w-full border-b border-hairline bg-page px-3 py-1.5 sm:px-6">
     <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
@@ -65,7 +65,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
             <span className="text-xs">a</span>
           </span>
         </button>
-        <YourAiButton onOpen={onOpenAi} name={aiName} compact />
+        <YourAiButton onOpen={onOpenAi} label={aiLabel} compact />
       </div>
     </div>
     <ScrollLine />

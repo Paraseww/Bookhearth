@@ -32,8 +32,8 @@ interface EchoBookshelfProps {
   /** A book was added; `open` is false while several dropped books are added one after another. */
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }, open: boolean) => void;
   onOpenAi: () => void;
-  /** The AI in use ("Claude", "ChatGPT"). */
-  aiName: string;
+  /** "Your AI: Claude", or "Check your AI" when it cannot be used now. */
+  aiLabel: string;
   /** Shelf note per book id ("45% read", "✓ Finished" or "New"). */
   notes: Record<string, string>;
   /** Shown on hover per book id: where the reader is ("Chapter 2 of 9"). */
@@ -111,7 +111,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   onDeleteBook,
   onUploadSuccess,
   onOpenAi,
-  aiName,
+  aiLabel,
   notes,
   continueBook,
   onContinue,
@@ -455,7 +455,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         </h1>
         <div className="flex items-center gap-3">
           <ThemeDots theme={theme} onPick={onPickTheme} />
-          <YourAiButton onOpen={onOpenAi} name={aiName} />
+          <YourAiButton onOpen={onOpenAi} label={aiLabel} />
         </div>
       </header>
 

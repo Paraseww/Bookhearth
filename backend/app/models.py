@@ -102,10 +102,11 @@ class AgentStepState(BaseModel):
     error: Optional[str] = None
 
 class PlanRest(BaseModel):
-    """The reader's plan is at its limit."""
+    """AI work waits for the reader's plan."""
     ai: str
     until: float  # Unix seconds
     known: bool  # the plan itself gave the time
+    reason: str = "limit"  # or "account": it cannot be used (signed out, the paid plan ended)
 
 class AgentState(BaseModel):
     """The book agent's progress on one chapter (steps extract, find, fix, script, voices)."""
@@ -172,6 +173,7 @@ class ModelConfigResponse(BaseModel):
     active_model: str
     active_base_url: str
     configured: bool
+    set_up: bool = False  # an AI was chosen here: the reader's books stay open even when it cannot be used
     providers: List[ModelProviderInfo]
 
 class ClaudeAccountInfo(BaseModel):

@@ -7,10 +7,11 @@ import time
 from datetime import datetime
 
 import pytest
+from fastapi import HTTPException
 
 from app import deps
 from app.services.book_agent import ORDER, BookAgent
-from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError, UsageLimitReached, limit_reached, reset_time
+from app.services.claude_code import AccountRefused, ClaudeCodeEngine, ClaudeCodeError, UsageLimitReached, limit_reached, reset_time
 from app.services.codex_engine import CodexEngine
 from app.services.llm_service import CHATGPT, CLAUDE_CODE, UniversalAIGateway
 
@@ -155,6 +156,85 @@ def test_choosing_an_ai_wakes_the_agent(reader, monkeypatch):  # noqa: F811
     assert woken
 
 
+# -- the account stops working ---------------------------------------------------------------------------------
+def use(reader, ai):  # noqa: F811
+    home, url, body = ((reader.chatgpt, CHATGPT_URL, YES) if ai == CHATGPT else (reader.claude, CLAUDE_URL, {"account": "app"}))
+    (home / "signed-in").write_text("")
+    assert reader.client.post(f"{url}/use", json=body).status_code == 200
+    return home
+
+
+def test_books_stay_open_when_the_claude_plan_ends(reader, monkeypatch):  # noqa: F811
+    with pytest.raises(HTTPException) as new:
+        deps.require_ai(reader.user)
+    assert new.value.detail == "Choose your AI to use Echo."
+    use(reader, CLAUDE_CODE)
+    monkeypatch.setenv("FAKE_CLAUDE_PLAN", "free")
+    reader.gateway.claude_code.overview(force=True)
+    status = reader.client.get("/api/llm/status").json()
+    assert status["set_up"] and not status["configured"]
+    deps.require_ai(reader.user)  # let in
+    with pytest.raises(HTTPException) as needs_ai:
+        deps.require_working_ai(reader.user)
+    assert needs_ai.value.status_code == 409 and "can't use your Claude account" in needs_ai.value.detail
+    rest = reader.gateway.resting()
+    assert rest["reason"] == "account" and rest["ai"] == "Claude" and not rest["known"]
+
+
+def test_it_is_remembered_after_a_restart_and_for_older_records(reader):  # noqa: F811
+    use(reader, CHATGPT)
+    saved = deps.accounts.get_ai_settings(reader.user.id)
+    assert saved["set_up"]
+    del saved["set_up"]
+    for record in (saved, {"claude_account": "app"}):
+        assert UniversalAIGateway(saved=record, save=lambda s: None)._set_up
+    assert not UniversalAIGateway(saved={}, save=lambda s: None)._set_up
+
+
+@pytest.mark.parametrize("ai", [CHATGPT, CLAUDE_CODE])
+def test_signing_out_in_echo_asks_to_choose_again(reader, ai):  # noqa: F811
+    use(reader, ai)
+    reader.client.post(f"{CHATGPT_URL if ai == CHATGPT else CLAUDE_URL}/logout", json=YES)
+    assert not reader.client.get("/api/llm/status").json()["set_up"]
+    assert not deps.accounts.get_ai_settings(reader.user.id)["set_up"]
+
+
+def test_signing_the_unused_ai_out_changes_nothing(reader):  # noqa: F811
+    use(reader, CLAUDE_CODE)
+    use(reader, CHATGPT)
+    reader.client.post(f"{CLAUDE_URL}/logout", json=YES)
+    status = reader.client.get("/api/llm/status").json()
+    assert status["set_up"] and status["configured"] and status["active_provider"] == CHATGPT
+    assert deps.accounts.get_ai_settings(reader.user.id)["provider"] == CHATGPT
+
+
+@pytest.mark.parametrize("text", [
+    "Your account does not have access to Claude. Please login again or contact your administrator.",
+    "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
+    "Login expired · Please run /login", "Not logged in · Please run /login",
+    "Your organization has disabled Claude subscription access for Claude Code"])
+def test_claude_refusing_the_account_is_known(text):
+    import subprocess
+    answer = subprocess.CompletedProcess([], 1, json.dumps({"type": "result", "is_error": True, "result": text}), "")
+    with pytest.raises(AccountRefused):
+        ClaudeCodeEngine(command=["x"])._read_result(answer, "app")
+
+
+def test_a_refused_account_rests_and_unknown_words_make_echo_look(reader, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(UniversalAIGateway, "_dispatch_completion", REAL_DISPATCH)
+    home = use(reader, CHATGPT)
+    with pytest.raises(AccountRefused):
+        reader.gateway._ask("voices", "s", "FAIL-AUTH")
+    assert reader.gateway.resting()["reason"] == "account"
+    use(reader, CHATGPT)
+    with pytest.raises(RuntimeError) as e:
+        reader.gateway._ask("voices", "s", "FAIL-OTHER")
+    assert not isinstance(e.value, AccountRefused) and reader.gateway.resting() is None  # the account is fine
+    (home / "signed-in").write_text("Logged in using an API key")
+    with pytest.raises(AccountRefused):
+        reader.gateway._ask("voices", "s", "FAIL-OTHER")
+
+
 # -- the book agent rests and goes on ---------------------------------------------------------------------
 class Plan:
     """Steps on a plan that is at its limit until ``ready``."""
@@ -191,6 +271,17 @@ def test_a_limit_is_not_a_failure(plan):
     assert plan.statuses()["guide"] == "waiting" and plan.statuses("c2")["guide"] == "waiting"
     assert plan.statuses("c2")["layout"] == "done"  # free steps go on
     assert plan.calls.count(("c1", "guide")) == 1 and ("c2", "guide") not in plan.calls  # the limit is not tried again
+
+
+def test_a_refused_account_is_not_a_failure(tmp_path):
+    def refused(_b, _c):
+        raise AccountRefused("no")
+
+    agent = BookAgent({**{n: lambda b, c: None for n in ORDER}, "guide": refused}, str(tmp_path))
+    agent.focus("b1", ["c1"])
+    assert agent.wait_idle("b1", 5)
+    assert agent.state("b1", "c1")["steps"]["guide"]["status"] == "waiting" and agent.sleeps("b1", "c1")
+    agent.stop("b1")
 
 
 def test_waking_finishes_both_chapters(plan):

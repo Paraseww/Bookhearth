@@ -2,8 +2,8 @@
 
 Each chapter goes through ``extract, guide, find, fix, script, voices`` in that order.
 Only the open chapter and the next one are queued (``focus``), so automatic AI
-work stays within the user's plan limits. When the plan is at its limit, AI steps
-wait and go on by themselves once it can be used again. A failed step is never retried
+work stays within the user's plan limits. When the plan is at its limit or
+the account cannot be used, AI steps wait and go on by themselves once it can be used again. A failed step is never retried
 automatically, and finished steps are never redone (unless rules.md changed).
 
 State per chapter lives in the sidecar ``<book>_<chapter>.agent.json`` in
@@ -23,7 +23,7 @@ import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from app.agent.rules import rules_version, step_rules_version
-from app.services.claude_code import UsageLimitReached
+from app.services.claude_code import AccountRefused, UsageLimitReached
 from app.services.usage_ledger import label as usage_label
 
 logger = logging.getLogger("echo.agent")
@@ -32,6 +32,8 @@ logger = logging.getLogger("echo.agent")
 ORDER = ("extract", "layout", "guide", "find", "fix", "voices")
 AI_STEPS = ("guide", "find", "fix", "voices")
 FINDER_STEPS = ("find", "fix", "voices")  # redone when the finder's rules change (FIND_VERSION)
+
+_NOW_WAITED_OUT = ("usage limit was reached", "is not signed in")
 
 Step = Callable[[str, str], None]
 
@@ -112,8 +114,8 @@ class BookAgent:
                 status = step.get("status")
                 if status not in ("waiting", "running", "done", "failed"):
                     status = "waiting"
-                if status == "failed" and "usage limit was reached" in str(step.get("error")):
-                    status = "waiting"  # stopped by a limit before limits were waited out (2026-12-26)
+                if status == "failed" and any(s in str(step.get("error")) for s in _NOW_WAITED_OUT):
+                    status = "waiting"  # stopped before these were waited out (2026-12-26)
                 if status == "running":  # the server stopped mid-step
                     status = "waiting"
                 state["steps"][name] = {"status": status, "error": step.get("error") if status == "failed" else None}
@@ -374,7 +376,7 @@ class BookAgent:
                 with usage_label(book_id, chapter_id, name):
                     fn(book_id, chapter_id)
                 result = {"status": "done", "error": None}
-            except UsageLimitReached as e:
+            except (UsageLimitReached, AccountRefused) as e:
                 logger.info(f"Agent step {name} waits for the plan ({book_id}/{chapter_id}): {e}")
                 result = {"status": "waiting", "error": None}
             except Exception as e:

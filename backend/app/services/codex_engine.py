@@ -23,8 +23,8 @@ from urllib.parse import urlparse
 
 from app.services.claude_code import (_ANSI_RE, _MODEL_RE, _NO_WINDOW, _URL_RE, COMPLETION_TIMEOUT, LOGIN_LIFETIME,
                                       LOGIN_LINK_TIMEOUT, MAX_LOGIN_OUTPUT, MAX_PARALLEL_CALLS, NOT_FOUND_RETRY_SECONDS,
-                                      STATUS_TTL_SIGNED_IN, STATUS_TTL_SIGNED_OUT, ContentFilterBlocked,
-                                      UsageLimitReached)
+                                      STATUS_TTL_SIGNED_IN, STATUS_TTL_SIGNED_OUT, AccountRefused,
+                                      ContentFilterBlocked, UsageLimitReached)
 
 logger = logging.getLogger("codex_engine")
 
@@ -58,6 +58,10 @@ class CodexError(RuntimeError):
 
 
 class ChatGptLimitReached(CodexError, UsageLimitReached):
+    pass
+
+
+class ChatGptRefused(CodexError, AccountRefused):
     pass
 
 
@@ -275,7 +279,7 @@ class CodexEngine:
             return ChatGptLimitReached(f"Your ChatGPT plan's usage limit was reached. {detail[:200]}", self._reset_time())
         if any(s in low for s in ("not logged in", "log in again", "sign in again", "unauthorized", "access token")):
             self._forget_status()
-            return CodexError(NOT_SIGNED_IN)
+            return ChatGptRefused(NOT_SIGNED_IN)
         if any(s in low for s in ("error sending request", "stream disconnected", "connection", "dns", "timed out")):
             return CodexError("ChatGPT could not be reached. Check your internet connection.")
         if "unexpected argument" in low or "unknown feature flag" in low:

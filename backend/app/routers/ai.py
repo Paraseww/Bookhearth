@@ -14,7 +14,7 @@ from app.deps import (
     get_chapter_source_text,
     ai_for_user,
     pdf_service,
-    require_ai,
+    require_working_ai,
     resolve_book,
     resolve_book_chapter,
     store,
@@ -41,7 +41,7 @@ def _build(response_cls, result):
         raise HTTPException(status_code=502, detail="Model returned malformed output") from None
 
 
-@router.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse, dependencies=[Depends(require_ai)])
+@router.post("/api/books/{book_id}/refine-metadata", response_model=RefineMetadataResponse, dependencies=[Depends(require_working_ai)])
 def refine_metadata(book_id: str, user: User = Depends(current_user)):  # noqa: B008
     """Pillar 1: Metadata Detective - Recovers Title, Subtitle, Author, and Genre."""
     entry = resolve_book(book_id)
@@ -84,7 +84,7 @@ def refine_metadata(book_id: str, user: User = Depends(current_user)):  # noqa: 
     return _build(RefineMetadataResponse, result)
 
 
-@router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse, dependencies=[Depends(require_ai)])
+@router.post("/api/books/{book_id}/chapters/{chapter_id}/summary", response_model=ChapterSummaryResponse, dependencies=[Depends(require_working_ai)])
 def chapter_summary(book_id: str, chapter_id: str, user: User = Depends(current_user)):  # noqa: B008
     """The chapter's 2-minute summary: the saved one, else made once with Claude, trimmed to about two minutes and
     saved (a failed one is not saved)."""

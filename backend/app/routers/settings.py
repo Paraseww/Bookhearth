@@ -260,7 +260,7 @@ def chatgpt_logout(req: ConfirmRequest, user: User = _User):
         raise HTTPException(status_code=400, detail="Confirmation required")
     llm = ai_for_user(user.id)
     try:
-        llm.codex.logout()
+        llm.sign_out_chatgpt()
     except CodexError as e:
         raise _ai_error(e) from e
     return _chatgpt_status(llm)

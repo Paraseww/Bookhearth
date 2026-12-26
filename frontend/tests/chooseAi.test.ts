@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { aiName, cardState, chatgptSignInLink, claudeSignInLink, requestsLine } from '../src/lib/ai.ts';
+import { aiButtonLabel, aiName, cardState, chatgptSignInLink, claudeSignInLink, requestsLine } from '../src/lib/ai.ts';
 
 const config = (active: string, providers: { id: string; name: string }[]) => ({ active_provider: active, providers }) as never;
 const both = [{ id: 'claude_code', name: 'Claude' }, { id: 'chatgpt', name: 'ChatGPT' }];
@@ -10,6 +10,12 @@ test('the AI in use is called by its name', () => {
   assert.equal(aiName(config('chatgpt', both)), 'ChatGPT');
   assert.equal(aiName(config('claude_code', both)), 'Claude');
   assert.equal(aiName(null), 'your AI');
+});
+
+test('the button asks to check an AI that cannot be used', () => {
+  assert.equal(aiButtonLabel({ ...(config('claude_code', both) as object), configured: true } as never), 'Your AI: Claude');
+  assert.equal(aiButtonLabel({ ...(config('claude_code', both) as object), configured: false } as never), 'Check your AI');
+  assert.match(read('app/page.tsx'), /configured \|\| modelConfig\?\.set_up/); // the shelf stays open
 });
 
 test('what a card offers', () => {

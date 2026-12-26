@@ -101,6 +101,10 @@ class UsageLimitReached(RuntimeError):
         self.resets_at = resets_at
 
 
+class AccountRefused(RuntimeError):
+    """The AI does not accept the person's account: signed out, the paid plan ended, access taken away."""
+
+
 class ClaudeCodeError(RuntimeError):
     """A problem a person can act on: not installed, not signed in, limit reached."""
 
@@ -109,10 +113,19 @@ class ClaudeLimitReached(ClaudeCodeError, UsageLimitReached):
     pass
 
 
+class ClaudeRefused(ClaudeCodeError, AccountRefused):
+    pass
+
+
 _HIT_LIMIT_RE = re.compile(r"\bhit your\b.*\blimit\b|\blimit reached\b|\busage limit\b.*\breached\b", re.IGNORECASE)
 _RESETS_RE = re.compile(r"\bresets\s+(?:at\s+)?(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(\s*\()?",
                         re.IGNORECASE)
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+# Claude Code's words when it does not accept the account (its error page, 2026-12-26).
+_REFUSED_RE = re.compile(r"not logged in|/login\b|log ?in again|login expired|oauth|authenticat|invalid authentication|"
+                         r"not have access to claude|can't use your claude subscription|subscription access", re.IGNORECASE)
 
 
 def has_paid_plan(plan: Optional[str]) -> bool:
@@ -503,11 +516,13 @@ class ClaudeCodeEngine:
         lowered = detail.lower()
         if "content filtering policy" in lowered or "output blocked" in lowered:
             raise ContentFilterBlocked("Claude's content filter blocked the answer.")
-        if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
-            self._forget_status(account)
-            raise ClaudeCodeError("Claude is not signed in. Open “Your AI” and sign in.")
         if limit_reached(detail):
             raise ClaudeLimitReached(f"Your Claude plan's usage limit was reached. {detail[:200]}", reset_time(detail))
+        if _REFUSED_RE.search(detail):
+            self._forget_status(account)
+            if "not logged in" in lowered or "/login" in lowered:
+                raise ClaudeRefused("Claude is not signed in. Open “Your AI” and sign in.")
+            raise ClaudeRefused(f"Claude did not accept your account. Open “Your AI” to check it. {detail[:200]}")
         raise ClaudeCodeError(f"Claude Code returned an error: {detail[:300] or f'exit code {proc.returncode}'}")
 
     # ------------------------------------------------------------------

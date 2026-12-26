@@ -76,8 +76,15 @@ book_details = BookDetails(store, pdf_service, ai_for_book)
 
 def require_ai(user: User = Depends(current_user)) -> None:  # noqa: B008
     """Dependency for every route that needs AI: Echo does nothing until the user's own AI (Claude or ChatGPT) is connected."""
-    if not ai_for_user(user.id).is_configured():
+    if not ai_for_user(user.id).may_use_echo():
         raise HTTPException(status_code=409, detail="Choose your AI to use Echo.")
+
+
+def require_working_ai(user: User = Depends(current_user), _chosen: None = Depends(require_ai)) -> None:  # noqa: B008
+    """For what only an AI can do (a summary): the account must work right now."""
+    llm = ai_for_user(user.id)
+    if not llm.is_configured():
+        raise HTTPException(status_code=409, detail=f"Echo can't use your {llm.ai_name} account right now. Open “Your AI” to check it.")
 
 
 def resolve_book(book_id: str) -> Dict[str, Any]:
@@ -560,7 +567,7 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
 
 
 def _plan_rest(book_id: str) -> Optional[Dict[str, Any]]:
-    """``{ai, until, known}`` while the plan of the book's owner is at its limit."""
+    """Why and how long the AI work on this book waits (``UniversalAIGateway.resting``); None when it can go on."""
     try:
         return ai_for_book(book_id).resting()
     except RuntimeError:  # the book has just been deleted

@@ -80,7 +80,7 @@ import {
 import { VoicesPanel } from '@/components/VoicesPanel';
 import { YourAi } from '@/components/YourAi';
 import { ChooseAi } from '@/components/ChooseAi';
-import { aiName } from '@/lib/ai';
+import { aiButtonLabel, aiName } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -490,7 +490,7 @@ export default function Home() {
   }, []);
 
   // Back at the gate: close the AI dialog and drop any "Choose your AI" error behind it.
-  const isAiReady = Boolean(modelConfig?.configured);
+  const isAiReady = Boolean(modelConfig?.configured || modelConfig?.set_up);
   useEffect(() => {
     if (isAiReady) return;
     setIsAiOpen(false);
@@ -1344,7 +1344,7 @@ export default function Home() {
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
           onOpenAi={() => setIsAiOpen(true)}
-          aiName={aiName(modelConfig)}
+          aiLabel={aiButtonLabel(modelConfig)}
           notes={NO_NOTES}
           continueBook={continueBook}
           onContinue={() => continueBook && handleContinue(continueBook.book)}
@@ -1365,7 +1365,7 @@ export default function Home() {
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
             onOpenAi={() => setIsAiOpen(true)}
-          aiName={aiName(modelConfig)}
+          aiLabel={aiButtonLabel(modelConfig)}
           />
 
           {/* Central Editorial Reading Column */}
