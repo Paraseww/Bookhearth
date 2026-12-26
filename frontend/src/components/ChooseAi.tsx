@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AI_NAMES, FREE_CLAUDE, cardState, type AiId, type AiStatus } from '@/lib/ai';
+import { AI_NAMES, FREE_CLAUDE, cardState, refusedText, type AiId, type AiStatus } from '@/lib/ai';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AiProblem, AiSignIn, LINK, PRIMARY, QUIET } from './AiSignIn';
@@ -35,12 +35,12 @@ export const ChooseAi: React.FC<{ onConfigUpdated: (updated: ModelConfigResponse
         </div>
       );
     }
-    if (state === 'free-plan') {
+    if (state === 'free-plan' || state === 'refused') {
       return (
         <div className="space-y-2">
-          <p role="status" className="text-xs leading-relaxed">{FREE_CLAUDE} You can also use ChatGPT.</p>
+          <p role="status" className="text-xs leading-relaxed">{state === 'refused' ? refusedText(id) : `${FREE_CLAUDE} You can also use ChatGPT.`}</p>
           <button type="button" onClick={() => ai.changeAccount(id)} disabled={ai.busy !== null} className={`${QUIET} w-full`}>
-            {ai.busy === `sign-in:${id}` ? 'One moment…' : 'Sign in with another account'}
+            {ai.busy === `sign-in:${id}` ? 'One moment…' : state === 'refused' ? 'Sign in again' : 'Sign in with another account'}
           </button>
         </div>
       );

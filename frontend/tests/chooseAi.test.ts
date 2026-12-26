@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { aiButtonLabel, aiName, cardState, chatgptSignInLink, claudeSignInLink, requestsLine } from '../src/lib/ai.ts';
+import { aiButtonLabel, withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, requestsLine } from '../src/lib/ai.ts';
 
 const config = (active: string, providers: { id: string; name: string }[]) => ({ active_provider: active, providers }) as never;
 const both = [{ id: 'claude_code', name: 'Claude' }, { id: 'chatgpt', name: 'ChatGPT' }];
@@ -10,6 +10,20 @@ test('the AI in use is called by its name', () => {
   assert.equal(aiName(config('chatgpt', both)), 'ChatGPT');
   assert.equal(aiName(config('claude_code', both)), 'Claude');
   assert.equal(aiName(null), 'your AI');
+});
+
+test('a refused account is never called in use', () => {
+  assert.equal(cardState({ installed: true, signed_in: true, active: true, refused: true }), 'refused');
+  assert.equal(cardState({ installed: true, signed_in: false, active: false, refused: true }), 'sign-in');
+  assert.equal(cardState({ installed: true, signed_in: true, active: true, plan: 'free', refused: true }), 'free-plan');
+});
+
+test('a fresh look changes the button, and nothing is drawn again when nothing changed', () => {
+  const before = { ...(config('chatgpt', both) as object), configured: true, set_up: true } as never;
+  assert.equal(withAiState(before, { configured: true, set_up: true }), before);
+  assert.equal(aiButtonLabel(withAiState(before, { configured: false, set_up: true })), 'Check your AI');
+  assert.equal(withAiState(null, { configured: true, set_up: true }), null);
+  assert.match(read('app/page.tsx'), /getAiState\(\)/);
 });
 
 test('the button asks to check an AI that cannot be used', () => {

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { getAiUsage, getEchoChoices, saveEchoChoices, type EchoChoices } from '@/lib/api';
-import { AI_NAMES, FREE_CLAUDE, cardState, requestsLine, type AiId, type AiStatus } from '@/lib/ai';
+import { AI_NAMES, FREE_CLAUDE, cardState, refusedText, requestsLine, type AiId, type AiStatus } from '@/lib/ai';
 import { useEscapeKey } from '@/lib/hooks';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
@@ -55,7 +55,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
   const card = (id: AiId, status: AiStatus | null) => {
     const name = AI_NAMES[id];
     const state = status && cardState(status);
-    const signedIn = state === 'use' || state === 'in-use' || state === 'free-plan';
+    const signedIn = state === 'use' || state === 'in-use' || state === 'free-plan' || state === 'refused';
     const line =
       !state ? 'One moment…'
       : state === 'missing' ? `The ${name} program isn’t on this computer yet`
@@ -80,9 +80,9 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
               {ai.busy === `sign-in:${id}` ? 'One moment…' : `Sign in with ${name}`}
             </button>
           )}
-          {state === 'free-plan' && (
+          {(state === 'free-plan' || state === 'refused') && (
             <button type="button" onClick={() => ai.changeAccount(id)} disabled={ai.busy !== null} className={`${QUIET} shrink-0`}>
-              {ai.busy === `sign-in:${id}` ? 'One moment…' : 'Use another account'}
+              {ai.busy === `sign-in:${id}` ? 'One moment…' : state === 'refused' ? 'Sign in again' : 'Use another account'}
             </button>
           )}
           {state === 'missing' && id === 'claude_code' && ai.claude && (
@@ -91,6 +91,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
             </a>
           )}
         </div>
+        {state === 'refused' && <p className="mt-2 text-xs leading-relaxed">{refusedText(id)}</p>}
         {state === 'free-plan' && <p className="mt-2 text-xs leading-relaxed">{FREE_CLAUDE}</p>}
         {state === 'in-use' && id === 'claude_code' && models.length > 1 && (
           <label className="mt-3 flex items-center gap-2 text-xs text-muted">

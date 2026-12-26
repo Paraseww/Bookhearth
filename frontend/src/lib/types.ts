@@ -150,6 +150,8 @@ export interface ChatGptStatus {
   signed_in: boolean;
   /** ChatGPT is the AI in use. */
   active: boolean;
+  /** OpenAI did not accept this account the last time. */
+  refused?: boolean;
 }
 
 export interface AiUsage {
@@ -178,6 +180,8 @@ export interface ClaudeEngineStatus {
   install_url: string;
   /** Claude is the AI engine in use. */
   active: boolean;
+  /** Anthropic did not accept this account the last time. */
+  refused?: boolean;
   system?: ClaudeAccountInfo;
   app: ClaudeAccountInfo;
 }

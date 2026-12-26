@@ -201,6 +201,11 @@ export function getModelConfig(): Promise<ModelConfigResponse> {
   return request<ModelConfigResponse>('/api/llm/status');
 }
 
+/** Is the AI in use connected? Cheap: asked every few seconds while Echo is on screen. */
+export function getAiState(): Promise<{ configured: boolean; set_up: boolean }> {
+  return request('/api/settings/ai/state');
+}
+
 export function updateModelConfig(provider: string, model: string): Promise<ModelConfigResponse> {
   return postJson<ModelConfigResponse>('/api/settings/model', { provider, model });
 }
@@ -231,8 +236,9 @@ export function cancelClaudeLogin(): Promise<AiLoginState> {
 }
 
 /** Signs out your own Claude account. */
-export function claudeLogout(): Promise<ClaudeEngineStatus> {
-  return postJson<ClaudeEngineStatus>(`${CLAUDE}/logout`, { confirm: true });
+/** `again`: only to sign in again, so the shelf stays open meanwhile. */
+export function claudeLogout(again = false): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/logout`, { confirm: true, again });
 }
 
 /** Uses the account signed in from inside Echo for AI tasks. */
@@ -265,8 +271,8 @@ export function activateChatGpt(): Promise<ChatGptStatus> {
   return postJson<ChatGptStatus>(`${CHATGPT}/use`, { confirm: true });
 }
 
-export function chatGptLogout(): Promise<ChatGptStatus> {
-  return postJson<ChatGptStatus>(`${CHATGPT}/logout`, { confirm: true });
+export function chatGptLogout(again = false): Promise<ChatGptStatus> {
+  return postJson<ChatGptStatus>(`${CHATGPT}/logout`, { confirm: true, again });
 }
 
 export function enhanceChapterLayout(bookId: string, chapterId: string): Promise<EnhancedLayoutResponse> {

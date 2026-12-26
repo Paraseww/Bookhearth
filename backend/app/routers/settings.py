@@ -16,6 +16,7 @@ from app.services.claude_code import ACCOUNT_APP, ACCOUNT_SYSTEM, ClaudeCodeErro
 from app.services.codex_engine import CodexError
 from app.services.llm_service import CHATGPT, CLAUDE_CODE
 from app.models import (
+    AiState,
     ChatGptLoginRequest,
     ChatGptLoginState,
     ChatGptStatus,
@@ -25,6 +26,7 @@ from app.models import (
     ClaudeUseRequest,
     ConfirmRequest,
     ModelConfigResponse,
+    SignOutRequest,
     UpdateModelConfigRequest,
     VerifyConnectionRequest,
     VerifyConnectionResponse,
@@ -85,7 +87,7 @@ def _claude_status(llm, force: bool = False) -> ClaudeEngineStatus:
     if llm.per_user:  # never show one person the computer owner's own Claude sign-in
         overview[ACCOUNT_SYSTEM] = {"signed_in": False, "plan": None, "email": None}
     ready = overview["signed_in"] and llm.active_provider_id == CLAUDE_CODE
-    return ClaudeEngineStatus(**overview, active=ready)
+    return ClaudeEngineStatus(**overview, active=ready, refused=overview["signed_in"] and llm.refused(CLAUDE_CODE))
 
 
 def _engines(llm, ai: str) -> tuple:
@@ -190,7 +192,7 @@ def claude_forget_account(req: ConfirmRequest, user: User = _User):
 
 
 @router.post("/api/settings/claude/logout", response_model=ClaudeEngineStatus)
-def claude_logout(req: ConfirmRequest, user: User = _User):
+def claude_logout(req: SignOutRequest, user: User = _User):
     """Signs out the account that was signed in from inside the app.
 
     The computer's own Claude Code sign-in (the one the terminal uses) is never signed out here.
@@ -205,6 +207,8 @@ def claude_logout(req: ConfirmRequest, user: User = _User):
         raise _ai_error(e) from e
     if was_selected:
         llm.forget_claude_account()
+    if req.again:
+        llm.keep_books_open()
     return _claude_status(llm, force=True)
 
 
@@ -214,7 +218,8 @@ def claude_logout(req: ConfirmRequest, user: User = _User):
 
 def _chatgpt_status(llm, force: bool = False) -> ChatGptStatus:
     status = llm.codex.status(force=force)
-    return ChatGptStatus(**status, active=status["signed_in"] and llm.active_provider_id == CHATGPT)
+    return ChatGptStatus(**status, active=status["signed_in"] and llm.active_provider_id == CHATGPT,
+                         refused=status["signed_in"] and llm.refused(CHATGPT))
 
 
 @router.get("/api/settings/chatgpt", response_model=ChatGptStatus)
@@ -254,7 +259,7 @@ def chatgpt_login_cancel(req: ConfirmRequest, user: User = _User):
 
 
 @router.post("/api/settings/chatgpt/logout", response_model=ChatGptStatus)
-def chatgpt_logout(req: ConfirmRequest, user: User = _User):
+def chatgpt_logout(req: SignOutRequest, user: User = _User):
     """Signs ChatGPT out of Echo only. Echo never moves to the other AI by itself."""
     if not req.confirm:
         raise HTTPException(status_code=400, detail="Confirmation required")
@@ -263,12 +268,21 @@ def chatgpt_logout(req: ConfirmRequest, user: User = _User):
         llm.sign_out_chatgpt()
     except CodexError as e:
         raise _ai_error(e) from e
+    if req.again:
+        llm.keep_books_open()
     return _chatgpt_status(llm)
 
 
 class EchoChoices(BaseModel):
     ai_auto: Optional[bool] = None
     character_voices: Optional[bool] = None
+
+
+@router.get("/api/settings/ai/state", response_model=AiState)
+def ai_state(user: User = _User):
+    """Is the AI in use connected? Asked every few seconds while Echo is on screen, so it must stay cheap."""
+    llm = ai_for_user(user.id)
+    return AiState(configured=llm.works(), set_up=llm.may_use_echo())
 
 
 @router.get("/api/settings/ai/usage")

@@ -9,6 +9,8 @@ export interface AiStatus {
   active: boolean;
   /** Claude only: "free", "pro", "max"…, null when the account names none. */
   plan?: string | null;
+  /** The company did not accept this account the last time. */
+  refused?: boolean;
 }
 
 export const AI_NAMES: Record<AiId, string> = { claude_code: 'Claude', chatgpt: 'ChatGPT' };
@@ -25,14 +27,23 @@ export function aiButtonLabel(config: ModelConfigResponse | null): string {
 
 /** What a card offers: get the program, sign in, another account (a free Claude plan cannot be used), use this one,
  * or nothing (it is in use). */
-export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'use' | 'in-use' {
+export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'refused' | 'use' | 'in-use' {
   if (!s.installed) return 'missing';
   if (!s.signed_in) return 'sign-in';
   if (s.plan !== undefined && ['', 'free'].includes((s.plan ?? '').toLowerCase())) return 'free-plan';
+  if (s.refused) return 'refused';
   return s.active ? 'in-use' : 'use';
 }
 
 export const FREE_CLAUDE = 'This Claude account has no paid plan. Claude needs one to work in Echo, such as Pro or Max.';
+
+export const refusedText = (ai: AiId) => `${AI_NAMES[ai]} did not accept your account. Sign in again.`;
+
+/** The config with a fresh answer to "is it connected?"; the same object when nothing changed, so nothing is drawn again. */
+export function withAiState(config: ModelConfigResponse | null, now: { configured: boolean; set_up: boolean }): ModelConfigResponse | null {
+  if (!config || (config.configured === now.configured && Boolean(config.set_up) === now.set_up)) return config;
+  return { ...config, ...now };
+}
 
 /** "Today: 6 requests". */
 export function requestsLine(calls: number): string {

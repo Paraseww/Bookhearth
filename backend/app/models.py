@@ -193,6 +193,7 @@ class ClaudeEngineStatus(BaseModel):
     via: Optional[str] = None
     install_url: str
     active: bool = False  # Claude is the AI engine in use
+    refused: bool = False  # the company did not accept this account the last time
     system: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
     app: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
 
@@ -214,6 +215,7 @@ class ChatGptStatus(BaseModel):
     installed: bool
     signed_in: bool
     active: bool = False
+    refused: bool = False  # the company did not accept this account the last time
 
 class ChatGptLoginRequest(BaseModel):
     confirm: bool
@@ -224,6 +226,13 @@ class ChatGptLoginState(ClaudeLoginState):
 
 class ConfirmRequest(BaseModel):
     confirm: bool
+
+class SignOutRequest(ConfirmRequest):
+    again: bool = False  # only to sign in again: the reader's books stay open
+
+class AiState(BaseModel):
+    configured: bool
+    set_up: bool
 
 class ConnectAccountRequest(BaseModel):
     provider: str

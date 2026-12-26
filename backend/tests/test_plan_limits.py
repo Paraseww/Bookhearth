@@ -235,6 +235,79 @@ def test_a_refused_account_rests_and_unknown_words_make_echo_look(reader, monkey
         reader.gateway._ask("voices", "s", "FAIL-OTHER")
 
 
+# -- Echo never says an AI is connected when it is not ----------------------------------------------------------
+@pytest.mark.parametrize("ai,url", [(CHATGPT, CHATGPT_URL), (CLAUDE_CODE, CLAUDE_URL)])
+def test_a_refused_account_is_not_called_connected(reader, monkeypatch, ai, url):  # noqa: F811
+    monkeypatch.setattr(UniversalAIGateway, "_dispatch_completion", REAL_DISPATCH)
+    use(reader, ai)
+    state = lambda: reader.client.get("/api/settings/ai/state").json()  # noqa: E731
+    assert state() == {"configured": True, "set_up": True}
+    with pytest.raises(AccountRefused):
+        reader.gateway._ask("voices", "s", "FAIL-AUTH")
+    assert state() == {"configured": False, "set_up": True}
+    assert not reader.client.get("/api/llm/status").json()["configured"]
+    assert reader.client.get(url).json()["refused"]
+    reader.gateway._rests.clear()  # the wait is over: it may be tried again, but is still not called connected
+    assert reader.gateway.resting() is None and not state()["configured"]
+    reader.gateway._ask("voices", "s", "hello")
+    assert state()["configured"] and not reader.client.get(url).json()["refused"]
+
+
+@pytest.mark.parametrize("ai,name", [(CHATGPT, "auth.json"), (CLAUDE_CODE, ".credentials.json")])
+def test_a_sign_in_that_disappears_is_seen_at_once(reader, ai, name):  # noqa: F811
+    home = reader.chatgpt if ai == CHATGPT else reader.claude
+    (home / name).write_text("never read")
+    use(reader, ai)
+    state = lambda: reader.client.get("/api/settings/ai/state").json()["configured"]  # noqa: E731
+    assert state()
+    (home / name).unlink()
+    (home / "signed-in").unlink()
+    assert not state()
+    (home / name).write_text("never read either")
+    (home / "signed-in").write_text("")
+    assert state()  # and one that comes back too
+
+
+@pytest.mark.parametrize("ai,name", [(CHATGPT, "auth.json"), (CLAUDE_CODE, ".credentials.json")])
+def test_a_sign_in_that_disappears_during_the_check_is_seen_at_the_next_look(reader, monkeypatch, ai, name):  # noqa: F811
+    home = reader.chatgpt if ai == CHATGPT else reader.claude
+    (home / name).write_text("never read")
+    use(reader, ai)
+    engine = reader.gateway._cli_engine(ai)
+    real = engine._run
+
+    def gone_right_after(*a, **k):
+        answer = real(*a, **k)
+        (home / name).unlink(missing_ok=True)
+        (home / "signed-in").unlink(missing_ok=True)
+        return answer
+
+    monkeypatch.setattr(engine, "_run", gone_right_after)
+    engine._forget_status()
+    state = lambda: reader.client.get("/api/settings/ai/state").json()["configured"]  # noqa: E731
+    state()
+    assert not state()
+
+
+@pytest.mark.parametrize("ai", [CHATGPT, CLAUDE_CODE])
+def test_looking_often_does_not_start_the_program_often(reader, monkeypatch, ai):  # noqa: F811
+    use(reader, ai)
+    engine = reader.gateway._cli_engine(ai)
+    runs, real = [], engine._run
+    monkeypatch.setattr(engine, "_run", lambda *a, **k: runs.append(1) or real(*a, **k))
+    for _ in range(10):
+        reader.client.get("/api/settings/ai/state")
+    assert not runs
+
+
+@pytest.mark.parametrize("ai,url", [(CHATGPT, CHATGPT_URL), (CLAUDE_CODE, CLAUDE_URL)])
+def test_signing_in_again_keeps_the_books_open(reader, ai, url):  # noqa: F811
+    use(reader, ai)
+    reader.client.post(f"{url}/logout", json={"confirm": True, "again": True})
+    assert reader.client.get("/api/settings/ai/state").json() == {"configured": False, "set_up": True}
+    assert deps.accounts.get_ai_settings(reader.user.id)["set_up"]
+
+
 # -- the book agent rests and goes on ---------------------------------------------------------------------
 class Plan:
     """Steps on a plan that is at its limit until ``ready``."""

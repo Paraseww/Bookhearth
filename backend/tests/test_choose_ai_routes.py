@@ -45,7 +45,7 @@ def reader(tmp_path, monkeypatch, user_client):
 
 
 def test_chatgpt_status_when_signed_out(reader):
-    assert reader.client.get(CHATGPT_URL).json() == {"installed": True, "signed_in": False, "active": False}
+    assert reader.client.get(CHATGPT_URL).json() == {"installed": True, "signed_in": False, "active": False, "refused": False}
 
 
 def test_a_finished_chatgpt_sign_in_becomes_the_ai_in_use(reader):
@@ -54,7 +54,7 @@ def test_a_finished_chatgpt_sign_in_becomes_the_ai_in_use(reader):
     assert state["authorization_url"].startswith("https://auth.openai.com/")
     (reader.chatgpt / "approve").write_text("")
     assert reader.finish(f"{CHATGPT_URL}/login")["phase"] == "succeeded"
-    assert reader.client.get(CHATGPT_URL).json() == {"installed": True, "signed_in": True, "active": True}
+    assert reader.client.get(CHATGPT_URL).json() == {"installed": True, "signed_in": True, "active": True, "refused": False}
     status = reader.client.get("/api/llm/status").json()
     assert status["active_provider"] == CHATGPT and status["configured"]
 
@@ -106,7 +106,7 @@ def test_signing_out_never_switches_to_the_other_ai(reader):
     reader.client.post(f"{CHATGPT_URL}/use", json=YES)
     assert reader.client.post(f"{CHATGPT_URL}/logout", json={"confirm": False}).status_code == 400
     assert reader.client.post(f"{CHATGPT_URL}/logout", json=YES).json() == {
-        "installed": True, "signed_in": False, "active": False}
+        "installed": True, "signed_in": False, "active": False, "refused": False}
     status = reader.client.get("/api/llm/status").json()
     assert status["active_provider"] == CHATGPT and not status["configured"]
 

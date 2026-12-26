@@ -461,6 +461,7 @@ class UniversalAIGateway:
         self.codex = codex or CodexEngine()
         # provider -> (until, the plan gave that time, "limit" or "account"): its AI work waits
         self._rests: Dict[str, Tuple[float, bool, str]] = {}
+        self._refused: set = set()  # providers whose last answer was "not this account": never called connected
         self._set_up = False  # an AI was chosen here and not signed out since: the reader keeps their books
         self.settled_sign_ins: set = set()  # sign-ins already followed by a choice (routers/settings.py)
         # Per-user mode (``save`` given): one person's own Claude or ChatGPT only. Nothing is read from
@@ -598,6 +599,19 @@ class UniversalAIGateway:
             until, known, reason = self._rests[pid] = (time.time() + ACCOUNT_CHECK_S, False, "account")
         return {"ai": self.ai_name, "until": until, "known": known, "reason": reason}
 
+    def refused(self, provider_id: str) -> bool:
+        """The company did not accept this account the last time, though its sign-in is still on the computer."""
+        return provider_id in self._refused
+
+    def works(self) -> bool:
+        """What the reader is told: the AI in use is connected. (``is_configured``: it can at least be tried.)"""
+        return self.is_configured() and not self.refused(self.active_provider_id)
+
+    def keep_books_open(self) -> None:
+        """Signed out only to sign in again: the shelf stays open meanwhile."""
+        self._set_up = True
+        self._persist_to_env(self.active_provider_id)
+
     def may_use_echo(self) -> bool:
         """An AI works, or one was set up here and not signed out since: when a plan ends, the reader keeps reading
         and listening to their books."""
@@ -627,6 +641,7 @@ class UniversalAIGateway:
         """Makes the person's own ChatGPT plan the AI in use. Claude stays signed in, just unused."""
         if not self.codex.status(force=True)["signed_in"]:
             raise CodexError(CHATGPT_NOT_SIGNED_IN)
+        self._refused.discard(CHATGPT)
         self._rests.pop(CHATGPT, None)  # chosen (again): it may be another account by now
         self._set_up = True
         return self.update_model_config(provider=CHATGPT)
@@ -646,6 +661,7 @@ class UniversalAIGateway:
             raise ClaudeCodeError("That Claude account is not signed in.")
         if not has_paid_plan(status["plan"]):
             raise ClaudeCodeError(CLAUDE_NEEDS_PAID)
+        self._refused.discard(CLAUDE_CODE)
         self._rests.pop(CLAUDE_CODE, None)  # chosen (again): it may be another account by now
         self._set_up = True
         self.claude_code.select_account(account)
@@ -927,7 +943,7 @@ class UniversalAIGateway:
             "active_provider": self.active_provider_id,
             "active_model": self.active_model,
             "active_base_url": self.active_base_url,
-            "configured": self.is_configured(),
+            "configured": self.works(),
             "set_up": self.may_use_echo(),
             "model": self.active_model,
             "providers": provider_list,
@@ -1062,6 +1078,7 @@ class UniversalAIGateway:
                 self._rests[provider_id] = (e.resets_at if known else time.time() + REST_UNKNOWN_S, known, "limit")
                 raise
             except AccountRefused:
+                self._refused.add(provider_id)
                 self._rests[provider_id] = (time.time() + REST_UNKNOWN_S, False, "account")
                 raise
             except (ClaudeCodeError, CodexError) as e:
@@ -1069,10 +1086,12 @@ class UniversalAIGateway:
                 engine = self._cli_engine(provider_id)
                 engine._forget_status()
                 if engine.is_installed() and not engine.is_ready():
+                    self._refused.add(provider_id)
                     self._rests[provider_id] = (time.time() + REST_UNKNOWN_S, False, "account")
                     raise AccountRefused(str(e)) from e
                 raise
             self._rests.pop(provider_id, None)
+            self._refused.discard(provider_id)
             return answer
         if images:
             raise ValueError("Page images need Claude or ChatGPT.")

@@ -67,6 +67,8 @@ def main():
             return emit({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}, streaming, 1)
         if "FAIL-LIMIT" in prompt:
             return emit({"type": "result", "is_error": True, "result": "Usage limit reached. Resets at 5pm."}, streaming, 1)
+        if "FAIL-AUTH" in prompt:
+            return emit({"type": "result", "is_error": True, "result": "Failed to authenticate: OAuth token revoked. Please log in again."}, streaming, 1)
         if "FILTER-BLOCK" in prompt:
             return emit({"type": "result", "is_error": True,
                          "result": "API Error: Output blocked by content filtering policy"}, streaming, 1)

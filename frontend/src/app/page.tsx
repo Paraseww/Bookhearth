@@ -80,7 +80,7 @@ import {
 import { VoicesPanel } from '@/components/VoicesPanel';
 import { YourAi } from '@/components/YourAi';
 import { ChooseAi } from '@/components/ChooseAi';
-import { aiButtonLabel, aiName } from '@/lib/ai';
+import { aiButtonLabel, aiName, withAiState } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -91,6 +91,7 @@ import {
   ChapterFixResponse,
 } from '@/lib/types';
 import {
+  getAiState,
   getModelConfig,
   getVoices,
   listBooks,
@@ -490,6 +491,25 @@ export default function Home() {
   }, []);
 
   // Back at the gate: close the AI dialog and drop any "Choose your AI" error behind it.
+  // The AI's button must never say "connected" when it is not: look every few seconds while Echo is on screen, and at
+  // once when the reader comes back to it.
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== 'visible') return;
+      getAiState()
+        .then((now) => setModelConfig((c) => withAiState(c, now)))
+        .catch(() => {}); // the next look tries again
+    };
+    const timer = window.setInterval(look, 5000);
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', look);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, []);
+
   const isAiReady = Boolean(modelConfig?.configured || modelConfig?.set_up);
   useEffect(() => {
     if (isAiReady) return;

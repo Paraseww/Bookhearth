@@ -15,6 +15,7 @@ const API = {
 };
 
 const POLL_MS = 2000;
+const LOOK_MS = 5000;
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -96,6 +97,14 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     };
   }, [waitingFor, follow]);
 
+  // Nothing waiting: keep the cards true while they are on screen.
+  const idle = !signIn && busy === null;
+  useEffect(() => {
+    if (!idle) return;
+    const timer = window.setInterval(() => void refreshRef.current().catch(() => {}), LOOK_MS);
+    return () => window.clearInterval(timer);
+  }, [idle]);
+
   const run = async (kind: string, action: () => Promise<unknown>, fallback: string) => {
     setBusy(kind);
     setError(null);
@@ -125,9 +134,9 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     reload: () => run('load', () => refresh(true), 'Echo could not check your AI.'),
     startSignIn: (ai: AiId, withCode = false) =>
       run(`sign-in:${ai}`, () => begin(ai, withCode), 'The sign-in could not start.'),
-    /** Signs this account out of Echo and starts a sign-in with another one. */
+    /** Signs this account out of Echo and starts a new sign-in: another account, or the same one again. */
     changeAccount: (ai: AiId) =>
-      run(`sign-in:${ai}`, async () => { await API[ai].signOut(); await refresh(true); await begin(ai); }, 'The sign-in could not start.'),
+      run(`sign-in:${ai}`, async () => { await API[ai].signOut(true); await begin(ai); await refresh(); }, 'The sign-in could not start.'),
     submitCode: (code: string) =>
       run('code', async () => follow('claude_code', await submitClaudeLoginCode(code)), 'The sign-in could not finish.'),
     cancel: () =>

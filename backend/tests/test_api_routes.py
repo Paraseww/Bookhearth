@@ -44,6 +44,7 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/focus"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/retry"),
     ("POST", "/api/books/{book_id}/chapters/{chapter_id}/agent/prepare"),
+    ("GET", "/api/settings/ai/state"),
     ("GET", "/api/settings/ai/usage"),
     ("GET", "/api/settings/chatgpt"),
     ("POST", "/api/settings/chatgpt/use"),

@@ -33,7 +33,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 logger = logging.getLogger("claude_code")
@@ -59,6 +59,7 @@ _URL_RE = re.compile(r"https://\S+")
 # Sign-in state is re-read rarely once signed in (a failed call resets it at once).
 STATUS_TTL_SIGNED_IN = 120.0
 STATUS_TTL_SIGNED_OUT = 10.0
+SIGN_IN_FILE = ".credentials.json"  # only looked at from outside (is it there, did it change), never opened
 NOT_FOUND_RETRY_SECONDS = 30.0
 LOGIN_LINK_TIMEOUT = 40.0
 LOGIN_LIFETIME = 15 * 60.0
@@ -99,6 +100,16 @@ class UsageLimitReached(RuntimeError):
     def __init__(self, message: str, resets_at: Optional[float] = None):
         super().__init__(message)
         self.resets_at = resets_at
+
+
+def file_mark(folder: str, name: str) -> Optional[Tuple[int, int]]:
+    """Tells whether a program's sign-in file came, went or changed, without opening it. Costs nothing, so a sign-in
+    that ends outside Echo is seen at the next look and not when the remembered status runs out."""
+    try:
+        found = os.stat(os.path.join(folder, name))
+    except OSError:
+        return None
+    return found.st_mtime_ns, found.st_size
 
 
 class AccountRefused(RuntimeError):
@@ -229,6 +240,7 @@ class ClaudeCodeEngine:
         self.on_usage: Optional[Callable[[Dict[str, Any]], None]] = None
         self._statuses: Dict[str, Dict[str, Any]] = {}
         self._status_times: Dict[str, float] = {}
+        self._marks: Dict[str, Optional[Tuple[int, int]]] = {}  # the sign-in file as it was when the status was read
         self._status_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_PARALLEL_CALLS)
         self._flow: Optional[_LoginFlow] = None
@@ -352,6 +364,9 @@ class ClaudeCodeEngine:
     # ------------------------------------------------------------------
     # Sign-in status
     # ------------------------------------------------------------------
+    def _mark(self, account: str) -> Optional[Tuple[int, int]]:
+        return file_mark(self.app_config_dir(), SIGN_IN_FILE) if account == ACCOUNT_APP else None
+
     def account_status(self, account: str, force: bool = False) -> Dict[str, Any]:
         """``{signed_in, plan, email}`` for one account; cached for a short while."""
         check_account(account)
@@ -359,8 +374,9 @@ class ClaudeCodeEngine:
             cached = self._statuses.get(account)
             if not force and cached is not None:
                 ttl = STATUS_TTL_SIGNED_IN if cached.get("signed_in") else STATUS_TTL_SIGNED_OUT
-                if time.time() - self._status_times.get(account, 0.0) < ttl:
+                if time.time() - self._status_times.get(account, 0.0) < ttl and self._marks.get(account) == self._mark(account):
                     return dict(cached)
+        mark = self._mark(account)  # before asking: a change during the check is seen at the next look
         result: Dict[str, Any] = {"signed_in": False, "plan": None, "email": None}
         if self.command() is not None:
             try:
@@ -375,6 +391,7 @@ class ClaudeCodeEngine:
         with self._status_lock:
             self._statuses[account] = result
             self._status_times[account] = time.time()
+            self._marks[account] = mark
         return dict(result)
 
     def status(self, force: bool = False) -> Dict[str, Any]:
