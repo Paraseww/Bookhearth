@@ -3,6 +3,7 @@
 import React from 'react';
 import { StudySummary, Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
+import { summarySeconds, summaryWait, takesAbout } from '@/lib/summaryWait';
 import {
   HIGHLIGHT_COLORS,
   MAX_CHAPTER_NOTES,
@@ -26,6 +27,9 @@ interface ReaderNotesDrawerProps {
   /** The summary read aloud by the narrator voice. */
   summaryListen: 'idle' | 'loading' | 'playing' | 'paused';
   onListenSummary: () => void;
+  /** The summary's listening speed (1 = normal), and the button that changes it. */
+  summarySpeed: number;
+  onSummarySpeed: () => void;
   /** Where the summary's audio is (seconds), once it has loaded. */
   summaryTime?: { t: number; d: number } | null;
   /** The reader's notes on this chapter, one bubble each (any order; shown oldest first). */
@@ -212,6 +216,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   onGenerateSummary,
   summaryListen,
   onListenSummary,
+  summarySpeed,
+  onSummarySpeed,
   summaryTime,
   chapterNotes,
   onAddNote,
@@ -223,6 +229,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   onEditHighlight,
 }) => {
   const [tab, setTab] = React.useState<Tab>('notes');
+  // When the summary was asked for; kept here, so closing the panel and coming back shows the right time left.
+  const [askedAt, setAskedAt] = React.useState(0);
   const chapterId = chapter?.id ?? '';
   // What is typed but not yet added stays per chapter while Echo is open.
   const [editingHl, setEditingHl] = React.useState<string | null>(null);
@@ -403,7 +411,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
           <div className="text-sm">
             {summary ? (
               <div className="space-y-3">
-                <SummaryPlayer state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} />
+                <SummaryPlayer state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} speed={summarySpeed} onSpeed={onSummarySpeed} />
                 <div className="rounded-lg bg-page p-4">
                   <h4 className="mb-1.5 font-semibold text-ink">The main idea</h4>
                   <p className="leading-relaxed">{summary.quick_summary}</p>
@@ -434,17 +442,44 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                 </p>
                 <button
                   type="button"
-                  onClick={onGenerateSummary}
+                  onClick={() => {
+                    setAskedAt(Date.now());
+                    onGenerateSummary();
+                  }}
                   disabled={isLoadingSummary}
                   className="mt-5 rounded-full bg-ink px-6 py-2.5 text-sm text-paper hover:opacity-90 disabled:opacity-60 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
                 >
                   {isLoadingSummary ? 'Making the summary…' : '▶ Make a 2-minute summary'}
                 </button>
+                {isLoadingSummary ? (
+                  <SummaryWait key={askedAt} askedAt={askedAt} seconds={summarySeconds(chapter?.word_count)} />
+                ) : (
+                  <p className="mt-3 text-xs text-muted">{takesAbout(summarySeconds(chapter?.word_count))}</p>
+                )}
               </div>
             )}
           </div>
         )}
       </div>
+    </div>
+  );
+};
+
+/** While the summary is made: a line that fills, the time left, and that the reader need not wait here. */
+const SummaryWait: React.FC<{ askedAt: number; seconds: number }> = ({ askedAt, seconds }) => {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const wait = summaryWait(Math.max(0, (now - askedAt) / 1000), seconds);
+  return (
+    <div data-summary-wait className="mx-auto mt-4 max-w-[15rem]">
+      <span aria-hidden="true" className="relative block h-0.5 rounded bg-hairline">
+        <span className="absolute inset-y-0 left-0 rounded bg-accent transition-[width] duration-1000 ease-linear" style={{ width: `${wait.share * 100}%` }} />
+      </span>
+      <p className="mt-2.5 text-xs text-ink">{wait.text}</p>
+      <p className="mt-1 text-xs text-muted">You can keep reading. It will be here when it is ready.</p>
     </div>
   );
 };
@@ -485,7 +520,9 @@ const SummaryPlayer: React.FC<{
   state: 'idle' | 'loading' | 'playing' | 'paused';
   time: { t: number; d: number } | null;
   onToggle: () => void;
-}> = ({ state, time, onToggle }) => {
+  speed: number;
+  onSpeed: () => void;
+}> = ({ state, time, onToggle, speed, onSpeed }) => {
   const share = time && time.d > 0 ? Math.min(1, time.t / time.d) : 0;
   const label = state === 'loading' ? 'Preparing the voice…' : state === 'playing' ? 'Pause the summary' : 'Listen to the summary';
   return (
@@ -507,6 +544,9 @@ const SummaryPlayer: React.FC<{
       <span className="shrink-0 text-[11px] tabular-nums text-muted">
         {state === 'loading' ? 'Preparing…' : time && time.d > 0 ? (state === 'idle' ? clock(time.d) : `${clock(time.t)} / ${clock(time.d)}`) : 'about 2 min'}
       </span>
+      <button type="button" onClick={onSpeed} aria-label={`Summary speed ${speed}x, change speed`} title="Change the speed" className={`${smallButton} shrink-0 tabular-nums`}>
+        {speed}×
+      </button>
     </div>
   );
 };

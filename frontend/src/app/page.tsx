@@ -46,6 +46,7 @@ import {
 } from '@/lib/highlights';
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
+import { nextSpeed } from '@/lib/speeds';
 import { usableSummary } from '@/lib/summaryResult';
 import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
 import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
@@ -271,6 +272,13 @@ export default function Home() {
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
   // The listening speed from the bar (1 = normal), so the time-left lines follow it.
   const [listenRate, setListenRate] = useState(1);
+  // The summary's own speed once the reader picks one; until then the bar's.
+  const [summaryRate, setSummaryRate] = useState<number | null>(null);
+  const summarySpeed = summaryRate ?? listenRate;
+  useEffect(() => {
+    const a = summaryAudio.current;
+    if (a) a.defaultPlaybackRate = a.playbackRate = summarySpeed; // the default too: a new summary starts with it
+  }, [summarySpeed]);
   const [summaryTime, setSummaryTime] = useState<{ t: number; d: number } | null>(null);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
@@ -1301,6 +1309,7 @@ export default function Home() {
       if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
       summaryAudioFor.current = chapterId;
       a.src = res.audio_url;
+      a.defaultPlaybackRate = a.playbackRate = summarySpeed;
       await a.play();
     } catch (err) {
       if (seq !== summarySeq.current) return;
@@ -1514,6 +1523,8 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         summaryListen={summaryListen}
         onListenSummary={handleListenSummary}
+        summarySpeed={summarySpeed}
+        onSummarySpeed={() => setSummaryRate(nextSpeed(summarySpeed))}
         summaryTime={summaryAudioFor.current === activeChapterId ? summaryTime : null}
         chapterNotes={spots[bookId]?.chapter_notes ?? EMPTY_NOTES}
         onAddNote={(chapterId, text) => {
