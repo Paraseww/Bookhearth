@@ -149,9 +149,17 @@ def test_short_summary_single_call(configured, monkeypatch):
     assert res["ai_enhanced"] is True
 
 
-def test_long_summary_map_reduce(configured, monkeypatch):
-    text = _long_text(4, 14000)  # ~56k chars -> 4 map chunks
-    assert len(text) > 20000
+def test_a_long_chapter_is_read_whole_in_one_call(configured, monkeypatch):
+    text = _long_text(8, 13000)  # ~104k chars, as long as nearly every real chapter gets
+    fake = _install(monkeypatch, lambda *_: json.dumps({"quick_summary": "S", "key_takeaways": ["a"], "discussion_question": "Q"}))
+    assert configured.summarize_chapter("Ch", text)["quick_summary"] == "S"
+    assert len(fake.calls) == 1
+    assert all(f"P{i}" in fake.calls[0]["user_prompt"] for i in range(8))
+
+
+def test_huge_chapter_summary_map_reduce(configured, monkeypatch):
+    text = _long_text(4, 70000)  # ~280k chars -> 4 map chunks
+    assert len(text) > llm_service.SUMMARY_SINGLE_PASS_CHARS
 
     def responder(prompt, json_mode):
         if not json_mode:

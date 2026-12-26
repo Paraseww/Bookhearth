@@ -1,10 +1,10 @@
 /** How long making a chapter's summary takes, told to the reader before and while it is made (user, 2026-12-26).
- * A short chapter is one answer from the AI; a long one is read in parts, three at a time, then summed up. */
-const ONE_ANSWER_S = 15;
-const LAST_ANSWER_S = 12;
-const PARTS_ROUND_S = 14;
-const LONG_WORDS = 3500; // the backend's SUMMARY_SINGLE_PASS_CHARS (20,000 letters)
-const PART_WORDS = 2600; // and SUMMARY_MAP_CHUNK_CHARS (15,000)
+ * Nearly every chapter is one answer from the AI (measured: 11 to 22 s, whatever its length); only a huge one is read
+ * in parts, three at a time, then summed up. */
+const ONE_ANSWER_S = 20;
+const PARTS_ROUND_S = 25;
+const LONG_WORDS = 20000; // the backend's SUMMARY_SINGLE_PASS_CHARS (120,000 letters)
+const PART_WORDS = 12500; // and SUMMARY_MAP_CHUNK_CHARS (75,000)
 const AT_ONCE = 3;
 
 const toFive = (s: number) => Math.max(5, Math.round(s / 5) * 5);
@@ -13,7 +13,7 @@ const upToFive = (s: number) => Math.max(5, Math.ceil(s / 5) * 5); // never prom
 export function summarySeconds(words: number | null | undefined): number {
   if (!words || words <= LONG_WORDS) return ONE_ANSWER_S;
   const rounds = Math.ceil(Math.ceil(words / PART_WORDS) / AT_ONCE);
-  return toFive(LAST_ANSWER_S + PARTS_ROUND_S * rounds);
+  return toFive(ONE_ANSWER_S + PARTS_ROUND_S * rounds);
 }
 
 function inWords(seconds: number): string {

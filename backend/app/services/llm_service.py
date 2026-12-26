@@ -393,8 +393,8 @@ OWN_CLAUDE_ONLY = "Sign in to your own Claude account."
 # Chunk sizes (characters) for long chapters.
 SCRIPT_CHUNK_CHARS = 8000
 CAST_CHUNK_CHARS = 10000
-SUMMARY_SINGLE_PASS_CHARS = 20000
-SUMMARY_MAP_CHUNK_CHARS = 15000
+SUMMARY_SINGLE_PASS_CHARS = 120000  # about 30,000 tokens: read whole, in one request of the reader's plan
+SUMMARY_MAP_CHUNK_CHARS = 75000
 LLM_PARALLELISM = 3
 # Extraction repair: at most this many paragraphs per AI call, and a fixed paragraph may
 # differ from the original by at most this share of its words (else it is rejected).

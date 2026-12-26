@@ -6,12 +6,12 @@ import { SPEEDS, nextSpeed } from '../src/lib/speeds.ts';
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 
-test('the time follows the length of the chapter', () => {
-  assert.equal(summarySeconds(1500), 15);
-  assert.equal(summarySeconds(5200), 25); // read in 2 parts, side by side (measured: about 27 s)
-  assert.equal(summarySeconds(7900), 40); // 4 parts, three at a time (measured: about 40 s)
-  assert.ok(summarySeconds(30000) > summarySeconds(12000));
-  assert.equal(summarySeconds(undefined), 15);
+test('one answer for nearly every chapter; only a huge one takes longer', () => {
+  assert.equal(summarySeconds(1500), 20);
+  assert.equal(summarySeconds(18000), 20); // still one answer (measured: 11 to 22 s)
+  assert.equal(summarySeconds(25000), 45); // read in 2 parts, then summed up
+  assert.ok(summarySeconds(60000) > summarySeconds(25000));
+  assert.equal(summarySeconds(undefined), 20);
 });
 
 test('told in plain words, before it starts', () => {
