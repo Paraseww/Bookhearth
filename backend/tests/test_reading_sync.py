@@ -110,16 +110,8 @@ def test_deleting_a_book_deletes_its_marks(shelf, user_client, sample_pdf):
     book_id, _ = _upload(c, sample_pdf)
     c.put(f"/api/reading/{book_id}", json={"marks": [_spot()], "best": 3})
     assert c.delete(f"/api/books/{book_id}").status_code == 204
-    me = c.get("/api/auth/me").json()["id"]
+    me = c.headers["x-test-reader"]
     assert book_id not in deps.accounts.get_reading(me)
-
-
-def test_signed_out_cannot_sync():
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-    with TestClient(app) as anon:
-        assert anon.post("/api/reading/sync", json={"books": {}}).status_code == 401
 
 
 def test_absurd_data_is_cleaned_quickly_not_a_crash():

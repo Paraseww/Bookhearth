@@ -8,12 +8,11 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.sessions import SessionMiddleware
 
 from app import deps  # noqa: F401  (creates storage dirs and service singletons)
 from app.auth import current_user, owns_path_book
-from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, SECURE_COOKIES, SESSION_SECRET, SESSIONS_DIR
-from app.routers import ai, audio, auth, books, listen, reading, settings
+from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, SESSIONS_DIR
+from app.routers import ai, audio, books, listen, reading, settings
 
 
 @contextlib.asynccontextmanager
@@ -33,12 +32,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="Intelligent PDF-to-Audiobook API",
-    description=(
-        "Universal AI Gateway with OpenMaus-style dynamic model routing, "
-        "Neural Voice Synthesis, and Cinematic Full-Cast Audio."
-    ),
-    version="3.5.0",
+    title="Echo",
+    description="Reads books aloud. This server runs on the reader's own computer, behind Echo's window.",
 )
 
 app.add_middleware(
@@ -49,17 +44,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Holds only the short-lived Google sign-in handshake (state), not the signed-in session.
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=SESSION_SECRET,
-    session_cookie="echo_oauth",
-    max_age=600,
-    same_site="lax",
-    https_only=SECURE_COOKIES,
-)
-
-for _module in (auth, settings, audio, listen):
+for _module in (settings, audio, listen):
     app.include_router(_module.router)
 for _module in (books, ai, reading):
     app.include_router(_module.router, dependencies=[Depends(current_user), Depends(owns_path_book)])

@@ -1,7 +1,5 @@
 """Process-wide configuration, read once from the environment at import time."""
-import logging
 import os
-import secrets
 import shutil
 from typing import List, Optional
 
@@ -44,24 +42,6 @@ def espeak_path(models_dir: str = MODELS_DIR) -> Optional[str]:
 
 # Port the backend listens on. The dev scripts read the same setting.
 PORT: int = int(os.environ.get("ECHO_PORT") or "8080")
-
-# Google sign-in. Empty client id = sign-in not set up.
-GOOGLE_CLIENT_ID: str = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
-GOOGLE_CLIENT_SECRET: str = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-
-# Where the browser reaches the backend (the OAuth redirect goes here) and the frontend.
-PUBLIC_URL: str = (os.environ.get("ECHO_PUBLIC_URL") or f"http://localhost:{PORT}").rstrip("/")
-FRONTEND_URL: str = (os.environ.get("ECHO_FRONTEND_URL") or PUBLIC_URL).rstrip("/")
-SECURE_COOKIES: bool = PUBLIC_URL.startswith("https://")
-
-_session_secret = os.environ.get("ECHO_SESSION_SECRET", "").strip()
-if not _session_secret:
-    logging.getLogger("echo.config").warning(
-        "ECHO_SESSION_SECRET is not set: using a random one, so the sign-in handshake only "
-        "survives until the server restarts. Set it in .env."
-    )
-    _session_secret = secrets.token_urlsafe(32)
-SESSION_SECRET: str = _session_secret
 
 # The frontend dev server (:3000) and the backend's own port, on both loopback names.
 _DEFAULT_CORS_ORIGINS = ",".join(

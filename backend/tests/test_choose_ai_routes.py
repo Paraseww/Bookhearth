@@ -4,6 +4,7 @@ import sys
 import time
 
 import pytest
+from readers import add_reader
 
 from app import deps
 from app.services.llm_service import CHATGPT, CLAUDE_CODE
@@ -21,7 +22,7 @@ def reader(tmp_path, monkeypatch, user_client):
                 codex_command=[sys.executable, os.path.join(HERE, "fake_codex.py")], ledger=deps.user_ai.ledger)
     monkeypatch.setattr(deps, "user_ai", ua)
     client = user_client(f"{tmp_path.name}@example.com")
-    user = deps.accounts.upsert_google_user(f"sub-{tmp_path.name}@example.com", f"{tmp_path.name}@example.com", "r", "", True)
+    user = add_reader(deps.accounts, f"{tmp_path.name}@example.com")
 
     class Reader:
         pass

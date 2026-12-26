@@ -4,6 +4,7 @@ import os
 import sys
 
 import pytest
+from readers import add_reader
 
 from app.accounts import AccountStore
 from app.services.codex_engine import CodexError
@@ -19,7 +20,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_STATE", str(tmp_path / "system-signed-in"))
     monkeypatch.setattr(UniversalAIGateway, "_dispatch_completion", REAL_DISPATCH)
     accounts = AccountStore(str(tmp_path / "a.db"))
-    user = accounts.upsert_google_user("s", "a@example.com", "a", "", True)
+    user = add_reader(accounts, "a@example.com")
 
     def fresh():
         return UserAI(str(tmp_path / "claude_accounts"), accounts, command=[sys.executable, os.path.join(HERE, "fake_claude.py")],

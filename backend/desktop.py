@@ -243,17 +243,15 @@ def storage_dir(environ, platform):
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage")
 
 
-def use_local_reader(app):
-    """One reader per computer: no Google sign-in in the desktop app."""
+def check_reader():
+    """One reader per computer: a library with several must not open."""
     from app import deps
     from app.accounts import SeveralReaders
-    from app.auth import current_user
 
     try:
-        reader = deps.accounts.local_reader()
+        deps.accounts.local_reader()
     except SeveralReaders:
         raise CannotOpen(SEVERAL_READERS) from None
-    app.dependency_overrides[current_user] = lambda: reader
 
 
 def tell_reader(message):
@@ -288,7 +286,7 @@ def run_window(folder):
 
     from app.main import app
 
-    use_local_reader(app)
+    check_reader()
     key = secrets.token_urlsafe(32)
     windows = []
 

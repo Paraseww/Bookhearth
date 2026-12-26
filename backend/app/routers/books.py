@@ -94,7 +94,7 @@ def _ingest_epub(saved_path: str, display_name: str, book_id: str, owner_id: str
 
 @router.get("/api/books", response_model=List[BookMetadata])
 def list_books(user: User = Depends(current_user)):  # noqa: B008
-    """Library: the signed-in user's books that are still on disk, newest first.
+    """Library: the reader's books that are still on disk, newest first.
 
     Books whose author is still unknown get their cover read once in the background.
     """
