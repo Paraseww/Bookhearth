@@ -18,6 +18,24 @@ MAX_POINTS = 3
 _SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]*$")
 
 
+_MARKER = re.compile(r"<!-- /?echo:[^>]*-->")
+_GUTENBERG_START = re.compile(r"^\W*\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG[^\n]*$", re.M | re.I)
+_GUTENBERG_END = re.compile(r"^\W*\*\*\* ?END OF (?:THE|THIS) PROJECT GUTENBERG[^\n]*$", re.M | re.I)
+
+
+def text_to_summarize(text: str) -> str:
+    """Only the chapter's own words, so the reader's AI plan is not spent on anything else (user, 2026-12-26): no
+    picture markers (up to 38% of a chapter full of equations) and no Project Gutenberg notice around the story."""
+    kept = _MARKER.sub("", text)
+    if start := _GUTENBERG_START.search(kept):
+        kept = kept[start.end():]
+    if end := _GUTENBERG_END.search(kept):
+        kept = kept[:end.start()]
+    if kept == text:
+        return text
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+\n", "\n", kept)).strip() or text
+
+
 def summary_path(cache_dir: str, book_id: str, chapter_id: str) -> str:
     return os.path.join(cache_dir, f"{book_id}_{chapter_id}.summary.json")
 
