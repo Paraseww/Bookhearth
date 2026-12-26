@@ -14,7 +14,8 @@ import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
 import { formulaUrl } from '@/lib/api';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
-import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
+import { type Word } from '@/lib/readalong';
+import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceRangeOf, wordRange, type ReadAlongIndex } from '@/lib/readalongDom';
 import { onTime } from '@/lib/playbackClock';
 import { paraFraction, snippetOf, wordAround } from '@/lib/reading';
 import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/readingSpot';
@@ -62,16 +63,6 @@ interface ReaderCanvasProps {
   /** The text shown in each block (highlights count their places in it), reported when it changes. */
   onBlockTexts?: (chapterId: string, texts: string[]) => void;
 }
-
-type PageWord = { node: Text; start: number; end: number; block: number };
-type ReadAlongIndex = { tokens: PageWord[]; map: number[]; sentence: number[]; first: number[]; last: number[] };
-
-/** The browser's text highlights (CSS Custom Highlight API), or null where it isn't supported. */
-function highlights(): { set(name: string, h: unknown): void; delete(name: string): void } | null {
-  const reg = (globalThis.CSS as unknown as { highlights?: { set(n: string, h: unknown): void; delete(n: string): boolean } })?.highlights;
-  return reg && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? reg : null;
-}
-const HighlightCtor = () => (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
 
 /** Continue: the word where listening stopped, marked inside its glowing block (user, 2026-12-05). */
 function markResumeWord(block: HTMLElement, at: number | undefined) {
@@ -351,32 +342,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     clearHighlights();
     const root = articleRef.current;
     if (!root || !words || words.length === 0) return;
-    const tokens: PageWord[] = [];
-    const raws: string[] = [];
-    const offs: number[] = [];
-    for (const blockEl of root.querySelectorAll<HTMLElement>('[data-para]')) {
-      const block = Number(blockEl.dataset.para);
-      const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
-      let before = 0;
-      for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-        for (const t of tokenize(n.data)) {
-          tokens.push({ node: n, start: t.start, end: t.end, block });
-          raws.push(t.raw);
-          offs.push(before + t.start);
-        }
-        before += n.data.length;
-      }
-    }
-    tokenOffs.current = offs;
-    const map = fillForward(alignWords(words.map((w) => normWord(w[2])), raws.map(normWord)));
-    const sentence = sentenceIds(raws, tokens.map((t) => t.block));
-    const first: number[] = [];
-    const last: number[] = [];
-    sentence.forEach((id, i) => {
-      if (first[id] === undefined) first[id] = i;
-      last[id] = i;
-    });
-    indexRef.current = { tokens, map, sentence, first, last };
+    const blocks = [...root.querySelectorAll<HTMLElement>('[data-para]')].map((el) => ({ el, block: Number(el.dataset.para) }));
+    const built = buildReadAlong(blocks, words);
+    tokenOffs.current = built.offs;
+    indexRef.current = built.index;
   });
   React.useEffect(() => () => clearHighlights(), []);
 
@@ -402,8 +371,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         lastPage = -2;
         lastSentence = -1;
       }
-      const w = wordAt(words, ms);
-      const page = w >= 0 ? index.map[w] ?? -1 : -1;
+      const page = pageWordAt(index, words, ms);
       if (page === lastPage) return;
       lastPage = page;
       if (page < 0) {
@@ -413,19 +381,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       }
       const H = HighlightCtor();
       const tok = index.tokens[page];
-      const word = new Range();
-      word.setStart(tok.node, tok.start);
-      word.setEnd(tok.node, tok.end);
-      reg.set('echo-word', new H(word));
+      reg.set('echo-word', new H(wordRange(index, page)));
       spokenBlockCb.current?.(tok.block, tokenOffs.current[page] ?? 0);
       const sid = index.sentence[page];
       if (sid === lastSentence) return;
       lastSentence = sid;
-      const a = index.tokens[index.first[sid]];
-      const b = index.tokens[index.last[sid]];
-      const sentence = new Range();
-      sentence.setStart(a.node, a.start);
-      sentence.setEnd(b.node, b.end);
+      const sentence = sentenceRangeOf(index, page);
       reg.set('echo-sentence', new H(sentence));
       sentenceRange.current = sentence;
       // Keep the sentence in the middle band of the screen, between the top bar and the audio bar.

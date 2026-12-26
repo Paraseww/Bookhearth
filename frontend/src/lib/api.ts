@@ -1,3 +1,4 @@
+import type { Word } from './readalong';
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
 import type { AiId } from './ai';
@@ -199,6 +200,11 @@ export async function getVoices(): Promise<VoiceInfo[]> {
 
 export function getModelConfig(): Promise<ModelConfigResponse> {
   return request<ModelConfigResponse>('/api/llm/status');
+}
+
+/** When each word of an audio file is spoken. */
+export async function getAudioWords(wordsUrl: string): Promise<Word[]> {
+  return (await request<{ words?: Word[] }>(wordsUrl)).words ?? [];
 }
 
 /** Is the AI in use connected? Cheap: asked every few seconds while Echo is on screen. */

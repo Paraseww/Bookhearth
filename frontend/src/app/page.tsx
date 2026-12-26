@@ -47,6 +47,7 @@ import {
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
 import { nextSpeed } from '@/lib/speeds';
+import { PACE_KEY, learnPace, parsePace, spokenWords } from '@/lib/summaryVoice';
 import { usableSummary } from '@/lib/summaryResult';
 import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
 import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
@@ -93,6 +94,7 @@ import {
 } from '@/lib/types';
 import {
   getAiState,
+  getAudioWords,
   getModelConfig,
   getVoices,
   listBooks,
@@ -272,6 +274,14 @@ export default function Home() {
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
   // The listening speed from the bar (1 = normal), so the time-left lines follow it.
   const [listenRate, setListenRate] = useState(1);
+  // When each word of the summary is spoken, and where its audio is, for the highlight in the panel.
+  const [summaryWords, setSummaryWords] = useState<Word[] | null>(null);
+  const summaryClock = useCallback(() => (summaryAudio.current?.currentTime ?? 0) * 1000, []);
+  // Some voice was already made since Echo opened, so it does not have to start first.
+  const [voiceStarted, setVoiceStarted] = useState(false);
+  useEffect(() => {
+    if (isPlaying) setVoiceStarted(true);
+  }, [isPlaying]);
   // The summary's own speed once the reader picks one; until then the bar's.
   const [summaryRate, setSummaryRate] = useState<number | null>(null);
   const summarySpeed = summaryRate ?? listenRate;
@@ -560,6 +570,7 @@ export default function Home() {
     setChapterSummary(null);
     summaryAudio.current?.pause();
     summaryAudioFor.current = null;
+    setSummaryWords(null);
     setSummaryTime(null);
     setSummaryListen('idle');
   };
@@ -1304,9 +1315,21 @@ export default function Home() {
     const chapterId = activeChapterId;
     const seq = summarySeq.current;
     setSummaryListen('loading');
+    const asked = performance.now();
     try {
       const res = await synthesizeSummary(bookId, chapterId, selectedVoice);
+      const took = (performance.now() - asked) / 1000;
       if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
+      if (!res.cached) setVoiceStarted(true);
+      if (chapterSummary && !res.cached) {
+        try {
+          localStorage.setItem(PACE_KEY, String(learnPace(parsePace(localStorage.getItem(PACE_KEY)), spokenWords(chapterSummary), took, !voiceStarted)));
+        } catch {} // only the next estimate would be better
+      }
+      if (res.words_url)
+        getAudioWords(res.words_url)
+          .then((w) => seq === summarySeq.current && setSummaryWords(w))
+          .catch(() => {}); // it is read aloud without the highlight
       summaryAudioFor.current = chapterId;
       a.src = res.audio_url;
       a.defaultPlaybackRate = a.playbackRate = summarySpeed;
@@ -1523,6 +1546,9 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         summaryListen={summaryListen}
         onListenSummary={handleListenSummary}
+        summaryWords={summaryWords}
+        summaryClock={summaryClock}
+        voiceStarted={voiceStarted}
         summarySpeed={summarySpeed}
         onSummarySpeed={() => setSummaryRate(nextSpeed(summarySpeed))}
         summaryTime={summaryAudioFor.current === activeChapterId ? summaryTime : null}
