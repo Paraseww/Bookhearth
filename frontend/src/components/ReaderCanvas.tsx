@@ -22,6 +22,7 @@ import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/reading
 import type { Highlight, HighlightColor } from '@/lib/highlights';
 import { usePageHighlights } from './usePageHighlights';
 import { HighlightBar } from './HighlightBar';
+import { ChapterOpening } from './ChapterOpening';
 import { numberWord, dropChapterNumber, openingIndexes } from '@/lib/chapterHead';
 
 interface ReaderCanvasProps {
@@ -29,6 +30,9 @@ interface ReaderCanvasProps {
   /** The book ends with this chapter: "The End" after its text (`firstTime`: the words fade in). */
   ending?: { title: string; chapters: number; listening: string; firstTime: boolean } | null;
   onBackToShelf?: () => void;
+  /** The last chapter is reached for the first time: its opening lights up once (ChapterOpening). */
+  lastChapterSurprise?: boolean;
+  onLastChapterPlayed?: () => void;
   book?: { format?: string | null; book_id?: string | null } | null;
   settings: ReaderDisplaySettings;
   useCleanScript: boolean;
@@ -114,6 +118,8 @@ const NO_HIGHLIGHTS: Highlight[] = [];
 export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   ending,
   onBackToShelf,
+  lastChapterSurprise = false,
+  onLastChapterPlayed,
   chapter,
   book,
   settings,
@@ -899,16 +905,13 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           </p>
         )}
         <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
-        {/* A small diamond between two short lines, like a printed book's chapter opening. */}
-        <svg aria-hidden="true" className="mx-auto mb-2 block" width="90" height="12" viewBox="0 0 90 12">
-          <path d="M0 6h36M54 6h36" stroke="var(--hairline)" strokeWidth="1" />
-          <path d="M45 1l5 5-5 5-5-5z" fill="var(--accent)" />
-        </svg>
-        <p className="font-serif text-xs italic text-muted sm:text-[13px]">
-          {showsPages(book) &&
-            `Page ${chapter.start_page}${chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · `}
-          {estMinutes} min listen
-        </p>
+        <ChapterOpening key={chapter.id} surprise={lastChapterSurprise} onPlayed={onLastChapterPlayed}>
+          <p className="font-serif text-xs italic text-muted sm:text-[13px]">
+            {showsPages(book) &&
+              `Page ${chapter.start_page}${chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · `}
+            {estMinutes} min listen
+          </p>
+        </ChapterOpening>
         {useCleanScript && chapter.clean_script && (
           <p className="mt-3 font-serif text-xs text-muted">
             Showing the cleaned narration ·{' '}

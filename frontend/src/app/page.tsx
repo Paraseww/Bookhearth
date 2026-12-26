@@ -49,7 +49,7 @@ import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSp
 import { nextSpeed } from '@/lib/speeds';
 import { PACE_KEY, learnPace, parsePace, spokenWords } from '@/lib/summaryVoice';
 import { usableSummary } from '@/lib/summaryResult';
-import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
+import { bookEnding, earnedLastChapter, END_SEEN_KEY, LAST_CHAPTER_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
 import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
 import { listenFromDecision, spokenStartMs, type Word } from '@/lib/readalong';
 import {
@@ -1018,6 +1018,30 @@ export default function Home() {
         }
       : null;
 
+  // The last chapter's opening lights up once per book, for a reader who really read their way there (user, 2026-12-26).
+  const [lastChapterSeen, setLastChapterSeen] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setLastChapterSeen(window.localStorage.getItem(LAST_CHAPTER_SEEN_KEY));
+    } catch {
+      /* private mode: once per visit */
+    }
+  }, []);
+  const lastChapterSurprise = Boolean(
+    endingInfo && bookId && !seenEnding(lastChapterSeen, bookId) && activeChapterId &&
+      earnedLastChapter(chapters, activeChapterId, readShares(chapterRead, bookId, chapters, spots[bookId]?.restart)),
+  );
+  const handleLastChapterPlayed = () => {
+    if (!bookId) return;
+    const next = markEndingSeen(lastChapterSeen, bookId);
+    setLastChapterSeen(next);
+    try {
+      window.localStorage.setItem(LAST_CHAPTER_SEEN_KEY, next);
+    } catch {
+      /* private mode */
+    }
+  };
+
   const handleSelectChapter = (chapter: Chapter) => {
     if (chapter.id === activeChapterId) return;
     resetChapterState();
@@ -1460,6 +1484,8 @@ export default function Home() {
           <ReaderCanvas
             chapter={activeChapter}
             ending={ending}
+            lastChapterSurprise={lastChapterSurprise}
+            onLastChapterPlayed={handleLastChapterPlayed}
             onBackToShelf={handleBackToShelf}
             book={activeBook}
             settings={displaySettings}

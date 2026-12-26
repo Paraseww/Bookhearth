@@ -401,6 +401,60 @@ body {
   .echo-book-end > :nth-child(5) { animation-delay: 1.8s; }
 }
 
+/* The last chapter lights up once per book (ChapterOpening; user picked mockup A, 2026-12-26). */
+.echo-last-chapter .echo-last-meta { animation: echo-last-meta 5.6s both; }
+.echo-last-message { animation: echo-last-message 5.6s both; }
+.echo-last-line, .echo-last-diamond { transform-box: fill-box; transform-origin: center; }
+.echo-last-line:nth-child(1) { transform-origin: right; }
+.echo-last-line:nth-child(2) { transform-origin: left; }
+.echo-last-chapter .echo-last-line { animation: echo-last-line 4.6s ease-in-out both; }
+.echo-last-chapter .echo-last-diamond { animation: echo-last-diamond 4.6s ease-in-out both; }
+.echo-last-glow {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+  margin: -4px;
+  border-radius: 50%;
+  box-shadow: 0 0 22px 7px color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+  animation: echo-last-glow 4.6s ease-in-out both;
+}
+.echo-last-spark {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+  animation: echo-last-spark var(--t) ease-out var(--w) both;
+}
+@keyframes echo-last-meta { 0%, 8% { opacity: 1; } 16%, 88% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes echo-last-message { 0%, 18% { opacity: 0; } 30%, 80% { opacity: 1; } 90%, 100% { opacity: 0; } }
+@keyframes echo-last-line {
+  0%, 100% { transform: none; stroke: var(--hairline); }
+  30%, 68% { transform: scaleX(3.7); stroke: var(--accent); }
+}
+@keyframes echo-last-diamond {
+  0% { transform: none; }
+  25%, 60% { transform: rotate(90deg) scale(1.45); }
+  100% { transform: rotate(90deg); }
+}
+@keyframes echo-last-glow { 0%, 100% { opacity: 0; } 25%, 60% { opacity: 1; } }
+@keyframes echo-last-spark {
+  0% { opacity: 0; transform: translate(var(--s), 0); }
+  15% { opacity: 1; }
+  60% { opacity: 0.8; }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(0.3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-last-spark { display: none; }
+  .echo-last-chapter .echo-last-line, .echo-last-chapter .echo-last-diamond { animation: none; }
+}
+
 /* The empty notebook's demo (user, 2026-12-22): a highlight sweeps across a few words, then a note bubble appears.
    With reduced motion it shows still: the words highlighted, the bubble shown. */
 .echo-demo-sweep { width: 100%; }
