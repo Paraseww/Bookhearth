@@ -33,6 +33,8 @@ interface ReaderCanvasProps {
   useCleanScript: boolean;
   onShowPageText?: () => void;
   isEnhancingLayout?: boolean;
+  /** The reader's AI plan is at its limit: a quiet line under the title. */
+  restNote?: string | null;
   isAiConfigured?: boolean;
   /** Keys `${chapterId}:extract` being worked on. */
   fixingKeys?: Set<string>;
@@ -126,6 +128,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   useCleanScript,
   onShowPageText,
   isEnhancingLayout = false,
+  restNote = null,
   fixingKeys,
   onParagraphs,
   onListenFrom,
@@ -926,6 +929,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         {isEnhancingLayout && !preparing && (
           <p className="mt-3 font-serif text-xs text-muted" role="status">
             {preparingText}
+          </p>
+        )}
+        {restNote && (
+          <p className="mx-auto mt-3 max-w-md font-serif text-xs leading-relaxed text-muted" role="status">
+            {restNote}
           </p>
         )}
       </header>

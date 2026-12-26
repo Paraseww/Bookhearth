@@ -4,7 +4,7 @@ import logging
 import os
 import re
 import uuid
-from typing import Annotated, Dict, List, Optional, Tuple
+from typing import Annotated, Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -502,11 +502,16 @@ def delete_book(book_id: str):
 _AGENT = "/api/books/{book_id}/chapters/{chapter_id}/agent"
 
 
+def _agent_state(book_id: str, chapter_id: str) -> Dict[str, Any]:
+    from app import deps
+    return {**book_agent.state(book_id, chapter_id), "resting": deps.agent_rest(book_id, chapter_id)}
+
+
 @router.get(_AGENT, response_model=AgentState, dependencies=[Depends(require_ai)])
 def get_agent_state(book_id: str, chapter_id: str):
     """The book agent's progress on this chapter."""
     _, chapter = resolve_book_chapter(book_id, chapter_id)
-    return book_agent.state(book_id, chapter.id)
+    return _agent_state(book_id, chapter.id)
 
 
 @router.post(f"{_AGENT}/focus", response_model=AgentState, dependencies=[Depends(require_ai)])
@@ -534,7 +539,7 @@ def focus_agent(book_id: str, chapter_id: str):
             if stale:
                 book_agent.redo(book_id, cid, "voices")
     book_agent.focus(book_id, chosen)
-    return book_agent.state(book_id, chapter.id)
+    return _agent_state(book_id, chapter.id)
 
 
 @router.post(f"{_AGENT}/prepare", response_model=AgentState, dependencies=[Depends(require_ai)])

@@ -10,7 +10,7 @@ import sys
 CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR")
 STATE = os.path.join(CONFIG_DIR, "signed-in") if CONFIG_DIR else os.environ["FAKE_CLAUDE_STATE"]
 EMAIL = "second@example.com" if CONFIG_DIR else "reader@example.com"
-PLAN = "max" if CONFIG_DIR else "pro"
+PLAN = os.environ.get("FAKE_CLAUDE_PLAN") or ("max" if CONFIG_DIR else "pro")
 GOOD_CODE = "GOODCODE-1234#state"
 
 

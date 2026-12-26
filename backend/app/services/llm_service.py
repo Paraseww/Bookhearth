@@ -15,7 +15,8 @@ from dotenv import load_dotenv
 from app.services.claude_code import MODEL_CHOICES as CLAUDE_CODE_MODELS
 from app.services.claude_code import ACCOUNT_APP
 from app.services.claude_code import ACCOUNTS as CLAUDE_ACCOUNTS
-from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError, ContentFilterBlocked  # noqa: F401
+from app.services.claude_code import (ClaudeCodeEngine, ClaudeCodeError, ContentFilterBlocked,  # noqa: F401
+                                      UsageLimitReached, is_free_plan)
 from app.services.codex_engine import DEFAULT_MODEL as CHATGPT_MODEL
 from app.services.codex_engine import MODEL_CHOICES as CHATGPT_MODELS
 from app.services.codex_engine import NOT_INSTALLED as CHATGPT_NOT_INSTALLED
@@ -382,6 +383,8 @@ CHATGPT_NOTES: Tuple[Tuple[str, str, str], ...] = (
      'whole answer, also when some lines call them by a role or a family word ("the Director", "her father").'),
 )
 
+CLAUDE_NEEDS_PAID = "Claude needs a paid plan, such as Pro or Max, to work in Echo."
+REST_UNKNOWN_S = 30 * 60.0  # a reached limit that does not say when it resets: tried again after this long
 CUSTOM_BASE_URL_NEEDS_KEY = "Provide the API key together with a custom base URL"
 ACCOUNT_SIGN_IN_UNSUPPORTED = "Account sign-in is not supported; paste an API key"
 OWN_CLAUDE_ONLY = "Sign in to your own Claude account."
@@ -455,6 +458,7 @@ class UniversalAIGateway:
         self._env_file = env_file
         self.claude_code = claude_code or ClaudeCodeEngine()
         self.codex = codex or CodexEngine()
+        self._rests: Dict[str, Tuple[float, bool]] = {}  # provider -> (until, the plan said so): a reached limit
         self.settled_sign_ins: set = set()  # sign-ins already followed by a choice (routers/settings.py)
         # Per-user mode (``save`` given): one person's own Claude or ChatGPT only. Nothing is read from
         # or written to the shared .env; the choice lives in that person's account record.
@@ -579,6 +583,11 @@ class UniversalAIGateway:
     def is_configured(self) -> bool:
         return self.provider_ready(self.active_provider_id)
 
+    def resting(self) -> Optional[Dict[str, Any]]:
+        """``{ai, until, known}`` while the plan in use is at its limit (``known``: the plan itself gave the time)."""
+        until, known = self._rests.get(self.active_provider_id, (0.0, False))
+        return {"ai": self.ai_name, "until": until, "known": known} if until > time.time() else None
+
     def provider_ready(self, provider_id: str) -> bool:
         """True when ``provider_id`` can answer: signed in (subscription) or has a key."""
         if is_cli_provider(provider_id):
@@ -603,6 +612,7 @@ class UniversalAIGateway:
         """Makes the person's own ChatGPT plan the AI in use. Claude stays signed in, just unused."""
         if not self.codex.status(force=True)["signed_in"]:
             raise CodexError(CHATGPT_NOT_SIGNED_IN)
+        self._rests.pop(CHATGPT, None)  # chosen (again): it may be another account by now
         return self.update_model_config(provider=CHATGPT)
 
     def use_claude_subscription(self, account: str) -> Dict[str, Any]:
@@ -615,8 +625,12 @@ class UniversalAIGateway:
             raise ValueError("Choose which Claude account to use")
         if self._save is not None and account != ACCOUNT_APP:
             raise ValueError(OWN_CLAUDE_ONLY)
-        if not self.claude_code.account_status(account, force=True)["signed_in"]:
+        status = self.claude_code.account_status(account, force=True)
+        if not status["signed_in"]:
             raise ClaudeCodeError("That Claude account is not signed in.")
+        if is_free_plan(status["plan"]):
+            raise ClaudeCodeError(CLAUDE_NEEDS_PAID)
+        self._rests.pop(CLAUDE_CODE, None)  # chosen (again): it may be another account by now
         self.claude_code.select_account(account)
         self._persist_to_env(CLAUDE_CODE, claude_account=account)
         keep_model = self.active_model if self.active_provider_id == CLAUDE_CODE else getattr(self, "_claude_model", None)
@@ -1014,8 +1028,15 @@ class UniversalAIGateway:
 
         # 0. The person's own Claude or ChatGPT plan, through that company's own program
         if is_cli_provider(provider_id):
-            return self._cli_engine(provider_id).complete(system_prompt, user_prompt, model=model, json_mode=json_mode,
-                                                          images=images)
+            try:
+                answer = self._cli_engine(provider_id).complete(system_prompt, user_prompt, model=model,
+                                                                json_mode=json_mode, images=images)
+            except UsageLimitReached as e:
+                known = e.resets_at is not None and e.resets_at > time.time()
+                self._rests[provider_id] = (e.resets_at if known else time.time() + REST_UNKNOWN_S, known)
+                raise
+            self._rests.pop(provider_id, None)
+            return answer
         if images:
             raise ValueError("Page images need Claude or ChatGPT.")
 

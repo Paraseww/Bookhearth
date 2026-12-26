@@ -1,0 +1,251 @@
+"""Plans and their limits: a free Claude plan is refused, and a reached limit makes Echo rest and go on by itself."""
+import json
+import os
+import sys
+import threading
+import time
+from datetime import datetime
+
+import pytest
+
+from app import deps
+from app.services.book_agent import ORDER, BookAgent
+from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError, UsageLimitReached, limit_reached, reset_time
+from app.services.codex_engine import CodexEngine
+from app.services.llm_service import CHATGPT, CLAUDE_CODE, UniversalAIGateway
+
+from tests.test_choose_ai_routes import CHATGPT_URL, CLAUDE_URL, YES, reader  # noqa: F401 - a fixture
+
+REAL_DISPATCH = UniversalAIGateway._dispatch_completion  # before the autouse network guard replaces it
+HERE = os.path.dirname(os.path.abspath(__file__))
+NOW = datetime(2026, 12, 26, 14, 0).timestamp()  # a Saturday
+
+
+@pytest.mark.parametrize("text", [
+    "You've hit your session limit · resets 3:45pm", "You've hit your weekly limit · resets Mon 12:00am",
+    "You've hit your Sonnet limit · resets 3:45pm", "Usage limit reached. Resets at 5pm.", "Claude AI usage limit reached|1798300000",
+    "You've hit your monthly spend limit · raise it at https://claude.ai/settings/usage"])
+def test_claudes_limit_messages_are_known(text):
+    assert limit_reached(text)
+
+
+@pytest.mark.parametrize("text", [
+    "API Error: Server is temporarily limiting requests (not your usage limit)", "something odd", "The limits of the text"])
+def test_other_messages_are_not_limits(text):
+    assert not limit_reached(text)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("resets 3:45pm", datetime(2026, 12, 26, 15, 45)), ("Resets at 5pm.", datetime(2026, 12, 26, 17, 0)),
+    ("resets 9am", datetime(2026, 12, 27, 9, 0)), ("resets Mon 12:00am", datetime(2026, 12, 28, 0, 0)),
+    ("resets Sat 1pm", datetime(2027, 1, 2, 13, 0))])
+def test_reset_times(text, expected):
+    assert reset_time(text, NOW) == expected.timestamp()
+
+
+def test_reset_time_as_a_number_and_unknown():
+    assert reset_time("usage limit reached|1798300000", NOW) == 1798300000
+    assert reset_time("resets 3:45pm (America/New_York)", NOW) is None  # another clock: not guessed
+    assert reset_time("resets 29:99pm", NOW) is None and reset_time("no time", NOW) is None
+
+
+def test_claude_limit_error_carries_the_reset(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", str(tmp_path / "in"))
+    (tmp_path / "in").write_text("")
+    engine = ClaudeCodeEngine(command=[sys.executable, os.path.join(HERE, "fake_claude.py")])
+    engine.select_account("system")
+    with pytest.raises(ClaudeCodeError) as e:
+        engine.complete("s", "FAIL-LIMIT")
+    assert isinstance(e.value, UsageLimitReached) and e.value.resets_at > time.time()
+
+
+def codex(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "signed-in").write_text("")
+    return home, CodexEngine(command=[sys.executable, os.path.join(HERE, "fake_codex.py")], config_dir=str(home), workdir=str(tmp_path / "w"))
+
+
+def test_chatgpt_limit_asks_its_program_for_the_reset(tmp_path):
+    home, engine = codex(tmp_path)
+    (home / "limits").write_text(json.dumps({"primary": {"usedPercent": 100, "resetsAt": 1900000000},
+                                             "secondary": {"usedPercent": 40, "resetsAt": 1950000000}}))
+    with pytest.raises(UsageLimitReached) as e:
+        engine.complete("s", "FAIL-LIMIT")
+    assert e.value.resets_at == 1900000000
+
+
+def test_chatgpt_limit_without_a_reset_is_still_a_limit(tmp_path):
+    _home, engine = codex(tmp_path)
+    with pytest.raises(UsageLimitReached) as e:
+        engine.complete("s", "FAIL-LIMIT")
+    assert e.value.resets_at is None
+
+
+# -- a free Claude plan ---------------------------------------------------------------------------------
+def test_a_free_claude_plan_is_not_used(reader, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FAKE_CLAUDE_PLAN", "free")
+    (reader.claude / "signed-in").write_text("")
+    r = reader.client.post(f"{CLAUDE_URL}/use", json={"account": "app"})
+    assert r.status_code == 409 and "paid plan" in r.json()["detail"]
+    assert reader.client.get(CLAUDE_URL).json()["app"]["plan"] == "free"
+    assert not reader.client.get("/api/llm/status").json()["configured"]
+
+
+def test_a_plan_that_became_free_is_not_ready(reader, monkeypatch):  # noqa: F811
+    (reader.claude / "signed-in").write_text("")
+    assert reader.client.post(f"{CLAUDE_URL}/use", json={"account": "app"}).status_code == 200
+    assert reader.gateway.is_configured()
+    monkeypatch.setenv("FAKE_CLAUDE_PLAN", "free")
+    reader.gateway.claude_code.overview(force=True)
+    assert not reader.gateway.is_configured()
+
+
+# -- the gateway remembers -------------------------------------------------------------------------------
+def test_the_gateway_rests_until_the_reset(reader, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(UniversalAIGateway, "_dispatch_completion", REAL_DISPATCH)
+    (reader.chatgpt / "signed-in").write_text("")
+    (reader.chatgpt / "limits").write_text(json.dumps({"primary": {"usedPercent": 100, "resetsAt": time.time() + 900}}))
+    reader.client.post(f"{CHATGPT_URL}/use", json=YES)
+    llm = reader.gateway
+    assert llm.resting() is None
+    with pytest.raises(UsageLimitReached):
+        llm._ask("voices", "s", "FAIL-LIMIT")
+    rest = llm.resting()
+    assert rest["ai"] == "ChatGPT" and rest["known"] and 800 < rest["until"] - time.time() <= 900
+    (reader.claude / "signed-in").write_text("")
+    reader.client.post(f"{CLAUDE_URL}/use", json={"account": "app"})
+    assert llm.active_provider_id == CLAUDE_CODE and llm.resting() is None  # the other AI is not tired
+    reader.client.post(f"{CHATGPT_URL}/use", json=YES)
+    assert llm.active_provider_id == CHATGPT and llm.resting() is None  # chosen again: it may be another account
+
+
+def test_an_answer_ends_the_rest_and_an_unknown_reset_is_tried_again(reader, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(UniversalAIGateway, "_dispatch_completion", REAL_DISPATCH)
+    (reader.chatgpt / "signed-in").write_text("")
+    reader.client.post(f"{CHATGPT_URL}/use", json=YES)
+    with pytest.raises(UsageLimitReached):
+        reader.gateway._ask("voices", "s", "FAIL-LIMIT")
+    rest = reader.gateway.resting()
+    assert not rest["known"] and rest["until"] > time.time() + 60
+    reader.gateway._ask("voices", "s", "hello")
+    assert reader.gateway.resting() is None
+
+
+def test_choosing_an_ai_wakes_the_agent(reader, monkeypatch):  # noqa: F811
+    woken = []
+    monkeypatch.setattr(deps.book_agent, "wake", lambda: woken.append(1))
+    (reader.chatgpt / "signed-in").write_text("")
+    reader.client.post(f"{CHATGPT_URL}/use", json=YES)
+    assert woken
+
+
+# -- the book agent rests and goes on ---------------------------------------------------------------------
+class Plan:
+    """Steps on a plan that is at its limit until ``ready``."""
+
+    def __init__(self, tmp_path, **kw):
+        self.calls, self.until, self.tired = [], None, True
+        self.agent = BookAgent({n: self.step(n) for n in ORDER}, str(tmp_path), ai_rest=lambda _b: self.until, **kw)
+
+    def step(self, name):
+        def run(_book, chapter):
+            self.calls.append((chapter, name))
+            if name == "guide" and self.tired:
+                self.until = time.time() + 60
+                raise UsageLimitReached("limit", self.until)
+        return run
+
+    def statuses(self, chapter="c1"):
+        return {k: v["status"] for k, v in self.agent.state("b1", chapter)["steps"].items()}
+
+    def rested(self):
+        self.tired, self.until = False, None
+
+
+@pytest.fixture
+def plan(tmp_path):
+    p = Plan(tmp_path)
+    yield p
+    p.agent.stop("b1")
+
+
+def test_a_limit_is_not_a_failure(plan):
+    plan.agent.focus("b1", ["c1", "c2"])
+    assert plan.agent.wait_idle("b1", 5)
+    assert plan.statuses()["guide"] == "waiting" and plan.statuses("c2")["guide"] == "waiting"
+    assert plan.statuses("c2")["layout"] == "done"  # free steps go on
+    assert plan.calls.count(("c1", "guide")) == 1 and ("c2", "guide") not in plan.calls  # the limit is not tried again
+
+
+def test_waking_finishes_both_chapters(plan):
+    plan.agent.focus("b1", ["c1", "c2"])
+    assert plan.agent.wait_idle("b1", 5)
+    plan.agent.wake()  # still resting: nothing is asked
+    assert plan.agent.wait_idle("b1", 5) and plan.statuses()["guide"] == "waiting"
+    plan.rested()
+    plan.agent.wake()
+    assert plan.agent.wait_idle("b1", 5)
+    assert set(plan.statuses().values()) == {"done"} == set(plan.statuses("c2").values())
+
+
+def test_it_goes_on_by_itself_when_the_plan_is_ready(tmp_path):
+    p = Plan(tmp_path, rest_check_s=0.05)
+    p.agent.focus("b1", ["c1"])
+    assert p.agent.wait_idle("b1", 5)
+    p.rested()
+    for _ in range(100):
+        if set(p.statuses().values()) == {"done"}:
+            break
+        time.sleep(0.05)
+    assert set(p.statuses().values()) == {"done"}
+
+
+def test_a_deleted_book_is_never_woken(plan):
+    plan.agent.focus("b1", ["c1"])
+    assert plan.agent.wait_idle("b1", 5)
+    plan.agent.stop("b1")
+    plan.rested()
+    before = list(plan.calls)
+    plan.agent.wake()
+    time.sleep(0.1)
+    assert plan.calls == before and not any(t.name.startswith("book-agent-b1") for t in threading.enumerate())
+
+
+def test_a_chapter_stopped_by_an_old_limit_is_done_again(tmp_path):
+    p = Plan(tmp_path)
+    p.tired = False
+    state = p.agent.state("b1", "c1")
+    state["steps"]["extract"]["status"] = state["steps"]["layout"]["status"] = "done"
+    state["steps"]["guide"] = {"status": "failed", "error": "Your Claude plan's usage limit was reached. x"}
+    (tmp_path / "b1_c1.agent.json").write_text(json.dumps(state))
+    p.agent.stop("b1")
+    p.agent.focus("b1", ["c1"])
+    assert p.agent.wait_idle("b1", 5)
+    assert set(p.statuses().values()) == {"done"}
+
+
+# -- what the reader sees ----------------------------------------------------------------------------------
+class Tired:
+    def __init__(self, rest):
+        self.rest = rest
+
+    def resting(self):
+        return self.rest
+
+
+def test_voices_are_not_waited_for_while_the_plan_rests(monkeypatch):
+    steps = {n: {"status": "waiting", "error": None} for n in ORDER}
+    monkeypatch.setattr(deps.book_agent, "state", lambda *_: {"steps": steps})
+    monkeypatch.setattr(deps, "_owner_lets_claude_prepare", lambda _b: True)
+    monkeypatch.setattr(deps, "ai_for_book", lambda _b: Tired(None))
+    assert deps.character_voices_coming("b", "c")
+    monkeypatch.setattr(deps, "ai_for_book", lambda _b: Tired({"ai": "Claude", "until": time.time() + 60, "known": True}))
+    assert not deps.character_voices_coming("b", "c")
+
+
+def test_the_reader_is_told_only_when_ai_work_waits(monkeypatch):
+    rest = {"ai": "Claude", "until": 1.0, "known": True}
+    monkeypatch.setattr(deps, "ai_for_book", lambda _b: Tired(rest))
+    monkeypatch.setattr(deps.book_agent, "sleeps", lambda _b, c: c == "c1")
+    assert deps.agent_rest("b", "c1") == rest and deps.agent_rest("b", "c2") is None

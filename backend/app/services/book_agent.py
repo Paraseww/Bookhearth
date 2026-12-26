@@ -2,7 +2,8 @@
 
 Each chapter goes through ``extract, guide, find, fix, script, voices`` in that order.
 Only the open chapter and the next one are queued (``focus``), so automatic AI
-work stays within the user's plan limits. A failed step is never retried
+work stays within the user's plan limits. When the plan is at its limit, AI steps
+wait and go on by themselves once it can be used again. A failed step is never retried
 automatically, and finished steps are never redone (unless rules.md changed).
 
 State per chapter lives in the sidecar ``<book>_<chapter>.agent.json`` in
@@ -22,6 +23,7 @@ import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from app.agent.rules import rules_version, step_rules_version
+from app.services.claude_code import UsageLimitReached
 from app.services.usage_ledger import label as usage_label
 
 logger = logging.getLogger("echo.agent")
@@ -66,7 +68,8 @@ def _blank_state() -> Dict:
 
 class BookAgent:
     def __init__(self, steps: Dict[str, Step], storage_dir: str, *, dwell_s: float = 0.0,
-                 ai_allowed: Optional[Callable[[str], bool]] = None):
+                 ai_allowed: Optional[Callable[[str], bool]] = None,
+                 ai_rest: Optional[Callable[[str], object]] = None, rest_check_s: float = 60.0):
         unknown = set(steps) - set(ORDER)
         if unknown:
             raise ValueError(f"Unknown agent steps: {', '.join(sorted(unknown))}")
@@ -82,6 +85,11 @@ class BookAgent:
         # and only when the owner lets Echo prepare automatically (ai_allowed) or asked for that chapter (prepare).
         self.dwell_s = dwell_s
         self.ai_allowed = ai_allowed or (lambda book_id: True)
+        # The owner's plan is at its limit (truthy): AI steps are left waiting, and looked at again every rest_check_s.
+        self.ai_rest = ai_rest or (lambda book_id: None)
+        self.rest_check_s = rest_check_s
+        self._sleeping: Dict[str, List[str]] = {}  # book -> chapters waiting for the plan
+        self._alarm: Optional[threading.Timer] = None
         self._opened: Dict[str, Tuple[str, float]] = {}  # book -> (open chapter, when it was opened)
         self._asked: Set[Tuple[str, str]] = set()
 
@@ -104,6 +112,8 @@ class BookAgent:
                 status = step.get("status")
                 if status not in ("waiting", "running", "done", "failed"):
                     status = "waiting"
+                if status == "failed" and "usage limit was reached" in str(step.get("error")):
+                    status = "waiting"  # stopped by a limit before limits were waited out (2026-12-26)
                 if status == "running":  # the server stopped mid-step
                     status = "waiting"
                 state["steps"][name] = {"status": status, "error": step.get("error") if status == "failed" else None}
@@ -140,6 +150,7 @@ class BookAgent:
         """Replaces the book's queue with these chapters (the open one and the next one)."""
         with self._cond:
             self._queues[book_id] = list(dict.fromkeys(chapter_ids))
+            self._sleeping.pop(book_id, None)  # these go to sleep again if the plan still rests
             self._cond.notify_all()  # a worker waiting out a dwell re-checks
             self._focus_gen[book_id] = self._focus_gen.get(book_id, 0) + 1
             first = chapter_ids[0] if chapter_ids else ""
@@ -208,10 +219,52 @@ class BookAgent:
             self._ensure_worker(book_id)
             return copy.deepcopy(state)
 
+    # ---------------------------------------------------------------- the plan is at its limit
+    def sleeps(self, book_id: str, chapter_id: str) -> bool:
+        """This chapter's AI work waits for the reader's plan."""
+        with self._cond:
+            return chapter_id in self._sleeping.get(book_id, [])
+
+    def _sleep(self, book_id: str, chapter_id: str) -> None:
+        """Call with the lock held."""
+        chapters = self._sleeping.setdefault(book_id, [])
+        if chapter_id not in chapters:
+            chapters.append(chapter_id)
+        self._set_alarm()
+
+    def _set_alarm(self) -> None:
+        """Call with the lock held."""
+        if self._alarm is None and self._sleeping:
+            self._alarm = threading.Timer(self.rest_check_s, self._ring)
+            self._alarm.daemon = True
+            self._alarm.start()
+
+    def _ring(self) -> None:
+        with self._cond:
+            self._alarm = None
+        try:
+            self.wake()
+        finally:
+            with self._cond:
+                self._set_alarm()
+
+    def wake(self) -> None:
+        """Goes on with the chapters whose plan can be used again (looking costs nothing of the plan)."""
+        with self._cond:
+            books = list(self._sleeping)
+        ready = [b for b in books if not self.ai_rest(b)]  # outside the lock: a database read
+        with self._cond:
+            for book_id in ready:
+                queue = self._queues.setdefault(book_id, [])
+                queue += [c for c in self._sleeping.pop(book_id, []) if c not in queue]
+                if queue:
+                    self._ensure_worker(book_id)
+
     def stop(self, book_id: str) -> None:
         """Clears the queue; the worker exits after its current step and writes nothing more."""
         with self._cond:
             self._queues.pop(book_id, None)
+            self._sleeping.pop(book_id, None)
             self._workers.pop(book_id, None)
             for key in [k for k in self._states if k[0] == book_id]:
                 del self._states[key]
@@ -293,6 +346,7 @@ class BookAgent:
         """Runs the chapter's remaining steps. Returns False when the worker was stopped."""
         allowed = self.ai_allowed(book_id)  # outside the lock: a database read
         for name in ORDER:
+            resting = name in AI_STEPS and self.ai_rest(book_id)  # outside the lock too
             with self._cond:
                 if not self._owns(book_id, token):
                     return False
@@ -303,6 +357,9 @@ class BookAgent:
                 if step["status"] == "failed" or name not in self.steps:
                     return True
                 if name in AI_STEPS and not self._claude_may_start(book_id, chapter_id, gen, allowed):
+                    return True
+                if resting:
+                    self._sleep(book_id, chapter_id)
                     return True
                 if not self._owns(book_id, token):
                     return False
@@ -317,6 +374,9 @@ class BookAgent:
                 with usage_label(book_id, chapter_id, name):
                     fn(book_id, chapter_id)
                 result = {"status": "done", "error": None}
+            except UsageLimitReached as e:
+                logger.info(f"Agent step {name} waits for the plan ({book_id}/{chapter_id}): {e}")
+                result = {"status": "waiting", "error": None}
             except Exception as e:
                 logger.warning(f"Agent step {name} failed for {book_id}/{chapter_id}: {e}")
                 result = {"status": "failed", "error": str(e) or e.__class__.__name__}
@@ -330,6 +390,9 @@ class BookAgent:
                 state["steps"][name] = result
                 self._save(book_id, chapter_id, state)
                 if result["status"] == "failed":
+                    return True
+                if result["status"] == "waiting":
+                    self._sleep(book_id, chapter_id)
                     return True
                 if self._focus_gen.get(book_id, 0) != gen:
                     return True  # the reader moved on; its chapters come first

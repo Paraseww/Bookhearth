@@ -19,6 +19,21 @@ test('what a card offers', () => {
   assert.equal(cardState({ installed: true, signed_in: true, active: true }), 'in-use');
 });
 
+test('a free Claude plan cannot be used, whatever else is true', () => {
+  assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: 'free' }), 'free-plan');
+  assert.equal(cardState({ installed: true, signed_in: true, active: true, plan: 'Free' }), 'free-plan');
+  assert.equal(cardState({ installed: true, signed_in: true, active: true, plan: 'max' }), 'in-use');
+  assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: null }), 'use');
+  assert.equal(cardState({ installed: true, signed_in: false, active: false, plan: 'free' }), 'sign-in');
+});
+
+test('the cards say which plans work', () => {
+  const code = read('components/ChooseAi.tsx');
+  assert.match(code, /Needs a paid Claude plan, such as Pro or Max\./);
+  assert.match(code, /Best with Plus or Pro/);
+  assert.match(code, /free account works too/);
+});
+
 test('sign-in links only ever go to the company itself', () => {
   assert.ok(chatgptSignInLink('https://auth.openai.com/oauth/authorize?x=1'));
   for (const bad of ['http://auth.openai.com/x', 'https://auth.openai.com.evil.com/x', 'https://a:b@auth.openai.com/x', 'https://openai.com/x', 'x', null])

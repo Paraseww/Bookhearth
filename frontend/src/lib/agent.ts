@@ -8,6 +8,28 @@ export interface AgentStep {
 export interface AgentState {
   steps: Record<string, AgentStep>;
   rules_version: string;
+  /** This chapter's AI work waits: the reader's plan is at its limit. */
+  resting?: PlanRest | null;
+}
+
+export interface PlanRest {
+  ai: string;
+  until: number; // Unix seconds
+  known: boolean; // the plan itself gave the time
+}
+
+/** What the reader is told while the plan is at its limit. */
+export function restNote(rest: PlanRest | null | undefined, now: number = Date.now()): string | null {
+  if (!rest) return null;
+  let when = 'for now';
+  if (rest.known) {
+    const at = new Date(rest.until * 1000);
+    const time = at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const sameDay = at.toDateString() === new Date(now).toDateString();
+    const day = at.getTime() - now < 6 * 24 * 3600 * 1000 ? at.toLocaleDateString('en-US', { weekday: 'long' }) : at.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    when = `until ${sameDay ? '' : `${day}, `}${time}`;
+  }
+  return `Your ${rest.ai} plan has reached its limit ${when}. You can keep reading and listening. Echo prepares the rest by itself when the plan is ready again.`;
 }
 
 /** Steps whose work changes the chapter text the reader shows. */

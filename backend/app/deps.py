@@ -559,6 +559,19 @@ def _voices_step(book_id: str, chapter_id: str) -> None:
         book_agent.write_if_owned(book_id, save)
 
 
+def _plan_rest(book_id: str) -> Optional[Dict[str, Any]]:
+    """``{ai, until, known}`` while the plan of the book's owner is at its limit."""
+    try:
+        return ai_for_book(book_id).resting()
+    except RuntimeError:  # the book has just been deleted
+        return None
+
+
+def agent_rest(book_id: str, chapter_id: str) -> Optional[Dict[str, Any]]:
+    """The same, only when this chapter's AI work waits for it: what the reader is told."""
+    return _plan_rest(book_id) if book_agent.sleeps(book_id, chapter_id) else None
+
+
 def character_voices_coming(book_id: str, chapter_id: str) -> bool:
     """The agent will cast this chapter soon: its voices step is waiting or running, no step before it failed (the
     chain stops there), and Claude may prepare on its own (else nothing runs until the reader asks)."""
@@ -568,6 +581,8 @@ def character_voices_coming(book_id: str, chapter_id: str) -> bool:
         return True
     if status != "waiting" or any(s["status"] == "failed" for s in steps.values()):
         return False
+    if _plan_rest(book_id):
+        return False  # hours away, maybe: the narrator reads meanwhile
     return _owner_lets_claude_prepare(book_id)
 
 
@@ -596,6 +611,7 @@ def _owner_lets_claude_prepare(book_id: str) -> bool:
 
 
 book_agent = BookAgent(steps={"extract": _extract_step, "layout": _layout_step, "guide": _guide_step, "find": _find_step, "fix": _fix_step, "voices": _voices_step}, storage_dir=docling_service.cache_dir,
-                       dwell_s=AGENT_DWELL_S, ai_allowed=_owner_lets_claude_prepare)
+                       dwell_s=AGENT_DWELL_S, ai_allowed=_owner_lets_claude_prepare,
+                       ai_rest=_plan_rest)
 
 

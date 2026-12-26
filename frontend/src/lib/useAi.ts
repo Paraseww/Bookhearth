@@ -41,7 +41,7 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     async (fresh = false) => {
       const [c, g] = await Promise.all([getClaudeStatus(fresh), getChatGptStatus(fresh)]);
       const config = await getModelConfig();
-      setClaude({ ...c, signed_in: c.app.signed_in }); // Claude has one sign-in inside Echo
+      setClaude({ ...c, signed_in: c.app.signed_in, plan: c.app.plan }); // Claude has one sign-in inside Echo
       setChatgpt(g);
       onConfigUpdated(config);
     },
@@ -108,6 +108,14 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     }
   };
 
+  const begin = async (ai: AiId, withCode = false) => {
+    const state = ai === 'chatgpt' ? await startChatGptLogin(withCode) : await startClaudeLogin();
+    await follow(ai, state);
+    const link = state.phase === 'waiting' ? API[ai].link(state.authorization_url) : null;
+    // ChatGPT's program opens its page itself; Claude's page is opened here.
+    if (ai === 'claude_code' && link) window.open(link, '_blank', 'noopener,noreferrer');
+  };
+
   return {
     claude,
     chatgpt,
@@ -116,17 +124,10 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     error,
     reload: () => run('load', () => refresh(true), 'Echo could not check your AI.'),
     startSignIn: (ai: AiId, withCode = false) =>
-      run(
-        `sign-in:${ai}`,
-        async () => {
-          const state = ai === 'chatgpt' ? await startChatGptLogin(withCode) : await startClaudeLogin();
-          await follow(ai, state);
-          const link = state.phase === 'waiting' ? API[ai].link(state.authorization_url) : null;
-          // ChatGPT's program opens its page itself; Claude's page is opened here.
-          if (ai === 'claude_code' && link) window.open(link, '_blank', 'noopener,noreferrer');
-        },
-        'The sign-in could not start.'
-      ),
+      run(`sign-in:${ai}`, () => begin(ai, withCode), 'The sign-in could not start.'),
+    /** Signs this account out of Echo and starts a sign-in with another one. */
+    changeAccount: (ai: AiId) =>
+      run(`sign-in:${ai}`, async () => { await API[ai].signOut(); await refresh(true); await begin(ai); }, 'The sign-in could not start.'),
     submitCode: (code: string) =>
       run('code', async () => follow('claude_code', await submitClaudeLoginCode(code)), 'The sign-in could not finish.'),
     cancel: () =>

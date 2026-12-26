@@ -103,6 +103,7 @@ def _choose(llm, ai: str) -> None:
     engine, other = _engines(llm, ai)
     other.cancel_login()
     llm.settled_sign_ins = {e.login_state()["flow_id"] for e in (engine, other)}
+    deps.book_agent.wake()  # chapters that waited for the other plan go on with this one
 
 
 def _start_login(llm, ai: str, start: Callable[[], dict]) -> dict:

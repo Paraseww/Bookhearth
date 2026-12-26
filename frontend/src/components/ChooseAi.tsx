@@ -1,14 +1,14 @@
 'use client';
 
 import React from 'react';
-import { AI_NAMES, cardState, type AiId, type AiStatus } from '@/lib/ai';
+import { AI_NAMES, FREE_CLAUDE, cardState, type AiId, type AiStatus } from '@/lib/ai';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AiProblem, AiSignIn, LINK, PRIMARY, QUIET } from './AiSignIn';
 
 const CARDS: { id: AiId; by: string; plan: string }[] = [
-  { id: 'claude_code', by: 'by Anthropic', plan: 'Uses the Claude plan you already have, such as Pro or Max.' },
-  { id: 'chatgpt', by: 'by OpenAI', plan: 'Uses the ChatGPT plan you already have, such as Plus or Pro.' },
+  { id: 'claude_code', by: 'by Anthropic', plan: 'Needs a paid Claude plan, such as Pro or Max.' },
+  { id: 'chatgpt', by: 'by OpenAI', plan: 'Best with Plus or Pro, for more chapters a day. A free account works too, with a smaller daily limit.' },
 ];
 
 /** The first screen: Echo needs one AI, signed in with the reader's own plan, before anything else. */
@@ -31,6 +31,16 @@ export const ChooseAi: React.FC<{ onConfigUpdated: (updated: ModelConfigResponse
           </p>
           <button type="button" onClick={ai.reload} disabled={ai.busy !== null} className={QUIET}>
             {ai.busy === 'load' ? 'Checking…' : 'Check again'}
+          </button>
+        </div>
+      );
+    }
+    if (state === 'free-plan') {
+      return (
+        <div className="space-y-2">
+          <p role="status" className="text-xs leading-relaxed">{FREE_CLAUDE} You can also use ChatGPT.</p>
+          <button type="button" onClick={() => ai.changeAccount(id)} disabled={ai.busy !== null} className={`${QUIET} w-full`}>
+            {ai.busy === `sign-in:${id}` ? 'One moment…' : 'Sign in with another account'}
           </button>
         </div>
       );

@@ -101,10 +101,17 @@ class AgentStepState(BaseModel):
     status: str  # "waiting", "running", "done" or "failed"
     error: Optional[str] = None
 
+class PlanRest(BaseModel):
+    """The reader's plan is at its limit."""
+    ai: str
+    until: float  # Unix seconds
+    known: bool  # the plan itself gave the time
+
 class AgentState(BaseModel):
     """The book agent's progress on one chapter (steps extract, find, fix, script, voices)."""
     steps: Dict[str, AgentStepState]
     rules_version: str
+    resting: Optional[PlanRest] = None  # this chapter's AI work waits for the plan
 
 class FixRequest(BaseModel):
     issue_ids: List[str] = Field(default_factory=list)

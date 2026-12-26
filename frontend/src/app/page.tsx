@@ -1,6 +1,6 @@
 'use client';
 
-import { pollDelay, textChanged, type AgentState } from '@/lib/agent';
+import { pollDelay, restNote, textChanged, type AgentState, type PlanRest } from '@/lib/agent';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   LAST_CHAPTER_KEY,
@@ -646,6 +646,7 @@ export default function Home() {
       stopped = true;
     };
   }, [bookId, activeChapterId, needsBodySize]);
+  const [planRest, setPlanRest] = useState<{ chapterId: string; rest: PlanRest | null } | null>(null);
   const activeTextRef = useRef<string | undefined>(activeChapter?.enhanced_layout_text);
   useEffect(() => {
     activeTextRef.current = activeChapter?.enhanced_layout_text;
@@ -677,6 +678,7 @@ export default function Home() {
     const follow = (state: AgentState) => {
       if (stopped) return;
       if (textChanged(last, state)) void reloadText();
+      setPlanRest({ chapterId: activeChapterId, rest: state.resting ?? null });
       last = state;
       const delay = pollDelay(state);
       if (delay !== null) {
@@ -1376,6 +1378,7 @@ export default function Home() {
             useCleanScript={useCleanScript}
             onShowPageText={() => setUseCleanScript(false)}
             isEnhancingLayout={isEnhancingLayout}
+            restNote={planRest?.chapterId === activeChapterId ? restNote(planRest.rest) : null}
             isAiConfigured
             fixingKeys={fixingKeys}
             onParagraphs={handleParagraphs}

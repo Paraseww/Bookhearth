@@ -7,6 +7,8 @@ export interface AiStatus {
   installed: boolean;
   signed_in: boolean;
   active: boolean;
+  /** Claude only: "free", "pro", "max"… */
+  plan?: string | null;
 }
 
 export const AI_NAMES: Record<AiId, string> = { claude_code: 'Claude', chatgpt: 'ChatGPT' };
@@ -16,12 +18,16 @@ export function aiName(config: ModelConfigResponse | null): string {
   return config?.providers.find((p) => p.id === config.active_provider)?.name ?? 'your AI';
 }
 
-/** What a card offers: get the program, sign in, use this one, or nothing (it is in use). */
-export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'use' | 'in-use' {
+/** What a card offers: get the program, sign in, another account (a free Claude plan cannot be used), use this one,
+ * or nothing (it is in use). */
+export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'use' | 'in-use' {
   if (!s.installed) return 'missing';
   if (!s.signed_in) return 'sign-in';
+  if (s.plan?.toLowerCase() === 'free') return 'free-plan';
   return s.active ? 'in-use' : 'use';
 }
+
+export const FREE_CLAUDE = 'You are signed in with a free Claude account. Claude needs a paid plan to work in Echo, such as Pro or Max.';
 
 /** "Today: 6 requests". */
 export function requestsLine(calls: number): string {

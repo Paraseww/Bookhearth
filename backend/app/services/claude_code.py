@@ -32,6 +32,7 @@ import tempfile
 import threading
 import time
 import uuid
+from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -91,8 +92,59 @@ def check_account(account: Optional[str]) -> str:
     return account
 
 
+class UsageLimitReached(RuntimeError):
+    """The person's plan has no use left for now. ``resets_at``: when it has again (Unix seconds), if known."""
+    resets_at: Optional[float] = None
+
+    def __init__(self, message: str, resets_at: Optional[float] = None):
+        super().__init__(message)
+        self.resets_at = resets_at
+
+
 class ClaudeCodeError(RuntimeError):
     """A problem a person can act on: not installed, not signed in, limit reached."""
+
+
+class ClaudeLimitReached(ClaudeCodeError, UsageLimitReached):
+    pass
+
+
+_HIT_LIMIT_RE = re.compile(r"\bhit your\b.*\blimit\b|\blimit reached\b|\busage limit\b.*\breached\b", re.IGNORECASE)
+_RESETS_RE = re.compile(r"\bresets\s+(?:at\s+)?(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(\s*\()?",
+                        re.IGNORECASE)
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def is_free_plan(plan: Optional[str]) -> bool:
+    """Anthropic's free plan does not include the program Echo works through. A plan that cannot be read is let in."""
+    return (plan or "").strip().lower() == "free"
+
+
+def limit_reached(text: str) -> bool:
+    """Is this message about the plan's limit ("You've hit your session limit · resets 3:45pm")? A busy server
+    ("not your usage limit") is not."""
+    return "not your usage limit" not in text.lower() and bool(_HIT_LIMIT_RE.search(text))
+
+
+def reset_time(text: str, now: Optional[float] = None) -> Optional[float]:
+    """When a limit message says the plan can be used again (Unix seconds); None when it does not say, or says it in
+    a way this does not know (a named time zone, a date)."""
+    stamp = re.search(r"\|(\d{10})\b", text)
+    if stamp:
+        return float(stamp.group(1))
+    found = _RESETS_RE.search(text)
+    if not found or found.group(5):
+        return None
+    day, hour, minute, half = found.group(1), int(found.group(2)), int(found.group(3) or 0), found.group(4).lower()
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    today = datetime.fromtimestamp(time.time() if now is None else now)
+    at = today.replace(hour=hour % 12 + (12 if half == "pm" else 0), minute=minute, second=0, microsecond=0)
+    if day:
+        at += timedelta(days=(_DAYS.index(day.lower()) - today.weekday()) % 7)
+    if at <= today:
+        at += timedelta(days=7 if day else 1)
+    return at.timestamp()
 
 
 class ContentFilterBlocked(ClaudeCodeError):
@@ -349,7 +401,8 @@ class ClaudeCodeEngine:
         self.account = check_account(account) if account is not None else None
 
     def is_ready(self) -> bool:
-        return bool(self.status().get("signed_in"))
+        status = self.status()
+        return bool(status.get("signed_in")) and not is_free_plan(status.get("plan"))
 
     def _forget_status(self, account: Optional[str] = None) -> None:
         with self._status_lock:
@@ -452,8 +505,8 @@ class ClaudeCodeEngine:
         if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
             self._forget_status(account)
             raise ClaudeCodeError("Claude is not signed in. Open “Your AI” and sign in.")
-        if "limit" in lowered and ("usage" in lowered or "rate" in lowered or "reached" in lowered):
-            raise ClaudeCodeError(f"Your Claude plan's usage limit was reached. {detail[:200]}")
+        if limit_reached(detail):
+            raise ClaudeLimitReached(f"Your Claude plan's usage limit was reached. {detail[:200]}", reset_time(detail))
         raise ClaudeCodeError(f"Claude Code returned an error: {detail[:300] or f'exit code {proc.returncode}'}")
 
     # ------------------------------------------------------------------
