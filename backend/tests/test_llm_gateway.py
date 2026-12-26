@@ -150,11 +150,11 @@ def test_short_summary_single_call(configured, monkeypatch):
 
 
 def test_a_long_chapter_is_read_whole_in_one_call(configured, monkeypatch):
-    text = _long_text(8, 13000)  # ~104k chars, as long as nearly every real chapter gets
+    text = _long_text(15, 13000)  # ~195k chars, longer than any real chapter seen (147k)
     fake = _install(monkeypatch, lambda *_: json.dumps({"quick_summary": "S", "key_takeaways": ["a"], "discussion_question": "Q"}))
     assert configured.summarize_chapter("Ch", text)["quick_summary"] == "S"
     assert len(fake.calls) == 1
-    assert all(f"P{i}" in fake.calls[0]["user_prompt"] for i in range(8))
+    assert all(f"P{i}" in fake.calls[0]["user_prompt"] for i in range(15))
 
 
 def test_huge_chapter_summary_map_reduce(configured, monkeypatch):

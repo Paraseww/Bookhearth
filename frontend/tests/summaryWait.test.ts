@@ -9,8 +9,9 @@ const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url)
 test('one answer for nearly every chapter; only a huge one takes longer', () => {
   assert.equal(summarySeconds(1500), 20);
   assert.equal(summarySeconds(18000), 20); // still one answer (measured: 11 to 22 s)
-  assert.equal(summarySeconds(25000), 45); // read in 2 parts, then summed up
-  assert.ok(summarySeconds(60000) > summarySeconds(25000));
+  assert.equal(summarySeconds(26562), 20); // the longest real chapter (measured: 10 s Claude, 12 s ChatGPT)
+  assert.equal(summarySeconds(36000), 45); // read in 3 parts at once, then summed up
+  assert.ok(summarySeconds(60000) > summarySeconds(36000));
   assert.equal(summarySeconds(undefined), 20);
 });
 

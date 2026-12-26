@@ -3,7 +3,7 @@
  * in parts, three at a time, then summed up. */
 const ONE_ANSWER_S = 20;
 const PARTS_ROUND_S = 25;
-const LONG_WORDS = 20000; // the backend's SUMMARY_SINGLE_PASS_CHARS (120,000 letters)
+const LONG_WORDS = 33000; // the backend's SUMMARY_SINGLE_PASS_CHARS (200,000 letters)
 const PART_WORDS = 12500; // and SUMMARY_MAP_CHUNK_CHARS (75,000)
 const AT_ONCE = 3;
 
