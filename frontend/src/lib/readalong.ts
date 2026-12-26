@@ -217,6 +217,23 @@ export function blockStartMs(words: Word[], paras: string[], block: number): num
   return null;
 }
 
+/** When the voice reaches page word `from` (or the first word after it that it says as written); null when never. */
+export function spokenStartMs(words: Word[], page: string[], from: number): number | null {
+  const at = alignWords(words.map((w) => normWord(w[2])), page).findIndex((p) => p >= from);
+  return at < 0 ? null : words[at][0];
+}
+
+/**
+ * When page word `page` is spoken in the audio made so far; `map`: the page word of each spoken word. null when it lies
+ * before the session's start or is not made yet (a new session starts there).
+ */
+export function seekForWord(words: Word[], map: number[], page: number): number | null {
+  const start = map.find((p) => p >= 0);
+  if (start === undefined || page < start) return null;
+  const at = map.findIndex((p) => p >= page);
+  return at < 0 ? null : words[at][0];
+}
+
 /** A seek lands this long before the block's first word, so its start is heard. */
 const LEAD_MS = 150;
 

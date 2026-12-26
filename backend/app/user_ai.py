@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 from app.accounts import AccountStore
 from app.services.claude_code import ClaudeCodeEngine
 from app.services.codex_engine import CodexEngine
-from app.services.llm_service import UniversalAIGateway
+from app.services.llm_service import CHATGPT, CLAUDE_CODE, UniversalAIGateway
 from app.services.usage_ledger import UsageLedger
 
 
@@ -49,7 +49,8 @@ class UserAI:
                 engine = ClaudeCodeEngine(command=self._command, app_config_dir=self._folder(self.root_dir, user_id), per_user=True)
                 codex = CodexEngine(command=self._codex_command, config_dir=self._folder(self.chatgpt_root, user_id))
                 if self.ledger is not None:
-                    engine.on_usage = codex.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage)
+                    engine.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage, ai=CLAUDE_CODE)
+                    codex.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage, ai=CHATGPT)
                 gateway = UniversalAIGateway(
                     claude_code=engine,
                     codex=codex,

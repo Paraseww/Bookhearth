@@ -10,7 +10,7 @@ import sys
 CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR")
 STATE = os.path.join(CONFIG_DIR, "signed-in") if CONFIG_DIR else os.environ["FAKE_CLAUDE_STATE"]
 EMAIL = "second@example.com" if CONFIG_DIR else "reader@example.com"
-PLAN = "max" if CONFIG_DIR else "pro"
+PLAN = os.environ.get("FAKE_CLAUDE_PLAN") or ("max" if CONFIG_DIR else "pro")
 GOOD_CODE = "GOODCODE-1234#state"
 
 
@@ -30,7 +30,7 @@ def main():
     args = sys.argv[1:]
     if args[:2] == ["auth", "status"]:
         if signed_in():
-            print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": PLAN,
+            print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": None if PLAN == "none" else PLAN,
                               "email": EMAIL}))
         else:
             print(json.dumps({"loggedIn": False}))
@@ -67,6 +67,8 @@ def main():
             return emit({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}, streaming, 1)
         if "FAIL-LIMIT" in prompt:
             return emit({"type": "result", "is_error": True, "result": "Usage limit reached. Resets at 5pm."}, streaming, 1)
+        if "FAIL-AUTH" in prompt:
+            return emit({"type": "result", "is_error": True, "result": "Failed to authenticate: OAuth token revoked. Please log in again."}, streaming, 1)
         if "FILTER-BLOCK" in prompt:
             return emit({"type": "result", "is_error": True,
                          "result": "API Error: Output blocked by content filtering policy"}, streaming, 1)

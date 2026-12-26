@@ -1,6 +1,6 @@
 'use client';
 
-import { pollDelay, textChanged, type AgentState } from '@/lib/agent';
+import { pollDelay, restNote, textChanged, type AgentState, type PlanRest } from '@/lib/agent';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   LAST_CHAPTER_KEY,
@@ -46,10 +46,12 @@ import {
 } from '@/lib/highlights';
 import type { ChapterBubble } from '@/lib/highlights';
 import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSpot';
+import { nextSpeed } from '@/lib/speeds';
+import { PACE_KEY, learnPace, parsePace, spokenWords } from '@/lib/summaryVoice';
 import { usableSummary } from '@/lib/summaryResult';
 import { bookEnding, END_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
 import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
-import { listenFromDecision, type Word } from '@/lib/readalong';
+import { listenFromDecision, spokenStartMs, type Word } from '@/lib/readalong';
 import {
   ListenStream,
   voicesWaitLines,
@@ -78,8 +80,9 @@ import {
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
-import { ClaudeAccountModal } from '@/components/ClaudeAccountModal';
-import { AiGate } from '@/components/AiGate';
+import { YourAi } from '@/components/YourAi';
+import { ChooseAi } from '@/components/ChooseAi';
+import { aiButtonLabel, aiName, withAiState } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -90,6 +93,8 @@ import {
   ChapterFixResponse,
 } from '@/lib/types';
 import {
+  getAiState,
+  getAudioWords,
   getModelConfig,
   getVoices,
   listBooks,
@@ -258,7 +263,7 @@ export default function Home() {
   const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
-  const [isClaudeAccountOpen, setIsClaudeAccountOpen] = useState(false);
+  const [isAiOpen, setIsAiOpen] = useState(false);
 
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
@@ -269,6 +274,21 @@ export default function Home() {
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
   // The listening speed from the bar (1 = normal), so the time-left lines follow it.
   const [listenRate, setListenRate] = useState(1);
+  // When each word of the summary is spoken, and where its audio is, for the highlight in the panel.
+  const [summaryWords, setSummaryWords] = useState<Word[] | null>(null);
+  const summaryClock = useCallback(() => (summaryAudio.current?.currentTime ?? 0) * 1000, []);
+  // Some voice was already made since Echo opened, so it does not have to start first.
+  const [voiceStarted, setVoiceStarted] = useState(false);
+  useEffect(() => {
+    if (isPlaying) setVoiceStarted(true);
+  }, [isPlaying]);
+  // The summary's own speed once the reader picks one; until then the bar's.
+  const [summaryRate, setSummaryRate] = useState<number | null>(null);
+  const summarySpeed = summaryRate ?? listenRate;
+  useEffect(() => {
+    const a = summaryAudio.current;
+    if (a) a.defaultPlaybackRate = a.playbackRate = summarySpeed; // the default too: a new summary starts with it
+  }, [summarySpeed]);
   const [summaryTime, setSummaryTime] = useState<{ t: number; d: number } | null>(null);
   const [useCleanScript, setUseCleanScript] = useState(false);
   const [isEnhancingLayout, setIsEnhancingLayout] = useState(false);
@@ -379,7 +399,7 @@ export default function Home() {
     overrides: Record<string, string>;
   } | null>(null);
 
-  // Books, Claude status and voices.
+  // Books, AI status and voices.
   useEffect(() => {
     getModelConfig()
       .then(setModelConfig)
@@ -450,7 +470,7 @@ export default function Home() {
     };
   }, []);
 
-  // Claude reads each new book's cover for the author in the background: refresh the
+  // The AI reads each new book's cover for the author in the background: refresh the
   // shelf every 5 s while some author is still pending (for at most 2 minutes).
   const authorsPending = currentView === 'library' && authorPending(libraryBooks);
   useEffect(() => {
@@ -477,7 +497,7 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [authorsPending]);
 
-  // Any request that finds Claude disconnected (signed out, account removed) brings the
+  // Any request that finds the AI disconnected (signed out, account removed) brings the
   // sign-in screen back. The open book and chapter stay in state, so signing in resumes them.
   useEffect(() => {
     setAiRequiredHandler(() => {
@@ -488,11 +508,30 @@ export default function Home() {
     return () => setAiRequiredHandler(null);
   }, []);
 
-  // Back at the gate: close the AI dialog and drop any "Connect Claude" error behind it.
-  const isAiReady = Boolean(modelConfig?.configured);
+  // Back at the gate: close the AI dialog and drop any "Choose your AI" error behind it.
+  // The AI's button must never say "connected" when it is not: look every few seconds while Echo is on screen, and at
+  // once when the reader comes back to it.
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== 'visible') return;
+      getAiState()
+        .then((now) => setModelConfig((c) => withAiState(c, now)))
+        .catch(() => {}); // the next look tries again
+    };
+    const timer = window.setInterval(look, 5000);
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', look);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, []);
+
+  const isAiReady = Boolean(modelConfig?.configured || modelConfig?.set_up);
   useEffect(() => {
     if (isAiReady) return;
-    setIsClaudeAccountOpen(false);
+    setIsAiOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
 
@@ -531,6 +570,8 @@ export default function Home() {
     setChapterSummary(null);
     summaryAudio.current?.pause();
     summaryAudioFor.current = null;
+    summaryFrom.current = null;
+    setSummaryWords(null);
     setSummaryTime(null);
     setSummaryListen('idle');
   };
@@ -645,6 +686,7 @@ export default function Home() {
       stopped = true;
     };
   }, [bookId, activeChapterId, needsBodySize]);
+  const [planRest, setPlanRest] = useState<{ chapterId: string; rest: PlanRest | null } | null>(null);
   const activeTextRef = useRef<string | undefined>(activeChapter?.enhanced_layout_text);
   useEffect(() => {
     activeTextRef.current = activeChapter?.enhanced_layout_text;
@@ -676,6 +718,7 @@ export default function Home() {
     const follow = (state: AgentState) => {
       if (stopped) return;
       if (textChanged(last, state)) void reloadText();
+      setPlanRest({ chapterId: activeChapterId, rest: state.resting ?? null });
       last = state;
       const delay = pollDelay(state);
       if (delay !== null) {
@@ -1062,7 +1105,7 @@ export default function Home() {
       return res;
     } catch (err) {
       const message = errorText(err, 'Could not fix this');
-      if (message === 'Connect AI to fix this.') setIsClaudeAccountOpen(true);
+      if (message === 'Connect AI to fix this.') setIsAiOpen(true);
       else setErrorMessage(message);
       return null;
     } finally {
@@ -1185,11 +1228,20 @@ export default function Home() {
 
   // Listen from here (user, 2026-12-06): the voice reads from the start of the chosen block. Inside the audio made so
   // far it jumps there; before the session's start, or past what is made, a new session starts at the block.
-  const handleListenFrom = (para: number) => {
+  const handleListenFrom = (para: number, word?: number, ms?: number | null) => {
     if (!activeChapterId || !paras || para >= paras.length) return;
     const cur = listening.current;
     if (!audioUrl || !cur || cur.chapterId !== activeChapterId) {
-      void startSession(para, playbackMode, cur?.overrides);
+      void startSession(para, playbackMode, cur?.overrides, word);
+      return;
+    }
+    if (word !== undefined) {
+      // A tapped line: exactly there when it is made, else a new session that begins with it.
+      if (ms == null) void startSession(para, playbackMode, cur.overrides, word);
+      else {
+        setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, ms / 1000 + 0.001) });
+        setIsPlaying(true);
+      }
       return;
     }
     const words = readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId ? readAlong.words : [];
@@ -1240,7 +1292,7 @@ export default function Home() {
     }
   };
 
-  // A summary made before shows at once (no Claude).
+  // A summary made before shows at once (no AI).
   useEffect(() => {
     if (!bookId || !activeChapterId) return;
     const seq = summarySeq.current;
@@ -1258,6 +1310,29 @@ export default function Home() {
     if (isPlaying && summaryListen === 'playing') summaryAudio.current?.pause();
   }, [isPlaying, summaryListen]);
 
+  /** A line of the summary was tapped: the voice goes there, now or as soon as it is prepared. */
+  const summaryFrom = useRef<{ from: number; page: string[] } | null>(null);
+  const goToSummaryLine = (words: Word[] | null) => {
+    const a = summaryAudio.current;
+    const line = summaryFrom.current;
+    summaryFrom.current = null;
+    const ms = line && words ? spokenStartMs(words, line.page, line.from) : null;
+    if (a && ms !== null) a.currentTime = ms / 1000 + 0.001;
+  };
+  const handleListenSummaryFrom = (from: number, page: string[]) => {
+    summaryFrom.current = { from, page };
+    if (summaryListen === 'loading') return; // it starts there once the voice is ready
+    if (summaryListen === 'playing') goToSummaryLine(summaryWords);
+    else void handleListenSummary();
+  };
+  /** The playing line was moved by hand. */
+  const handleSeekSummary = (seconds: number) => {
+    const a = summaryAudio.current;
+    if (!a) return;
+    a.currentTime = seconds;
+    setSummaryListen((s) => (s === 'idle' ? 'paused' : s));
+  };
+
   const handleListenSummary = async () => {
     const a = summaryAudio.current;
     if (!a || !bookId || !activeChapterId) return;
@@ -1267,20 +1342,35 @@ export default function Home() {
     }
     setIsPlaying(false);
     if (summaryAudioFor.current === activeChapterId && a.src) {
+      goToSummaryLine(summaryWords);
       void a.play().catch(() => setSummaryListen('paused'));
       return;
     }
     const chapterId = activeChapterId;
     const seq = summarySeq.current;
     setSummaryListen('loading');
+    const asked = performance.now();
     try {
       const res = await synthesizeSummary(bookId, chapterId, selectedVoice);
+      const took = (performance.now() - asked) / 1000;
       if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
+      if (!res.cached) setVoiceStarted(true);
+      if (chapterSummary && !res.cached) {
+        try {
+          localStorage.setItem(PACE_KEY, String(learnPace(parsePace(localStorage.getItem(PACE_KEY)), spokenWords(chapterSummary), took, !voiceStarted)));
+        } catch {} // only the next estimate would be better
+      }
+      const spoken = res.words_url ? await getAudioWords(res.words_url).catch(() => null) : null; // null: read without the highlight
+      if (seq !== summarySeq.current || chapterId !== activeChapterIdRef.current) return;
+      setSummaryWords(spoken);
       summaryAudioFor.current = chapterId;
       a.src = res.audio_url;
+      a.defaultPlaybackRate = a.playbackRate = summarySpeed;
+      goToSummaryLine(spoken);
       await a.play();
     } catch (err) {
       if (seq !== summarySeq.current) return;
+      summaryFrom.current = null;
       setSummaryListen('idle');
       setErrorMessage(errorText(err, 'The summary could not be read aloud'));
     }
@@ -1304,10 +1394,10 @@ export default function Home() {
     }
   };
 
-  // The gate comes first: nothing else shows until a Claude account is connected.
+  // The gate comes first: nothing else shows until an AI is chosen.
   if (!configChecked) return <div className="min-h-screen" />;
   if (!isAiReady) {
-    return <AiGate config={modelConfig} onReady={() => getModelConfig().then(setModelConfig).catch(() => {})} />;
+    return <ChooseAi onConfigUpdated={setModelConfig} />;
   }
 
   // No background on the frame: the body shows the page colour (the shelf draws its window light over it).
@@ -1340,7 +1430,8 @@ export default function Home() {
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
-          onOpenGateway={() => setIsClaudeAccountOpen(true)}
+          onOpenAi={() => setIsAiOpen(true)}
+          aiLabel={aiButtonLabel(modelConfig)}
           notes={NO_NOTES}
           continueBook={continueBook}
           onContinue={() => continueBook && handleContinue(continueBook.book)}
@@ -1360,7 +1451,8 @@ export default function Home() {
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
-            onOpenGateway={() => setIsClaudeAccountOpen(true)}
+            onOpenAi={() => setIsAiOpen(true)}
+          aiLabel={aiButtonLabel(modelConfig)}
           />
 
           {/* Central Editorial Reading Column */}
@@ -1373,6 +1465,7 @@ export default function Home() {
             useCleanScript={useCleanScript}
             onShowPageText={() => setUseCleanScript(false)}
             isEnhancingLayout={isEnhancingLayout}
+            restNote={planRest?.chapterId === activeChapterId ? restNote(planRest.rest) : null}
             isAiConfigured
             fixingKeys={fixingKeys}
             onParagraphs={handleParagraphs}
@@ -1470,7 +1563,7 @@ export default function Home() {
           setSummaryListen('idle');
           setSummaryTime((v) => (v ? { t: 0, d: v.d } : v));
         }}
-        onLoadedMetadata={(e) => setSummaryTime({ t: 0, d: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
+        onLoadedMetadata={(e) => setSummaryTime({ t: e.currentTarget.currentTime, d: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
         onTimeUpdate={(e) => {
           const a = e.currentTarget;
           setSummaryTime({ t: a.currentTime, d: Number.isFinite(a.duration) ? a.duration : 0 });
@@ -1488,6 +1581,13 @@ export default function Home() {
         onGenerateSummary={handleGenerateSummary}
         summaryListen={summaryListen}
         onListenSummary={handleListenSummary}
+        onListenSummaryFrom={handleListenSummaryFrom}
+        onSeekSummary={handleSeekSummary}
+        summaryWords={summaryWords}
+        summaryClock={summaryClock}
+        voiceStarted={voiceStarted}
+        summarySpeed={summarySpeed}
+        onSummarySpeed={() => setSummaryRate(nextSpeed(summarySpeed))}
         summaryTime={summaryAudioFor.current === activeChapterId ? summaryTime : null}
         chapterNotes={spots[bookId]?.chapter_notes ?? EMPTY_NOTES}
         onAddNote={(chapterId, text) => {
@@ -1524,16 +1624,10 @@ export default function Home() {
         chapter={activeChapter}
         bookId={bookId}
         isSynthesizing={isSynthesizing}
+        aiName={aiName(modelConfig)}
       />
 
-      {/* Claude account dialog */}
-      <ClaudeAccountModal
-        isOpen={isClaudeAccountOpen}
-        onClose={() => setIsClaudeAccountOpen(false)}
-        config={modelConfig}
-        onConfigUpdated={setModelConfig}
-        bookId={currentView === 'reader' ? bookId : null}
-      />
+      {isAiOpen && <YourAi onClose={() => setIsAiOpen(false)} config={modelConfig} onConfigUpdated={setModelConfig} />}
     </div>
   );
 }

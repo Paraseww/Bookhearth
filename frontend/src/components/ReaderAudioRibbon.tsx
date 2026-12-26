@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useRef, useState, useEffect } from 'react';
+import { nextSpeed } from '@/lib/speeds';
 import { Chapter } from '@/lib/types';
 import { getAudioStreamUrl } from '@/lib/api';
 import { publishTime } from '@/lib/playbackClock';
 
-const SPEEDS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
 import { clock, slideMs, timeLeft, voiceChip } from '@/lib/audioBar';
 interface ReaderAudioRibbonProps {
@@ -268,8 +268,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   };
 
   const cycleSpeed = () => {
-    const idx = SPEEDS.indexOf(playbackRate);
-    const nextRate = SPEEDS[(idx + 1) % SPEEDS.length];
+    const nextRate = nextSpeed(playbackRate);
     setPlaybackRate(nextRate);
     onRateChange?.(nextRate);
     if (audioRef.current) {

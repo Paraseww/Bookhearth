@@ -82,8 +82,26 @@ def execute(args):
     return 0
 
 
+def app_server():
+    """Answers one JSON line per request, like the real one; the limits come from the file ``limits``."""
+    for line in sys.stdin:
+        request = json.loads(line)
+        if request.get("method") == "initialize":
+            event(id=request["id"], result={"userAgent": "fake"})
+        elif request.get("method") == "account/rateLimits/read":
+            path = os.path.join(HOME, "limits")
+            if os.path.exists(path):
+                with open(path) as f:
+                    event(id=request["id"], result={"rateLimits": json.load(f)})
+            else:
+                event(id=request["id"], error={"message": "not available"})
+    return 0
+
+
 def main():
     args = sys.argv[1:]
+    if args == ["app-server"]:
+        return app_server()
     if args[:1] == ["login"]:
         return login(args[1:])
     if args == ["logout"]:

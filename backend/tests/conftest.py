@@ -173,12 +173,13 @@ def signed_in():
     ``client`` uses it, so most tests need nothing extra. A test module that checks the
     signed-out case overrides this fixture with a no-op.
     """
-    from app.deps import require_ai
+    from app.deps import require_ai, require_working_ai
     from app.main import app
 
-    app.dependency_overrides[require_ai] = lambda: None
+    app.dependency_overrides[require_ai] = app.dependency_overrides[require_working_ai] = lambda: None
     yield
     app.dependency_overrides.pop(require_ai, None)
+    app.dependency_overrides.pop(require_working_ai, None)
 
 
 @pytest.fixture

@@ -18,6 +18,8 @@ interface VoicesPanelProps {
   chapter: Chapter | null;
   bookId: string;
   isSynthesizing: boolean;
+  /** The AI in use ("Claude", "ChatGPT"). */
+  aiName: string;
 }
 
 const OVERLAY = { background: 'color-mix(in srgb, var(--ink) 20%, transparent)' };
@@ -62,6 +64,7 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   chapter,
   bookId,
   isSynthesizing,
+  aiName,
 }) => {
   useEscapeKey(isOpen, onClose);
   const [choices, setChoices] = useState<EchoChoices | null>(null);
@@ -87,7 +90,7 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
 
   if (!isOpen) return null;
   const aiAuto = choices?.ai_auto ?? true;
-  const note = charactersNote(characters.length, characterVoices, aiAuto);
+  const note = charactersNote(characters.length, characterVoices, aiAuto, aiName);
 
   return (
     // A card only as tall as what it holds, just above the listening bar by the button that opens it (user,
@@ -177,10 +180,10 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
                 disabled={prepared}
                 className={`rounded border border-ink px-3 py-1.5 text-sm text-ink hover:bg-page disabled:opacity-60 ${FOCUS}`}
               >
-                {prepared ? 'Preparing with Claude…' : 'Prepare this chapter with Claude'}
+                {prepared ? `Preparing with ${aiName}…` : `Prepare this chapter with ${aiName}`}
               </button>
               <p className="mt-1.5 text-[11px] text-muted">
-                A short summary and the character voices. Your Claude account is used only when you ask.
+                A short summary and the character voices. Your {aiName} plan is used only when you ask.
               </p>
             </div>
           )}

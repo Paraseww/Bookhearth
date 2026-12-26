@@ -15,7 +15,8 @@ from dotenv import load_dotenv
 from app.services.claude_code import MODEL_CHOICES as CLAUDE_CODE_MODELS
 from app.services.claude_code import ACCOUNT_APP
 from app.services.claude_code import ACCOUNTS as CLAUDE_ACCOUNTS
-from app.services.claude_code import ClaudeCodeEngine, ClaudeCodeError, ContentFilterBlocked  # noqa: F401
+from app.services.claude_code import (AccountRefused, ClaudeCodeEngine, ClaudeCodeError, ContentFilterBlocked,  # noqa: F401
+                                      UsageLimitReached, has_paid_plan)
 from app.services.codex_engine import DEFAULT_MODEL as CHATGPT_MODEL
 from app.services.codex_engine import MODEL_CHOICES as CHATGPT_MODELS
 from app.services.codex_engine import NOT_INSTALLED as CHATGPT_NOT_INSTALLED
@@ -382,6 +383,9 @@ CHATGPT_NOTES: Tuple[Tuple[str, str, str], ...] = (
      'whole answer, also when some lines call them by a role or a family word ("the Director", "her father").'),
 )
 
+CLAUDE_NEEDS_PAID = "Claude needs a paid plan, such as Pro or Max, to work in Echo."
+ACCOUNT_CHECK_S = 60.0  # an account that cannot be used is looked at again this often (it uses nothing)
+REST_UNKNOWN_S = 30 * 60.0  # a reached limit that does not say when it resets: tried again after this long
 CUSTOM_BASE_URL_NEEDS_KEY = "Provide the API key together with a custom base URL"
 ACCOUNT_SIGN_IN_UNSUPPORTED = "Account sign-in is not supported; paste an API key"
 OWN_CLAUDE_ONLY = "Sign in to your own Claude account."
@@ -389,8 +393,8 @@ OWN_CLAUDE_ONLY = "Sign in to your own Claude account."
 # Chunk sizes (characters) for long chapters.
 SCRIPT_CHUNK_CHARS = 8000
 CAST_CHUNK_CHARS = 10000
-SUMMARY_SINGLE_PASS_CHARS = 20000
-SUMMARY_MAP_CHUNK_CHARS = 15000
+SUMMARY_SINGLE_PASS_CHARS = 120000  # about 30,000 tokens: read whole, in one request of the reader's plan
+SUMMARY_MAP_CHUNK_CHARS = 75000
 LLM_PARALLELISM = 3
 # Extraction repair: at most this many paragraphs per AI call, and a fixed paragraph may
 # differ from the original by at most this share of its words (else it is rejected).
@@ -455,6 +459,11 @@ class UniversalAIGateway:
         self._env_file = env_file
         self.claude_code = claude_code or ClaudeCodeEngine()
         self.codex = codex or CodexEngine()
+        # provider -> (until, the plan gave that time, "limit" or "account"): its AI work waits
+        self._rests: Dict[str, Tuple[float, bool, str]] = {}
+        self._refused: set = set()  # providers whose last answer was "not this account": never called connected
+        self._set_up = False  # an AI was chosen here and not signed out since: the reader keeps their books
+        self.settled_sign_ins: set = set()  # sign-ins already followed by a choice (routers/settings.py)
         # Per-user mode (``save`` given): one person's own Claude or ChatGPT only. Nothing is read from
         # or written to the shared .env; the choice lives in that person's account record.
         self._save = save
@@ -474,6 +483,7 @@ class UniversalAIGateway:
                 self.active_model = POPULAR_PROVIDERS[CHATGPT]["default_model"]
             if saved.get("claude_account") == ACCOUNT_APP:
                 self.claude_code.select_account(ACCOUNT_APP)
+            self._set_up = bool(saved.get("set_up", self.active_provider_id == CHATGPT or self.claude_code.account))
             return
         # Which Claude account the person chose ("system" or "app"); never guessed.
         saved_account = os.getenv("ECHO_CLAUDE_ACCOUNT", "").strip().lower()
@@ -578,6 +588,35 @@ class UniversalAIGateway:
     def is_configured(self) -> bool:
         return self.provider_ready(self.active_provider_id)
 
+    def resting(self) -> Optional[Dict[str, Any]]:
+        """``{ai, until, known, reason}`` while AI work must wait: the plan in use is at its limit (``known``: the plan
+        itself gave the time), or the account cannot be used (signed out, the paid plan ended)."""
+        pid = self.active_provider_id
+        until, known, reason = self._rests.get(pid, (0.0, False, "limit"))
+        if until <= time.time():
+            if not self.per_user or self.is_configured():
+                return None
+            until, known, reason = self._rests[pid] = (time.time() + ACCOUNT_CHECK_S, False, "account")
+        return {"ai": self.ai_name, "until": until, "known": known, "reason": reason}
+
+    def refused(self, provider_id: str) -> bool:
+        """The company did not accept this account the last time, though its sign-in is still on the computer."""
+        return provider_id in self._refused
+
+    def works(self) -> bool:
+        """What the reader is told: the AI in use is connected. (``is_configured``: it can at least be tried.)"""
+        return self.is_configured() and not self.refused(self.active_provider_id)
+
+    def keep_books_open(self) -> None:
+        """Signed out only to sign in again: the shelf stays open meanwhile."""
+        self._set_up = True
+        self._persist_to_env(self.active_provider_id)
+
+    def may_use_echo(self) -> bool:
+        """An AI works, or one was set up here and not signed out since: when a plan ends, the reader keeps reading
+        and listening to their books."""
+        return self._set_up or self.is_configured()
+
     def provider_ready(self, provider_id: str) -> bool:
         """True when ``provider_id`` can answer: signed in (subscription) or has a key."""
         if is_cli_provider(provider_id):
@@ -602,6 +641,9 @@ class UniversalAIGateway:
         """Makes the person's own ChatGPT plan the AI in use. Claude stays signed in, just unused."""
         if not self.codex.status(force=True)["signed_in"]:
             raise CodexError(CHATGPT_NOT_SIGNED_IN)
+        self._refused.discard(CHATGPT)
+        self._rests.pop(CHATGPT, None)  # chosen (again): it may be another account by now
+        self._set_up = True
         return self.update_model_config(provider=CHATGPT)
 
     def use_claude_subscription(self, account: str) -> Dict[str, Any]:
@@ -614,8 +656,14 @@ class UniversalAIGateway:
             raise ValueError("Choose which Claude account to use")
         if self._save is not None and account != ACCOUNT_APP:
             raise ValueError(OWN_CLAUDE_ONLY)
-        if not self.claude_code.account_status(account, force=True)["signed_in"]:
+        status = self.claude_code.account_status(account, force=True)
+        if not status["signed_in"]:
             raise ClaudeCodeError("That Claude account is not signed in.")
+        if not has_paid_plan(status["plan"]):
+            raise ClaudeCodeError(CLAUDE_NEEDS_PAID)
+        self._refused.discard(CLAUDE_CODE)
+        self._rests.pop(CLAUDE_CODE, None)  # chosen (again): it may be another account by now
+        self._set_up = True
         self.claude_code.select_account(account)
         self._persist_to_env(CLAUDE_CODE, claude_account=account)
         keep_model = self.active_model if self.active_provider_id == CLAUDE_CODE else getattr(self, "_claude_model", None)
@@ -624,7 +672,15 @@ class UniversalAIGateway:
     def forget_claude_account(self) -> None:
         """Stops using the chosen Claude account. Signs nothing out."""
         self.claude_code.select_account(None)
-        self._persist_to_env(CLAUDE_CODE, claude_account="")
+        if self.active_provider_id == CLAUDE_CODE:
+            self._set_up = False
+        self._persist_to_env(self.active_provider_id if self.per_user else CLAUDE_CODE, claude_account="")
+
+    def sign_out_chatgpt(self) -> None:
+        self.codex.logout()
+        if self.active_provider_id == CHATGPT and self.per_user:
+            self._set_up = False
+            self._persist_to_env(CHATGPT)
 
     def get_api_key(self, provider_id: str) -> str:
         return self.api_keys.get(provider_id, "").strip()
@@ -780,7 +836,7 @@ class UniversalAIGateway:
                 self._claude_model = kwargs["model"]
             # "model" is Claude's, also while ChatGPT is in use, so going back to Claude finds it unchanged.
             self._save({"provider": kwargs.get("provider", self.active_provider_id),
-                        "claude_account": account or None, "model": self._claude_model or None})
+                        "claude_account": account or None, "model": self._claude_model or None, "set_up": self._set_up})
             return
         updates: Dict[str, str] = {}
         if "provider" in kwargs:
@@ -887,7 +943,8 @@ class UniversalAIGateway:
             "active_provider": self.active_provider_id,
             "active_model": self.active_model,
             "active_base_url": self.active_base_url,
-            "configured": self.is_configured(),
+            "configured": self.works(),
+            "set_up": self.may_use_echo(),
             "model": self.active_model,
             "providers": provider_list,
             "available_providers": provider_list
@@ -1013,8 +1070,29 @@ class UniversalAIGateway:
 
         # 0. The person's own Claude or ChatGPT plan, through that company's own program
         if is_cli_provider(provider_id):
-            return self._cli_engine(provider_id).complete(system_prompt, user_prompt, model=model, json_mode=json_mode,
-                                                          images=images)
+            try:
+                answer = self._cli_engine(provider_id).complete(system_prompt, user_prompt, model=model,
+                                                                json_mode=json_mode, images=images)
+            except UsageLimitReached as e:
+                known = e.resets_at is not None and e.resets_at > time.time()
+                self._rests[provider_id] = (e.resets_at if known else time.time() + REST_UNKNOWN_S, known, "limit")
+                raise
+            except AccountRefused:
+                self._refused.add(provider_id)
+                self._rests[provider_id] = (time.time() + REST_UNKNOWN_S, False, "account")
+                raise
+            except (ClaudeCodeError, CodexError) as e:
+                # Words Echo does not know: look at the account itself (the plan may have just ended).
+                engine = self._cli_engine(provider_id)
+                engine._forget_status()
+                if engine.is_installed() and not engine.is_ready():
+                    self._refused.add(provider_id)
+                    self._rests[provider_id] = (time.time() + REST_UNKNOWN_S, False, "account")
+                    raise AccountRefused(str(e)) from e
+                raise
+            self._rests.pop(provider_id, None)
+            self._refused.discard(provider_id)
+            return answer
         if images:
             raise ValueError("Page images need Claude or ChatGPT.")
 
@@ -1354,11 +1432,11 @@ class UniversalAIGateway:
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
         if pid == CHATGPT:
-            return "ChatGPT is not connected. Open AI settings and sign in."
+            return "ChatGPT is not connected. Open “Your AI” and sign in."
         if is_cli_provider(pid):
-            return "Claude is not connected. Open AI settings and choose or sign in to a Claude account."
+            return "Claude is not connected. Open “Your AI” and sign in."
         name = POPULAR_PROVIDERS.get(pid, {}).get("name", pid)
-        return f"{name} is not configured. Open AI settings and sign in with your Claude account."
+        return f"{name} is not configured. Open “Your AI” and sign in."
 
     # ==============================================================
     # Pillar 1: Metadata Detective

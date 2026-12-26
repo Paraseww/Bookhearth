@@ -23,7 +23,8 @@ from urllib.parse import urlparse
 
 from app.services.claude_code import (_ANSI_RE, _MODEL_RE, _NO_WINDOW, _URL_RE, COMPLETION_TIMEOUT, LOGIN_LIFETIME,
                                       LOGIN_LINK_TIMEOUT, MAX_LOGIN_OUTPUT, MAX_PARALLEL_CALLS, NOT_FOUND_RETRY_SECONDS,
-                                      STATUS_TTL_SIGNED_IN, STATUS_TTL_SIGNED_OUT, ContentFilterBlocked)
+                                      STATUS_TTL_SIGNED_IN, STATUS_TTL_SIGNED_OUT, AccountRefused,
+                                      ContentFilterBlocked, UsageLimitReached, file_mark)
 
 logger = logging.getLogger("codex_engine")
 
@@ -33,6 +34,7 @@ DEFAULT_MODEL = "gpt-6-luna"
 EFFORT = "medium"
 MODEL_CHOICES = (DEFAULT_MODEL,)
 
+SIGN_IN_FILE = "auth.json"  # only looked at from outside (is it there, did it change), never opened
 SIGN_IN_HOST = "auth.openai.com"
 _USER_CODE_RE = re.compile(r"^\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,6})\s*$", re.MULTILINE)
 
@@ -46,12 +48,22 @@ _SWITCHED_OFF = (
 # A key on the computer would be billed to someone else's account: only the person's own sign-in is used.
 _KEY_VARS = ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN")
 
+LIMITS_TIMEOUT = 20.0  # seconds to wait for the program to say when the plan resets
+
 NOT_INSTALLED = "The ChatGPT program is not on this computer."
-NOT_SIGNED_IN = "ChatGPT is not signed in. Open AI settings and sign in."
+NOT_SIGNED_IN = "ChatGPT is not signed in. Open “Your AI” and sign in."
 
 
 class CodexError(RuntimeError):
     """A problem a person can act on: not installed, not signed in, limit reached, no internet."""
+
+
+class ChatGptLimitReached(CodexError, UsageLimitReached):
+    pass
+
+
+class ChatGptRefused(CodexError, AccountRefused):
+    pass
 
 
 def openai_link(value: Optional[str]) -> Optional[str]:
@@ -96,6 +108,7 @@ class CodexEngine:
         self._lock = threading.Lock()
         self._signed_in: Optional[bool] = None
         self._status_at = 0.0
+        self._mark: Any = None  # the sign-in file as it was when the status was read
         self._slots = threading.BoundedSemaphore(MAX_PARALLEL_CALLS)
         self._flow: Optional[_LoginFlow] = None
         self._flow_lock = threading.Lock()
@@ -170,8 +183,10 @@ class CodexEngine:
             return {"installed": False, "signed_in": False}
         with self._lock:
             ttl = STATUS_TTL_SIGNED_IN if self._signed_in else STATUS_TTL_SIGNED_OUT
-            if not force and self._signed_in is not None and time.time() - self._status_at < ttl:
+            if not force and self._signed_in is not None and (
+                    time.time() - self._status_at < ttl and self._mark == file_mark(self.config_dir(), SIGN_IN_FILE)):
                 return {"installed": True, "signed_in": self._signed_in}
+        mark = file_mark(self.config_dir(), SIGN_IN_FILE)  # before asking: a change during the check is seen at the next look
         signed_in = False
         try:
             proc = self._run(["login", "status"], timeout=45)
@@ -180,7 +195,7 @@ class CodexEngine:
         except CodexError as e:
             logger.info(f"Could not read the ChatGPT sign-in status: {e}")
         with self._lock:
-            self._signed_in, self._status_at = signed_in, time.time()
+            self._signed_in, self._status_at, self._mark = signed_in, time.time(), mark
         return {"installed": True, "signed_in": signed_in}
 
     def is_ready(self) -> bool:
@@ -265,15 +280,48 @@ class CodexEngine:
         if "content_filter" in low or "content policy" in low or "content filter" in low:
             return ContentFilterBlocked("ChatGPT's content filter blocked the answer.")
         if "usage limit" in low or "rate limit" in low or "quota" in low:
-            return CodexError(f"Your ChatGPT plan's usage limit was reached. {detail[:200]}")
+            return ChatGptLimitReached(f"Your ChatGPT plan's usage limit was reached. {detail[:200]}", self._reset_time())
         if any(s in low for s in ("not logged in", "log in again", "sign in again", "unauthorized", "access token")):
             self._forget_status()
-            return CodexError(NOT_SIGNED_IN)
+            return ChatGptRefused(NOT_SIGNED_IN)
         if any(s in low for s in ("error sending request", "stream disconnected", "connection", "dns", "timed out")):
             return CodexError("ChatGPT could not be reached. Check your internet connection.")
         if "unexpected argument" in low or "unknown feature flag" in low:
             return CodexError("The ChatGPT program on this computer needs an update.")
         return CodexError(f"ChatGPT returned an error: {detail[:300]}")
+
+    def _reset_time(self) -> Optional[float]:
+        """When the plan can be used again, asked from the program itself (this uses nothing of the plan). Only the
+        limits are asked for, never who the person is. None when it does not say."""
+        cmd, env = self._start()
+        asks = ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "echo", "title": "Echo", "version": "1"}}},
+                {"method": "initialized"}, {"id": 2, "method": "account/rateLimits/read"})
+        try:
+            process = subprocess.Popen(cmd + ["app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                                       cwd=self._run_dir(), env=env, creationflags=_NO_WINDOW)
+        except OSError:
+            return None
+        stop = threading.Timer(LIMITS_TIMEOUT, process.kill)
+        stop.daemon = True
+        stop.start()
+        try:
+            process.stdin.write("".join(json.dumps(a) + "\n" for a in asks))
+            process.stdin.flush()
+            for line in process.stdout:
+                reply = json.loads(line)
+                if isinstance(reply, dict) and reply.get("id") == 2:
+                    limits = (reply.get("result") or {}).get("rateLimits") or {}
+                    full = [w["resetsAt"] for w in (limits.get("primary"), limits.get("secondary"))
+                            if w and w.get("usedPercent", 0) >= 100 and w.get("resetsAt")]
+                    return float(max(full)) if full else None
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
+            logger.info(f"Could not read when the ChatGPT plan resets: {type(e).__name__}")
+        finally:
+            stop.cancel()
+            process.kill()
+            process.communicate()
+        return None
 
     # -- sign-in / sign-out (always through the program's own commands) -----------------------------------
     def login_state(self) -> Dict[str, Any]:

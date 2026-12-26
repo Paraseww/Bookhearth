@@ -275,7 +275,15 @@ def find_start(units: List[Unit], snippet: str, fraction: float) -> int:
     target = min(max(fraction, 0.0), 1.0)
     snip = _words(snippet)
     if snip:
-        hits = [i for i, u in enumerate(units) if _words(u.text)[: len(snip)] == snip]
+        n = len(snip)
+
+        def opens(words: List[str]) -> bool:
+            if words[:n] == snip:
+                return True
+            # The reader's snippet (40 letters) may end in the middle of a word.
+            return 1 < n <= len(words) and words[:n - 1] == snip[:-1] and words[n - 1].startswith(snip[-1])
+
+        hits = [i for i, u in enumerate(units) if opens(_words(u.text))]
         if hits:
             return min(hits, key=lambda i: abs(shares[i] - target))
     at = [i for i, s in enumerate(shares) if s <= target]

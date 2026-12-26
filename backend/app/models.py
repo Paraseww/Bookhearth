@@ -101,10 +101,18 @@ class AgentStepState(BaseModel):
     status: str  # "waiting", "running", "done" or "failed"
     error: Optional[str] = None
 
+class PlanRest(BaseModel):
+    """AI work waits for the reader's plan."""
+    ai: str
+    until: float  # Unix seconds
+    known: bool  # the plan itself gave the time
+    reason: str = "limit"  # or "account": it cannot be used (signed out, the paid plan ended)
+
 class AgentState(BaseModel):
     """The book agent's progress on one chapter (steps extract, find, fix, script, voices)."""
     steps: Dict[str, AgentStepState]
     rules_version: str
+    resting: Optional[PlanRest] = None  # this chapter's AI work waits for the plan
 
 class FixRequest(BaseModel):
     issue_ids: List[str] = Field(default_factory=list)
@@ -165,6 +173,7 @@ class ModelConfigResponse(BaseModel):
     active_model: str
     active_base_url: str
     configured: bool
+    set_up: bool = False  # an AI was chosen here: the reader's books stay open even when it cannot be used
     providers: List[ModelProviderInfo]
 
 class ClaudeAccountInfo(BaseModel):
@@ -184,6 +193,7 @@ class ClaudeEngineStatus(BaseModel):
     via: Optional[str] = None
     install_url: str
     active: bool = False  # Claude is the AI engine in use
+    refused: bool = False  # the company did not accept this account the last time
     system: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
     app: ClaudeAccountInfo = Field(default_factory=ClaudeAccountInfo)
 
@@ -200,8 +210,29 @@ class ClaudeLoginState(BaseModel):
 class ClaudeLoginCodeRequest(BaseModel):
     code: str = Field(..., min_length=8, max_length=1024)
 
+class ChatGptStatus(BaseModel):
+    """OpenAI's program on this computer: is it there, is the reader signed in, is it the AI in use."""
+    installed: bool
+    signed_in: bool
+    active: bool = False
+    refused: bool = False  # the company did not accept this account the last time
+
+class ChatGptLoginRequest(BaseModel):
+    confirm: bool
+    device: bool = False  # type a short code on OpenAI's page (when the browser can't come back to Echo)
+
+class ChatGptLoginState(ClaudeLoginState):
+    user_code: Optional[str] = None
+
 class ConfirmRequest(BaseModel):
     confirm: bool
+
+class SignOutRequest(ConfirmRequest):
+    again: bool = False  # only to sign in again: the reader's books stay open
+
+class AiState(BaseModel):
+    configured: bool
+    set_up: bool
 
 class ConnectAccountRequest(BaseModel):
     provider: str

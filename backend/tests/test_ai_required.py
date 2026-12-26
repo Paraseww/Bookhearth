@@ -4,7 +4,7 @@ from fastapi.routing import APIRoute
 
 from app.deps import require_ai
 
-DETAIL = "Connect Claude to use Echo."
+DETAIL = "Choose your AI to use Echo."
 
 # (method, path) routes that work without AI.
 EXEMPT = {

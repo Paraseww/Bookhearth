@@ -259,7 +259,7 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
     def route(i: int, prop: Dict[str, Any]) -> None:
         recs[i].update(wrong=prop.get("wrong") or "", right=prop.get("right") or "", proof=prop.get("proof") or "")
         if prop.get("blocked"):
-            settle(i, "unsure", "1", "Claude's content filter blocked this spot")
+            settle(i, "unsure", "1", "the AI's content filter blocked this spot")
             return
         outcome = decide.guess_check(prop, spots[i], guide, text)
         if outcome == decide.APPLY:
@@ -306,7 +306,7 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
             word, used, status = llm.blind_check(sentence, guide)
             add_usage(usage, used)
             if status == "blocked":
-                settle(i, "unsure", "blind", "Claude's content filter blocked the blind check")
+                settle(i, "unsure", "blind", "the AI's content filter blocked the blind check")
             elif decide.blind_decision(prop["right"], word) == decide.APPLY:
                 todo[i] = True
                 recs[i]["layer"] = "blind"
@@ -349,7 +349,7 @@ def run_fix(*, text: str, spots: List[Dict[str, Any]], pdf_path: str, pages: Lis
                 settle(i, "kept", "2", "the picture shows the text is right")
             else:
                 blocked = any(r.get("blocked") for r in replies)
-                settle(i, "unsure", "2", "Claude's content filter blocked the picture" if blocked
+                settle(i, "unsure", "2", "the AI's content filter blocked the picture" if blocked
                        else "the picture did not settle it")
     except Exception as e:  # usage limit, not signed in, ...: stop now, keep what is decided
         error = e

@@ -134,13 +134,29 @@ export interface ModelProviderInfo {
   plan?: string | null;
 }
 
-/** State of a running "Sign in with Claude" flow. */
-export interface ClaudeLoginState {
+/** State of a running sign-in (Claude or ChatGPT). */
+export interface AiLoginState {
   phase: 'idle' | 'starting' | 'waiting' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
   flow_id?: string | null;
   authorization_url?: string | null;
   expires_at?: number | null;
   message: string;
+  /** ChatGPT's code way only: the code to type on OpenAI's page. */
+  user_code?: string | null;
+}
+
+export interface ChatGptStatus {
+  installed: boolean;
+  signed_in: boolean;
+  /** ChatGPT is the AI in use. */
+  active: boolean;
+  /** OpenAI did not accept this account the last time. */
+  refused?: boolean;
+}
+
+export interface AiUsage {
+  today: { calls: number };
+  week: { calls: number };
 }
 
 export interface ClaudeAccountInfo {
@@ -164,6 +180,8 @@ export interface ClaudeEngineStatus {
   install_url: string;
   /** Claude is the AI engine in use. */
   active: boolean;
+  /** Anthropic did not accept this account the last time. */
+  refused?: boolean;
   system?: ClaudeAccountInfo;
   app: ClaudeAccountInfo;
 }
@@ -173,15 +191,9 @@ export interface ModelConfigResponse {
   active_model: string;
   active_base_url: string;
   configured: boolean;
+  /** An AI was chosen here before: the reader's books stay open even when it cannot be used now. */
+  set_up?: boolean;
   providers: ModelProviderInfo[];
-}
-
-export interface VerifyConnectionResponse {
-  success: boolean;
-  latency_ms?: number | null;
-  message: string;
-  provider: string;
-  model: string;
 }
 
 export interface StudySummary {

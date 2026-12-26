@@ -8,10 +8,10 @@ export interface BookCharacter {
 }
 
 /** What the Voices panel says instead of the character list, or null when the list says it all. */
-export function charactersNote(count: number, characterVoices: boolean, aiAuto: boolean): string | null {
+export function charactersNote(count: number, characterVoices: boolean, aiAuto: boolean, ai: string): string | null {
   if (!characterVoices) return 'One voice reads the whole story.';
   if (count > 0) return null;
   return aiAuto
     ? 'The characters’ voices will be ready soon. Just keep reading.'
-    : 'Press “Prepare this chapter with Claude” below to give the characters their own voices.';
+    : `Press “Prepare this chapter with ${ai}” below to give the characters their own voices.`;
 }

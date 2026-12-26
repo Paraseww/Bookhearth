@@ -1,6 +1,7 @@
+import type { Word } from './readalong';
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
-import type { ClaudeUsage } from './usage';
+import type { AiId } from './ai';
 import type { BookCharacter } from './characters';
 import type { PartInfo } from './listenStream.ts';
 import type {
@@ -10,7 +11,9 @@ import type {
   Chapter,
   ChapterFixResponse,
   ClaudeEngineStatus,
-  ClaudeLoginState,
+  AiLoginState,
+  AiUsage,
+  ChatGptStatus,
   EnhancedLayoutResponse,
   ListenStartResponse,
   ModelConfigResponse,
@@ -18,7 +21,6 @@ import type {
   StudySummary,
   SynthesizeResponse,
   UploadResponse,
-  VerifyConnectionResponse,
   VoiceInfo,
 } from './types';
 
@@ -59,8 +61,8 @@ function extractDetail(body: unknown): string | null {
   return null;
 }
 
-/** The exact message the backend sends (HTTP 409) when no Claude account is connected. */
-export const AI_REQUIRED_DETAIL = 'Connect Claude to use Echo.';
+/** The exact message the backend sends (HTTP 409) when no AI is connected. */
+export const AI_REQUIRED_DETAIL = 'Choose your AI to use Echo.';
 
 export function isAiRequiredError(status: number, detail: string | null): boolean {
   return status === 409 && detail === AI_REQUIRED_DETAIL;
@@ -68,7 +70,7 @@ export function isAiRequiredError(status: number, detail: string | null): boolea
 
 let aiRequiredHandler: (() => void) | null = null;
 
-/** Registers the function called when any request finds that Claude is no longer connected. */
+/** Registers the function called when any request finds that the AI is no longer connected. */
 export function setAiRequiredHandler(handler: (() => void) | null): void {
   aiRequiredHandler = handler;
 }
@@ -200,12 +202,18 @@ export function getModelConfig(): Promise<ModelConfigResponse> {
   return request<ModelConfigResponse>('/api/llm/status');
 }
 
-export function updateModelConfig(provider: string, model: string): Promise<ModelConfigResponse> {
-  return postJson<ModelConfigResponse>('/api/settings/model', { provider, model });
+/** When each word of an audio file is spoken. */
+export async function getAudioWords(wordsUrl: string): Promise<Word[]> {
+  return (await request<{ words?: Word[] }>(wordsUrl)).words ?? [];
 }
 
-export function verifyConnection(provider: string, model?: string): Promise<VerifyConnectionResponse> {
-  return postJson<VerifyConnectionResponse>('/api/settings/verify', { provider, model });
+/** Is the AI in use connected? Cheap: asked every few seconds while Echo is on screen. */
+export function getAiState(): Promise<{ configured: boolean; set_up: boolean }> {
+  return request('/api/settings/ai/state');
+}
+
+export function updateModelConfig(provider: string, model: string): Promise<ModelConfigResponse> {
+  return postJson<ModelConfigResponse>('/api/settings/model', { provider, model });
 }
 
 // --- Sign in with a Claude subscription (through the Claude Code program) ---
@@ -217,25 +225,26 @@ export function getClaudeStatus(refresh = false): Promise<ClaudeEngineStatus> {
   return request<ClaudeEngineStatus>(`${CLAUDE}${refresh ? '?refresh=true' : ''}`);
 }
 
-export function startClaudeLogin(): Promise<ClaudeLoginState> {
-  return postJson<ClaudeLoginState>(`${CLAUDE}/login`, { confirm: true });
+export function startClaudeLogin(): Promise<AiLoginState> {
+  return postJson<AiLoginState>(`${CLAUDE}/login`, { confirm: true });
 }
 
-export function getClaudeLoginState(): Promise<ClaudeLoginState> {
-  return request<ClaudeLoginState>(`${CLAUDE}/login`);
+export function getClaudeLoginState(): Promise<AiLoginState> {
+  return request<AiLoginState>(`${CLAUDE}/login`);
 }
 
-export function submitClaudeLoginCode(code: string): Promise<ClaudeLoginState> {
-  return postJson<ClaudeLoginState>(`${CLAUDE}/login/code`, { code });
+export function submitClaudeLoginCode(code: string): Promise<AiLoginState> {
+  return postJson<AiLoginState>(`${CLAUDE}/login/code`, { code });
 }
 
-export function cancelClaudeLogin(): Promise<ClaudeLoginState> {
-  return postJson<ClaudeLoginState>(`${CLAUDE}/login/cancel`, { confirm: true });
+export function cancelClaudeLogin(): Promise<AiLoginState> {
+  return postJson<AiLoginState>(`${CLAUDE}/login/cancel`, { confirm: true });
 }
 
 /** Signs out your own Claude account. */
-export function claudeLogout(): Promise<ClaudeEngineStatus> {
-  return postJson<ClaudeEngineStatus>(`${CLAUDE}/logout`, { confirm: true });
+/** `again`: only to sign in again, so the shelf stays open meanwhile. */
+export function claudeLogout(again = false): Promise<ClaudeEngineStatus> {
+  return postJson<ClaudeEngineStatus>(`${CLAUDE}/logout`, { confirm: true, again });
 }
 
 /** Uses the account signed in from inside Echo for AI tasks. */
@@ -243,9 +252,33 @@ export function activateClaude(): Promise<ClaudeEngineStatus> {
   return postJson<ClaudeEngineStatus>(`${CLAUDE}/use`, { account: 'app' });
 }
 
-/** Stops using the chosen account without signing anything out. */
-export function forgetClaudeAccount(): Promise<ClaudeEngineStatus> {
-  return postJson<ClaudeEngineStatus>(`${CLAUDE}/forget`, { confirm: true });
+// --- Sign in with a ChatGPT plan (through OpenAI's own program) ---
+
+const CHATGPT = '/api/settings/chatgpt';
+
+export function getChatGptStatus(refresh = false): Promise<ChatGptStatus> {
+  return request<ChatGptStatus>(`${CHATGPT}${refresh ? '?refresh=true' : ''}`);
+}
+
+/** Starts the sign-in; OpenAI's program opens its page itself. `withCode`: the reader types a short code there instead. */
+export function startChatGptLogin(withCode = false): Promise<AiLoginState> {
+  return postJson<AiLoginState>(`${CHATGPT}/login`, { confirm: true, device: withCode });
+}
+
+export function getChatGptLoginState(): Promise<AiLoginState> {
+  return request<AiLoginState>(`${CHATGPT}/login`);
+}
+
+export function cancelChatGptLogin(): Promise<AiLoginState> {
+  return postJson<AiLoginState>(`${CHATGPT}/login/cancel`, { confirm: true });
+}
+
+export function activateChatGpt(): Promise<ChatGptStatus> {
+  return postJson<ChatGptStatus>(`${CHATGPT}/use`, { confirm: true });
+}
+
+export function chatGptLogout(again = false): Promise<ChatGptStatus> {
+  return postJson<ChatGptStatus>(`${CHATGPT}/logout`, { confirm: true, again });
 }
 
 export function enhanceChapterLayout(bookId: string, chapterId: string): Promise<EnhancedLayoutResponse> {
@@ -353,13 +386,12 @@ export async function fetchPartAudio(audioUrl: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
-/** Claude use by Echo for this reader: today, the last 7 days, and this book. */
-export async function getClaudeUsage(bookId?: string): Promise<ClaudeUsage> {
-  const q = bookId ? `?book_id=${encodeURIComponent(bookId)}` : '';
-  return request<ClaudeUsage>(`/api/settings/claude/usage${q}`);
+/** How much Echo used one AI for this reader. */
+export async function getAiUsage(ai: AiId): Promise<AiUsage> {
+  return request<AiUsage>(`/api/settings/ai/usage?ai=${ai}`);
 }
 
-/** The reader's Echo choices: prepare chapters with Claude automatically, character voices. */
+/** The reader's Echo choices: prepare chapters automatically, character voices. */
 export interface EchoChoices {
   ai_auto: boolean;
   character_voices: boolean;
@@ -377,7 +409,7 @@ export async function saveEchoChoices(changes: Partial<EchoChoices>): Promise<Ec
   });
 }
 
-/** Prepare this chapter with Claude now (summary and character voices), even in "only when I ask". */
+/** Prepare this chapter with the AI in use now (summary and character voices), even in "only when I ask". */
 export async function prepareChapter(bookId: string, chapterId: string): Promise<AgentState> {
   return postJson<AgentState>(`${bookPath(bookId, chapterId)}/agent/prepare`, {});
 }

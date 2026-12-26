@@ -3,7 +3,7 @@
 Handlers are plain ``def`` so FastAPI runs them in its threadpool
 (``verify`` makes a blocking network call).
 """
-from typing import Optional
+from typing import Callable, Optional
 
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,14 +13,20 @@ from app.auth import current_user
 from app import deps
 from app.deps import ai_for_user
 from app.services.claude_code import ACCOUNT_APP, ACCOUNT_SYSTEM, ClaudeCodeError
-from app.services.llm_service import CLAUDE_CODE
+from app.services.codex_engine import CodexError
+from app.services.llm_service import CHATGPT, CLAUDE_CODE
 from app.models import (
+    AiState,
+    ChatGptLoginRequest,
+    ChatGptLoginState,
+    ChatGptStatus,
     ClaudeEngineStatus,
     ClaudeLoginCodeRequest,
     ClaudeLoginState,
     ClaudeUseRequest,
     ConfirmRequest,
     ModelConfigResponse,
+    SignOutRequest,
     UpdateModelConfigRequest,
     VerifyConnectionRequest,
     VerifyConnectionResponse,
@@ -28,7 +34,7 @@ from app.models import (
 
 router = APIRouter(tags=["settings"])
 
-# Every route works on the signed-in user's own Claude only.
+# Every route works on the signed-in user's own AI only.
 _User = Depends(current_user)
 
 
@@ -81,22 +87,47 @@ def _claude_status(llm, force: bool = False) -> ClaudeEngineStatus:
     if llm.per_user:  # never show one person the computer owner's own Claude sign-in
         overview[ACCOUNT_SYSTEM] = {"signed_in": False, "plan": None, "email": None}
     ready = overview["signed_in"] and llm.active_provider_id == CLAUDE_CODE
-    return ClaudeEngineStatus(**overview, active=ready)
+    return ClaudeEngineStatus(**overview, active=ready, refused=overview["signed_in"] and llm.refused(CLAUDE_CODE))
 
 
-def _after_login(llm, state: dict) -> ClaudeLoginState:
-    """A finished sign-in is the person's choice of account, so it becomes the one in use."""
+def _engines(llm, ai: str) -> tuple:
+    """(the engine of ``ai``, the other one)"""
+    return (llm.codex, llm.claude_code) if ai == CHATGPT else (llm.claude_code, llm.codex)
+
+
+def _choose(llm, ai: str) -> None:
+    """The reader chose ``ai``. Every sign-in so far is settled: an old one that is looked at again (the window
+    reopens) must not undo this choice."""
+    if ai == CHATGPT:
+        llm.use_chatgpt()
+    else:
+        llm.use_claude_subscription(ACCOUNT_APP)
+    engine, other = _engines(llm, ai)
+    other.cancel_login()
+    llm.settled_sign_ins = {e.login_state()["flow_id"] for e in (engine, other)}
+    deps.book_agent.wake()  # chapters that waited for the other plan go on with this one
+
+
+def _start_login(llm, ai: str, start: Callable[[], dict]) -> dict:
+    """One sign-in at a time. Already signed in counts as choosing that AI."""
+    _engines(llm, ai)[1].cancel_login()
+    state = start()
     if state.get("phase") == "succeeded":
-        engine = llm.claude_code
-        if engine.account != ACCOUNT_APP or llm.active_provider_id != CLAUDE_CODE:
-            try:
-                llm.use_claude_subscription(ACCOUNT_APP)
-            except (ClaudeCodeError, ValueError):
-                pass  # signed out again in the meantime; the status call shows the truth
-    return ClaudeLoginState(**state)
+        _choose(llm, ai)
+    return state
 
 
-def _claude_error(e: ClaudeCodeError) -> HTTPException:
+def _after_login(llm, ai: str, state: dict) -> dict:
+    """A finished sign-in is the reader's choice of AI, so it becomes the one in use: once."""
+    if state.get("phase") == "succeeded" and state.get("flow_id") not in llm.settled_sign_ins:
+        try:
+            _choose(llm, ai)
+        except (ClaudeCodeError, CodexError, ValueError):
+            pass  # signed out again in the meantime; the status call shows the truth
+    return state
+
+
+def _ai_error(e: Exception) -> HTTPException:
     return HTTPException(status_code=409, detail=str(e))
 
 
@@ -110,9 +141,12 @@ def use_claude_engine(req: ClaudeUseRequest, user: User = _User):
     """Uses the user's own Claude account for AI tasks (only "app": the computer's sign-in is refused)."""
     llm = ai_for_user(user.id)
     try:
-        llm.use_claude_subscription(req.account)
+        if req.account == ACCOUNT_APP:
+            _choose(llm, CLAUDE_CODE)
+        else:
+            llm.use_claude_subscription(req.account)
     except ClaudeCodeError as e:
-        raise _claude_error(e) from e
+        raise _ai_error(e) from e
     except ValueError as e:
         raise _bad_request(e) from e
     return _claude_status(llm)
@@ -123,15 +157,15 @@ def claude_login_start(req: ConfirmRequest, user: User = _User):
     """Starts Claude Code's own sign-in (kept apart from the terminal's) and returns the link to Anthropic's page."""
     try:
         llm = ai_for_user(user.id)
-        return _after_login(llm, llm.claude_code.start_login())
+        return ClaudeLoginState(**_start_login(llm, CLAUDE_CODE, llm.claude_code.start_login))
     except ClaudeCodeError as e:
-        raise _claude_error(e) from e
+        raise _ai_error(e) from e
 
 
 @router.get("/api/settings/claude/login", response_model=ClaudeLoginState)
 def claude_login_state(user: User = _User):
     llm = ai_for_user(user.id)
-    return _after_login(llm, llm.claude_code.login_state())
+    return ClaudeLoginState(**_after_login(llm, CLAUDE_CODE, llm.claude_code.login_state()))
 
 
 @router.post("/api/settings/claude/login/code", response_model=ClaudeLoginState)
@@ -139,9 +173,9 @@ def claude_login_code(req: ClaudeLoginCodeRequest, user: User = _User):
     """Hands the code from Anthropic's page to the waiting Claude Code sign-in."""
     try:
         llm = ai_for_user(user.id)
-        return _after_login(llm, llm.claude_code.submit_login_code(req.code))
+        return ClaudeLoginState(**_after_login(llm, CLAUDE_CODE, llm.claude_code.submit_login_code(req.code)))
     except ClaudeCodeError as e:
-        raise _claude_error(e) from e
+        raise _ai_error(e) from e
 
 
 @router.post("/api/settings/claude/login/cancel", response_model=ClaudeLoginState)
@@ -158,7 +192,7 @@ def claude_forget_account(req: ConfirmRequest, user: User = _User):
 
 
 @router.post("/api/settings/claude/logout", response_model=ClaudeEngineStatus)
-def claude_logout(req: ConfirmRequest, user: User = _User):
+def claude_logout(req: SignOutRequest, user: User = _User):
     """Signs out the account that was signed in from inside the app.
 
     The computer's own Claude Code sign-in (the one the terminal uses) is never signed out here.
@@ -170,10 +204,73 @@ def claude_logout(req: ConfirmRequest, user: User = _User):
     try:
         llm.claude_code.logout()
     except ClaudeCodeError as e:
-        raise _claude_error(e) from e
+        raise _ai_error(e) from e
     if was_selected:
         llm.forget_claude_account()
+    if req.again:
+        llm.keep_books_open()
     return _claude_status(llm, force=True)
+
+
+# ------------------------------------------------------------------
+# Sign in with a ChatGPT plan (through OpenAI's own program)
+# ------------------------------------------------------------------
+
+def _chatgpt_status(llm, force: bool = False) -> ChatGptStatus:
+    status = llm.codex.status(force=force)
+    return ChatGptStatus(**status, active=status["signed_in"] and llm.active_provider_id == CHATGPT,
+                         refused=status["signed_in"] and llm.refused(CHATGPT))
+
+
+@router.get("/api/settings/chatgpt", response_model=ChatGptStatus)
+def chatgpt_status(refresh: bool = False, user: User = _User):
+    return _chatgpt_status(ai_for_user(user.id), force=refresh)
+
+
+@router.post("/api/settings/chatgpt/use", response_model=ChatGptStatus)
+def use_chatgpt(req: ConfirmRequest, user: User = _User):
+    llm = ai_for_user(user.id)
+    try:
+        _choose(llm, CHATGPT)
+    except CodexError as e:
+        raise _ai_error(e) from e
+    return _chatgpt_status(llm)
+
+
+@router.post("/api/settings/chatgpt/login", response_model=ChatGptLoginState)
+def chatgpt_login_start(req: ChatGptLoginRequest, user: User = _User):
+    """Starts the program's own sign-in. It opens OpenAI's page itself, except with ``device``."""
+    llm = ai_for_user(user.id)
+    try:
+        return _start_login(llm, CHATGPT, lambda: llm.codex.start_login(device=req.device))
+    except CodexError as e:
+        raise _ai_error(e) from e
+
+
+@router.get("/api/settings/chatgpt/login", response_model=ChatGptLoginState)
+def chatgpt_login_state(user: User = _User):
+    llm = ai_for_user(user.id)
+    return _after_login(llm, CHATGPT, llm.codex.login_state())
+
+
+@router.post("/api/settings/chatgpt/login/cancel", response_model=ChatGptLoginState)
+def chatgpt_login_cancel(req: ConfirmRequest, user: User = _User):
+    return ai_for_user(user.id).codex.cancel_login()
+
+
+@router.post("/api/settings/chatgpt/logout", response_model=ChatGptStatus)
+def chatgpt_logout(req: SignOutRequest, user: User = _User):
+    """Signs ChatGPT out of Echo only. Echo never moves to the other AI by itself."""
+    if not req.confirm:
+        raise HTTPException(status_code=400, detail="Confirmation required")
+    llm = ai_for_user(user.id)
+    try:
+        llm.sign_out_chatgpt()
+    except CodexError as e:
+        raise _ai_error(e) from e
+    if req.again:
+        llm.keep_books_open()
+    return _chatgpt_status(llm)
 
 
 class EchoChoices(BaseModel):
@@ -181,14 +278,21 @@ class EchoChoices(BaseModel):
     character_voices: Optional[bool] = None
 
 
-@router.get("/api/settings/claude/usage")
-def claude_usage(book_id: str = "", user: User = _User):
-    """Claude use by Echo for this reader: today, the last 7 days, and this book."""
+@router.get("/api/settings/ai/state", response_model=AiState)
+def ai_state(user: User = _User):
+    """Is the AI in use connected? Asked every few seconds while Echo is on screen, so it must stay cheap."""
+    llm = ai_for_user(user.id)
+    return AiState(configured=llm.works(), set_up=llm.may_use_echo())
+
+
+@router.get("/api/settings/ai/usage")
+def ai_usage(book_id: str = "", ai: str = "", user: User = _User):
+    """AI use by Echo for this reader (``ai``: only that one's): today, the last 7 days, and this book."""
     ledger = deps.user_ai.ledger
     if ledger is None:
         zero = {"calls": 0, "tokens": 0, "cache_read": 0}
         return {"today": zero, "week": zero, "book": zero}
-    return ledger.totals(user.id, book_id=book_id or None)
+    return ledger.totals(user.id, book_id=book_id or None, ai=ai or None)
 
 
 @router.get("/api/settings/echo")

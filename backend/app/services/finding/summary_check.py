@@ -107,9 +107,9 @@ def run_check(text: str, guide: Dict[str, Any], check: Check, page_spots: List[S
     for n, (span, (items, used)) in enumerate(zip(pieces, results, strict=True), 1):
         add_usage(usage, used)
         if items == "blocked":
-            notes.append(f"piece {n}: Claude's content filter blocked it, so it was skipped")
+            notes.append(f"piece {n}: the AI's content filter blocked it, so it was skipped")
         elif items is None:
-            notes.append(f"piece {n}: Claude's answer could not be read, so it was skipped")
+            notes.append(f"piece {n}: the AI's answer could not be read, so it was skipped")
         else:
             spots.extend(s for s in _quote_spots(items, text, *span, page_spots)
                          if not any(s["start"] < p["end"] and p["start"] < s["end"] for p in pages))

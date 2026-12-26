@@ -45,6 +45,12 @@ def test_start_by_snippet():
     assert find_start(units, "why, said the", 0.0) == 1
 
 
+def test_a_snippet_cut_in_the_middle_of_a_word_still_finds_its_paragraph():
+    units = _units("Chapter One", "Mara opened the green door at noon.", "On the table lay a folded map. Its corners were brown.", "Outside.")
+    assert find_start(units, "On the table lay a folded map. Its corne", 0.1) == 2
+    assert find_start(units, "o", 0.0) == 0  # one cut word alone says nothing
+
+
 def test_start_falls_back_to_fraction():
     units = _units("one a", "two b", "three c", "four d")
     assert find_start(units, "nothing like it", 0.5) == 2

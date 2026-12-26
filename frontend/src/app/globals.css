@@ -251,8 +251,10 @@ body {
 .echo-spot-glow { animation: echo-spot-glow 3.2s ease-out; border-radius: 2px; }
 
 /* Read-along: the sentence being spoken gets a soft gold tint, the spoken word a stronger one. */
-::highlight(echo-sentence) { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
-::highlight(echo-word) { background-color: color-mix(in srgb, var(--accent) 42%, transparent); }
+::highlight(echo-sentence), ::highlight(echo-summary-sentence) { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* The line under the mouse: a tap listens from there. */
+::highlight(echo-line-hover), ::highlight(echo-summary-hover) { background-color: color-mix(in srgb, var(--accent) 9%, transparent); }
+::highlight(echo-word), ::highlight(echo-summary-word) { background-color: color-mix(in srgb, var(--accent) 42%, transparent); }
 /* Continue: the word where listening stopped, inside its glowing paragraph. */
 ::highlight(echo-resume-word) {
   background-color: color-mix(in srgb, var(--accent) 38%, transparent);
@@ -411,3 +413,7 @@ body {
   .echo-demo-cursor { display: block; animation-name: echo-demo-cursor; }
   .echo-demo-bubble { animation-name: echo-demo-bubble; }
 }
+
+/* Shown only when a wait lasts longer than a moment. */
+@keyframes echo-late { from { visibility: hidden; } to { visibility: visible; } }
+.echo-late { animation: echo-late 0.4s step-end both; }

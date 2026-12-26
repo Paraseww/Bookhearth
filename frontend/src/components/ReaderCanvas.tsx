@@ -14,7 +14,8 @@ import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
 import { formulaUrl } from '@/lib/api';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
-import { alignWords, fillForward, normWord, sentenceIds, tokenize, wordAt, type Word } from '@/lib/readalong';
+import { seekForWord, type Word } from '@/lib/readalong';
+import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceAtPoint, sentenceRangeOf, wordRange, type ReadAlongIndex } from '@/lib/readalongDom';
 import { onTime } from '@/lib/playbackClock';
 import { paraFraction, snippetOf, wordAround } from '@/lib/reading';
 import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/readingSpot';
@@ -33,13 +34,16 @@ interface ReaderCanvasProps {
   useCleanScript: boolean;
   onShowPageText?: () => void;
   isEnhancingLayout?: boolean;
+  /** The reader's AI plan is at its limit: a quiet line under the title. */
+  restNote?: string | null;
   isAiConfigured?: boolean;
   /** Keys `${chapterId}:extract` being worked on. */
   fixingKeys?: Set<string>;
   /** The blocks as shown (one per `data-para` index), reported when they change. */
   onParagraphs?: (chapterId: string, paras: string[]) => void;
-  /** Click on a block's margin ▶: the voice reads from the start of that block (user, 2026-12-06). */
-  onListenFrom?: (para: number) => void;
+  /** The voice reads from here: a block's margin ▶ (its start; user, 2026-12-06), or a tapped line (user, 2026-12-26):
+   * `word` is where the line starts in the block's text, `ms` when it is spoken in the audio already made. */
+  onListenFrom?: (para: number, word?: number, ms?: number | null) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
   glow?: { para: number; key: number; word?: number; resume?: boolean } | null;
   /** Called once the glow has been shown. */
@@ -60,16 +64,6 @@ interface ReaderCanvasProps {
   /** The text shown in each block (highlights count their places in it), reported when it changes. */
   onBlockTexts?: (chapterId: string, texts: string[]) => void;
 }
-
-type PageWord = { node: Text; start: number; end: number; block: number };
-type ReadAlongIndex = { tokens: PageWord[]; map: number[]; sentence: number[]; first: number[]; last: number[] };
-
-/** The browser's text highlights (CSS Custom Highlight API), or null where it isn't supported. */
-function highlights(): { set(name: string, h: unknown): void; delete(name: string): void } | null {
-  const reg = (globalThis.CSS as unknown as { highlights?: { set(n: string, h: unknown): void; delete(n: string): boolean } })?.highlights;
-  return reg && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? reg : null;
-}
-const HighlightCtor = () => (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
 
 /** Continue: the word where listening stopped, marked inside its glowing block (user, 2026-12-05). */
 function markResumeWord(block: HTMLElement, at: number | undefined) {
@@ -126,6 +120,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   useCleanScript,
   onShowPageText,
   isEnhancingLayout = false,
+  restNote = null,
   fixingKeys,
   onParagraphs,
   onListenFrom,
@@ -348,32 +343,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     clearHighlights();
     const root = articleRef.current;
     if (!root || !words || words.length === 0) return;
-    const tokens: PageWord[] = [];
-    const raws: string[] = [];
-    const offs: number[] = [];
-    for (const blockEl of root.querySelectorAll<HTMLElement>('[data-para]')) {
-      const block = Number(blockEl.dataset.para);
-      const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
-      let before = 0;
-      for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-        for (const t of tokenize(n.data)) {
-          tokens.push({ node: n, start: t.start, end: t.end, block });
-          raws.push(t.raw);
-          offs.push(before + t.start);
-        }
-        before += n.data.length;
-      }
-    }
-    tokenOffs.current = offs;
-    const map = fillForward(alignWords(words.map((w) => normWord(w[2])), raws.map(normWord)));
-    const sentence = sentenceIds(raws, tokens.map((t) => t.block));
-    const first: number[] = [];
-    const last: number[] = [];
-    sentence.forEach((id, i) => {
-      if (first[id] === undefined) first[id] = i;
-      last[id] = i;
-    });
-    indexRef.current = { tokens, map, sentence, first, last };
+    const blocks = [...root.querySelectorAll<HTMLElement>('[data-para]')].map((el) => ({ el, block: Number(el.dataset.para) }));
+    const built = buildReadAlong(blocks, words);
+    tokenOffs.current = built.offs;
+    indexRef.current = built.index;
   });
   React.useEffect(() => () => clearHighlights(), []);
 
@@ -399,8 +372,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         lastPage = -2;
         lastSentence = -1;
       }
-      const w = wordAt(words, ms);
-      const page = w >= 0 ? index.map[w] ?? -1 : -1;
+      const page = pageWordAt(index, words, ms);
       if (page === lastPage) return;
       lastPage = page;
       if (page < 0) {
@@ -410,19 +382,12 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       }
       const H = HighlightCtor();
       const tok = index.tokens[page];
-      const word = new Range();
-      word.setStart(tok.node, tok.start);
-      word.setEnd(tok.node, tok.end);
-      reg.set('echo-word', new H(word));
+      reg.set('echo-word', new H(wordRange(index, page)));
       spokenBlockCb.current?.(tok.block, tokenOffs.current[page] ?? 0);
       const sid = index.sentence[page];
       if (sid === lastSentence) return;
       lastSentence = sid;
-      const a = index.tokens[index.first[sid]];
-      const b = index.tokens[index.last[sid]];
-      const sentence = new Range();
-      sentence.setStart(a.node, a.start);
-      sentence.setEnd(b.node, b.end);
+      const sentence = sentenceRangeOf(index, page);
       reg.set('echo-sentence', new H(sentence));
       sentenceRange.current = sentence;
       // Keep the sentence in the middle band of the screen, between the top bar and the audio bar.
@@ -461,6 +426,39 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       window.removeEventListener('keydown', keys);
     };
   }, [words]);
+
+  // ---- Tap a line to listen from there. A double click selects a word, so a tap waits a moment to be sure. ----
+  const tapTimer = React.useRef<number | undefined>(undefined);
+  const dismissing = React.useRef(false); // the press only closed a selection or a bar
+  const lineHover = React.useRef(false);
+  React.useEffect(() => () => window.clearTimeout(tapTimer.current), [chapterId]);
+  React.useEffect(() => () => void highlights()?.delete('echo-line-hover'), []);
+  const blockOf = (target: EventTarget) => (target as HTMLElement).closest?.<HTMLElement>('[data-para]') ?? null;
+  const tapToListen = (e: React.MouseEvent<HTMLElement>) => {
+    window.clearTimeout(tapTimer.current);
+    const el = blockOf(e.target);
+    if (!onListenFrom || !el || e.detail > 1 || dismissing.current || !document.getSelection()?.isCollapsed) return;
+    const line = sentenceAtPoint(el, e.clientX, e.clientY);
+    if (!line) return;
+    tapTimer.current = window.setTimeout(() => {
+      const index = indexRef.current;
+      const { startContainer: node, startOffset } = line.range;
+      const page = index ? index.tokens.findIndex((t) => t.node === node && t.start === startOffset) : -1;
+      const ms = index && words && page >= 0 ? seekForWord(words, index.map, page) : null;
+      followingRef.current = true;
+      setFollowing(true);
+      spotMarked.current?.();
+      onListenFrom(Number(el.dataset.para), line.at, ms);
+    }, 260);
+  };
+  /** While the voice is on, the line under the mouse is softly marked: a tap goes there. */
+  const markLine = (e: React.PointerEvent<HTMLElement> | null) => {
+    const el = e && words && words.length > 0 && e.buttons === 0 ? blockOf(e.target) : null;
+    const line = e && el ? sentenceAtPoint(el, e.clientX, e.clientY) : null;
+    if (line) highlights()?.set('echo-line-hover', new (HighlightCtor())(line.range));
+    else if (lineHover.current) highlights()?.delete('echo-line-hover');
+    lineHover.current = line !== null;
+  };
 
   const backToVoice = () => {
     followingRef.current = true;
@@ -928,6 +926,11 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
             {preparingText}
           </p>
         )}
+        {restNote && (
+          <p className="mx-auto mt-3 max-w-md font-serif text-xs leading-relaxed text-muted" role="status">
+            {restNote}
+          </p>
+        )}
       </header>
 
       {/* Part of the chapter could not be read: Echo reads the pages again by itself. */}
@@ -945,13 +948,22 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           if (e.pointerType !== 'mouse') return;
           keepHover();
           pointAt(e);
+          markLine(e);
         }}
-        onPointerDown={pointAt}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && hideHoverSoon()}
+        onPointerDown={(e) => {
+          dismissing.current = Boolean(pageHl.bar) || !document.getSelection()?.isCollapsed;
+          pointAt(e);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          hideHoverSoon();
+          markLine(null);
+        }}
         onClick={(e) => {
           // Buttons (the margin tick) and links keep their own clicks.
           if (openLink(e) || (e.target as HTMLElement).closest?.('button, a')) return;
-          pageHl.tapAt(e.clientX, e.clientY);
+          if (pageHl.tapAt(e.clientX, e.clientY)) return;
+          tapToListen(e);
         }}
         onKeyDown={(e) => e.key === 'Enter' && openLink(e)}
         className={`relative ${paragraphSpacing} ${fontClass}`}

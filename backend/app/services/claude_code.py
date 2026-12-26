@@ -32,7 +32,8 @@ import tempfile
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from datetime import datetime, timedelta
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 logger = logging.getLogger("claude_code")
@@ -58,6 +59,7 @@ _URL_RE = re.compile(r"https://\S+")
 # Sign-in state is re-read rarely once signed in (a failed call resets it at once).
 STATUS_TTL_SIGNED_IN = 120.0
 STATUS_TTL_SIGNED_OUT = 10.0
+SIGN_IN_FILE = ".credentials.json"  # only looked at from outside (is it there, did it change), never opened
 NOT_FOUND_RETRY_SECONDS = 30.0
 LOGIN_LINK_TIMEOUT = 40.0
 LOGIN_LIFETIME = 15 * 60.0
@@ -91,8 +93,83 @@ def check_account(account: Optional[str]) -> str:
     return account
 
 
+class UsageLimitReached(RuntimeError):
+    """The person's plan has no use left for now. ``resets_at``: when it has again (Unix seconds), if known."""
+    resets_at: Optional[float] = None
+
+    def __init__(self, message: str, resets_at: Optional[float] = None):
+        super().__init__(message)
+        self.resets_at = resets_at
+
+
+def file_mark(folder: str, name: str) -> Optional[Tuple[int, int]]:
+    """Tells whether a program's sign-in file came, went or changed, without opening it. Costs nothing, so a sign-in
+    that ends outside Echo is seen at the next look and not when the remembered status runs out."""
+    try:
+        found = os.stat(os.path.join(folder, name))
+    except OSError:
+        return None
+    return found.st_mtime_ns, found.st_size
+
+
+class AccountRefused(RuntimeError):
+    """The AI does not accept the person's account: signed out, the paid plan ended, access taken away."""
+
+
 class ClaudeCodeError(RuntimeError):
     """A problem a person can act on: not installed, not signed in, limit reached."""
+
+
+class ClaudeLimitReached(ClaudeCodeError, UsageLimitReached):
+    pass
+
+
+class ClaudeRefused(ClaudeCodeError, AccountRefused):
+    pass
+
+
+_HIT_LIMIT_RE = re.compile(r"\bhit your\b.*\blimit\b|\blimit reached\b|\busage limit\b.*\breached\b", re.IGNORECASE)
+_RESETS_RE = re.compile(r"\bresets\s+(?:at\s+)?(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(\s*\()?",
+                        re.IGNORECASE)
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+# Claude Code's words when it does not accept the account (its error page, 2026-12-26).
+_REFUSED_RE = re.compile(r"not logged in|/login\b|log ?in again|login expired|oauth|authenticat|invalid authentication|"
+                         r"not have access to claude|can't use your claude subscription|subscription access", re.IGNORECASE)
+
+
+def has_paid_plan(plan: Optional[str]) -> bool:
+    """Anthropic's free plan does not include the program Echo works through, so an account without a named paid plan
+    is not let in. Any name but "free" counts: a new paid plan must not lock its reader out."""
+    return (plan or "").strip().lower() not in ("", "free")
+
+
+def limit_reached(text: str) -> bool:
+    """Is this message about the plan's limit ("You've hit your session limit · resets 3:45pm")? A busy server
+    ("not your usage limit") is not."""
+    return "not your usage limit" not in text.lower() and bool(_HIT_LIMIT_RE.search(text))
+
+
+def reset_time(text: str, now: Optional[float] = None) -> Optional[float]:
+    """When a limit message says the plan can be used again (Unix seconds); None when it does not say, or says it in
+    a way this does not know (a named time zone, a date)."""
+    stamp = re.search(r"\|(\d{10})\b", text)
+    if stamp:
+        return float(stamp.group(1))
+    found = _RESETS_RE.search(text)
+    if not found or found.group(5):
+        return None
+    day, hour, minute, half = found.group(1), int(found.group(2)), int(found.group(3) or 0), found.group(4).lower()
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    today = datetime.fromtimestamp(time.time() if now is None else now)
+    at = today.replace(hour=hour % 12 + (12 if half == "pm" else 0), minute=minute, second=0, microsecond=0)
+    if day:
+        at += timedelta(days=(_DAYS.index(day.lower()) - today.weekday()) % 7)
+    if at <= today:
+        at += timedelta(days=7 if day else 1)
+    return at.timestamp()
 
 
 class ContentFilterBlocked(ClaudeCodeError):
@@ -163,6 +240,7 @@ class ClaudeCodeEngine:
         self.on_usage: Optional[Callable[[Dict[str, Any]], None]] = None
         self._statuses: Dict[str, Dict[str, Any]] = {}
         self._status_times: Dict[str, float] = {}
+        self._marks: Dict[str, Optional[Tuple[int, int]]] = {}  # the sign-in file as it was when the status was read
         self._status_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_PARALLEL_CALLS)
         self._flow: Optional[_LoginFlow] = None
@@ -286,6 +364,9 @@ class ClaudeCodeEngine:
     # ------------------------------------------------------------------
     # Sign-in status
     # ------------------------------------------------------------------
+    def _mark(self, account: str) -> Optional[Tuple[int, int]]:
+        return file_mark(self.app_config_dir(), SIGN_IN_FILE) if account == ACCOUNT_APP else None
+
     def account_status(self, account: str, force: bool = False) -> Dict[str, Any]:
         """``{signed_in, plan, email}`` for one account; cached for a short while."""
         check_account(account)
@@ -293,8 +374,9 @@ class ClaudeCodeEngine:
             cached = self._statuses.get(account)
             if not force and cached is not None:
                 ttl = STATUS_TTL_SIGNED_IN if cached.get("signed_in") else STATUS_TTL_SIGNED_OUT
-                if time.time() - self._status_times.get(account, 0.0) < ttl:
+                if time.time() - self._status_times.get(account, 0.0) < ttl and self._marks.get(account) == self._mark(account):
                     return dict(cached)
+        mark = self._mark(account)  # before asking: a change during the check is seen at the next look
         result: Dict[str, Any] = {"signed_in": False, "plan": None, "email": None}
         if self.command() is not None:
             try:
@@ -309,6 +391,7 @@ class ClaudeCodeEngine:
         with self._status_lock:
             self._statuses[account] = result
             self._status_times[account] = time.time()
+            self._marks[account] = mark
         return dict(result)
 
     def status(self, force: bool = False) -> Dict[str, Any]:
@@ -349,7 +432,8 @@ class ClaudeCodeEngine:
         self.account = check_account(account) if account is not None else None
 
     def is_ready(self) -> bool:
-        return bool(self.status().get("signed_in"))
+        status = self.status()
+        return bool(status.get("signed_in")) and has_paid_plan(status.get("plan"))
 
     def _forget_status(self, account: Optional[str] = None) -> None:
         with self._status_lock:
@@ -449,11 +533,13 @@ class ClaudeCodeEngine:
         lowered = detail.lower()
         if "content filtering policy" in lowered or "output blocked" in lowered:
             raise ContentFilterBlocked("Claude's content filter blocked the answer.")
-        if "not logged in" in lowered or "/login" in lowered or "authentication" in lowered:
+        if limit_reached(detail):
+            raise ClaudeLimitReached(f"Your Claude plan's usage limit was reached. {detail[:200]}", reset_time(detail))
+        if _REFUSED_RE.search(detail):
             self._forget_status(account)
-            raise ClaudeCodeError("Claude is not signed in. Open AI settings and sign in.")
-        if "limit" in lowered and ("usage" in lowered or "rate" in lowered or "reached" in lowered):
-            raise ClaudeCodeError(f"Your Claude plan's usage limit was reached. {detail[:200]}")
+            if "not logged in" in lowered or "/login" in lowered:
+                raise ClaudeRefused("Claude is not signed in. Open “Your AI” and sign in.")
+            raise ClaudeRefused(f"Claude did not accept your account. Open “Your AI” to check it. {detail[:200]}")
         raise ClaudeCodeError(f"Claude Code returned an error: {detail[:300] or f'exit code {proc.returncode}'}")
 
     # ------------------------------------------------------------------
