@@ -252,8 +252,8 @@ body {
 
 /* Read-along: the sentence being spoken gets a soft gold tint, the spoken word a stronger one. */
 ::highlight(echo-sentence), ::highlight(echo-summary-sentence) { background-color: color-mix(in srgb, var(--accent) 16%, transparent); }
-/* The summary's line under the mouse: a tap listens from there. */
-::highlight(echo-summary-hover) { background-color: color-mix(in srgb, var(--accent) 9%, transparent); }
+/* The line under the mouse: a tap listens from there. */
+::highlight(echo-line-hover), ::highlight(echo-summary-hover) { background-color: color-mix(in srgb, var(--accent) 9%, transparent); }
 ::highlight(echo-word), ::highlight(echo-summary-word) { background-color: color-mix(in srgb, var(--accent) 42%, transparent); }
 /* Continue: the word where listening stopped, inside its glowing paragraph. */
 ::highlight(echo-resume-word) {

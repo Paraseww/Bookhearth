@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, type RefObject } from 'react';
-import { normWord, type Word } from './readalong.ts';
-import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceRangeOf, wordRange } from './readalongDom.ts';
+import { tokenize, type Word } from './readalong.ts';
+import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceAtPoint, sentenceRangeOf, wordRange } from './readalongDom.ts';
 
 const WORD = 'echo-summary-word';
 const SENTENCE = 'echo-summary-sentence';
@@ -66,17 +66,14 @@ const HOVER = 'echo-summary-hover';
 
 /** The line (sentence) of the summary under the pointer: its first word's number and all the words shown. */
 function lineAt(root: HTMLElement, x: number, y: number): { from: number; page: string[]; range: Range } | null {
-  const caret = document.caretRangeFromPoint?.(x, y);
-  if (!caret || !(caret.startContainer instanceof Text)) return null;
-  const blocks = [...root.querySelectorAll<HTMLElement>('[data-say]')].map((el, block) => ({ el, block }));
-  if (!blocks.some((b) => b.el.contains(caret.startContainer))) return null;
-  const { index } = buildReadAlong(blocks, []);
-  const here = index.tokens.findIndex((t) => t.node === caret.startContainer && t.end >= caret.startOffset);
-  if (here < 0) return null;
-  const range = sentenceRangeOf(index, here);
-  // Beside or below the text the caret is only the nearest one: the pointer must be on the line itself.
-  if (![...range.getClientRects()].some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 3 && y <= r.bottom + 3)) return null;
-  return { from: index.first[index.sentence[here]], page: index.tokens.map((t) => normWord(t.node.data.slice(t.start, t.end))), range };
+  const said = [...root.querySelectorAll<HTMLElement>('[data-say]')];
+  for (const el of said) {
+    const line = sentenceAtPoint(el, x, y);
+    if (!line) continue;
+    const page = said.map((b) => tokenize(b.textContent ?? '').map((t) => t.norm));
+    return { from: page.slice(0, said.indexOf(el)).flat().length + line.first, page: page.flat(), range: line.range };
+  }
+  return null;
 }
 
 /** Tap a line of the summary to listen from there; the line under a mouse is softly marked. */

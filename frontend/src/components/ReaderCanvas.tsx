@@ -14,8 +14,8 @@ import { leadingTitleBlocks } from '@/lib/titleLines';
 import { captionText } from '@/lib/captions';
 import { formulaUrl } from '@/lib/api';
 import { fuseHeadingPair, headingText, isSubheading } from '@/lib/headings';
-import { type Word } from '@/lib/readalong';
-import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceRangeOf, wordRange, type ReadAlongIndex } from '@/lib/readalongDom';
+import { seekForWord, type Word } from '@/lib/readalong';
+import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceAtPoint, sentenceRangeOf, wordRange, type ReadAlongIndex } from '@/lib/readalongDom';
 import { onTime } from '@/lib/playbackClock';
 import { paraFraction, snippetOf, wordAround } from '@/lib/reading';
 import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/readingSpot';
@@ -41,8 +41,9 @@ interface ReaderCanvasProps {
   fixingKeys?: Set<string>;
   /** The blocks as shown (one per `data-para` index), reported when they change. */
   onParagraphs?: (chapterId: string, paras: string[]) => void;
-  /** Click on a block's margin ▶: the voice reads from the start of that block (user, 2026-12-06). */
-  onListenFrom?: (para: number) => void;
+  /** The voice reads from here: a block's margin ▶ (its start; user, 2026-12-06), or a tapped line (user, 2026-12-26):
+   * `word` is where the line starts in the block's text, `ms` when it is spoken in the audio already made. */
+  onListenFrom?: (para: number, word?: number, ms?: number | null) => void;
   /** Scroll this block into view and let it glow briefly; a new `key` repeats it. */
   glow?: { para: number; key: number; word?: number; resume?: boolean } | null;
   /** Called once the glow has been shown. */
@@ -425,6 +426,39 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
       window.removeEventListener('keydown', keys);
     };
   }, [words]);
+
+  // ---- Tap a line to listen from there. A double click selects a word, so a tap waits a moment to be sure. ----
+  const tapTimer = React.useRef<number | undefined>(undefined);
+  const dismissing = React.useRef(false); // the press only closed a selection or a bar
+  const lineHover = React.useRef(false);
+  React.useEffect(() => () => window.clearTimeout(tapTimer.current), [chapterId]);
+  React.useEffect(() => () => void highlights()?.delete('echo-line-hover'), []);
+  const blockOf = (target: EventTarget) => (target as HTMLElement).closest?.<HTMLElement>('[data-para]') ?? null;
+  const tapToListen = (e: React.MouseEvent<HTMLElement>) => {
+    window.clearTimeout(tapTimer.current);
+    const el = blockOf(e.target);
+    if (!onListenFrom || !el || e.detail > 1 || dismissing.current || !document.getSelection()?.isCollapsed) return;
+    const line = sentenceAtPoint(el, e.clientX, e.clientY);
+    if (!line) return;
+    tapTimer.current = window.setTimeout(() => {
+      const index = indexRef.current;
+      const { startContainer: node, startOffset } = line.range;
+      const page = index ? index.tokens.findIndex((t) => t.node === node && t.start === startOffset) : -1;
+      const ms = index && words && page >= 0 ? seekForWord(words, index.map, page) : null;
+      followingRef.current = true;
+      setFollowing(true);
+      spotMarked.current?.();
+      onListenFrom(Number(el.dataset.para), line.at, ms);
+    }, 260);
+  };
+  /** While the voice is on, the line under the mouse is softly marked: a tap goes there. */
+  const markLine = (e: React.PointerEvent<HTMLElement> | null) => {
+    const el = e && words && words.length > 0 && e.buttons === 0 ? blockOf(e.target) : null;
+    const line = e && el ? sentenceAtPoint(el, e.clientX, e.clientY) : null;
+    if (line) highlights()?.set('echo-line-hover', new (HighlightCtor())(line.range));
+    else if (lineHover.current) highlights()?.delete('echo-line-hover');
+    lineHover.current = line !== null;
+  };
 
   const backToVoice = () => {
     followingRef.current = true;
@@ -914,13 +948,22 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
           if (e.pointerType !== 'mouse') return;
           keepHover();
           pointAt(e);
+          markLine(e);
         }}
-        onPointerDown={pointAt}
-        onPointerLeave={(e) => e.pointerType === 'mouse' && hideHoverSoon()}
+        onPointerDown={(e) => {
+          dismissing.current = Boolean(pageHl.bar) || !document.getSelection()?.isCollapsed;
+          pointAt(e);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          hideHoverSoon();
+          markLine(null);
+        }}
         onClick={(e) => {
           // Buttons (the margin tick) and links keep their own clicks.
           if (openLink(e) || (e.target as HTMLElement).closest?.('button, a')) return;
-          pageHl.tapAt(e.clientX, e.clientY);
+          if (pageHl.tapAt(e.clientX, e.clientY)) return;
+          tapToListen(e);
         }}
         onKeyDown={(e) => e.key === 'Enter' && openLink(e)}
         className={`relative ${paragraphSpacing} ${fontClass}`}

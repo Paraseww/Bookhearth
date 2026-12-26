@@ -63,3 +63,17 @@ export function sentenceRangeOf(index: ReadAlongIndex, page: number): Range {
   range.setEnd(b.node, b.end);
   return range;
 }
+
+/** The sentence under a point of the screen, inside `el`; null beside or between the lines. `first`: its first word
+ * among the words of `el`; `at`: where that word starts in the text of `el`. */
+export function sentenceAtPoint(el: HTMLElement, x: number, y: number): { range: Range; first: number; at: number } | null {
+  const caret = document.caretRangeFromPoint?.(x, y);
+  if (!caret || !(caret.startContainer instanceof Text) || !el.contains(caret.startContainer)) return null;
+  const { index, offs } = buildReadAlong([{ el, block: 0 }], []);
+  const here = index.tokens.findIndex((t) => t.node === caret.startContainer && t.end >= caret.startOffset);
+  if (here < 0) return null;
+  const range = sentenceRangeOf(index, here);
+  if (![...range.getClientRects()].some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 3 && y <= r.bottom + 3)) return null;
+  const first = index.first[index.sentence[here]];
+  return { range, first, at: offs[first] };
+}

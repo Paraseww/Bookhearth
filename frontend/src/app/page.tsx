@@ -1228,11 +1228,20 @@ export default function Home() {
 
   // Listen from here (user, 2026-12-06): the voice reads from the start of the chosen block. Inside the audio made so
   // far it jumps there; before the session's start, or past what is made, a new session starts at the block.
-  const handleListenFrom = (para: number) => {
+  const handleListenFrom = (para: number, word?: number, ms?: number | null) => {
     if (!activeChapterId || !paras || para >= paras.length) return;
     const cur = listening.current;
     if (!audioUrl || !cur || cur.chapterId !== activeChapterId) {
-      void startSession(para, playbackMode, cur?.overrides);
+      void startSession(para, playbackMode, cur?.overrides, word);
+      return;
+    }
+    if (word !== undefined) {
+      // A tapped line: exactly there when it is made, else a new session that begins with it.
+      if (ms == null) void startSession(para, playbackMode, cur.overrides, word);
+      else {
+        setAudioStart({ chapterId: activeChapterId, seconds: Math.max(0.01, ms / 1000 + 0.001) });
+        setIsPlaying(true);
+      }
       return;
     }
     const words = readAlong && readAlong.audioUrl === audioUrl && readAlong.chapterId === activeChapterId ? readAlong.words : [];
