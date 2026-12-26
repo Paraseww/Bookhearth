@@ -93,10 +93,10 @@ def chapter_summary(book_id: str, chapter_id: str, user: User = Depends(current_
     saved = summary_store.read_summary(path)
     if saved:
         return ChapterSummaryResponse(**saved, ai_enhanced=True)
-    text_to_summarize = chapter.clean_script or get_chapter_source_text(book_id, entry, chapter)
+    text = summary_store.text_to_summarize(chapter.clean_script or get_chapter_source_text(book_id, entry, chapter))
     ai = ai_for_user(user.id)
     with usage_label(book_id, chapter.id, "summary"):
-        response = _summary_with_claude(ai, chapter.title, text_to_summarize)
+        response = _summary_with_claude(ai, chapter.title, text)
     if response.quick_summary and not response.error:
         summary_store.write_summary(path, response.model_dump())
     return response
