@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { clearSavedVoices, getSavedVoices } from '@/lib/api';
 import type { ReaderDisplaySettings } from '@/lib/settings';
+import { WallpaperChoice } from './WallpaperChoice';
 import { SLEEP_CHOICES, sleepLabel } from '@/lib/sleepTimer';
 import { sizeText } from '@/lib/storageText';
 import type { VoiceInfo } from '@/lib/types';
@@ -61,6 +62,7 @@ export const ColoursSection: React.FC<ColoursProps> = ({ settings, onChange, win
       checked={settings.sameAsWindows}
       onChange={(on) => onChange({ ...settings, sameAsWindows: on, theme: on ? (windowsIsDark() ? 'dark' : 'cream') : settings.theme })}
     />
+    <WallpaperChoice value={settings.wallpaper} onPick={(wallpaper) => onChange({ ...settings, wallpaper })} />
   </div>
 );
 

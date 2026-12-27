@@ -1,4 +1,5 @@
 import type { ReaderTheme } from './theme.ts';
+import { isWallpaper, type Wallpaper } from './wallpapers.ts';
 
 export type { ReaderTheme };
 export type ReaderFont = 'serif' | 'sans';
@@ -7,6 +8,8 @@ export interface ReaderDisplaySettings {
   theme: ReaderTheme;
   /** Night when Windows is dark, Cream when it is light; `theme` is then what shows now. */
   sameAsWindows: boolean;
+  /** Behind the shelf. */
+  wallpaper: Wallpaper;
   font: ReaderFont;
   fontSize: number; // 14 to 26
   lineHeight: number; // 1.2 to 2.5
@@ -18,6 +21,7 @@ export const SETTINGS_KEY = 'echo_reader_settings_v2';
 export const DEFAULT_SETTINGS: ReaderDisplaySettings = {
   theme: 'cream',
   sameAsWindows: false,
+  wallpaper: 'evening',
   font: 'serif',
   fontSize: 18,
   lineHeight: 1.65,
@@ -53,6 +57,7 @@ export function parseSavedSettings(raw: string | null, prefersDark = false): Rea
   return {
     theme: s.sameAsWindows === true ? first.theme : parseTheme(s.theme, first.theme),
     sameAsWindows: s.sameAsWindows === true,
+    wallpaper: isWallpaper(s.wallpaper) ? s.wallpaper : DEFAULT_SETTINGS.wallpaper,
     font: s.font === 'serif' || s.font === 'sans' ? s.font : DEFAULT_SETTINGS.font,
     fontSize: finiteInRange(s.fontSize, 14, 26) ? s.fontSize : DEFAULT_SETTINGS.fontSize,
     // 1.8 was "Normal" until 2026-12-21; Normal is now the tighter printed-page spacing.

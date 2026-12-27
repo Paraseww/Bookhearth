@@ -1621,6 +1621,7 @@ export default function Home() {
           onContinue={() => continueBook && handleContinue(continueBook.book)}
           hints={shelfHints}
           progress={shelfProgress}
+          wallpaper={displaySettings.wallpaper}
           theme={displaySettings.theme}
           onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme, sameAsWindows: false })}
         />
