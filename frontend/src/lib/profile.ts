@@ -1,5 +1,3 @@
-import type { ModelConfigResponse } from './types';
-
 /** Who is reading, kept on this computer. */
 export interface Profile {
   /** The reader chose a name and an avatar (the name may be empty). */
@@ -52,11 +50,6 @@ export const favouriteWords = (on: boolean) => (on ? 'Take out of favourites' : 
 /** How far the reader is in a favourite book. */
 export const progressWords = (progress: number | 'done' | null | undefined) =>
   progress === 'done' ? 'Finished' : progress == null ? 'Not started' : `${progress}%`;
-
-/** The words beside the avatar on the shelf. */
-export function profileLabel(config: ModelConfigResponse | null, name: string): string {
-  return config && !config.configured ? 'Check your AI' : name || 'Your profile';
-}
 
 // Looked at every second; a hidden window may be looked at only once a minute. A longer gap means the computer slept.
 const LONGEST_GAP_MS = 90_000;

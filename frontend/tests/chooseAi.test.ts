@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, AI_IDS, BEFORE_SIGN_IN, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
-import { profileLabel } from '../src/lib/profile.ts';
+import { withAiState, aiInUse, aiName, cardState, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, AI_IDS, BEFORE_SIGN_IN, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
 
 const config = (active: string, providers: { id: string; name: string }[]) => ({ active_provider: active, providers }) as never;
 const both = [{ id: 'claude_code', name: 'Claude' }, { id: 'chatgpt', name: 'ChatGPT' }];
@@ -11,6 +10,12 @@ test('the AI in use is called by its name', () => {
   assert.equal(aiName(config('chatgpt', both)), 'ChatGPT');
   assert.equal(aiName(config('claude_code', both)), 'Claude');
   assert.equal(aiName(null), 'your AI');
+});
+
+test('the logo on the avatar is that of the AI in use', () => {
+  assert.equal(aiInUse(config('chatgpt', both)), 'chatgpt');
+  assert.equal(aiInUse(config('something_else', both)), null);
+  assert.equal(aiInUse(null), null);
 });
 
 test('a refused account is never called in use', () => {
@@ -22,7 +27,7 @@ test('a refused account is never called in use', () => {
 test('a fresh look changes the button, and nothing is drawn again when nothing changed', () => {
   const before = { ...(config('chatgpt', both) as object), configured: true, set_up: true } as never;
   assert.equal(withAiState(before, { configured: true, set_up: true }), before);
-  assert.equal(profileLabel(withAiState(before, { configured: false, set_up: true }), 'Para'), 'Check your AI');
+  assert.equal(withAiState(before, { configured: false, set_up: true })?.configured, false);
   assert.equal(withAiState(null, { configured: true, set_up: true }), null);
   assert.match(read('app/page.tsx'), /getAiState\(\)/);
 });

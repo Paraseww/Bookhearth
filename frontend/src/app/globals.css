@@ -489,3 +489,11 @@ body {
 /* Shown only when a wait lasts longer than a moment. */
 @keyframes echo-late { from { visibility: hidden; } to { visibility: visible; } }
 .echo-late { animation: echo-late 0.4s step-end both; }
+
+/* The speech bubble under the reader's avatar on the shelf: it comes out of the animal. */
+.echo-bubble { transform-origin: right top; animation: echo-bubble-in 0.22s ease-out; }
+.echo-bubble-tip { right: calc(var(--tip, 58px) - 12px); }
+@keyframes echo-bubble-in { from { opacity: 0; transform: translateY(-5px) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) {
+  .echo-bubble { animation: none; }
+}

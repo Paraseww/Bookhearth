@@ -89,8 +89,8 @@ import { Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
 import type { NoteItem } from '@/lib/profileBooks';
-import { profileLabel, withFavourite, type Profile } from '@/lib/profile';
-import { aiName, withAiState } from '@/lib/ai';
+import { withFavourite, type Profile } from '@/lib/profile';
+import { aiInUse, aiName, withAiState } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -1548,8 +1548,14 @@ export default function Home() {
       setIsProfileOpen(true);
     },
     avatar: profile.avatar,
-    label: profileLabel(modelConfig, profile.name),
+    onOpenAi: () => {
+      setProfileAt('AI models');
+      setIsProfileOpen(true);
+    },
+    label: profile.name || 'Your profile',
+    ai: aiInUse(modelConfig),
     trouble: Boolean(modelConfig && !modelConfig.configured),
+    quiet: isProfileOpen,
   };
 
   // No background on the frame: the body shows the page colour (the shelf draws its window light over it).
