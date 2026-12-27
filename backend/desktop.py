@@ -21,6 +21,8 @@ OPEN_PATH = "/echo-window/open"
 SHOW_PATH = "/echo-window/show"
 COOKIE = "echo_window"
 KEY_HEADER = "x-echo-window"
+APP_NAME = "Echo.Audiobooks"
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo.ico")
 
 COULD_NOT_START = (
     "Echo could not start. Please try again.\n\n"
@@ -263,6 +265,14 @@ def tell_reader(message):
         print(message, file=sys.stderr)
 
 
+def use_own_taskbar_place():
+    """Without a name of its own, Windows shows Echo in the taskbar as Python, with Python's icon."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)
+
+
 def bring_to_front(window):
     """Windows only. Keeps a maximised window maximised."""
     import ctypes
@@ -295,13 +305,14 @@ def run_window(folder):
         if windows and windows[0].native is not None:
             bring_to_front(windows[0])
 
+    use_own_taskbar_place()
     server = start_server(WindowOnly(app, key, on_show=show), sock)
     try:
         save_window_address(folder, server.port, key)
         windows.append(webview.create_window("Echo", f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
                                              width=1280, height=860, text_select=True, zoomable=True))
         windows[0].events.before_show += lambda: add_zoom(windows[0].native.webview, folder)
-        webview.start(private_mode=False, storage_path=os.path.join(folder, "window"))
+        webview.start(private_mode=False, storage_path=os.path.join(folder, "window"), icon=ICON)
     finally:
         server.stop()
 

@@ -5,6 +5,7 @@ import { STAMPS, stampById } from '@/lib/achievements';
 import { clock, wordAt } from '@/lib/tour';
 import { LISTEN_WORDS, VOICES_WORDS, type ClipWord, type Speaker } from '@/lib/tourClips';
 import { Avatar } from './Avatar';
+import { EchoLogo } from './EchoLogo';
 import { StampMark } from './StampMark';
 import { TourPortrait } from './TourPortraits';
 
@@ -105,8 +106,7 @@ const ReadWords: React.FC<{ words: readonly ClipWord[]; at: number }> = ({ words
 
 const HelloPicture: React.FC = () => (
   <>
-    {/* The Echo logo comes here when there is one (user, 2026-12-27). */}
-    <Avatar id="fox" className="tour-fox" />
+    <EchoLogo className="tour-logo" />
     <div className="tour-wave" aria-hidden="true">
       {Array.from({ length: 13 }, (_, i) => (
         <i key={i} style={{ animationDelay: `${-i * 0.27}s` }} />

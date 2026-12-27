@@ -5,7 +5,8 @@ export const metadata: Metadata = {
   title: 'Echo — read and listen to your books',
   description: 'Upload a PDF or EPUB, read it like a book and listen to it.',
   icons: {
-    icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="%232C2621"/><path d="M35 50 Q50 30 65 50 Q50 70 35 50 Z" fill="%23FBF8F1"/></svg>',
+    // The logo (components/EchoLogo.tsx) with fewer lines, for a small place.
+    icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="21" fill="%23F4ECDA"/><path d="M46.5 23C41 14 32 11 22 13C20 40 28 67 46.5 92ZM53.5 23C59 14 68 11 78 13C80 40 72 67 53.5 92Z" fill="%233A2E24"/><path d="M10 24C7 45 15 68 30 86M90 24C93 45 85 68 70 86" fill="none" stroke="%23B07A2E" stroke-width="8" stroke-linecap="round"/></svg>',
   },
 };
 
