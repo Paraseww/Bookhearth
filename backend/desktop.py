@@ -285,6 +285,7 @@ def run_window(folder):
     import webview
 
     from app.main import app
+    from window_zoom import add_zoom
 
     check_reader()
     key = secrets.token_urlsafe(32)
@@ -298,7 +299,8 @@ def run_window(folder):
     try:
         save_window_address(folder, server.port, key)
         windows.append(webview.create_window("Echo", f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
-                                             width=1280, height=860, text_select=True))
+                                             width=1280, height=860, text_select=True, zoomable=True))
+        windows[0].events.before_show += lambda: add_zoom(windows[0].native.webview, folder)
         webview.start(private_mode=False, storage_path=os.path.join(folder, "window"))
     finally:
         server.stop()
