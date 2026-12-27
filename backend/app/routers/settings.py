@@ -329,7 +329,8 @@ class EchoChoices(BaseModel):
 def ai_state(user: User = _User):
     """Is the AI in use connected? Asked every few seconds while Echo is on screen, so it must stay cheap."""
     llm = ai_for_user(user.id)
-    return AiState(configured=llm.works(), set_up=llm.may_use_echo())
+    problem, until = llm.problem()
+    return AiState(configured=llm.works(), set_up=llm.may_use_echo(), problem=problem, until=until)
 
 
 @router.get("/api/settings/ai/usage")

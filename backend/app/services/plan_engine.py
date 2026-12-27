@@ -53,7 +53,13 @@ class PlanEngine(CodexEngine):
 
     def _signed_out(self) -> None:
         """(The lock is held.)"""
-        self._signed_in, self._full_until = False, None
+        self._signed_in, self._full_until, self.unsure = False, None, False
+
+    @property
+    def full_until(self) -> Optional[float]:
+        """The program itself says the plan is used up until then."""
+        with self._lock:
+            return self._full_until
 
     def _ask_and_release(self) -> None:
         try:

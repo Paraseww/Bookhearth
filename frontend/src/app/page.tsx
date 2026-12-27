@@ -89,8 +89,9 @@ import { Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
 import type { NoteItem } from '@/lib/profileBooks';
-import { profileLabel, withFavourite, type Profile } from '@/lib/profile';
-import { aiName, withAiState } from '@/lib/ai';
+import { withFavourite, type Profile } from '@/lib/profile';
+import { useOnline } from '@/lib/useOnline';
+import { aiHint, aiInUse, aiName, withAiState } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -296,6 +297,7 @@ export default function Home() {
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const online = useOnline();
   const [profileAt, setProfileAt] = useState<Section>('Profile');
 
   // Study Notes & Script Doctor
@@ -1548,8 +1550,14 @@ export default function Home() {
       setIsProfileOpen(true);
     },
     avatar: profile.avatar,
-    label: profileLabel(modelConfig, profile.name),
-    trouble: Boolean(modelConfig && !modelConfig.configured),
+    onOpenAi: () => {
+      setProfileAt('AI models');
+      setIsProfileOpen(true);
+    },
+    label: profile.name || 'Your profile',
+    ai: aiInUse(modelConfig),
+    hint: aiHint(modelConfig, online),
+    quiet: isProfileOpen,
   };
 
   // No background on the frame: the body shows the page colour (the shelf draws its window light over it).

@@ -117,6 +117,7 @@ class CodexEngine:
         self.on_usage: Optional[Callable[[Dict[str, Any]], None]] = None
         self._lock = threading.Lock()
         self._signed_in: Optional[bool] = None
+        self.unsure = False  # "not signed in" only because nobody could be asked (no internet, the program failed)
         self._status_at = 0.0
         self._mark: Any = None  # the sign-in file as it was when the status was read
         self._slots = threading.BoundedSemaphore(MAX_PARALLEL_CALLS)
@@ -198,14 +199,16 @@ class CodexEngine:
                     time.time() - self._status_at < ttl and self._mark == file_mark(self.config_dir(), SIGN_IN_FILE)):
                 return {"installed": True, "signed_in": self._signed_in}
         mark = file_mark(self.config_dir(), SIGN_IN_FILE)  # before asking: a change during the check is seen at the next look
-        signed_in = False
+        signed_in = unsure = False
         try:
             proc = self._run(["login", "status"], timeout=45)
             # An API key also counts as a sign-in for Codex; Echo uses only the person's ChatGPT plan.
             signed_in = proc.returncode == 0 and "using chatgpt" in f"{proc.stdout}{proc.stderr}".lower()
         except CodexError as e:
+            unsure = True
             logger.info(f"Could not read the ChatGPT sign-in status: {e}")
         with self._lock:
+            self.unsure = unsure
             self._signed_in, self._status_at, self._mark = signed_in, time.time(), mark
         return {"installed": True, "signed_in": signed_in}
 

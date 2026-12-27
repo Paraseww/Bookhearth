@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { getAiUsage } from '@/lib/api';
-import { AI_IDS, AI_NAMES, BEFORE_SIGN_IN, FREE_PLAN, cardState, refusedText, requestsLine, type AiId } from '@/lib/ai';
+import { useOnline } from '@/lib/useOnline';
+import { AI_IDS, AI_NAMES, BEFORE_SIGN_IN, FREE_PLAN, aiHint, cardState, hintText, refusedText, requestsLine, type AiId } from '@/lib/ai';
 import type { Ai } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AiLogo } from './AiLogo';
@@ -197,11 +198,19 @@ export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null, card
     );
   };
 
+  // What passes by itself (no internet, a used-up plan): the steps below must not look like the way out.
+  const online = useOnline();
+  const hint = picked && picked === config?.active_provider ? aiHint(config, online) : null;
   const status = picked && ai.statuses[picked];
   const state = status && cardState(status);
   return (
     <div>
       <AiProblem text={ai.error} />
+      {picked && hint && !hint.stays && (
+        <p role="status" className="mb-3 rounded border border-accent bg-paper px-3 py-2 text-sm leading-relaxed">
+          {hintText(hint, picked)}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {AI_IDS.map((id) => (
           <button

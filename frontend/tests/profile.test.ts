@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { AVATARS, ListenClock, favouriteWords, finishedLabel, listenedText, profileLabel, progressWords, withFavourite } from '../src/lib/profile.ts';
+import { AVATARS, ListenClock, favouriteWords, finishedLabel, listenedText, progressWords, withFavourite } from '../src/lib/profile.ts';
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 
@@ -65,12 +65,12 @@ test('time that could not be saved is sent again, never more than an hour at onc
   assert.equal(c.take(), 1400);
 });
 
-test('the profile button shows the name, and says when the AI needs a look', () => {
-  const config = (configured: boolean) => ({ configured }) as never;
-  assert.equal(profileLabel(config(true), 'Para'), 'Para');
-  assert.equal(profileLabel(config(true), ''), 'Your profile');
-  assert.equal(profileLabel(null, ''), 'Your profile');
-  assert.equal(profileLabel(config(false), 'Para'), 'Check your AI');
+test('the avatar on the shelf shows the AI in use, and its bubble comes by itself only for a new AI', () => {
+  const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+  const button = read('components/ProfileButton.tsx');
+  assert.match(button, /pointed \|\| says \|\| hint\?\.stays/);
+  assert.match(button, /useSaysAi\(compact \|\| hint\?\.stays \? null : ai, hint, quiet\)/);
+  assert.match(read('components/AiBubble.tsx'), /getItem\(SAID_KEY\) === ai\) return false/);
 });
 
 test('the same twelve animals are drawn, offered and accepted', () => {
