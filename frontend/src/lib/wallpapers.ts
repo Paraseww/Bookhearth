@@ -1,4 +1,7 @@
-/** What the shelf can have behind it (user picked these, 2026-12-27; the lamp is what everybody starts with). */
+import type { ReaderTheme } from './theme.ts';
+
+/** What the shelf can have behind it (user picked these, 2026-12-27). The lamp is only for Night, which starts with it:
+ * by day it looks like a pale stain. Cream and Sepia start with the leaves. */
 export const WALLPAPERS = [
   { id: 'lamp', name: 'Reading lamp' },
   { id: 'leaves', name: 'Leaves' },
@@ -10,7 +13,25 @@ export const WALLPAPERS = [
 
 export type Wallpaper = (typeof WALLPAPERS)[number]['id'];
 
-export const isWallpaper = (value: unknown): value is Wallpaper => WALLPAPERS.some((w) => w.id === value);
+/** The reader's choice for the light colours and for Night, kept apart. */
+export interface WallpaperPicks {
+  day: Wallpaper;
+  night: Wallpaper;
+}
+
+export const FIRST_WALLPAPERS: WallpaperPicks = { day: 'leaves', night: 'lamp' };
+
+export const timeOf = (theme: ReaderTheme): keyof WallpaperPicks => (theme === 'dark' ? 'night' : 'day');
+
+/** The wallpapers to choose from in these colours. */
+export const wallpapersFor = (time: keyof WallpaperPicks) => WALLPAPERS.filter((w) => time === 'night' || w.id !== 'lamp');
+
+/** Saved picks, with the first ones in place of anything missing or not on offer. */
+export function parseWallpapers(value: unknown): WallpaperPicks {
+  const saved = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const pick = (time: keyof WallpaperPicks) => wallpapersFor(time).find((w) => w.id === saved[time])?.id ?? FIRST_WALLPAPERS[time];
+  return { day: pick('day'), night: pick('night') };
+}
 
 /** One leaf of a drawing: a shape, where it stands, how it is turned and how large it is. */
 export interface Leaf {

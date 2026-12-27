@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, parseSavedSettings } from '../src/lib/settings.ts';
 import { PALETTES, contrastRatio, type ReaderTheme } from '../src/lib/theme.ts';
-import { WALLPAPERS, branch, palm } from '../src/lib/wallpapers.ts';
+import { branch, palm, timeOf, wallpapersFor } from '../src/lib/wallpapers.ts';
 import { existsSync, readFileSync } from 'node:fs';
 
 // The shelf's background is light on a wall, and the reader chooses which (user, 2026-12-27).
@@ -21,20 +21,28 @@ test('the shelf stays readable on the wall and in the light, in every colour', (
     const [near, far, sun, dim, dimOp, lampNear, lampFar] = lightOf(theme);
     const { page, ink, muted } = PALETTES[theme];
     const wall = mix(page, dim, Number(dimOp));
-    for (const behind of [wall, mix(wall, near, Number(sun)), mix(wall, far, Number(sun)), mix(wall, lampNear, Number(sun)), mix(wall, lampFar, Number(sun))]) {
+    for (const behind of [wall, mix(wall, near, Number(sun)), mix(wall, far, Number(sun)), ...(theme === 'dark' ? [mix(wall, lampNear, Number(sun)), mix(wall, lampFar, Number(sun))] : [])]) {
       assert.ok(contrastRatio(ink, behind) >= 7, `${theme} ink on ${behind}`);
       assert.ok(contrastRatio(muted, behind) >= 4.5, `${theme} muted on ${behind}: ${contrastRatio(muted, behind)}`);
     }
   }
 });
 
-test('everybody starts with the reading lamp, and a choice is kept', () => {
-  assert.equal(WALLPAPERS[0].id, 'lamp');
-  assert.equal(DEFAULT_SETTINGS.wallpaper, 'lamp');
-  assert.equal(parseSavedSettings('{"theme":"sepia"}').wallpaper, 'lamp');
-  assert.equal(parseSavedSettings('{"wallpaper":"palm"}').wallpaper, 'palm');
-  assert.equal(parseSavedSettings('{"wallpaper":"rain"}').wallpaper, 'lamp');
-  assert.deepEqual(WALLPAPERS.map((w) => w.name), ['Reading lamp', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
+test('Night starts with the reading lamp, the light colours with the leaves', () => {
+  assert.deepEqual(DEFAULT_SETTINGS.wallpapers, { day: 'leaves', night: 'lamp' });
+  assert.deepEqual(parseSavedSettings('{"theme":"sepia"}').wallpapers, { day: 'leaves', night: 'lamp' });
+  assert.deepEqual([timeOf('cream'), timeOf('sepia'), timeOf('dark')], ['day', 'day', 'night']);
+});
+
+test('the lamp is offered only in Night', () => {
+  assert.deepEqual(wallpapersFor('night').map((w) => w.name), ['Reading lamp', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
+  assert.deepEqual(wallpapersFor('day').map((w) => w.name), ['Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
+});
+
+test('day and night keep their own choice, and a broken one gives the first', () => {
+  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"palm","night":"plain"}}').wallpapers, { day: 'palm', night: 'plain' });
+  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"lamp","night":"rain"}}').wallpapers, { day: 'leaves', night: 'lamp' });
+  assert.deepEqual(parseSavedSettings('{"wallpapers":null}').wallpapers, { day: 'leaves', night: 'lamp' });
 });
 
 test('the plants are drawn the same way every time', () => {
