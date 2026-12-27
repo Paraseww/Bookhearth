@@ -22,21 +22,37 @@ test('one book, several books', () => {
 
 test('only the time the voice plays is counted', () => {
   const c = new ListenClock();
-  c.run(1000, true);
-  c.run(2000, true);
-  c.run(4500, false); // paused
-  c.run(60_000, true); // a pause counts nothing
-  c.run(61_000, true);
+  c.run(1000, true, 0);
+  c.run(2000, true, 1);
+  c.run(4500, false, 3.5); // paused
+  c.run(60_000, true, 3.5); // a pause counts nothing
+  c.run(61_000, true, 4.5);
   assert.equal(c.take(), 4.5);
   assert.equal(c.take(), 0);
 });
 
+test('a voice that is still loading is not heard yet', () => {
+  const c = new ListenClock();
+  c.run(0, true, 0);
+  c.run(1000, true, 0);
+  c.run(2000, true, 0.25);
+  assert.equal(c.take(), 0.25);
+});
+
+test('jumping around in the chapter adds only the time that passed', () => {
+  const c = new ListenClock();
+  c.run(0, true, 10);
+  c.run(1000, true, 600);
+  c.run(2000, true, 5);
+  assert.equal(c.take(), 2);
+});
+
 test('a computer that slept while listening adds no hours, and a clock set back takes nothing away', () => {
   const c = new ListenClock();
-  c.run(0, true);
-  c.run(8 * 3600_000, true);
-  assert.ok(c.take() <= 90);
-  c.run(1000, true);
+  c.run(0, true, 0);
+  c.run(8 * 3600_000, true, 8 * 3600);
+  assert.equal(c.take(), 0);
+  c.run(1000, true, 8 * 3600 + 1);
   assert.equal(c.take(), 0);
 });
 

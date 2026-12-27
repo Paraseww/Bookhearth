@@ -38,18 +38,21 @@ export function profileLabel(config: ModelConfigResponse | null, name: string): 
 const LONGEST_GAP_MS = 90_000;
 const MOST_AT_ONCE_S = 3600;
 
-/** Adds up the time the voice really plays. */
+/** Adds up the time the voice is really heard. */
 export class ListenClock {
-  private since: number | null = null;
+  private last: { now: number; heard: number } | null = null;
   private kept = 0;
 
-  /** Called when the voice starts or stops, and every second while it plays. */
-  run(now: number, playing: boolean): void {
-    if (this.since !== null) {
-      const gap = now - this.since;
-      if (gap > 0 && gap <= LONGEST_GAP_MS) this.kept += gap / 1000;
+  /**
+   * Called when the voice starts or stops, and every second while it plays. `heard`: where the sound is, in seconds of
+   * real time. While it stands still (the voice is still loading) nothing counts; a jump counts only the time that passed.
+   */
+  run(now: number, playing: boolean, heard: number): void {
+    if (this.last) {
+      const gap = now - this.last.now;
+      if (gap > 0 && gap <= LONGEST_GAP_MS) this.kept += Math.min(gap / 1000, Math.abs(heard - this.last.heard));
     }
-    this.since = playing ? now : null;
+    this.last = playing ? { now, heard } : null;
   }
 
   get seconds(): number {

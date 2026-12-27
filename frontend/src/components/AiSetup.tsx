@@ -11,8 +11,8 @@ import { GetProgram } from './GetProgram';
 
 const ABOUT: Record<AiId, { short: string; plan: string; page: string }> = {
   claude_code: { short: 'Paid plan', plan: 'Needs a paid Claude plan, such as Pro or Max.', page: 'Anthropic’s page' },
-  chatgpt: { short: 'Free account works', plan: 'Best with Plus or Pro, for more chapters a day. A free account works too, with a smaller daily limit.', page: 'OpenAI’s page' },
-  google: { short: 'Free account works', plan: 'Any personal Google account works, also a free one, with a weekly limit. Google AI Pro and Ultra give more.', page: 'Google’s page' },
+  chatgpt: { short: 'Free or paid', plan: 'Best with Plus or Pro, for more chapters a day. A free account works too, with a smaller daily limit.', page: 'OpenAI’s page' },
+  google: { short: 'Free or paid', plan: 'Any personal Google account works, also a free one, with a weekly limit. Google AI Pro and Ultra give more.', page: 'Google’s page' },
   grok: { short: 'Paid plan', plan: 'Needs a paid Grok plan: SuperGrok or SuperGrok Heavy.', page: 'xAI’s page' },
 };
 
@@ -40,7 +40,7 @@ const Step: React.FC<{ n: number; title: string; note?: string; state: 'done' | 
         {state === 'done' && <span className="sr-only"> (done)</span>}
       </p>
       {note && state !== 'done' && <p className="text-xs leading-relaxed text-muted">{note}</p>}
-      {children && <div className="mt-2.5">{children}</div>}
+      {React.Children.toArray(children).length > 0 && <div className="mt-2.5">{children}</div>}
     </div>
   </li>
 );
@@ -50,10 +50,12 @@ interface AiSetupProps {
   config: ModelConfigResponse | null;
   /** Which AI's part is open at first; none in the welcome. */
   first?: AiId | null;
+  /** The cards' colour: the other one than the screen behind them. */
+  card?: 'bg-page' | 'bg-paper';
 }
 
 /** The four AIs by their logos and, under them, only the chosen one: how to set it up, or the account in use. */
-export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null }) => {
+export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null, card = 'bg-page' }) => {
   const [picked, setPicked] = useState<AiId | null>(first);
   const [leaving, setLeaving] = useState(false);
   const [today, setToday] = useState<number | null>(null);
@@ -207,7 +209,7 @@ export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null }) =>
             type="button"
             onClick={() => pick(id)}
             aria-pressed={picked === id}
-            className={`rounded border bg-page px-1.5 pb-2.5 pt-3.5 text-center text-ink outline-offset-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
+            className={`rounded border ${card} px-1.5 pb-2.5 pt-3.5 text-center text-ink outline-offset-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
               picked === id ? 'border-ink ring-1 ring-ink' : 'border-hairline hover:border-line'
             }`}
           >
@@ -218,7 +220,7 @@ export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null }) =>
         ))}
       </div>
       {picked && (
-        <section aria-label={AI_NAMES[picked]} className="mt-2.5 rounded border border-hairline bg-page p-4 text-ink">
+        <section aria-label={AI_NAMES[picked]} className={`mt-2.5 rounded border border-hairline ${card} p-4 text-ink`}>
           {!state ? (
             <p className="py-2 text-center text-sm text-muted">One moment…</p>
           ) : state === 'missing' || state === 'sign-in' || waitingFor === picked ? (

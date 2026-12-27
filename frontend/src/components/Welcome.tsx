@@ -17,7 +17,7 @@ interface WelcomeProps {
 
 const ChooseAi: React.FC<Pick<WelcomeProps, 'config' | 'onConfigUpdated'>> = ({ config, onConfigUpdated }) => {
   const ai = useAi(onConfigUpdated);
-  return <AiSetup ai={ai} config={config} />;
+  return <AiSetup ai={ai} config={config} card="bg-paper" />;
 };
 
 /** The first screens: who is reading (user, 2026-12-27), then the one AI that Echo needs before anything else. A reader
