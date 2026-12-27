@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, parseSavedSettings } from '../src/lib/settings.ts';
 import { PALETTES, contrastRatio, type ReaderTheme } from '../src/lib/theme.ts';
-import { WALLPAPERS, branch, palm, timeOf } from '../src/lib/wallpapers.ts';
+import { WALLPAPERS, branch, palm } from '../src/lib/wallpapers.ts';
 import { existsSync, readFileSync } from 'node:fs';
 
 // The shelf's background is light on a wall, and the reader chooses which (user, 2026-12-27).
@@ -37,20 +37,15 @@ test('words stay readable on the evening sun, which fades into the page', () => 
   }
 });
 
-test('every colour starts with the evening sun', () => {
-  assert.deepEqual(DEFAULT_SETTINGS.wallpapers, { day: 'evening', night: 'evening' });
-  assert.deepEqual(parseSavedSettings('{"theme":"sepia"}').wallpapers, { day: 'evening', night: 'evening' });
-  assert.deepEqual([timeOf('cream'), timeOf('sepia'), timeOf('dark')], ['day', 'day', 'night']);
+test('everybody starts with the evening sun, and a choice is the same in every colour', () => {
+  assert.equal(DEFAULT_SETTINGS.wallpaper, 'evening');
+  assert.equal(parseSavedSettings('{"theme":"sepia"}').wallpaper, 'evening');
+  assert.equal(parseSavedSettings('{"wallpaper":"lamp"}').wallpaper, 'evening');
+  for (const theme of ['cream', 'sepia', 'dark']) assert.equal(parseSavedSettings(JSON.stringify({ theme, wallpaper: 'leaves' })).wallpaper, 'leaves');
 });
 
 test('the wallpapers to choose from', () => {
   assert.deepEqual(WALLPAPERS.map((w) => w.name), ['Evening sun', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
-});
-
-test('day and night keep their own choice, and a broken one gives the first', () => {
-  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"palm","night":"plain"}}').wallpapers, { day: 'palm', night: 'plain' });
-  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"rain","night":"lamp"}}').wallpapers, { day: 'evening', night: 'evening' });
-  assert.deepEqual(parseSavedSettings('{"wallpapers":null}').wallpapers, { day: 'evening', night: 'evening' });
 });
 
 test('the plants are drawn the same way every time', () => {
