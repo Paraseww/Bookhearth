@@ -50,7 +50,7 @@ import { nextSpeed } from '@/lib/speeds';
 import { PACE_KEY, learnPace, parsePace, spokenWords } from '@/lib/summaryVoice';
 import { usableSummary } from '@/lib/summaryResult';
 import { bookEnding, earnedLastChapter, END_SEEN_KEY, LAST_CHAPTER_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
-import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
+import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, tickChapters, tickedChapters, type ChapterRead } from '@/lib/tocProgress';
 import { listenFromDecision, spokenStartMs, type Word } from '@/lib/readalong';
 import {
   ListenStream,
@@ -1023,6 +1023,17 @@ export default function Home() {
       /* private mode: starts empty */
     }
   }, []);
+  /** Chapters read somewhere else, marked by hand in the chapter list (user, 2026-12-28). */
+  const handleTickChapters = (chapterIds: string[], on: boolean) => {
+    if (!bookId) return;
+    const next = tickChapters(chapterRead, bookId, chapterIds, on);
+    setChapterRead(next);
+    try {
+      window.localStorage.setItem(CHAPTER_READ_KEY, JSON.stringify(next));
+    } catch {
+      /* private mode: until Echo closes */
+    }
+  };
   const hereSpot = bookId ? spots[bookId]?.here : undefined;
   const audioSpot = bookId ? spots[bookId]?.audio : undefined;
   useEffect(() => {
@@ -1652,6 +1663,8 @@ export default function Home() {
         listenRate={listenRate}
         minutesToEnd={readingProgress?.bookMin ?? null}
         readShares={bookId ? readShares(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
+        ticked={bookId ? tickedChapters(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
+        onTick={handleTickChapters}
       />
 
       {/* Aa Display Settings Modal */}
