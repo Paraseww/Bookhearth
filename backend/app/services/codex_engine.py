@@ -96,6 +96,12 @@ class _LoginFlow:
 
 
 class CodexEngine:
+    """Also the base of ``GrokEngine``: finding and starting the program and signing in work the same way."""
+    NAME = "ChatGPT"
+    FOLDER = "chatgpt"
+    NOT_INSTALLED = NOT_INSTALLED
+    link_of = staticmethod(openai_link)
+
     def __init__(self, command: Optional[List[str]] = None, config_dir: Optional[str] = None,
                  workdir: Optional[str] = None, own_copy: Optional[Callable[[], Optional[str]]] = None):
         self._fixed_command = list(command) if command else None
@@ -139,13 +145,13 @@ class CodexEngine:
 
     def _run_dir(self) -> str:
         # An empty directory of our own, so no project files or instructions are picked up.
-        path = self._workdir or os.path.join(tempfile.gettempdir(), "echo-chatgpt")
+        path = self._workdir or os.path.join(tempfile.gettempdir(), f"echo-{self.FOLDER}")
         os.makedirs(path, exist_ok=True)
         return path
 
     def config_dir(self) -> str:
         """Folder where Codex keeps Echo's own sign-in, apart from any other Codex on the computer."""
-        path = self._config_dir or os.path.join(os.path.expanduser("~"), ".echo-audiobook", "chatgpt")
+        path = self._config_dir or os.path.join(os.path.expanduser("~"), ".echo-audiobook", self.FOLDER)
         os.makedirs(path, mode=0o700, exist_ok=True)
         return path
 
@@ -153,7 +159,7 @@ class CodexEngine:
         """(command, environment) that starts Codex on Echo's own sign-in."""
         cmd = self.command()
         if cmd is None:
-            raise CodexError(NOT_INSTALLED)
+            raise CodexError(self.NOT_INSTALLED)
         env = {k: v for k, v in os.environ.items() if k not in _KEY_VARS}
         env["CODEX_HOME"] = self.config_dir()
         return list(cmd), env
@@ -162,18 +168,19 @@ class CodexEngine:
         with self._lock:
             self._command = None  # look for it again next time
             self._command_checked_at = 0.0
-        return CodexError(f"The ChatGPT program could not be started: {e}")
+        return CodexError(f"The {self.NAME} program could not be started: {e}")
 
-    def _run(self, args: List[str], input_text: Optional[str] = None, timeout: float = 60.0) -> subprocess.CompletedProcess:
+    def _run(self, args: List[str], input_text: Optional[str] = None, timeout: float = 60.0,
+             cwd: Optional[str] = None) -> subprocess.CompletedProcess:
         cmd, env = self._start()
         try:
             return subprocess.run(
                 cmd + args, input=input_text, stdin=None if input_text is not None else subprocess.DEVNULL,
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=timeout, cwd=self._run_dir(), env=env, creationflags=_NO_WINDOW,
+                timeout=timeout, cwd=cwd or self._run_dir(), env=env, creationflags=_NO_WINDOW,
             )
         except subprocess.TimeoutExpired as e:
-            raise CodexError("ChatGPT took too long to answer.") from e
+            raise CodexError(f"{self.NAME} took too long to answer.") from e
         except OSError as e:
             raise self._not_started(e) from e
 
@@ -342,6 +349,10 @@ class CodexEngine:
         return {"phase": phase, "flow_id": flow_id, "authorization_url": link, "user_code": code,
                 "expires_at": expires_at, "message": message}
 
+    @staticmethod
+    def _login_args(device: bool) -> List[str]:
+        return ["login"] + (["--device-auth"] if device else [])
+
     def start_login(self, device: bool = False) -> Dict[str, Any]:
         """Starts Codex's own sign-in. The browser comes back to it by itself; with ``device`` the person types a
         short code on OpenAI's page instead (for when the browser cannot come back)."""
@@ -355,7 +366,7 @@ class CodexEngine:
             if flow is None or not flow.open:
                 try:
                     process = subprocess.Popen(
-                        cmd + ["login"] + (["--device-auth"] if device else []),
+                        cmd + self._login_args(device),
                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                         text=True, encoding="utf-8", errors="replace", bufsize=1,
                         cwd=self._run_dir(), env=env, creationflags=_NO_WINDOW,
@@ -363,9 +374,9 @@ class CodexEngine:
                 except OSError as e:
                     raise self._not_started(e) from e
                 flow = self._flow = _LoginFlow(process, device)
-                threading.Thread(target=self._watch_login, args=(flow,), daemon=True, name="ChatGPTLogin").start()
+                threading.Thread(target=self._watch_login, args=(flow,), daemon=True, name=f"{self.NAME}Login").start()
         if not flow.ready.wait(LOGIN_LINK_TIMEOUT):
-            self._end(flow, "failed", "The ChatGPT program did not show a sign-in link. Try again.")
+            self._end(flow, "failed", f"The {self.NAME} program did not show a sign-in link. Try again.")
         return self.login_state()
 
     def _watch_login(self, flow: _LoginFlow) -> None:
@@ -374,7 +385,7 @@ class CodexEngine:
                 if len(flow.output) < MAX_LOGIN_OUTPUT:
                     flow.output += _ANSI_RE.sub("", line)
                 if flow.link is None:
-                    flow.link = next((link for link in map(openai_link, _URL_RE.findall(flow.output)) if link), None)
+                    flow.link = next((link for link in map(self.link_of, _URL_RE.findall(flow.output)) if link), None)
                 if flow.device and flow.code is None:
                     found = _USER_CODE_RE.search(flow.output)
                     flow.code = found.group(1) if found else None
@@ -389,7 +400,7 @@ class CodexEngine:
                 flow.phase, flow.message = "succeeded", "Signed in."
             else:
                 flow.phase, flow.message = "failed", "Sign-in did not complete. Start sign-in again."
-                logger.info(f"ChatGPT sign-in ended without success (exit code {flow.process.returncode})")
+                logger.info(f"{self.NAME} sign-in ended without success (exit code {flow.process.returncode})")
         flow.ready.set()
 
     def cancel_login(self) -> Dict[str, Any]:
@@ -411,7 +422,7 @@ class CodexEngine:
         flow.ready.set()
 
     def logout(self) -> Dict[str, Any]:
-        """Signs Echo's own ChatGPT sign-in out. A Codex used elsewhere on the computer stays signed in."""
+        """Signs Echo's own sign-in out. The same program used elsewhere on the computer stays signed in."""
         self.cancel_login()
         self._run(["logout"], timeout=60)
         return self.status(force=True)

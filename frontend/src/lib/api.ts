@@ -5,6 +5,7 @@ import type { AiId, AiProgramState } from './ai';
 import type { BookCharacter } from './characters';
 import type { PartInfo } from './listenStream.ts';
 import type {
+  AiAccountStatus,
   BookDetailResponse,
   BookMetadata,
   BookStatusResponse,
@@ -13,7 +14,6 @@ import type {
   ClaudeEngineStatus,
   AiLoginState,
   AiUsage,
-  ChatGptStatus,
   EnhancedLayoutResponse,
   ListenStartResponse,
   ModelConfigResponse,
@@ -252,34 +252,20 @@ export function activateClaude(): Promise<ClaudeEngineStatus> {
   return postJson<ClaudeEngineStatus>(`${CLAUDE}/use`, { account: 'app' });
 }
 
-// --- Sign in with a ChatGPT plan (through OpenAI's own program) ---
+// --- Sign in with a ChatGPT or Grok plan (through that company's own program) ---
 
-const CHATGPT = '/api/settings/chatgpt';
+const planApi = (url: string) => ({
+  status: (refresh = false) => request<AiAccountStatus>(`${url}${refresh ? '?refresh=true' : ''}`),
+  /** Starts the sign-in; the program opens its page itself. `withCode` (ChatGPT): the reader types a short code there. */
+  start: (withCode = false) => postJson<AiLoginState>(`${url}/login`, { confirm: true, device: withCode }),
+  state: () => request<AiLoginState>(`${url}/login`),
+  cancel: () => postJson<AiLoginState>(`${url}/login/cancel`, { confirm: true }),
+  use: () => postJson<AiAccountStatus>(`${url}/use`, { confirm: true }),
+  signOut: (again = false) => postJson<AiAccountStatus>(`${url}/logout`, { confirm: true, again }),
+});
 
-export function getChatGptStatus(refresh = false): Promise<ChatGptStatus> {
-  return request<ChatGptStatus>(`${CHATGPT}${refresh ? '?refresh=true' : ''}`);
-}
-
-/** Starts the sign-in; OpenAI's program opens its page itself. `withCode`: the reader types a short code there instead. */
-export function startChatGptLogin(withCode = false): Promise<AiLoginState> {
-  return postJson<AiLoginState>(`${CHATGPT}/login`, { confirm: true, device: withCode });
-}
-
-export function getChatGptLoginState(): Promise<AiLoginState> {
-  return request<AiLoginState>(`${CHATGPT}/login`);
-}
-
-export function cancelChatGptLogin(): Promise<AiLoginState> {
-  return postJson<AiLoginState>(`${CHATGPT}/login/cancel`, { confirm: true });
-}
-
-export function activateChatGpt(): Promise<ChatGptStatus> {
-  return postJson<ChatGptStatus>(`${CHATGPT}/use`, { confirm: true });
-}
-
-export function chatGptLogout(again = false): Promise<ChatGptStatus> {
-  return postJson<ChatGptStatus>(`${CHATGPT}/logout`, { confirm: true, again });
-}
+export const chatGptApi = planApi('/api/settings/chatgpt');
+export const grokApi = planApi('/api/settings/grok');
 
 export function enhanceChapterLayout(bookId: string, chapterId: string): Promise<EnhancedLayoutResponse> {
   return postJson<EnhancedLayoutResponse>(`${bookPath(bookId, chapterId)}/enhance-layout`);

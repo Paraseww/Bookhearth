@@ -19,9 +19,13 @@ from app.services.claude_code import (AccountRefused, ClaudeCodeEngine, ClaudeCo
                                       UsageLimitReached, has_paid_plan)
 from app.services.codex_engine import DEFAULT_MODEL as CHATGPT_MODEL
 from app.services.codex_engine import MODEL_CHOICES as CHATGPT_MODELS
-from app.services.codex_engine import NOT_INSTALLED as CHATGPT_NOT_INSTALLED
 from app.services.codex_engine import NOT_SIGNED_IN as CHATGPT_NOT_SIGNED_IN
 from app.services.codex_engine import CodexEngine, CodexError
+from app.services.grok_engine import DEFAULT_MODEL as GROK_MODEL
+from app.services.grok_engine import MODEL_CHOICES as GROK_MODELS
+from app.services.grok_engine import NEEDS_PAID as GROK_NEEDS_PAID
+from app.services.grok_engine import NOT_SIGNED_IN as GROK_NOT_SIGNED_IN
+from app.services.grok_engine import GrokEngine
 
 logger = logging.getLogger("ai_gateway")
 
@@ -207,6 +211,7 @@ def _normalize_metadata(data: Any, default_title: str, default_author: str) -> O
 # are API-key providers, configured through .env only.
 CLAUDE_CODE = "claude_code"
 CHATGPT = "chatgpt"
+GROK = "grok"
 
 POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
     CLAUDE_CODE: {
@@ -234,6 +239,18 @@ POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
         "auth_url": "https://chatgpt.com",
         "env_var": None,
         "description": "Uses the ChatGPT plan you already have. Sign in once; no API key needed."
+    },
+    GROK: {
+        "name": "Grok",
+        "vendor": "Your SuperGrok plan, through xAI's Grok program",
+        "category": "Sign in with your subscription",
+        "auth": "cli",
+        "default_base_url": "",
+        "default_model": GROK_MODEL,
+        "popular_models": list(GROK_MODELS),
+        "auth_url": "https://grok.com",
+        "env_var": None,
+        "description": "Uses the SuperGrok plan you already have. Sign in once; no API key needed."
     },
     "gemini": {
         "name": "Google Gemini",
@@ -324,6 +341,7 @@ TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
         "summary": "haiku",
     },
     CHATGPT: {"default": CHATGPT_MODEL},
+    GROK: {"default": GROK_MODEL},
     "gemini": {
         "default": "gemini-3.8-flash",
         "structure_detection": "gemini-3.5-flash-lite",
@@ -365,7 +383,7 @@ TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
 def is_cli_provider(provider_id: str) -> bool:
     return POPULAR_PROVIDERS.get(provider_id, {}).get("auth") == "cli"
 
-# What ChatGPT needs to be told besides the shared rules (rules.md), by task and start of the request. Kept apart from
+# What ChatGPT (and Grok, tested with the same lines) needs to be told besides the shared rules (rules.md), by task and start of the request. Kept apart from
 # rules.md so Claude's work, and the chapters it already prepared, stay as they are. Measured 2026-12-23: without the
 # first note it leaves "alternatives" empty, so no word fix counts as proven.
 CHATGPT_NOTES: Tuple[Tuple[str, str, str], ...] = (
@@ -453,18 +471,20 @@ class UniversalAIGateway:
         claude_code: Optional[ClaudeCodeEngine] = None,
         *,
         codex: Optional[CodexEngine] = None,
+        grok: Optional[GrokEngine] = None,
         saved: Optional[Dict[str, Any]] = None,
         save: Optional[Callable[[Dict[str, Any]], None]] = None,
     ):
         self._env_file = env_file
         self.claude_code = claude_code or ClaudeCodeEngine()
         self.codex = codex or CodexEngine()
+        self.grok = grok or GrokEngine()
         # provider -> (until, the plan gave that time, "limit" or "account"): its AI work waits
         self._rests: Dict[str, Tuple[float, bool, str]] = {}
         self._refused: set = set()  # providers whose last answer was "not this account": never called connected
         self._set_up = False  # an AI was chosen here and not signed out since: the reader keeps their books
         self.settled_sign_ins: set = set()  # sign-ins already followed by a choice (routers/settings.py)
-        # Per-user mode (``save`` given): one person's own Claude or ChatGPT only. Nothing is read from
+        # Per-user mode (``save`` given): one person's own Claude, ChatGPT or Grok only. Nothing is read from
         # or written to the shared .env; the choice lives in that person's account record.
         self._save = save
         self.api_keys: Dict[str, str] = {}
@@ -478,12 +498,12 @@ class UniversalAIGateway:
             self._claude_model = model if model in info["popular_models"] else info["default_model"]
             self.active_model = self._claude_model
             self.active_base_url = ""
-            if saved.get("provider") == CHATGPT:  # only ever saved when the person chose it
-                self.active_provider_id = CHATGPT
-                self.active_model = POPULAR_PROVIDERS[CHATGPT]["default_model"]
+            if saved.get("provider") in (CHATGPT, GROK):  # only ever saved when the person chose it
+                self.active_provider_id = saved["provider"]
+                self.active_model = POPULAR_PROVIDERS[self.active_provider_id]["default_model"]
             if saved.get("claude_account") == ACCOUNT_APP:
                 self.claude_code.select_account(ACCOUNT_APP)
-            self._set_up = bool(saved.get("set_up", self.active_provider_id == CHATGPT or self.claude_code.account))
+            self._set_up = bool(saved.get("set_up", self.active_provider_id != CLAUDE_CODE or self.claude_code.account))
             return
         # Which Claude account the person chose ("system" or "app"); never guessed.
         saved_account = os.getenv("ECHO_CLAUDE_ACCOUNT", "").strip().lower()
@@ -625,7 +645,7 @@ class UniversalAIGateway:
 
     def _cli_engine(self, provider_id: str) -> Union[ClaudeCodeEngine, CodexEngine]:
         """The program that answers for a subscription provider."""
-        return self.codex if provider_id == CHATGPT else self.claude_code
+        return {CHATGPT: self.codex, GROK: self.grok}.get(provider_id, self.claude_code)
 
     def _last_cli_usage(self) -> Optional[Dict[str, Any]]:
         """Usage of this thread's last call on the subscription in use (None for a key provider)."""
@@ -634,17 +654,29 @@ class UniversalAIGateway:
 
     @property
     def ai_name(self) -> str:
-        """The AI in use, as people know it ("Claude", "ChatGPT")."""
+        """The AI in use, as people know it ("Claude", "ChatGPT", "Grok")."""
         return POPULAR_PROVIDERS[self.active_provider_id]["name"]
 
     def use_chatgpt(self) -> Dict[str, Any]:
-        """Makes the person's own ChatGPT plan the AI in use. Claude stays signed in, just unused."""
+        """Makes the person's own ChatGPT plan the AI in use. The others stay signed in, just unused."""
         if not self.codex.status(force=True)["signed_in"]:
             raise CodexError(CHATGPT_NOT_SIGNED_IN)
-        self._refused.discard(CHATGPT)
-        self._rests.pop(CHATGPT, None)  # chosen (again): it may be another account by now
+        return self._use(CHATGPT)
+
+    def use_grok(self) -> Dict[str, Any]:
+        """Makes the person's own Grok plan the AI in use: a paid one, as for Claude."""
+        status = self.grok.status(force=True)
+        if not status["signed_in"]:
+            raise CodexError(GROK_NOT_SIGNED_IN)
+        if not has_paid_plan(status["plan"]):
+            raise CodexError(GROK_NEEDS_PAID)
+        return self._use(GROK)
+
+    def _use(self, provider_id: str) -> Dict[str, Any]:
+        self._refused.discard(provider_id)
+        self._rests.pop(provider_id, None)  # chosen (again): it may be another account by now
         self._set_up = True
-        return self.update_model_config(provider=CHATGPT)
+        return self.update_model_config(provider=provider_id)
 
     def use_claude_subscription(self, account: str) -> Dict[str, Any]:
         """Makes the chosen, signed-in Claude account the active AI engine.
@@ -676,11 +708,12 @@ class UniversalAIGateway:
             self._set_up = False
         self._persist_to_env(self.active_provider_id if self.per_user else CLAUDE_CODE, claude_account="")
 
-    def sign_out_chatgpt(self) -> None:
-        self.codex.logout()
-        if self.active_provider_id == CHATGPT and self.per_user:
+    def sign_out(self, provider_id: str) -> None:
+        """Signs ChatGPT or Grok out of Echo (Claude: ``forget_claude_account``)."""
+        self._cli_engine(provider_id).logout()
+        if self.active_provider_id == provider_id and self.per_user:
             self._set_up = False
-            self._persist_to_env(CHATGPT)
+            self._persist_to_env(provider_id)
 
     def get_api_key(self, provider_id: str) -> str:
         return self.api_keys.get(provider_id, "").strip()
@@ -834,7 +867,7 @@ class UniversalAIGateway:
             account = kwargs["claude_account"] if "claude_account" in kwargs else self.claude_code.account
             if provider_id == CLAUDE_CODE and kwargs.get("model"):
                 self._claude_model = kwargs["model"]
-            # "model" is Claude's, also while ChatGPT is in use, so going back to Claude finds it unchanged.
+            # "model" is Claude's, also while another AI is in use, so going back to Claude finds it unchanged.
             self._save({"provider": kwargs.get("provider", self.active_provider_id),
                         "claude_account": account or None, "model": self._claude_model or None, "set_up": self._set_up})
             return
@@ -958,10 +991,10 @@ class UniversalAIGateway:
             status, summary = "connected", plan_label + (" · Active" if is_active else "")
         elif engine["installed"]:
             status = "sign_in_required"
-            summary = "Sign-in required" if engine.get("selected") or pid == CHATGPT else "Choose an account"
+            summary = "Sign-in required" if engine.get("selected") or pid != CLAUDE_CODE else "Choose an account"
         else:
             status = "not_installed"
-            summary = "Claude Code is not installed" if pid == CLAUDE_CODE else "The ChatGPT program is not installed"
+            summary = "Claude Code is not installed" if pid == CLAUDE_CODE else f"The {pdata['name']} program is not installed"
         return {
             "id": pid,
             "name": pdata["name"],
@@ -1005,10 +1038,10 @@ class UniversalAIGateway:
                 return _fail(f"{pname} uses your subscription sign-in; it takes no API key or base URL.")
             engine = self._cli_engine(pid)
             if not engine.is_installed():
-                return _fail("Claude Code is not installed on this computer." if pid == CLAUDE_CODE else CHATGPT_NOT_INSTALLED)
+                return _fail("Claude Code is not installed on this computer." if pid == CLAUDE_CODE else engine.NOT_INSTALLED)
             if not engine.status(force=True)["signed_in"]:
                 return _fail("No signed-in Claude account is chosen. Choose one in AI settings." if pid == CLAUDE_CODE
-                             else CHATGPT_NOT_SIGNED_IN)
+                             else GROK_NOT_SIGNED_IN if pid == GROK else CHATGPT_NOT_SIGNED_IN)
             t0 = time.time()
             try:
                 self._dispatch_completion(pid, target_model, "", "", "You are a health check assistant.",
@@ -1068,7 +1101,7 @@ class UniversalAIGateway:
     ) -> str:
         """Dispatches completion request across Claude Code, Gemini, Anthropic, or OpenAI-compatible endpoints."""
 
-        # 0. The person's own Claude or ChatGPT plan, through that company's own program
+        # 0. The person's own Claude, ChatGPT or Grok plan, through that company's own program
         if is_cli_provider(provider_id):
             try:
                 answer = self._cli_engine(provider_id).complete(system_prompt, user_prompt, model=model,
@@ -1094,7 +1127,7 @@ class UniversalAIGateway:
             self._refused.discard(provider_id)
             return answer
         if images:
-            raise ValueError("Page images need Claude or ChatGPT.")
+            raise ValueError("Page images need Claude, ChatGPT or Grok.")
 
         # 1. Google Gemini via google-genai SDK
         if provider_id == "gemini":
@@ -1173,13 +1206,13 @@ class UniversalAIGateway:
         )
 
     # ==============================================================
-    # Chapter guide and summary check (Claude or ChatGPT; never asked to copy the book's text)
+    # Chapter guide and summary check (Claude, ChatGPT or Grok; never asked to copy the book's text)
     # ==============================================================
 
     def _ask(self, task: str, system_prompt: str, user_prompt: str,
              images: Optional[List[bytes]] = None) -> Tuple[str, Dict[str, Any]]:
         """One JSON-reply call with its usage (read in this thread, so parallel calls do not mix)."""
-        if self.active_provider_id == CHATGPT:
+        if self.active_provider_id in (CHATGPT, GROK):
             notes = [note for name, start, note in CHATGPT_NOTES if name == task and user_prompt.startswith(start)]
             system_prompt = "\n\n".join([system_prompt, *notes])
         raw = self._complete(self.resolve_model_for_task(task), system_prompt, user_prompt,
@@ -1431,8 +1464,8 @@ class UniversalAIGateway:
 
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
-        if pid == CHATGPT:
-            return "ChatGPT is not connected. Open “Your AI” and sign in."
+        if pid in (CHATGPT, GROK):
+            return f"{self.ai_name} is not connected. Open “Your AI” and sign in."
         if is_cli_provider(pid):
             return "Claude is not connected. Open “Your AI” and sign in."
         name = POPULAR_PROVIDERS.get(pid, {}).get("name", pid)

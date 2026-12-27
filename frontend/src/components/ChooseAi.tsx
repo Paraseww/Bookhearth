@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AI_NAMES, FREE_CLAUDE, cardState, refusedText, type AiId, type AiStatus } from '@/lib/ai';
+import { AI_NAMES, FREE_PLAN, cardState, refusedText, type AiId, type AiStatus } from '@/lib/ai';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AiProblem, AiSignIn, LINK, PRIMARY, QUIET } from './AiSignIn';
@@ -10,6 +10,7 @@ import { GetProgram } from './GetProgram';
 const CARDS: { id: AiId; by: string; plan: string }[] = [
   { id: 'claude_code', by: 'by Anthropic', plan: 'Needs a paid Claude plan, such as Pro or Max.' },
   { id: 'chatgpt', by: 'by OpenAI', plan: 'Best with Plus or Pro, for more chapters a day. A free account works too, with a smaller daily limit.' },
+  { id: 'grok', by: 'by xAI', plan: 'Needs a paid Grok plan: SuperGrok or SuperGrok Heavy.' },
 ];
 
 /** The first screen: Echo needs one AI, signed in with the reader's own plan, before anything else. */
@@ -23,7 +24,7 @@ export const ChooseAi: React.FC<{ onConfigUpdated: (updated: ModelConfigResponse
     if (state === 'free-plan' || state === 'refused') {
       return (
         <div className="space-y-2">
-          <p role="status" className="text-xs leading-relaxed">{state === 'refused' ? refusedText(id) : `${FREE_CLAUDE} You can also use ChatGPT.`}</p>
+          <p role="status" className="text-xs leading-relaxed">{state === 'refused' ? refusedText(id) : `${FREE_PLAN[id]} You can also use ChatGPT.`}</p>
           <button type="button" onClick={() => ai.changeAccount(id)} disabled={ai.busy !== null} className={`${QUIET} w-full`}>
             {ai.busy === `sign-in:${id}` ? 'One moment…' : state === 'refused' ? 'Sign in again' : 'Sign in with another account'}
           </button>
@@ -48,24 +49,24 @@ export const ChooseAi: React.FC<{ onConfigUpdated: (updated: ModelConfigResponse
           <AiSignIn ai={ai} signIn={ai.signIn} />
           <p className="mt-6 text-center">
             <button type="button" onClick={ai.cancel} disabled={ai.busy === 'cancel'} className={LINK}>
-              Back to both choices
+              Back to the choices
             </button>
           </p>
         </div>
       ) : (
-        <div className="w-full max-w-2xl">
+        <div className="w-full max-w-4xl">
           <h1 className="text-center text-3xl font-semibold">Choose your AI</h1>
           <p className="mx-auto mb-7 mt-3 max-w-lg text-center text-sm leading-relaxed text-muted">
             Echo uses it to prepare your books for listening: summaries, character voices and fixing misread words.
           </p>
           <AiProblem text={ai.error} />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             {CARDS.map((card) => (
               <section key={card.id} aria-label={AI_NAMES[card.id]} className="flex flex-col rounded border border-hairline bg-paper p-5">
                 <h2 className="text-xl font-semibold">{AI_NAMES[card.id]}</h2>
                 <p className="text-xs text-muted">{card.by}</p>
                 <p className="mb-5 mt-3 flex-1 text-sm leading-relaxed">{card.plan}</p>
-                {button(card.id, card.id === 'chatgpt' ? ai.chatgpt : ai.claude)}
+                {button(card.id, ai.statuses[card.id])}
               </section>
             ))}
           </div>
