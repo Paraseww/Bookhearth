@@ -60,6 +60,9 @@ def spell(word: str) -> Optional[str]:
     return " ".join(names) or None
 
 
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: no black window of its own
+
+
 class EspeakProgram:
     """misaki fallback: ``program(token) -> (phonemes, rating)`` for a token with ``.text``."""
 
@@ -86,7 +89,8 @@ class EspeakProgram:
             return self._cache[word]
         try:
             done = self._run([self.path, "-q", "--ipa", "--tie=^", "-v", "en-us", "--", word],
-                             capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_S, env=self._env())
+                             capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT_S, env=self._env(),
+                             creationflags=_NO_WINDOW)
             ipa = done.stdout.strip() if done.returncode == 0 else ""
         except (OSError, subprocess.SubprocessError) as e:
             self._warn(f"failed ({e.__class__.__name__})")
