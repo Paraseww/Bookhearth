@@ -55,3 +55,9 @@ test('the colours can be chosen on every window of the tour', () => {
 test('the characters in the tour are not avatars that readers choose', () => {
   assert.doesNotMatch(read('components/TourPortraits.tsx'), /<Avatar/);
 });
+
+test('the book fills the window, with no border around it (user picked A, 2026-12-27)', () => {
+  const book = read('app/tour.css').match(/^\.tour-book \{[^}]*\}/m)?.[0] ?? '';
+  assert.match(book, /inset: 0/);
+  assert.doesNotMatch(book, /border|shadow/);
+});

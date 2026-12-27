@@ -106,7 +106,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ profile, onProfile, config, on
         ) : n === CARD_PAGE ? (
           <ReaderCard draft={draft} />
         ) : (
-          <div className="tour-ais">{logos('bg-page px-2 pb-4 pt-5', 'h-10 w-10')}</div>
+          <div className="tour-ais">{logos('bg-paper px-2 pb-4 pt-5', 'h-10 w-10')}</div>
         )
       }
       right={(n) =>
