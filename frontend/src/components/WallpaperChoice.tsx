@@ -1,5 +1,5 @@
 import React from 'react';
-import { wallpapersFor, type WallpaperPicks } from '@/lib/wallpapers';
+import { WALLPAPERS, type WallpaperPicks } from '@/lib/wallpapers';
 import { WallpaperPicture } from './WindowLight';
 
 interface WallpaperChoiceProps {
@@ -15,7 +15,7 @@ export const WallpaperChoice: React.FC<WallpaperChoiceProps> = ({ time, picks, o
     <legend className="text-sm font-semibold">Wallpaper</legend>
     <p className="mb-2.5 text-xs text-muted">{time === 'night' ? 'Behind your shelf in Night.' : 'Behind your shelf in Cream and Sepia.'}</p>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      {wallpapersFor(time).map((w) => (
+      {WALLPAPERS.map((w) => (
         <label key={w.id} className="cursor-pointer">
           <input type="radio" name="wallpaper" value={w.id} checked={picks[time] === w.id} onChange={() => onPick({ ...picks, [time]: w.id })} className="peer sr-only" />
           <span className="block h-24 overflow-hidden rounded border border-hairline bg-page transition hover:border-line peer-checked:border-ink peer-checked:ring-1 peer-checked:ring-ink peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)]">

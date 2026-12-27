@@ -31,13 +31,9 @@ const Panes: React.FC<{ y?: number; width: number; height: number; columns: numb
   </>
 );
 
-/** How a lamp's light falls off: all of it near the lamp, then slowly nothing. Painted as it is, without a mask: a mask
- * leaves faint rings in so soft a light. */
-const GLOW: readonly [number, number][] = [[0, 1], [0.1, 0.96], [0.2, 0.85], [0.3, 0.7], [0.4, 0.54], [0.5, 0.38], [0.6, 0.25], [0.7, 0.14], [0.8, 0.06], [0.9, 0.02], [1, 0]];
-
 const SILL = 'matrix(1 .08 -.3 1 1130 40)';
 
-const SCENES: Record<Exclude<Wallpaper, 'plain' | 'lamp' | 'evening'>, Scene> = {
+const SCENES: Record<Exclude<Wallpaper, 'plain' | 'evening'>, Scene> = {
   leaves: {
     light: (
       <g transform="matrix(1 .1 -.36 1 950 -120)">
@@ -118,20 +114,6 @@ const SCENES: Record<Exclude<Wallpaper, 'plain' | 'lamp' | 'evening'>, Scene> = 
   },
 };
 
-const LampLight: React.FC<{ id: string }> = ({ id }) => (
-  <>
-    <radialGradient id={id}>
-      {GLOW.map(([at, share]) => (
-        <stop key={at} offset={at} style={{ stopColor: `color-mix(in srgb, var(--lamp-near) ${Math.max(0, 100 - at * 160)}%, var(--lamp-far))`, stopOpacity: share }} />
-      ))}
-    </radialGradient>
-    <circle cx="1330" cy="330" r="820" fill={`url(#${id})`} />
-  </>
-);
-const LAMP_PART = '700 0 900 660';
-
-const Wall: React.FC = () => <rect width="1600" height="1000" style={{ fill: 'var(--wall-dim)', opacity: 'var(--wall-dim-op)' }} />;
-
 const Soft: React.FC<{ id: string; by: number }> = ({ id, by }) => (
   <filter id={id} x="-20%" y="-20%" width="140%" height="140%">
     <feGaussianBlur stdDeviation={by} />
@@ -151,20 +133,9 @@ export const WallpaperPicture: React.FC<WallpaperPictureProps> = ({ wallpaper, s
   if (wallpaper === 'plain') return null;
   // Only a glow, sized by the window itself, so its corner is always the window's corner.
   if (wallpaper === 'evening') return <div className={className} style={{ background: 'var(--evening)' }} aria-hidden="true" data-wallpaper={wallpaper} />;
-  const svg = { className, preserveAspectRatio: 'xMaxYMin slice', 'aria-hidden': true, 'data-wallpaper': wallpaper } as const;
-  if (wallpaper === 'lamp') {
-    return (
-      <svg {...svg} viewBox={small ? LAMP_PART : '0 0 1600 1000'}>
-        <Wall />
-        <g style={{ opacity: 'var(--sun-op)' }}>
-          <LampLight id={`${id}lamp`} />
-        </g>
-      </svg>
-    );
-  }
   const { light, far, near, edge = 6, sharp = 4.2, part } = SCENES[wallpaper];
   return (
-    <svg {...svg} viewBox={small ? part : '0 0 1600 1000'}>
+    <svg className={className} viewBox={small ? part : '0 0 1600 1000'} preserveAspectRatio="xMaxYMin slice" aria-hidden="true" data-wallpaper={wallpaper}>
       <defs>
         <linearGradient id={`${id}sun`} x1="1" y1="0" x2="0" y2="1">
           <stop offset="0" style={{ stopColor: 'var(--sun-near)' }} />
@@ -191,7 +162,7 @@ export const WallpaperPicture: React.FC<WallpaperPictureProps> = ({ wallpaper, s
           )}
         </mask>
       </defs>
-      <Wall />
+      <rect width="1600" height="1000" style={{ fill: 'var(--wall-dim)', opacity: 'var(--wall-dim-op)' }} />
       <g style={{ opacity: 'var(--sun-op)' }}>
         <rect width="1600" height="1000" fill={`url(#${id}sun)`} mask={`url(#${id}light)`} />
       </g>

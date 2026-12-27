@@ -1,10 +1,9 @@
 import type { ReaderTheme } from './theme.ts';
 
 /** What the shelf can have behind it (user picked these, 2026-12-27). All colours start
- * with the evening sun. The lamp is only for Night: by day it looks like a pale stain. */
+ * with the evening sun. */
 export const WALLPAPERS = [
   { id: 'evening', name: 'Evening sun' },
-  { id: 'lamp', name: 'Reading lamp', only: 'night' },
   { id: 'leaves', name: 'Leaves' },
   { id: 'window', name: 'Window sill' },
   { id: 'palm', name: 'Palm' },
@@ -24,13 +23,10 @@ export const FIRST_WALLPAPERS: WallpaperPicks = { day: 'evening', night: 'evenin
 
 export const timeOf = (theme: ReaderTheme): keyof WallpaperPicks => (theme === 'dark' ? 'night' : 'day');
 
-/** The wallpapers to choose from in these colours. */
-export const wallpapersFor = (time: keyof WallpaperPicks) => WALLPAPERS.filter((w) => !('only' in w) || w.only === time);
-
 /** Saved picks, with the first ones in place of anything missing or not on offer. */
 export function parseWallpapers(value: unknown): WallpaperPicks {
   const saved = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const pick = (time: keyof WallpaperPicks) => wallpapersFor(time).find((w) => w.id === saved[time])?.id ?? FIRST_WALLPAPERS[time];
+  const pick = (time: keyof WallpaperPicks) => WALLPAPERS.find((w) => w.id === saved[time])?.id ?? FIRST_WALLPAPERS[time];
   return { day: pick('day'), night: pick('night') };
 }
 

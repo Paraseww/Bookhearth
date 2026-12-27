@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, parseSavedSettings } from '../src/lib/settings.ts';
 import { PALETTES, contrastRatio, type ReaderTheme } from '../src/lib/theme.ts';
-import { branch, palm, timeOf, wallpapersFor } from '../src/lib/wallpapers.ts';
+import { WALLPAPERS, branch, palm, timeOf } from '../src/lib/wallpapers.ts';
 import { existsSync, readFileSync } from 'node:fs';
 
 // The shelf's background is light on a wall, and the reader chooses which (user, 2026-12-27).
 const src = (p: string) => new URL(`../src/${p}`, import.meta.url);
 const css = readFileSync(src('app/globals.css'), 'utf8');
-const NAMES = ['--sun-near', '--sun-far', '--sun-op', '--wall-dim', '--wall-dim-op', '--lamp-near', '--lamp-far'];
+const NAMES = ['--sun-near', '--sun-far', '--sun-op', '--wall-dim', '--wall-dim-op'];
 const lightOf = (theme: string) => {
   const rule = css.match(new RegExp(`:root\\[data-theme='${theme}'\\] \\{ --sun-near[^}]*\\}`))?.[0] ?? '';
   return NAMES.map((n) => rule.match(new RegExp(`${n}: ([^;]+);`))?.[1] ?? '');
@@ -18,10 +18,10 @@ const mix = (under: string, over: string, share: number) =>
 
 test('the shelf stays readable on the wall and in the light, in every colour', () => {
   for (const theme of ['cream', 'sepia', 'dark'] as ReaderTheme[]) {
-    const [near, far, sun, dim, dimOp, lampNear, lampFar] = lightOf(theme);
+    const [near, far, sun, dim, dimOp] = lightOf(theme);
     const { page, ink, muted } = PALETTES[theme];
     const wall = mix(page, dim, Number(dimOp));
-    for (const behind of [wall, mix(wall, near, Number(sun)), mix(wall, far, Number(sun)), ...(theme === 'dark' ? [mix(wall, lampNear, Number(sun)), mix(wall, lampFar, Number(sun))] : [])]) {
+    for (const behind of [wall, mix(wall, near, Number(sun)), mix(wall, far, Number(sun))]) {
       assert.ok(contrastRatio(ink, behind) >= 7, `${theme} ink on ${behind}`);
       assert.ok(contrastRatio(muted, behind) >= 4.5, `${theme} muted on ${behind}: ${contrastRatio(muted, behind)}`);
     }
@@ -43,14 +43,13 @@ test('every colour starts with the evening sun', () => {
   assert.deepEqual([timeOf('cream'), timeOf('sepia'), timeOf('dark')], ['day', 'day', 'night']);
 });
 
-test('the lamp is offered only in Night', () => {
-  assert.deepEqual(wallpapersFor('night').map((w) => w.name), ['Evening sun', 'Reading lamp', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
-  assert.deepEqual(wallpapersFor('day').map((w) => w.name), ['Evening sun', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
+test('the wallpapers to choose from', () => {
+  assert.deepEqual(WALLPAPERS.map((w) => w.name), ['Evening sun', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
 });
 
 test('day and night keep their own choice, and a broken one gives the first', () => {
   assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"palm","night":"plain"}}').wallpapers, { day: 'palm', night: 'plain' });
-  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"lamp","night":"rain"}}').wallpapers, { day: 'evening', night: 'evening' });
+  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"rain","night":"lamp"}}').wallpapers, { day: 'evening', night: 'evening' });
   assert.deepEqual(parseSavedSettings('{"wallpapers":null}').wallpapers, { day: 'evening', night: 'evening' });
 });
 
