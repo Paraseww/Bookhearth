@@ -12,6 +12,7 @@ import { AchievementsSection } from './AchievementsSection';
 import { AiSetup } from './AiSetup';
 import { LINK } from './AiSignIn';
 import { Avatar } from './Avatar';
+import { FavouriteBooks, type FavouriteBook } from './FavouriteBooks';
 import { ProfileForm } from './ProfileForm';
 import { ColoursSection, ListeningSection, StorageSection, type ColoursProps, type ListeningProps } from './ProfileSections';
 
@@ -21,6 +22,8 @@ interface ProfileWindowProps {
   onProfile: (profile: Profile) => void;
   config: ModelConfigResponse | null;
   onConfigUpdated: (updated: ModelConfigResponse) => void;
+  favourites: FavouriteBook[];
+  onOpenBook: (id: string) => void;
   listening: ListeningProps;
   colours: ColoursProps;
   /** Before the saved voices are cleared: nothing may go on playing from them. */
@@ -34,7 +37,7 @@ export type Section = (typeof SECTIONS)[number];
 
 /** The reader's own window (user, 2026-12-27, picked C): the sections in a list at the left, like most programs. A new
  * section is one more name in the list. */
-export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, listening, colours, onVoicesCleared, openAt = 'Profile' }) => {
+export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, favourites, onOpenBook, listening, colours, onVoicesCleared, openAt = 'Profile' }) => {
   const ai = useAi(onConfigUpdated);
   const [choices, setChoices] = useState<EchoChoices | null>(null);
   const [editing, setEditing] = useState(false);
@@ -123,6 +126,13 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
           {number(String(profile.books_finished), finishedLabel(profile.books_finished))}
           {number(listenedText(profile.listened_seconds), 'listened')}
         </div>
+        <FavouriteBooks
+          books={favourites}
+          onOpen={(id) => {
+            close();
+            onOpenBook(id);
+          }}
+        />
       </>
     ),
     Achievements: () => <AchievementsSection profile={profile} onProfile={onProfile} />,

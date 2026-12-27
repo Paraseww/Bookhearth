@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { scrollShare } from '@/lib/scrollLine';
 import { barChapterName } from '@/lib/chapterHead';
+import { favouriteWords } from '@/lib/profile';
 import { ProfileButton, type ProfileButtonProps } from './ProfileButton';
 
 interface ReaderNavbarProps {
@@ -12,6 +13,9 @@ interface ReaderNavbarProps {
   onOpenToc: () => void;
   onOpenDisplay: () => void;
   onOpenNotes: () => void;
+  /** This book is one of the reader's favourites, and the star that changes it. */
+  favourite: boolean;
+  onFavourite: () => void;
   /** The reader's avatar and name on the button that opens their profile. */
   profileButton: Omit<ProfileButtonProps, 'compact'>;
 }
@@ -28,6 +32,8 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   onOpenToc,
   onOpenDisplay,
   onOpenNotes,
+  favourite,
+  onFavourite,
   profileButton,
 }) => (
   <header className="sticky top-0 z-30 w-full border-b border-hairline bg-page px-3 py-1.5 sm:px-6">
@@ -53,6 +59,19 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
       <div data-bar-side className="flex flex-1 basis-0 items-center justify-end gap-0.5 sm:gap-1.5">
         <button type="button" onClick={onOpenToc} aria-label="Chapters" title="Chapters" className={ICON_BUTTON}>
           <Icon d="M4 6h12M4 10h12M4 14h12" />
+        </button>
+        <button type="button" onClick={onFavourite} aria-label="Favourite book" aria-pressed={favourite} title={favouriteWords(favourite)} className={ICON_BUTTON}>
+          <svg
+            aria-hidden="true"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+            className={favourite ? 'fill-[var(--accent)] stroke-[var(--accent)]' : 'fill-none stroke-current'}
+          >
+            <path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z" />
+          </svg>
         </button>
         <button type="button" onClick={onOpenNotes} aria-label="Notebook" title="Notebook" className={ICON_BUTTON}>
           <Icon d="M6 3h8a1 1 0 011 1v12l-5-3-5 3V4a1 1 0 011-1z" />
