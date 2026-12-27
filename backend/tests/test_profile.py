@@ -8,7 +8,8 @@ from conftest import TEST_USER
 from app import deps
 from app.accounts import AccountStore
 
-NEW = {"saved": False, "name": "", "avatar": "fox", "books_finished": 0, "listened_seconds": 0}
+NEW = {"saved": False, "name": "", "avatar": "fox", "books_finished": 0, "listened_seconds": 0,
+       "new_achievements": [], "rewards": []}
 
 
 def _spot(percent, at=100.0, **extra):
@@ -19,6 +20,7 @@ def _spot(percent, at=100.0, **extra):
 def accounts(tmp_path, monkeypatch):
     store = AccountStore(str(tmp_path / "accounts.db"))
     monkeypatch.setattr(deps, "accounts", store)
+    monkeypatch.setattr("app.services.achievements.NIGHT_ENDS", 0)  # these tests may run at night
     return store
 
 
@@ -46,7 +48,7 @@ def test_the_name_may_be_left_empty_and_is_never_long(client, accounts):
 
 
 def test_an_unknown_avatar_is_refused(client, accounts):
-    assert client.put("/api/profile", json={"avatar": "dragon"}).status_code == 422
+    assert client.put("/api/profile", json={"avatar": "griffin"}).status_code == 422
     assert client.get("/api/profile").json() == NEW
 
 
@@ -83,5 +85,5 @@ def test_a_damaged_profile_starts_again(tmp_path):
     path = str(tmp_path / "accounts.db")
     store = AccountStore(path)
     with sqlite3.connect(path) as con:
-        con.execute("INSERT INTO profile (user_id, name, avatar, listened) VALUES ('u', NULL, 'dragon', NULL)")
-    assert store.get_profile("u") == {**NEW, "saved": True}
+        con.execute("INSERT INTO profile (user_id, name, avatar, listened) VALUES ('u', NULL, 'griffin', NULL)")
+    assert store.get_profile("u") == {k: v for k, v in {**NEW, "saved": True}.items() if k not in ("new_achievements", "rewards")}

@@ -174,6 +174,49 @@ const DRAWINGS: Record<string, React.ReactNode> = {
       <path d="M28.5 50q3.5 2.5 7 0" stroke="#2b2320" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
     </>
   ),
+  // To win with achievements (lib/achievements.ts REWARDS).
+  dragon: (
+    <>
+      <rect width="64" height="64" fill="#E3C9A0" />
+      <path d="M20 20L14 7l12 8zM44 20L50 7l-12 8z" fill="#E8D9B0"/>
+      <path d="M27 15l5-8 5 8z" fill="#A8553F"/>
+      <path d="M12 30l-7-5 3 13zM52 30l7-5-3 13z" fill="#A8553F"/>
+      <ellipse cx="32" cy="31" rx="18" ry="17" fill="#5F8A6B"/>
+      <ellipse cx="32" cy="44" rx="14" ry="10" fill="#86AD85"/>
+      <circle cx="24" cy="30" r="2.4" fill="#2b2320"/>
+      <circle cx="40" cy="30" r="2.4" fill="#2b2320"/>
+      <circle cx="27" cy="41" r="1.5" fill="#2F4A38"/>
+      <circle cx="37" cy="41" r="1.5" fill="#2F4A38"/>
+      <path d="M25 47q7 5 14 0" stroke="#2F4A38" strokeWidth="1.6" fill="none" strokeLinecap="round"/>
+    </>
+  ),
+  whale: (
+    <>
+      <rect width="64" height="64" fill="#C9DAD8" />
+      <path d="M32 20q-1-9-8-10M32 20q1-9 8-10" stroke="#5E8FA3" strokeWidth="3" fill="none" strokeLinecap="round"/>
+      <path d="M10 40q0-20 22-20t22 20q0 16-22 16T10 40z" fill="#3F6780"/>
+      <path d="M12 45q20 8 40 0-3 11-20 11T12 45z" fill="#E6EDE8"/>
+      <path d="M20 49v5M26 50.5v5M32 51v5M38 50.5v5M44 49v5" stroke="#B4C6C6" strokeWidth="1.2"/>
+      <circle cx="19" cy="38" r="2.4" fill="#2b2320"/>
+      <circle cx="45" cy="38" r="2.4" fill="#2b2320"/>
+      <path d="M28 42q4 3 8 0" stroke="#1F3646" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
+    </>
+  ),
+  unicorn: (
+    <>
+      <rect width="64" height="64" fill="#5B5675" />
+      <path d="M29 18l3-15 3 15z" fill="#E0B65A"/>
+      <path d="M19 22l-3-11 10 7zM45 22l3-11-10 7z" fill="#EDE6DC"/>
+      <path d="M18 30q-9 8-4 24 6-3 8-10zM22 18q10-7 20 0-3 8-10 8t-10-8z" fill="#C78A9B"/>
+      <path d="M18 30q0-13 14-13t14 13q0 8-4 13-1 12-10 12t-10-12q-4-5-4-13z" fill="#F6F0E7"/>
+      <path d="M24 18q8-5 16 0-2 7-8 7t-8-7z" fill="#C78A9B"/>
+      <ellipse cx="32" cy="48" rx="8.5" ry="6.5" fill="#EBD3CC"/>
+      <circle cx="24" cy="34" r="2.4" fill="#2b2320"/>
+      <circle cx="40" cy="34" r="2.4" fill="#2b2320"/>
+      <circle cx="29" cy="47" r="1.2" fill="#6B4A4A"/>
+      <circle cx="35" cy="47" r="1.2" fill="#6B4A4A"/>
+    </>
+  ),
 };
 
 /** Decoration only: the reader's name or the button beside it says what it is. */

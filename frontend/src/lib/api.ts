@@ -4,6 +4,7 @@ import type { AgentState } from './agent';
 import type { AiId, AiProgramState } from './ai';
 import type { BookCharacter } from './characters';
 import type { PartInfo } from './listenStream.ts';
+import type { Progress } from './achievements';
 import type { Profile } from './profile';
 import type {
   AiAccountStatus,
@@ -406,6 +407,19 @@ export async function saveProfile(change: { name?: string; avatar?: string }): P
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),
+  });
+}
+
+export async function getAchievements(): Promise<Progress[]> {
+  return (await request<{ achievements: Progress[] }>('/api/profile/achievements')).achievements;
+}
+
+/** These were shown to the reader. */
+export async function seeAchievements(ids: string[]): Promise<Profile> {
+  return request<Profile>('/api/profile/achievements/seen', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
   });
 }
 

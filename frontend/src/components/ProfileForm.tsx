@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { saveProfile } from '@/lib/api';
+import { REWARDS } from '@/lib/achievements';
 import { AVATARS, MAX_NAME, type Profile } from '@/lib/profile';
 import { PRIMARY, QUIET } from './AiSignIn';
 import { Avatar } from './Avatar';
@@ -52,7 +53,7 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({ profile, button, onSav
       <fieldset className="mt-6">
         <legend className="mb-2 text-sm font-semibold">Your avatar</legend>
         <div className="grid grid-cols-4 gap-3 sm:grid-cols-6">
-          {AVATARS.map((a) => (
+          {[...AVATARS, ...REWARDS.filter((r) => profile.rewards.includes(r.id))].map((a) => (
             <label key={a.id} title={a.name} className="cursor-pointer">
               <input
                 type="radio"

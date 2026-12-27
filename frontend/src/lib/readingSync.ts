@@ -23,6 +23,11 @@ export interface BookReading {
   cn_removed?: HighlightTombstone[];
 }
 
+/** Read or listened to the end (the backend's `reading_merge.finished`). */
+export function isFinished(data: BookReading): boolean {
+  return [data.here, data.audio].some((spot) => (spot?.percent ?? 0) >= 99.5);
+}
+
 /** One book's copy as the account stores it. */
 export function toServer(spots: Spots, last: LastChapters, bookId: string): BookReading {
   const entry = spots[bookId];

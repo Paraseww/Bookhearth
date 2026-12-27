@@ -31,7 +31,7 @@ def sync_reading(body: Dict[str, Any] = Body(...), user: User = Depends(current_
                 if book_id in sent:
                     deps.accounts.put_reading(user.id, book_id, merged)
                 if finished(merged):
-                    deps.accounts.add_finished(user.id, book_id)
+                    deps.accounts.add_finished(user.id, book_id, *deps.store.author_and_words(book_id))
                 out[book_id] = merged
     return {"books": out}
 
@@ -45,5 +45,5 @@ def put_reading(book_id: str, data: Dict[str, Any] = Body(...), user: User = Dep
         merged = merge(deps.accounts.get_reading(user.id).get(book_id), data)
         deps.accounts.put_reading(user.id, book_id, merged)
         if finished(merged):
-            deps.accounts.add_finished(user.id, book_id)
+            deps.accounts.add_finished(user.id, book_id, *deps.store.author_and_words(book_id))
     return merged

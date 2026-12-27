@@ -8,6 +8,7 @@ import { useEscapeKey } from '@/lib/hooks';
 import { finishedLabel, listenedText, type Profile } from '@/lib/profile';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
+import { AchievementsSection } from './AchievementsSection';
 import { AiSetup } from './AiSetup';
 import { LINK } from './AiSignIn';
 import { Avatar } from './Avatar';
@@ -24,19 +25,21 @@ interface ProfileWindowProps {
   colours: ColoursProps;
   /** Before the saved voices are cleared: nothing may go on playing from them. */
   onVoicesCleared: () => void;
+  /** Where it opens; a trouble with the AI comes first. */
+  openAt?: Section;
 }
 
-const SECTIONS = ['Profile', 'AI models', 'Listening', 'Colours', 'Storage'] as const;
-type Section = (typeof SECTIONS)[number];
+const SECTIONS = ['Profile', 'Achievements', 'AI models', 'Listening', 'Colours', 'Storage'] as const;
+export type Section = (typeof SECTIONS)[number];
 
 /** The reader's own window (user, 2026-12-27, picked C): the sections in a list at the left, like most programs. A new
  * section is one more name in the list. */
-export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, listening, colours, onVoicesCleared }) => {
+export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, listening, colours, onVoicesCleared, openAt = 'Profile' }) => {
   const ai = useAi(onConfigUpdated);
   const [choices, setChoices] = useState<EchoChoices | null>(null);
   const [editing, setEditing] = useState(false);
   // "Check your AI" on the button leads straight to it.
-  const [section, setSection] = useState<Section>(config && !config.configured ? 'AI models' : 'Profile');
+  const [section, setSection] = useState<Section>(config && !config.configured ? 'AI models' : openAt);
 
   // A sign-in nobody watches any more must not change the AI later.
   const leaveAi = () => {
@@ -122,6 +125,7 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
         </div>
       </>
     ),
+    Achievements: () => <AchievementsSection profile={profile} onProfile={onProfile} />,
     'AI models': () => (
       <>
         <p className="mb-4 text-xs leading-relaxed text-muted">Your AI prepares new chapters. Chapters already prepared stay as they are.</p>

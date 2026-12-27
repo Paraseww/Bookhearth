@@ -8,6 +8,10 @@ export interface Profile {
   avatar: string;
   books_finished: number;
   listened_seconds: number;
+  /** Achievements earned and not shown yet. */
+  new_achievements: string[];
+  /** Avatars won with achievements. */
+  rewards: string[];
 }
 
 /** The animals a reader can choose (user, 2026-12-27); drawn in components/Avatar.tsx, checked by the backend. */

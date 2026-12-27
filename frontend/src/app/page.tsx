@@ -61,7 +61,7 @@ import {
   supportsParts,
 } from '@/lib/listenStream';
 import { onTime } from '@/lib/playbackClock';
-import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
+import { fromServer, mergeReading, SyncQueue, toServer, type BookReading, isFinished } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { linkTarget, needsChapterText } from '@/lib/epubHtml';
@@ -80,7 +80,9 @@ import {
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
-import { ProfileWindow } from '@/components/ProfileWindow';
+import { ProfileWindow, type Section } from '@/components/ProfileWindow';
+import { EndStamps, StampNote } from '@/components/NewStamps';
+import { comesFromABook } from '@/lib/achievements';
 import { Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
@@ -100,6 +102,7 @@ import {
   getAudioWords,
   getModelConfig,
   getProfile,
+  seeAchievements,
   getVoices,
   listBooks,
   getBook,
@@ -127,7 +130,7 @@ const VOICE_KEY = 'echo_voice';
 const DARK = '(prefers-color-scheme: dark)';
 const windowsIsDark = () => window.matchMedia?.(DARK).matches ?? false;
 /** Until the profile is loaded. It counts as saved: a failed load must not ask the reader who they are. */
-const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0 };
+const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0, new_achievements: [], rewards: [] };
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -199,9 +202,20 @@ export default function Home() {
       // ignore storage failures
     }
   }, []);
+  /** Books saved as finished since Echo opened: each asks once what it brought. */
+  const finishedNow = useRef(new Set<string>());
+  const onSavedReading = useCallback(
+    (id: string, data: BookReading) => {
+      applyReading({ [id]: data });
+      if (!isFinished(data) || finishedNow.current.has(id)) return;
+      finishedNow.current.add(id);
+      getProfile().then(setProfile).catch(() => {});
+    },
+    [applyReading],
+  );
   const readingQueue = useRef<SyncQueue | null>(null);
   if (!readingQueue.current) {
-    readingQueue.current = new SyncQueue(putReading, (id, data) => applyReading({ [id]: data }));
+    readingQueue.current = new SyncQueue(putReading, onSavedReading);
   }
 
   const updateSpots = useCallback((change: (prev: Spots) => Spots) => {
@@ -278,6 +292,7 @@ export default function Home() {
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [profileAt, setProfileAt] = useState<Section>('Profile');
 
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
@@ -438,7 +453,7 @@ export default function Home() {
     // Nothing is sent until the first sync.
     sentReading.current = {};
     setReadingSynced(false);
-    readingQueue.current = new SyncQueue(putReading, (id, data) => applyReading({ [id]: data }));
+    readingQueue.current = new SyncQueue(putReading, onSavedReading);
     listBooks()
       .then((books) => {
         setLibraryBooks((prev) => {
@@ -456,12 +471,15 @@ export default function Home() {
         return syncReading(local)
           .then(applyReading)
           .catch((e) => console.warn('Could not load saved reading places:', e))
-          .finally(() => setReadingSynced(true));
+          .finally(() => {
+            setReadingSynced(true);
+            getProfile().then(setProfile).catch(() => {}); // books finished before may have brought achievements
+          });
       })
       .catch(() => {
         // Library listing is optional (older backends lack GET /api/books).
       });
-  }, [applyReading]);
+  }, [applyReading, onSavedReading]);
 
   // Every change of where the reader stopped is saved on the account, per book (after the first sync).
   useEffect(() => {
@@ -1042,12 +1060,24 @@ export default function Home() {
     }
     setEndSeenBefore({ chapterId: activeChapterId, seen: seenEnding(raw, bookId) });
   }, [endingInfo, bookId, activeChapterId, endSeenBefore]);
+  // A book just finished on this page brings its stamps to "The End"; every other new stamp waits in a small note.
+  const [endStamps, setEndStamps] = useState<{ bookId: string; ids: string[] } | null>(null);
+  const atTheEnd = currentView === 'reader' && !!endingInfo && !!bookId && finishedNow.current.has(bookId);
+  const newStamps = profile.new_achievements;
+  useEffect(() => {
+    const ids = newStamps.filter(comesFromABook);
+    if (!atTheEnd || !bookId || ids.length === 0) return;
+    setEndStamps((was) => ({ bookId, ids: was?.bookId === bookId ? [...new Set([...was.ids, ...ids])] : ids }));
+    seeAchievements(ids).then(setProfile).catch(() => {});
+  }, [atTheEnd, bookId, newStamps]);
+  const noteStamps = atTheEnd ? newStamps.filter((id) => !comesFromABook(id)) : newStamps;
   const ending =
     endingInfo && activeBook
       ? {
           title: displayTitle(activeBook.title),
           ...endingInfo,
           firstTime: endSeenBefore?.chapterId === activeChapterId ? !endSeenBefore.seen : false,
+          stamps: endStamps?.bookId === bookId ? <EndStamps ids={endStamps.ids} profile={profile} onProfile={setProfile} /> : null,
         }
       : null;
 
@@ -1468,7 +1498,10 @@ export default function Home() {
   }
 
   const profileButton = {
-    onOpen: () => setIsProfileOpen(true),
+    onOpen: () => {
+      setProfileAt('Profile');
+      setIsProfileOpen(true);
+    },
     avatar: profile.avatar,
     label: profileLabel(modelConfig, profile.name),
     trouble: Boolean(modelConfig && !modelConfig.configured),
@@ -1702,6 +1735,19 @@ export default function Home() {
         aiName={aiName(modelConfig)}
       />
 
+      {/* Never while a voice plays: it would pull the listener out of the story. */}
+      {noteStamps.length > 0 && !isProfileOpen && !isPlaying && !isSynthesizing && summaryListen !== 'playing' && (
+        <StampNote
+          ids={noteStamps}
+          raised={currentView === 'reader' || !!audioUrl}
+          onOpen={() => {
+            setProfileAt('Achievements');
+            setIsProfileOpen(true);
+          }}
+          onClose={() => void seeAchievements(noteStamps).then(setProfile).catch(() => {})}
+        />
+      )}
+
       {isProfileOpen && (
         <ProfileWindow
           onClose={() => setIsProfileOpen(false)}
@@ -1721,6 +1767,7 @@ export default function Home() {
           }}
           colours={{ settings: displaySettings, onChange: handleUpdateDisplaySettings, windowsIsDark }}
           onVoicesCleared={forgetSummaryVoice}
+          openAt={profileAt}
         />
       )}
     </div>
