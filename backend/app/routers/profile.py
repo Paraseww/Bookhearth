@@ -1,6 +1,6 @@
 """The reader's profile: name, avatar, books finished, time listened, and their achievements."""
 import datetime
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -19,6 +19,7 @@ class Profile(BaseModel):
     name: str
     avatar: str
     books_finished: int
+    books_this_year: int
     listened_seconds: float
     daily_seconds: float  # listened per day, over the last 7 days
     new_achievements: List[str]  # earned, not shown to the reader yet
@@ -29,6 +30,14 @@ class Profile(BaseModel):
 class ProfileChange(BaseModel):
     name: Optional[str] = Field(None, max_length=500)
     avatar: Optional[Literal[AVATARS + tuple(achievements.REWARDS)]] = None
+
+
+class ShelfChapter(BaseModel):
+    id: str
+    title: str
+    chapter_number: Optional[int]
+    kind: str
+    word_count: int
 
 
 class Favourite(BaseModel):
@@ -56,7 +65,7 @@ class Seen(BaseModel):
 
 def _profile(user: User) -> dict:
     states = achievements.state(deps.accounts, user.id)
-    return {**deps.accounts.get_profile(user.id), "rewards": achievements.rewards(states),
+    return {**deps.accounts.get_profile(user.id), "rewards": achievements.rewards(states), "books_this_year": deps.accounts.finished_this_year(user.id),
             "favourites": deps.accounts.get_favourites(user.id), "daily_seconds": deps.accounts.daily_average(user.id),
             "new_achievements": [a["id"] for a in states if a["at"] is not None and not a["seen"]]}
 
@@ -80,6 +89,12 @@ def add_listened(more: Listened, user: User = _User):
     deps.accounts.add_listened(user.id, more.seconds)
     achievements.listened_at(deps.accounts, user.id, datetime.datetime.now().hour)
     return _profile(user)
+
+
+@router.get("/api/profile/chapters", response_model=Dict[str, List[ShelfChapter]])
+def shelf_chapters(user: User = _User):
+    """Per book: the profile shows the time left in one and the notes of all of them."""
+    return deps.store.shelf_chapters(user.id)
 
 
 @router.put("/api/profile/favourites/{book_id}", response_model=Profile, dependencies=[Depends(owns_path_book)])

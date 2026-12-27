@@ -8,7 +8,7 @@ from conftest import TEST_USER
 from app import deps
 from app.accounts import AccountStore
 
-NEW = {"saved": False, "name": "", "avatar": "fox", "books_finished": 0, "listened_seconds": 0,
+NEW = {"saved": False, "name": "", "avatar": "fox", "books_finished": 0, "books_this_year": 0, "listened_seconds": 0,
        "new_achievements": [], "rewards": [], "favourites": [], "daily_seconds": 0}
 
 
@@ -86,4 +86,4 @@ def test_a_damaged_profile_starts_again(tmp_path):
     store = AccountStore(path)
     with sqlite3.connect(path) as con:
         con.execute("INSERT INTO profile (user_id, name, avatar, listened) VALUES ('u', NULL, 'griffin', NULL)")
-    assert store.get_profile("u") == {k: v for k, v in {**NEW, "saved": True}.items() if k not in ("new_achievements", "rewards", "favourites", "daily_seconds")}
+    assert store.get_profile("u") == {k: v for k, v in {**NEW, "saved": True}.items() if k not in ("new_achievements", "rewards", "favourites", "daily_seconds", "books_this_year")}

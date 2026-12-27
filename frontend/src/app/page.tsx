@@ -88,6 +88,7 @@ import { comesFromABook } from '@/lib/achievements';
 import { Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
+import type { NoteItem } from '@/lib/profileBooks';
 import { profileLabel, withFavourite, type Profile } from '@/lib/profile';
 import { aiName, withAiState } from '@/lib/ai';
 
@@ -133,7 +134,7 @@ const VOICE_KEY = 'echo_voice';
 const DARK = '(prefers-color-scheme: dark)';
 const windowsIsDark = () => window.matchMedia?.(DARK).matches ?? false;
 /** Until the profile is loaded. It counts as saved: a failed load must not ask the reader who they are. */
-const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0, daily_seconds: 0, new_achievements: [], rewards: [], favourites: [] };
+const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, books_this_year: 0, listened_seconds: 0, daily_seconds: 0, new_achievements: [], rewards: [], favourites: [] };
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -1518,17 +1519,27 @@ export default function Home() {
     setFavourite(id, on).then(setProfile).catch(() => show(!on));
   };
   const coverStyles = shelfStyles(libraryBooks.map((b) => b.book_id));
-  const favouriteBooks = profile.favourites.flatMap((id) => {
-    const i = libraryBooks.findIndex((b) => b.id === id);
-    if (i < 0) return [];
-    const b = libraryBooks[i];
-    return [{ id, title: displayTitle(b.title), author: displayAuthor(b.author), colour: coverStyles[i].bg, progress: shelfProgress[id] ?? null }];
-  });
+  const profileBooks = libraryBooks.map((b, i) => ({ id: b.id, title: displayTitle(b.title), author: displayAuthor(b.author), colour: coverStyles[i].bg }));
+  const favouriteBooks = profile.favourites.flatMap((id) =>
+    profileBooks.filter((b) => b.id === id).map((b) => ({ ...b, progress: shelfProgress[id] ?? null })),
+  );
+  const nowId = continueBook && shelfProgress[continueBook.book.id] !== 'done' ? continueBook.book.id : null;
+  const nowBook = profileBooks.find((b) => b.id === nowId);
+  const readingNow = nowBook ? { ...nowBook, percent: resumeSpot(spots[nowBook.id], lastChapters[nowBook.id])?.spot.percent ?? 0 } : null;
   const handleOpenFavourite = (id: string) => {
     const book = libraryBooks.find((b) => b.id === id);
     if (!book || (currentView === 'reader' && book.id === activeBook?.id)) return; // already open: stay where the reader is
     if (listening.current) handleListenProgress(false);
     handleContinue(book);
+  };
+
+  const handleOpenNote = (id: string, note: NoteItem) => {
+    const book = libraryBooks.find((b) => b.id === id);
+    if (!book) return;
+    if (listening.current) handleListenProgress(false);
+    void handleOpenBook(book, note.chapterId);
+    setGoTo(note.para === null ? null : { chapterId: note.chapterId, para: note.para, snippet: '', key: ++goToKey.current });
+    setAudioStart(null);
   };
 
   const profileButton = {
@@ -1797,6 +1808,10 @@ export default function Home() {
           onConfigUpdated={setModelConfig}
           favourites={favouriteBooks}
           onOpenBook={handleOpenFavourite}
+          readingNow={readingNow}
+          listenRate={listenRate}
+          annotated={profileBooks.map((b) => ({ ...b, highlights: spots[b.id]?.highlights, chapter_notes: spots[b.id]?.chapter_notes }))}
+          onOpenNote={handleOpenNote}
           listening={{
             voices,
             narrator: selectedVoice,

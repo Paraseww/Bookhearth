@@ -171,6 +171,10 @@ class AccountStore:
         with self._connect() as con:
             con.execute("DELETE FROM favourites WHERE book_id = ?", (book_id,))
 
+    def finished_this_year(self, user_id: str) -> int:
+        year = datetime.date.today().year
+        return sum(datetime.date.fromtimestamp(b["at"]).year == year for b in self.get_finished(user_id))
+
     # -- achievements (services/achievements.py) ----------------------------------------------------------
     def get_achievements(self, user_id: str) -> dict:
         with self._connect() as con:

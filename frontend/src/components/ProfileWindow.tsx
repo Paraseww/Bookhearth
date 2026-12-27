@@ -2,18 +2,22 @@
 
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { getEchoChoices, getProfile, saveEchoChoices, type EchoChoices } from '@/lib/api';
+import { getEchoChoices, getProfile, getShelfChapters, saveEchoChoices, type EchoChoices } from '@/lib/api';
 import { AI_IDS } from '@/lib/ai';
 import { useEscapeKey } from '@/lib/hooks';
 import { finishedLabel, listenedText, type Profile } from '@/lib/profile';
+import { notesByBook, type NoteItem, type ProfileBook, type ShelfChapter } from '@/lib/profileBooks';
+import type { ChapterBubble, Highlight } from '@/lib/highlights';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AchievementsSection } from './AchievementsSection';
+import { AllNotes, NotesLine } from './AllNotes';
 import { AiSetup } from './AiSetup';
 import { LINK } from './AiSignIn';
 import { Avatar } from './Avatar';
 import { FavouriteBooks, type FavouriteBook } from './FavouriteBooks';
 import { ProfileForm } from './ProfileForm';
+import { ReadingNow } from './ReadingNow';
 import { ColoursSection, ListeningSection, StorageSection, type ColoursProps, type ListeningProps } from './ProfileSections';
 
 interface ProfileWindowProps {
@@ -24,6 +28,12 @@ interface ProfileWindowProps {
   onConfigUpdated: (updated: ModelConfigResponse) => void;
   favourites: FavouriteBook[];
   onOpenBook: (id: string) => void;
+  /** The book the reader is in, and how far. */
+  readingNow: (ProfileBook & { percent: number }) | null;
+  /** Listening speed: the time left follows it, like the listening bar. */
+  listenRate: number;
+  annotated: (ProfileBook & { highlights?: Highlight[]; chapter_notes?: ChapterBubble[] })[];
+  onOpenNote: (bookId: string, note: NoteItem) => void;
   listening: ListeningProps;
   colours: ColoursProps;
   /** Before the saved voices are cleared: nothing may go on playing from them. */
@@ -37,10 +47,13 @@ export type Section = (typeof SECTIONS)[number];
 
 /** The reader's own window (user, 2026-12-27, picked C): the sections in a list at the left, like most programs. A new
  * section is one more name in the list. */
-export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, favourites, onOpenBook, listening, colours, onVoicesCleared, openAt = 'Profile' }) => {
+export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, favourites, onOpenBook, readingNow, listenRate, annotated, onOpenNote, listening, colours, onVoicesCleared, openAt = 'Profile' }) => {
   const ai = useAi(onConfigUpdated);
   const [choices, setChoices] = useState<EchoChoices | null>(null);
   const [editing, setEditing] = useState(false);
+  const [chapters, setChapters] = useState<Record<string, ShelfChapter[]>>({});
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notes = notesByBook(annotated, chapters);
   // "Check your AI" on the button leads straight to it.
   const [section, setSection] = useState<Section>(config && !config.configured ? 'AI models' : openAt);
 
@@ -53,9 +66,10 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
     onClose();
   };
   const open = (next: Section) => {
-    if (next === section) return;
+    if (next === section) return setNotesOpen(false);
     leaveAi();
     setEditing(false);
+    setNotesOpen(false);
     setSection(next);
   };
   useEscapeKey(true, close);
@@ -64,6 +78,7 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
     let live = true;
     getEchoChoices().then((c) => live && setChoices(c)).catch(() => {});
     getProfile().then((p) => live && onProfile(p)).catch(() => {}); // the numbers of now
+    getShelfChapters().then((c) => live && setChapters(c)).catch(() => {});
     return () => {
       live = false;
     };
@@ -123,10 +138,22 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
           </div>
         )}
         <div className="grid grid-cols-3 border-y border-hairline">
-          {number(String(profile.books_finished), finishedLabel(profile.books_finished))}
+          {number(String(profile.books_finished), finishedLabel(profile.books_finished, profile.books_this_year))}
           {number(listenedText(profile.listened_seconds), 'listened in total')}
           {number(listenedText(profile.daily_seconds), 'average a day', 'Over the last 7 days')}
         </div>
+        {readingNow && (
+          <ReadingNow
+            book={readingNow}
+            chapters={chapters[readingNow.id]}
+            rate={listenRate}
+            dailySeconds={profile.daily_seconds}
+            onOpen={() => {
+              close();
+              onOpenBook(readingNow.id);
+            }}
+          />
+        )}
         <FavouriteBooks
           books={favourites}
           onOpen={(id) => {
@@ -134,6 +161,7 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
             onOpenBook(id);
           }}
         />
+        <NotesLine count={notes.reduce((n, b) => n + b.items.length, 0)} onOpen={() => setNotesOpen(true)} />
       </>
     ),
     Achievements: () => <AchievementsSection profile={profile} onProfile={onProfile} />,
@@ -184,8 +212,19 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
           </div>
         </nav>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-6">
-          <h2 className="mb-4 pr-10 text-2xl font-semibold leading-tight">{section}</h2>
-          {pages[section]()}
+          <h2 className="mb-4 pr-10 text-2xl font-semibold leading-tight">{notesOpen ? 'Notes and highlights' : section}</h2>
+          {notesOpen ? (
+            <AllNotes
+              books={notes}
+              onBack={() => setNotesOpen(false)}
+              onOpen={(id, note) => {
+                close();
+                onOpenNote(id, note);
+              }}
+            />
+          ) : (
+            pages[section]()
+          )}
         </div>
         <button type="button" onClick={close} aria-label="Close" className="absolute right-3 top-3 rounded p-1.5 text-ink transition hover:bg-page">
           <X className="h-5 w-5" />
