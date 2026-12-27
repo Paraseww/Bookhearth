@@ -36,7 +36,7 @@ _DATA = f"{_GEMINI}/antigravity-cli"
 _HELPER = "echo-helper"
 _FILES = {
     f"{_DATA}/settings.json": json.dumps({
-        "agentMode": "default", "toolPermission": "request-review", "historySize": 0, "showFeedbackSurvey": False,
+        "toolPermission": "request-review", "historySize": 0, "showFeedbackSurvey": False,
         "useG1Credits": False,  # past the plan's limit the program could spend credits the person paid for
         "permissions": {"allow": [], "deny": [f"{what}(*)" for what in (
             "command", "read_file", "write_file", "read_url", "execute_url", "download_url", "mcp")]},

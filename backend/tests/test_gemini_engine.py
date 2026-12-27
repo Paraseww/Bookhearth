@@ -88,6 +88,8 @@ def test_paid_extra_credits_are_never_spent(signed, home):
     settings.write_text('{"useG1Credits": true, "permissions": {"allow": ["command(*)"]}}')
     out = json.loads(signed.complete("s", "u"))
     assert out["settings"]["useG1Credits"] is False and out["settings"]["permissions"]["allow"] == []
+    # One value the program does not know ("agentMode": "default") and it takes its own defaults for the rest.
+    assert set(out["settings"]) == {"toolPermission", "historySize", "showFeedbackSurvey", "useG1Credits", "permissions"}
 
 
 def test_a_question_from_the_program_is_answered_with_no(signed):
