@@ -61,3 +61,8 @@ test('the book fills the window, with no border around it (user picked A, 2026-1
   assert.match(book, /inset: 0/);
   assert.doesNotMatch(book, /border|shadow/);
 });
+
+test('the first window shows the logo', () => {
+  const pages = readFileSync(new URL('../src/components/TourPages.tsx', import.meta.url), 'utf8');
+  assert.match(pages, /const HelloPicture[^;]*<EchoLogo className="tour-logo" \/>/);
+});

@@ -108,7 +108,8 @@ def test_echos_window_is_made_to_zoom(tmp_path, monkeypatch):
     view, made = View(), {}
     window = SimpleNamespace(native=SimpleNamespace(webview=view), events=SimpleNamespace(before_show=Hook()))
 
-    def start(**_):
+    def start(**options):
+        made.update(options)
         for handler in window.events.before_show:
             handler()
 
@@ -120,4 +121,6 @@ def test_echos_window_is_made_to_zoom(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "start_server", lambda *_: SimpleNamespace(port=1, stop=lambda: None))
     desktop.run_window(str(tmp_path))
     assert made["zoomable"] is True
+    with open(made["icon"], "rb") as icon:
+        assert icon.read(4) == b"\0\0\1\0"  # a Windows icon
     assert view.press(PLUS) and view.ZoomFactor == 1.1
