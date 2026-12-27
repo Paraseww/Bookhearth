@@ -49,7 +49,12 @@ export const AchievementsSection: React.FC<{ profile: Profile; onProfile: (profi
       )}
       {GROUPS.map((g) => (
         <section key={g.id} aria-label={g.title} className="mb-7">
-          <h3 className="mb-3 text-sm font-semibold">{g.title}</h3>
+          <h3 className={`text-sm font-semibold ${g.id === 'books' ? 'mb-1' : 'mb-3'}`}>{g.title}</h3>
+          {g.id === 'books' && (
+            <p className="mb-3 text-xs leading-relaxed text-muted">
+              A book counts when you reach its end in Echo. Marking chapters as read doesn&rsquo;t finish a book.
+            </p>
+          )}
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {STAMPS.filter((s) => s.group === g.id).map((s) => {
               const a = byId.get(s.id);
