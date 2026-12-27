@@ -14,6 +14,7 @@ word by word on the page, gives the people in a story their own voices, and writ
 ```
 backend/    Python 3.12
   desktop.py       opens Echo's window (pywebview) and runs the server behind it, for this window only
+  window_zoom.py   Ctrl and +, - or 0 in that window
   app/main.py      the FastAPI server; also serves the screens from frontend/out
   app/routers/     books, listening, reading places, AI tasks, settings
   app/services/    PDF and EPUB reading, voices, listening sessions, the book agent, the two AIs
