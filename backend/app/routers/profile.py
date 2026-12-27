@@ -20,6 +20,7 @@ class Profile(BaseModel):
     avatar: str
     books_finished: int
     listened_seconds: float
+    daily_seconds: float  # listened per day, over the last 7 days
     new_achievements: List[str]  # earned, not shown to the reader yet
     rewards: List[str]  # the avatars won so far
     favourites: List[str]  # book ids, the newest first
@@ -56,7 +57,7 @@ class Seen(BaseModel):
 def _profile(user: User) -> dict:
     states = achievements.state(deps.accounts, user.id)
     return {**deps.accounts.get_profile(user.id), "rewards": achievements.rewards(states),
-            "favourites": deps.accounts.get_favourites(user.id),
+            "favourites": deps.accounts.get_favourites(user.id), "daily_seconds": deps.accounts.daily_average(user.id),
             "new_achievements": [a["id"] for a in states if a["at"] is not None and not a["seen"]]}
 
 

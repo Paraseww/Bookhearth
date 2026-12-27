@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { AVATARS, ListenClock, favouriteWords, finishedLabel, listenedText, profileLabel, progressWords, withFavourite } from '../src/lib/profile.ts';
+import { AVATARS, ListenClock, favouriteWords, finishedLabel, listenedLabel, listenedText, profileLabel, progressWords, withFavourite } from '../src/lib/profile.ts';
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 
@@ -103,4 +103,11 @@ test('a favourite says how far the reader is, in plain words', () => {
   assert.deepEqual([null, undefined, 0, 42, 'done' as const].map(progressWords), ['Not started', 'Not started', '0%', '42%', 'Finished']);
   assert.equal(favouriteWords(false), 'Add to favourites');
   assert.equal(favouriteWords(true), 'Take out of favourites');
+});
+
+test('the daily average stands beside the time listened, from one minute a day', () => {
+  assert.equal(listenedLabel(0), 'listened');
+  assert.equal(listenedLabel(59), 'listened');
+  assert.equal(listenedLabel(25 * 60 + 40), 'listened · about 25 min a day');
+  assert.equal(listenedLabel(80 * 60), 'listened · about 1 h 20 min a day');
 });

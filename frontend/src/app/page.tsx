@@ -133,7 +133,7 @@ const VOICE_KEY = 'echo_voice';
 const DARK = '(prefers-color-scheme: dark)';
 const windowsIsDark = () => window.matchMedia?.(DARK).matches ?? false;
 /** Until the profile is loaded. It counts as saved: a failed load must not ask the reader who they are. */
-const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0, new_achievements: [], rewards: [], favourites: [] };
+const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0, daily_seconds: 0, new_achievements: [], rewards: [], favourites: [] };
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;

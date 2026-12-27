@@ -8,6 +8,8 @@ export interface Profile {
   avatar: string;
   books_finished: number;
   listened_seconds: number;
+  /** Listened per day, over the last 7 days. */
+  daily_seconds: number;
   /** Achievements earned and not shown yet. */
   new_achievements: string[];
   /** Avatars won with achievements. */
@@ -32,6 +34,9 @@ export function listenedText(seconds: number): string {
   if (h < 1) return `${minutes} min`;
   return h >= 10 || minutes % 60 === 0 ? `${h} h` : `${h} h ${minutes % 60} min`;
 }
+
+/** Beside the time listened: "listened · about 25 min a day"; under a minute a day only "listened". */
+export const listenedLabel = (dailySeconds: number) => (dailySeconds < 60 ? 'listened' : `listened · about ${listenedText(dailySeconds)} a day`);
 
 export const finishedLabel = (books: number) => (books === 1 ? 'book finished' : 'books finished');
 
