@@ -73,11 +73,11 @@ class AccountStore:
                 raise SeveralReaders
             if rows:
                 return User(rows[0][0], rows[0][1] or "")
+            # The first screen asks for several things at once: only the first request makes the reader, the others get it.
             now = time.time()
-            reader = User(uuid.uuid4().hex, "Reader")
-            con.execute("INSERT INTO users (id, google_sub, name, created_at, last_seen) VALUES (?, 'local', ?, ?, ?)",
-                        (reader.id, reader.name, now, now))
-            return reader
+            con.execute("INSERT OR IGNORE INTO users (id, google_sub, name, created_at, last_seen) VALUES (?, 'local', 'Reader', ?, ?)",
+                        (uuid.uuid4().hex, now, now))
+            return User(*con.execute("SELECT id, name FROM users WHERE google_sub = 'local'").fetchone())
 
     def get_ai_settings(self, user_id: str) -> dict:
         with self._connect() as con:
