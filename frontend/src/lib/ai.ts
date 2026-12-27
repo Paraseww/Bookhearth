@@ -1,19 +1,20 @@
 import type { ModelConfigResponse } from './types';
 
-/** The two AIs a reader can choose. Each works on the reader's own plan, through that company's own program. */
-export type AiId = 'claude_code' | 'chatgpt';
+/** The AIs a reader can choose. Each works on the reader's own plan, through that company's own program. */
+export type AiId = 'claude_code' | 'chatgpt' | 'grok';
+export const AI_IDS: readonly AiId[] = ['claude_code', 'chatgpt', 'grok'];
 
 export interface AiStatus {
   installed: boolean;
   signed_in: boolean;
   active: boolean;
-  /** Claude only: "free", "pro", "max"…, null when the account names none. */
+  /** Claude and Grok only: "free", "pro", "max"…, null when the account names none. */
   plan?: string | null;
   /** The company did not accept this account the last time. */
   refused?: boolean;
 }
 
-export const AI_NAMES: Record<AiId, string> = { claude_code: 'Claude', chatgpt: 'ChatGPT' };
+export const AI_NAMES: Record<AiId, string> = { claude_code: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok' };
 
 /** The name of the AI in use, for buttons and messages. */
 export function aiName(config: ModelConfigResponse | null): string {
@@ -25,7 +26,7 @@ export function aiButtonLabel(config: ModelConfigResponse | null): string {
   return config && !config.configured ? 'Check your AI' : `Your AI: ${aiName(config)}`;
 }
 
-/** What a card offers: get the program, sign in, another account (a free Claude plan cannot be used), use this one,
+/** What a card offers: get the program, sign in, another account (a free Claude or Grok plan cannot be used), use this one,
  * or nothing (it is in use). */
 export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'refused' | 'use' | 'in-use' {
   if (!s.installed) return 'missing';
@@ -35,7 +36,11 @@ export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'r
   return s.active ? 'in-use' : 'use';
 }
 
-export const FREE_CLAUDE = 'This Claude account has no paid plan. Claude needs one to work in Echo, such as Pro or Max.';
+export const FREE_PLAN: Partial<Record<AiId, string>> = {
+  claude_code: 'This Claude account has no paid plan. Claude needs one to work in Echo, such as Pro or Max.',
+  grok: 'This Grok account has no paid plan. Grok needs SuperGrok or SuperGrok Heavy to work in Echo.',
+};
+
 
 export const refusedText = (ai: AiId) => `${AI_NAMES[ai]} did not accept your account. Sign in again.`;
 
@@ -65,6 +70,8 @@ const CLAUDE_HOSTS = ['claude.com', 'claude.ai', 'console.anthropic.com', 'platf
 export const claudeSignInLink = (value: string | null | undefined) =>
   httpsLink(value, (host) => CLAUDE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)));
 export const chatgptSignInLink = (value: string | null | undefined) => httpsLink(value, (host) => host === 'auth.openai.com');
+export const grokSignInLink = (value: string | null | undefined) =>
+  httpsLink(value, (host) => host === 'accounts.x.ai' || host === 'auth.x.ai');
 
 /** The download of an AI's own program, for a reader who does not have it. */
 export interface AiProgramState {

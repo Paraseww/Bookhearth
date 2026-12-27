@@ -14,19 +14,20 @@ from app import deps
 from app.deps import ai_for_user
 from app.services.claude_code import ACCOUNT_APP, ACCOUNT_SYSTEM, ClaudeCodeError
 from app.services.codex_engine import CodexError
-from app.services.llm_service import CHATGPT, CLAUDE_CODE
+from app.services.llm_service import CHATGPT, CLAUDE_CODE, GROK
 from app.models import (
+    AiAccountStatus,
     AiProgramRequest,
     AiProgramState,
     AiState,
     ChatGptLoginRequest,
     ChatGptLoginState,
-    ChatGptStatus,
     ClaudeEngineStatus,
     ClaudeLoginCodeRequest,
     ClaudeLoginState,
     ClaudeUseRequest,
     ConfirmRequest,
+    GrokStatus,
     ModelConfigResponse,
     SignOutRequest,
     UpdateModelConfigRequest,
@@ -93,8 +94,9 @@ def _claude_status(llm, force: bool = False) -> ClaudeEngineStatus:
 
 
 def _engines(llm, ai: str) -> tuple:
-    """(the engine of ``ai``, the other one)"""
-    return (llm.codex, llm.claude_code) if ai == CHATGPT else (llm.claude_code, llm.codex)
+    """(the engine of ``ai``, the other ones)"""
+    engines = {CLAUDE_CODE: llm.claude_code, CHATGPT: llm.codex, GROK: llm.grok}
+    return engines.pop(ai), list(engines.values())
 
 
 def _choose(llm, ai: str) -> None:
@@ -102,17 +104,21 @@ def _choose(llm, ai: str) -> None:
     reopens) must not undo this choice."""
     if ai == CHATGPT:
         llm.use_chatgpt()
+    elif ai == GROK:
+        llm.use_grok()
     else:
         llm.use_claude_subscription(ACCOUNT_APP)
-    engine, other = _engines(llm, ai)
-    other.cancel_login()
-    llm.settled_sign_ins = {e.login_state()["flow_id"] for e in (engine, other)}
+    engine, others = _engines(llm, ai)
+    for other in others:
+        other.cancel_login()
+    llm.settled_sign_ins = {e.login_state()["flow_id"] for e in (engine, *others)}
     deps.book_agent.wake()  # chapters that waited for the other plan go on with this one
 
 
 def _start_login(llm, ai: str, start: Callable[[], dict]) -> dict:
     """One sign-in at a time. Already signed in counts as choosing that AI."""
-    _engines(llm, ai)[1].cancel_login()
+    for other in _engines(llm, ai)[1]:
+        other.cancel_login()
     state = start()
     if state.get("phase") == "succeeded":
         _choose(llm, ai)
@@ -202,6 +208,7 @@ def claude_logout(req: SignOutRequest, user: User = _User):
     if not req.confirm:
         raise HTTPException(status_code=400, detail="Confirmation required")
     llm = ai_for_user(user.id)
+    stays_open = req.again and llm.may_use_echo()  # someone new stays at the choice
     was_selected = llm.claude_code.account == ACCOUNT_APP
     try:
         llm.claude_code.logout()
@@ -209,21 +216,17 @@ def claude_logout(req: SignOutRequest, user: User = _User):
         raise _ai_error(e) from e
     if was_selected:
         llm.forget_claude_account()
-    if req.again:
+    if stays_open:
         llm.keep_books_open()
     return _claude_status(llm, force=True)
 
-
-# ------------------------------------------------------------------
-# Sign in with a ChatGPT plan (through OpenAI's own program)
-# ------------------------------------------------------------------
 
 # ------------------------------------------------------------------
 # Getting the program of an AI that is not on this computer yet
 # ------------------------------------------------------------------
 
 @router.get("/api/settings/ai/program", response_model=AiProgramState)
-def ai_program(ai: Literal["claude_code", "chatgpt"], user: User = _User):
+def ai_program(ai: Literal["claude_code", "chatgpt", "grok"], user: User = _User):
     return deps.ai_programs.state(ai)
 
 
@@ -239,61 +242,69 @@ def ai_program_cancel(req: AiProgramRequest, user: User = _User):
     return deps.ai_programs.cancel(req.ai)
 
 
-def _chatgpt_status(llm, force: bool = False) -> ChatGptStatus:
-    status = llm.codex.status(force=force)
-    return ChatGptStatus(**status, active=status["signed_in"] and llm.active_provider_id == CHATGPT,
-                         refused=status["signed_in"] and llm.refused(CHATGPT))
+# ------------------------------------------------------------------
+# Sign in with a ChatGPT or Grok plan (through OpenAI's or xAI's own program)
+# ------------------------------------------------------------------
+
+def _plan_routes(ai: str, answer: type) -> None:
+    """The same routes for each AI whose program ends the sign-in by itself."""
+    url = f"/api/settings/{ai}"
+
+    def status_of(llm, force: bool = False):
+        engine = _engines(llm, ai)[0]
+        status = engine.status(force=force)
+        return answer(**status, active=engine.is_ready() and llm.active_provider_id == ai,
+                      refused=status["signed_in"] and llm.refused(ai))
+
+    @router.get(url, response_model=answer, name=f"{ai}_status")
+    def status(refresh: bool = False, user: User = _User):
+        return status_of(ai_for_user(user.id), force=refresh)
+
+    @router.post(f"{url}/use", response_model=answer, name=f"use_{ai}")
+    def use(req: ConfirmRequest, user: User = _User):
+        llm = ai_for_user(user.id)
+        try:
+            _choose(llm, ai)
+        except CodexError as e:
+            raise _ai_error(e) from e
+        return status_of(llm)
+
+    @router.post(f"{url}/login", response_model=ChatGptLoginState, name=f"{ai}_login_start")
+    def login_start(req: ChatGptLoginRequest, user: User = _User):
+        """Starts the program's own sign-in. It opens the company's page itself, except with ``device``."""
+        llm = ai_for_user(user.id)
+        try:
+            return _start_login(llm, ai, lambda: _engines(llm, ai)[0].start_login(device=req.device))
+        except CodexError as e:
+            raise _ai_error(e) from e
+
+    @router.get(f"{url}/login", response_model=ChatGptLoginState, name=f"{ai}_login_state")
+    def login_state(user: User = _User):
+        llm = ai_for_user(user.id)
+        return _after_login(llm, ai, _engines(llm, ai)[0].login_state())
+
+    @router.post(f"{url}/login/cancel", response_model=ChatGptLoginState, name=f"{ai}_login_cancel")
+    def login_cancel(req: ConfirmRequest, user: User = _User):
+        return _engines(ai_for_user(user.id), ai)[0].cancel_login()
+
+    @router.post(f"{url}/logout", response_model=answer, name=f"{ai}_logout")
+    def logout(req: SignOutRequest, user: User = _User):
+        """Signs this AI out of Echo only. Echo never moves to another AI by itself."""
+        if not req.confirm:
+            raise HTTPException(status_code=400, detail="Confirmation required")
+        llm = ai_for_user(user.id)
+        stays_open = req.again and llm.may_use_echo()  # someone new stays at the choice
+        try:
+            llm.sign_out(ai)
+        except CodexError as e:
+            raise _ai_error(e) from e
+        if stays_open:
+            llm.keep_books_open()
+        return status_of(llm)
 
 
-@router.get("/api/settings/chatgpt", response_model=ChatGptStatus)
-def chatgpt_status(refresh: bool = False, user: User = _User):
-    return _chatgpt_status(ai_for_user(user.id), force=refresh)
-
-
-@router.post("/api/settings/chatgpt/use", response_model=ChatGptStatus)
-def use_chatgpt(req: ConfirmRequest, user: User = _User):
-    llm = ai_for_user(user.id)
-    try:
-        _choose(llm, CHATGPT)
-    except CodexError as e:
-        raise _ai_error(e) from e
-    return _chatgpt_status(llm)
-
-
-@router.post("/api/settings/chatgpt/login", response_model=ChatGptLoginState)
-def chatgpt_login_start(req: ChatGptLoginRequest, user: User = _User):
-    """Starts the program's own sign-in. It opens OpenAI's page itself, except with ``device``."""
-    llm = ai_for_user(user.id)
-    try:
-        return _start_login(llm, CHATGPT, lambda: llm.codex.start_login(device=req.device))
-    except CodexError as e:
-        raise _ai_error(e) from e
-
-
-@router.get("/api/settings/chatgpt/login", response_model=ChatGptLoginState)
-def chatgpt_login_state(user: User = _User):
-    llm = ai_for_user(user.id)
-    return _after_login(llm, CHATGPT, llm.codex.login_state())
-
-
-@router.post("/api/settings/chatgpt/login/cancel", response_model=ChatGptLoginState)
-def chatgpt_login_cancel(req: ConfirmRequest, user: User = _User):
-    return ai_for_user(user.id).codex.cancel_login()
-
-
-@router.post("/api/settings/chatgpt/logout", response_model=ChatGptStatus)
-def chatgpt_logout(req: SignOutRequest, user: User = _User):
-    """Signs ChatGPT out of Echo only. Echo never moves to the other AI by itself."""
-    if not req.confirm:
-        raise HTTPException(status_code=400, detail="Confirmation required")
-    llm = ai_for_user(user.id)
-    try:
-        llm.sign_out_chatgpt()
-    except CodexError as e:
-        raise _ai_error(e) from e
-    if req.again:
-        llm.keep_books_open()
-    return _chatgpt_status(llm)
+_plan_routes(CHATGPT, AiAccountStatus)
+_plan_routes(GROK, GrokStatus)
 
 
 class EchoChoices(BaseModel):

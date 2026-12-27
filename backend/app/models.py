@@ -210,12 +210,15 @@ class ClaudeLoginState(BaseModel):
 class ClaudeLoginCodeRequest(BaseModel):
     code: str = Field(..., min_length=8, max_length=1024)
 
-class ChatGptStatus(BaseModel):
-    """OpenAI's program on this computer: is it there, is the reader signed in, is it the AI in use."""
+class AiAccountStatus(BaseModel):
+    """An AI's program on this computer: is it there, is the reader signed in, is it the AI in use."""
     installed: bool
     signed_in: bool
     active: bool = False
     refused: bool = False  # the company did not accept this account the last time
+
+class GrokStatus(AiAccountStatus):
+    plan: Optional[str] = None  # "Free" cannot be used
 
 class ChatGptLoginRequest(BaseModel):
     confirm: bool
@@ -231,7 +234,7 @@ class SignOutRequest(ConfirmRequest):
     again: bool = False  # only to sign in again: the reader's books stay open
 
 class AiProgramRequest(ConfirmRequest):
-    ai: Literal["claude_code", "chatgpt"]
+    ai: Literal["claude_code", "chatgpt", "grok"]
 
 class AiProgramState(BaseModel):
     """The download of an AI's own program, for a reader who does not have it."""

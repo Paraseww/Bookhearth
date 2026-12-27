@@ -65,6 +65,20 @@ export const AiSignIn: React.FC<{ ai: Ai; signIn: SignIn }> = ({ ai, signIn }) =
     );
   }
 
+  if (signIn.ai === 'grok') {
+    return (
+      <div className="rounded border border-hairline bg-paper p-5 text-ink">
+        <p className="mb-2 text-base font-semibold">Waiting for you to sign in…</p>
+        <p className="mb-3 text-sm leading-relaxed">
+          Your browser has opened Grok’s page. Sign in there, check that it shows this code, and approve. Echo continues by itself.
+        </p>
+        <p className="select-all rounded border border-dashed border-line py-3 text-center text-3xl font-semibold tracking-widest">{signIn.userCode}</p>
+        <WaitingLine />
+        {pageLink('Open the page again', QUIET)}
+      </div>
+    );
+  }
+
   if (signIn.userCode) {
     return (
       <div className="rounded border border-hairline bg-paper p-5 text-ink">

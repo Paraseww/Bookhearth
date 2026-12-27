@@ -1,4 +1,4 @@
-"""Each user's own AI: one gateway per account, with a Claude Code folder and a ChatGPT (Codex) folder of its own."""
+"""Each user's own AI: one gateway per account, with a folder of its own for each AI's program."""
 import os
 import threading
 from typing import Callable, Dict, List, Optional
@@ -7,7 +7,8 @@ from app.accounts import AccountStore
 from app.services.ai_programs import AiPrograms
 from app.services.claude_code import ClaudeCodeEngine
 from app.services.codex_engine import CodexEngine
-from app.services.llm_service import CHATGPT, CLAUDE_CODE, UniversalAIGateway
+from app.services.grok_engine import GrokEngine
+from app.services.llm_service import CHATGPT, CLAUDE_CODE, GROK, UniversalAIGateway
 from app.services.usage_ledger import UsageLedger
 
 
@@ -15,18 +16,19 @@ class UserAI:
     """Hands out each user's own ``UniversalAIGateway`` (cached, thread-safe).
 
     Every gateway runs Claude Code with ``CLAUDE_CONFIG_DIR=<root_dir>/<user_id>`` and Codex with
-    ``CODEX_HOME=<chatgpt_accounts beside root_dir>/<user_id>``, and saves the user's choice in their account
-    record, never in ``.env``.
+    ``CODEX_HOME=<chatgpt_accounts beside root_dir>/<user_id>`` (Grok: ``GROK_HOME``, ``grok_accounts``), and saves the
+    user's choice in their account record, never in ``.env``.
     """
 
     def __init__(self, root_dir: str, accounts: AccountStore, *, command: Optional[List[str]] = None,
-                 codex_command: Optional[List[str]] = None, ledger: Optional[UsageLedger] = None,
-                 programs: Optional[AiPrograms] = None):
+                 codex_command: Optional[List[str]] = None, grok_command: Optional[List[str]] = None, ledger: Optional[UsageLedger] = None, programs: Optional[AiPrograms] = None):
         self.root_dir = root_dir
         self.chatgpt_root = os.path.join(os.path.dirname(os.path.abspath(root_dir)), "chatgpt_accounts")
+        self.grok_root = os.path.join(os.path.dirname(os.path.abspath(root_dir)), "grok_accounts")
         self.accounts = accounts
         self._command = command  # tests only: a fake Claude Code program
         self._codex_command = codex_command  # tests only: a fake Codex program
+        self._grok_command = grok_command  # tests only: a fake Grok program
         self._programs = programs  # the programs Echo downloaded itself
         self.ledger = ledger  # every AI call is recorded here for its user
         self._gateways: Dict[str, UniversalAIGateway] = {}
@@ -56,12 +58,16 @@ class UserAI:
                                           own_copy=self._own_copy(CLAUDE_CODE))
                 codex = CodexEngine(command=self._codex_command, config_dir=self._folder(self.chatgpt_root, user_id),
                                     own_copy=self._own_copy(CHATGPT))
+                grok = GrokEngine(command=self._grok_command, config_dir=self._folder(self.grok_root, user_id),
+                                  own_copy=self._own_copy(GROK))
                 if self.ledger is not None:
                     engine.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage, ai=CLAUDE_CODE)
                     codex.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage, ai=CHATGPT)
+                    grok.on_usage = lambda usage, uid=user_id: self.ledger.record(uid, usage, ai=GROK)
                 gateway = UniversalAIGateway(
                     claude_code=engine,
                     codex=codex,
+                    grok=grok,
                     saved=self.accounts.get_ai_settings(user_id),
                     save=lambda settings, uid=user_id: self.accounts.set_ai_settings(uid, settings),
                 )
@@ -69,8 +75,9 @@ class UserAI:
             return gateway
 
     def close(self) -> None:
-        """Echo is closing: a ChatGPT sign-in still waiting for the browser must not keep running without it."""
+        """Echo is closing: a sign-in still waiting for the browser must not keep running without it."""
         with self._lock:
             gateways = list(self._gateways.values())
         for gateway in gateways:
             gateway.codex.cancel_login()
+            gateway.grok.cancel_login()

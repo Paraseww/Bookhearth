@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { aiButtonLabel, withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, requestsLine } from '../src/lib/ai.ts';
+import { aiButtonLabel, withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, grokSignInLink, AI_IDS, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
 
 const config = (active: string, providers: { id: string; name: string }[]) => ({ active_provider: active, providers }) as never;
 const both = [{ id: 'claude_code', name: 'Claude' }, { id: 'chatgpt', name: 'ChatGPT' }];
@@ -62,6 +62,16 @@ test('sign-in links only ever go to the company itself', () => {
   assert.equal(claudeSignInLink('https://auth.openai.com/x'), null);
 });
 
+test('Grok is a third choice, with a paid plan only', () => {
+  assert.deepEqual(AI_IDS, ['claude_code', 'chatgpt', 'grok']);
+  assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: 'Free' }), 'free-plan');
+  assert.match(FREE_PLAN.grok ?? '', /SuperGrok or SuperGrok Heavy/);
+  assert.match(read('components/ChooseAi.tsx'), /Needs a paid Grok plan: SuperGrok or SuperGrok Heavy\./);
+  assert.ok(grokSignInLink('https://accounts.x.ai/oauth2/device?user_code=A'));
+  for (const bad of ['http://accounts.x.ai/x', 'https://accounts.x.ai.evil.com/x', 'https://a:b@accounts.x.ai/x', 'https://cursor.com/x', null])
+    assert.equal(grokSignInLink(bad), null, String(bad));
+});
+
 test('use is told in requests, not tokens', () => {
   assert.equal(requestsLine(0), 'Today: no requests yet');
   assert.equal(requestsLine(1), 'Today: 1 request');
@@ -80,5 +90,5 @@ test('the old Claude-only screens are gone and the new ones are used', () => {
 test('ChatGPT opens its own page: Echo must not open a second one', () => {
   const code = read('lib/useAi.ts');
   assert.equal(code.match(/window\.open/g)?.length, 1);
-  assert.match(code, /ai === 'claude_code' && link\) window\.open/);
+  assert.match(code, /ai !== 'chatgpt' && link\) window\.open/);
 });

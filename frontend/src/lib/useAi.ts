@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  activateClaude, activateChatGpt, cancelChatGptLogin, cancelClaudeLogin, chatGptLogout, claudeLogout, getChatGptLoginState,
-  getChatGptStatus, getClaudeLoginState, getClaudeStatus, getModelConfig, startChatGptLogin, startClaudeLogin, submitClaudeLoginCode,
-  updateModelConfig,
+  activateClaude, cancelClaudeLogin, chatGptApi, claudeLogout, getClaudeLoginState, getClaudeStatus, getModelConfig, grokApi,
+  startClaudeLogin, submitClaudeLoginCode, updateModelConfig,
 } from './api';
-import { chatgptSignInLink, claudeSignInLink, type AiId } from './ai';
-import type { AiLoginState, ChatGptStatus, ClaudeEngineStatus, ModelConfigResponse } from './types';
+import { AI_IDS, chatgptSignInLink, claudeSignInLink, grokSignInLink, type AiId, type AiStatus } from './ai';
+import type { AiAccountStatus, AiLoginState, ClaudeEngineStatus, ModelConfigResponse } from './types';
 
 const API = {
-  claude_code: { state: getClaudeLoginState, cancel: cancelClaudeLogin, use: activateClaude, signOut: claudeLogout, link: claudeSignInLink },
-  chatgpt: { state: getChatGptLoginState, cancel: cancelChatGptLogin, use: activateChatGpt, signOut: chatGptLogout, link: chatgptSignInLink },
+  claude_code: { start: startClaudeLogin, state: getClaudeLoginState, cancel: cancelClaudeLogin, use: activateClaude, signOut: claudeLogout, link: claudeSignInLink },
+  chatgpt: { ...chatGptApi, link: chatgptSignInLink },
+  grok: { ...grokApi, link: grokSignInLink },
 };
 
 const POLL_MS = 2000;
@@ -29,22 +29,26 @@ export interface SignIn {
   userCode: string | null;
 }
 
-/** Both AIs' status, the sign-in that is waiting, and what the reader can do about them. Used by the first screen
+/** Every AI's status, the sign-in that is waiting, and what the reader can do about them. Used by the first screen
  * and by the "Your AI" window; loads when it appears. */
 export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
   const [claude, setClaude] = useState<ClaudeEngineStatus | null>(null);
-  const [chatgpt, setChatgpt] = useState<ChatGptStatus | null>(null);
+  const [chatgpt, setChatgpt] = useState<AiAccountStatus | null>(null);
+  const [grok, setGrok] = useState<AiAccountStatus | null>(null);
   const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(
     async (fresh = false) => {
-      const [c, g] = await Promise.all([getClaudeStatus(fresh), getChatGptStatus(fresh)]);
-      const config = await getModelConfig();
-      setClaude({ ...c, signed_in: c.app.signed_in, plan: c.app.plan ?? null }); // Claude has one sign-in inside Echo
-      setChatgpt(g);
-      onConfigUpdated(config);
+      // Each card shows its answer as soon as it comes: Grok's program needs seconds for it.
+      await Promise.all([
+        // Claude has one sign-in inside Echo
+        getClaudeStatus(fresh).then((c) => setClaude({ ...c, signed_in: c.app.signed_in, plan: c.app.plan ?? null })),
+        chatGptApi.status(fresh).then(setChatgpt),
+        grokApi.status(fresh).then(setGrok),
+      ]);
+      onConfigUpdated(await getModelConfig());
     },
     [onConfigUpdated]
   );
@@ -70,7 +74,7 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
   useEffect(() => {
     let live = true;
     refreshRef.current(true).catch((err) => live && setError(errorText(err, 'Echo could not check your AI.')));
-    for (const ai of ['claude_code', 'chatgpt'] as const) {
+    for (const ai of AI_IDS) {
       API[ai].state().then((s) => live && s.phase === 'waiting' && void follow(ai, s)).catch(() => {});
     }
     return () => {
@@ -118,16 +122,17 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
   };
 
   const begin = async (ai: AiId, withCode = false) => {
-    const state = ai === 'chatgpt' ? await startChatGptLogin(withCode) : await startClaudeLogin();
+    const state = await API[ai].start(withCode);
     await follow(ai, state);
     const link = state.phase === 'waiting' ? API[ai].link(state.authorization_url) : null;
-    // ChatGPT's program opens its page itself; Claude's page is opened here.
-    if (ai === 'claude_code' && link) window.open(link, '_blank', 'noopener,noreferrer');
+    // ChatGPT's program opens its page itself; the other pages are opened here.
+    if (ai !== 'chatgpt' && link) window.open(link, '_blank', 'noopener,noreferrer');
   };
 
+  const statuses: Record<AiId, AiStatus | null> = { claude_code: claude, chatgpt, grok };
   return {
     claude,
-    chatgpt,
+    statuses,
     signIn,
     busy,
     error,

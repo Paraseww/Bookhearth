@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { getAiUsage, getEchoChoices, saveEchoChoices, type EchoChoices } from '@/lib/api';
-import { AI_NAMES, FREE_CLAUDE, cardState, refusedText, requestsLine, type AiId, type AiStatus } from '@/lib/ai';
+import { AI_IDS, AI_NAMES, FREE_PLAN, cardState, refusedText, requestsLine, type AiId, type AiStatus } from '@/lib/ai';
 import { useEscapeKey } from '@/lib/hooks';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
@@ -40,7 +40,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
   useEffect(() => {
     let live = true;
     getEchoChoices().then((c) => live && setChoices(c)).catch(() => {});
-    for (const id of ['claude_code', 'chatgpt'] as const) {
+    for (const id of AI_IDS) {
       getAiUsage(id).then((u) => live && setToday((t) => ({ ...t, [id]: u.today.calls }))).catch(() => {});
     }
     return () => {
@@ -93,7 +93,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
           </div>
         )}
         {state === 'refused' && <p className="mt-2 text-xs leading-relaxed">{refusedText(id)}</p>}
-        {state === 'free-plan' && <p className="mt-2 text-xs leading-relaxed">{FREE_CLAUDE}</p>}
+        {state === 'free-plan' && <p className="mt-2 text-xs leading-relaxed">{FREE_PLAN[id]}</p>}
         {state === 'in-use' && id === 'claude_code' && models.length > 1 && (
           <label className="mt-3 flex items-center gap-2 text-xs text-muted">
             Model
@@ -148,7 +148,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
     </label>
   );
 
-  const order: AiId[] = ai.chatgpt?.active ? ['chatgpt', 'claude_code'] : ['claude_code', 'chatgpt'];
+  const order = [...AI_IDS].sort((a, b) => Number(!!ai.statuses[b]?.active) - Number(!!ai.statuses[a]?.active)); // the one in use first
   return (
     <div onClick={close} className="fixed inset-0 z-50 flex items-center justify-center bg-[color-mix(in_srgb,var(--ink)_35%,transparent)] p-4">
       <div
@@ -172,14 +172,14 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
             <AiSignIn ai={ai} signIn={ai.signIn} />
             <p className="mt-4 text-center">
               <button type="button" onClick={ai.cancel} disabled={ai.busy === 'cancel'} className={LINK}>
-                Back to both choices
+                Back to the choices
               </button>
             </p>
           </>
         ) : (
           <div className="space-y-3">
             {order.map((id) => (
-              <React.Fragment key={id}>{card(id, id === 'chatgpt' ? ai.chatgpt : ai.claude)}</React.Fragment>
+              <React.Fragment key={id}>{card(id, ai.statuses[id])}</React.Fragment>
             ))}
             <p className="text-xs leading-relaxed text-muted">
               New chapters are prepared by the AI in use. Chapters already prepared stay as they are. Echo never changes it by itself.

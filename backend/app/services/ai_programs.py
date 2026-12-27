@@ -1,4 +1,4 @@
-"""Gets an AI's own program (Claude Code, OpenAI's Codex) for a reader who does not have it.
+"""Gets an AI's own program (Claude Code, OpenAI's Codex, xAI's Grok) for a reader who does not have it.
 
 The rules: the reader asked for it; it comes only from the company's own address over https; it is exactly the file
 Echo was tested with (its SHA-256 is written below); Windows confirms the company's signature; it is kept unmodified in
@@ -68,6 +68,14 @@ RELEASES: Dict[Tuple[str, str], Dict[str, Release]] = {
             size=209_374_184, disk_size=602_559_705,
             sha256="d2a45511115ca306fe7827d55e202af3ac25a200962a6ac4cdbb35a621dcfa8b",
             program="bin/codex.exe", signer="OpenAI OpCo, LLC", archive=True,
+        ),
+        "grok": Release(
+            version="1.0.116",
+            url="https://x.ai/cli/grok-1.0.116-windows-x86_64.exe",
+            hosts=("x.ai",),
+            size=196_649_616, disk_size=196_649_616,
+            sha256="e99f48bc783ee5e0e1f07bb8be2b2501b95f51a877d8b62f21669f4a05940310",
+            program="grok.exe", signer="X Corp.",
         ),
     },
 }

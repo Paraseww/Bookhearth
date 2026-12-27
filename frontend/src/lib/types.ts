@@ -134,7 +134,7 @@ export interface ModelProviderInfo {
   plan?: string | null;
 }
 
-/** State of a running sign-in (Claude or ChatGPT). */
+/** State of a running sign-in (Claude, ChatGPT or Grok). */
 export interface AiLoginState {
   phase: 'idle' | 'starting' | 'waiting' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
   flow_id?: string | null;
@@ -145,13 +145,16 @@ export interface AiLoginState {
   user_code?: string | null;
 }
 
-export interface ChatGptStatus {
+/** ChatGPT or Grok. */
+export interface AiAccountStatus {
   installed: boolean;
   signed_in: boolean;
-  /** ChatGPT is the AI in use. */
+  /** It is the AI in use. */
   active: boolean;
-  /** OpenAI did not accept this account the last time. */
+  /** The company did not accept this account the last time. */
   refused?: boolean;
+  /** Grok only. */
+  plan?: string | null;
 }
 
 export interface AiUsage {
