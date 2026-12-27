@@ -9,7 +9,7 @@ from app import deps
 from app.accounts import AccountStore
 
 NEW = {"saved": False, "name": "", "avatar": "fox", "books_finished": 0, "listened_seconds": 0,
-       "new_achievements": [], "rewards": []}
+       "new_achievements": [], "rewards": [], "favourites": []}
 
 
 def _spot(percent, at=100.0, **extra):
@@ -86,4 +86,4 @@ def test_a_damaged_profile_starts_again(tmp_path):
     store = AccountStore(path)
     with sqlite3.connect(path) as con:
         con.execute("INSERT INTO profile (user_id, name, avatar, listened) VALUES ('u', NULL, 'griffin', NULL)")
-    assert store.get_profile("u") == {k: v for k, v in {**NEW, "saved": True}.items() if k not in ("new_achievements", "rewards")}
+    assert store.get_profile("u") == {k: v for k, v in {**NEW, "saved": True}.items() if k not in ("new_achievements", "rewards", "favourites")}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { AVATARS, ListenClock, finishedLabel, listenedText, profileLabel } from '../src/lib/profile.ts';
+import { AVATARS, ListenClock, favouriteWords, finishedLabel, listenedText, profileLabel, progressWords, withFavourite } from '../src/lib/profile.ts';
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 
@@ -90,4 +90,17 @@ test('one place for the AI: the welcome and the profile window share it', () => 
 
 test('waiting for the voice is not listening', () => {
   assert.match(read('app/page.tsx'), /useListenedTime\(\(isPlaying && !streamWaiting && !voicesWait\) \|\| summaryListen === 'playing'/);
+});
+
+test('a new favourite goes first, adding it again changes nothing, and it can be taken out', () => {
+  assert.deepEqual(withFavourite(['a'], 'b', true), ['b', 'a']);
+  assert.deepEqual(withFavourite(['b', 'a'], 'a', true), ['b', 'a']);
+  assert.deepEqual(withFavourite(['b', 'a'], 'b', false), ['a']);
+  assert.deepEqual(withFavourite([], 'b', false), []);
+});
+
+test('a favourite says how far the reader is, in plain words', () => {
+  assert.deepEqual([null, undefined, 0, 42, 'done' as const].map(progressWords), ['Not started', 'Not started', '0%', '42%', 'Finished']);
+  assert.equal(favouriteWords(false), 'Add to favourites');
+  assert.equal(favouriteWords(true), 'Take out of favourites');
 });

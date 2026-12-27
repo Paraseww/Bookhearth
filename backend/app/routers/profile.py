@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app import deps
 from app.accounts import AVATARS, User
-from app.auth import current_user
+from app.auth import current_user, owns_path_book
 from app.services import achievements
 
 router = APIRouter()
@@ -22,11 +22,16 @@ class Profile(BaseModel):
     listened_seconds: float
     new_achievements: List[str]  # earned, not shown to the reader yet
     rewards: List[str]  # the avatars won so far
+    favourites: List[str]  # book ids, the newest first
 
 
 class ProfileChange(BaseModel):
     name: Optional[str] = Field(None, max_length=500)
     avatar: Optional[Literal[AVATARS + tuple(achievements.REWARDS)]] = None
+
+
+class Favourite(BaseModel):
+    on: bool
 
 
 class Listened(BaseModel):
@@ -51,6 +56,7 @@ class Seen(BaseModel):
 def _profile(user: User) -> dict:
     states = achievements.state(deps.accounts, user.id)
     return {**deps.accounts.get_profile(user.id), "rewards": achievements.rewards(states),
+            "favourites": deps.accounts.get_favourites(user.id),
             "new_achievements": [a["id"] for a in states if a["at"] is not None and not a["seen"]]}
 
 
@@ -72,6 +78,12 @@ def add_listened(more: Listened, user: User = _User):
     """The voice played for this long since the last time (Echo sends it every quarter of a minute)."""
     deps.accounts.add_listened(user.id, more.seconds)
     achievements.listened_at(deps.accounts, user.id, datetime.datetime.now().hour)
+    return _profile(user)
+
+
+@router.put("/api/profile/favourites/{book_id}", response_model=Profile, dependencies=[Depends(owns_path_book)])
+def set_favourite(book_id: str, favourite: Favourite, user: User = _User):
+    deps.accounts.set_favourite(user.id, book_id, favourite.on)
     return _profile(user)
 
 

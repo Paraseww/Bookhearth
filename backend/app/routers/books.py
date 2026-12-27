@@ -488,6 +488,7 @@ def delete_book(book_id: str):
         raise HTTPException(status_code=404, detail="Book not found")
     from app import deps
     deps.accounts.delete_reading(book_id)  # its saved marks go with it
+    deps.accounts.forget_favourite(book_id)
     prefixes = (f"audio_{book_id}_", f"audio_cinematic_{book_id}_")
     try:
         names = os.listdir(AUDIO_DIR)

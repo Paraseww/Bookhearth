@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { favouriteWords } from '@/lib/profile';
 import type { BookMetadata } from '@/lib/types';
 import {
   coverText, titleFontSize, displayAuthor, displayTitle, bookSize, COVER_GOLD, COVER_TITLE_BOX,
@@ -90,10 +91,20 @@ function useShrinkToFit(
   }, [ref, text, startPx, minPx]);
 }
 
-/** The "⋯" button and its menu ("Read again" on a finished book, and "Remove"); closes on outside click or Escape. */
-const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void; onReadAgain?: () => void; className: string }> = ({
+/** The "⋯" button and its menu (favourites, "Read again" on a finished book, and "Remove"); closes on outside click or Escape. */
+const RemoveMenu: React.FC<{
+  bookId: string;
+  title: string;
+  favourite: boolean;
+  onFavourite: () => void;
+  onRemove: () => void;
+  onReadAgain?: () => void;
+  className: string;
+}> = ({
   bookId,
   title,
+  favourite,
+  onFavourite,
   onRemove,
   onReadAgain,
   className,
@@ -131,6 +142,16 @@ const RemoveMenu: React.FC<{ bookId: string; title: string; onRemove: () => void
       </button>
       {open && (
         <div className="absolute top-7 left-0 rounded border border-hairline bg-paper py-1 min-w-[112px]">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onFavourite();
+            }}
+            className="w-full whitespace-nowrap px-3 py-1.5 text-left text-xs font-serif text-ink hover:bg-page"
+          >
+            {favouriteWords(favourite)}
+          </button>
           {onReadAgain && (
             <button
               type="button"
@@ -170,6 +191,9 @@ interface BookCoverProps {
   /** Width of the straight open button: the book's visible part on a packed shelf (the last book: its full width). */
   hitW: number;
   onOpen: () => void;
+  /** One of the reader's favourite books (shown in their profile). */
+  favourite: boolean;
+  onFavourite: () => void;
   onRemove: () => void;
   /** Finished books: start again from the first chapter (highlights and notes stay). */
   onReadAgain?: () => void;
@@ -191,10 +215,11 @@ export const RemoveConfirm: React.FC<{
   book: BookMetadata;
   w: number;
   h: number;
+  favourite: boolean;
   deleting: boolean;
   onCancel: () => void;
   onConfirm: () => void;
-}> = ({ book, w, h, deleting, onCancel, onConfirm }) => (
+}> = ({ book, w, h, favourite, deleting, onCancel, onConfirm }) => (
   <div
     role="alertdialog"
     onKeyDown={(e) => {
@@ -208,7 +233,7 @@ export const RemoveConfirm: React.FC<{
     style={{ width: w, height: h }}
   >
     <p className="text-xs font-semibold">Remove this book?</p>
-    <p className="text-[10px] text-muted leading-snug">The book file, its chapter text and its audio will be deleted.</p>
+    <p className="text-[10px] text-muted leading-snug">The book file, its chapter text and its audio will be deleted.{favourite && ' It leaves your favourites too.'}</p>
     <div className="flex gap-1.5 justify-center">
       <button
         type="button"
@@ -237,7 +262,7 @@ const pct = (f: number) => `${f * 100}%`;
  * A standing 3D book, turned to show its spine; on a packed shelf the next book overlaps its right part.
  * The open button is a straight, invisible box over the book's visible part (`hitW` wide); the drawn book takes no clicks.
  */
-export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, onRemove, onReadAgain, hint, progress = null }) => {
+export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W, h: H, hitW, onOpen, favourite, onFavourite, onRemove, onReadAgain, hint, progress = null }) => {
   const title = displayTitle(book.title);
   const text = coverText(title, displayAuthor(book.author));
   const spine = `color-mix(in srgb, ${bg} 75%, black)`;
@@ -360,7 +385,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
         </span>
       </span>
       {/* Top-left of the visible part, so the next book never covers it. */}
-      <RemoveMenu bookId={book.id} title={title} onRemove={onRemove} onReadAgain={onReadAgain} className="-top-2 left-1" />
+      <RemoveMenu bookId={book.id} title={title} favourite={favourite} onFavourite={onFavourite} onRemove={onRemove} onReadAgain={onReadAgain} className="-top-2 left-1" />
     </div>
   );
 };

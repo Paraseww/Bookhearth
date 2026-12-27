@@ -10,7 +10,9 @@ import {
   resumeChapterId,
   shelfNote,
   continueLabel,
+  displayAuthor,
   displayTitle,
+  shelfStyles,
   authorPending,
   type LastChapters,
 } from '@/lib/shelf';
@@ -86,7 +88,7 @@ import { comesFromABook } from '@/lib/achievements';
 import { Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
-import { profileLabel, type Profile } from '@/lib/profile';
+import { profileLabel, withFavourite, type Profile } from '@/lib/profile';
 import { aiName, withAiState } from '@/lib/ai';
 
 import {
@@ -103,6 +105,7 @@ import {
   getModelConfig,
   getProfile,
   seeAchievements,
+  setFavourite,
   getVoices,
   listBooks,
   getBook,
@@ -130,7 +133,7 @@ const VOICE_KEY = 'echo_voice';
 const DARK = '(prefers-color-scheme: dark)';
 const windowsIsDark = () => window.matchMedia?.(DARK).matches ?? false;
 /** Until the profile is loaded. It counts as saved: a failed load must not ask the reader who they are. */
-const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0, new_achievements: [], rewards: [] };
+const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0, new_achievements: [], rewards: [], favourites: [] };
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -1508,6 +1511,26 @@ export default function Home() {
     return <Welcome profile={profile} onProfile={setProfile} config={modelConfig} onConfigUpdated={setModelConfig} />;
   }
 
+  /** A click on the star: shown at once, then saved (and put back when it could not be). */
+  const handleFavourite = (id: string, on: boolean) => {
+    const show = (value: boolean) => setProfile((p) => ({ ...p, favourites: withFavourite(p.favourites, id, value) }));
+    show(on);
+    setFavourite(id, on).then(setProfile).catch(() => show(!on));
+  };
+  const coverStyles = shelfStyles(libraryBooks.map((b) => b.book_id));
+  const favouriteBooks = profile.favourites.flatMap((id) => {
+    const i = libraryBooks.findIndex((b) => b.id === id);
+    if (i < 0) return [];
+    const b = libraryBooks[i];
+    return [{ id, title: displayTitle(b.title), author: displayAuthor(b.author), colour: coverStyles[i].bg, progress: shelfProgress[id] ?? null }];
+  });
+  const handleOpenFavourite = (id: string) => {
+    const book = libraryBooks.find((b) => b.id === id);
+    if (!book || (currentView === 'reader' && book.id === activeBook?.id)) return; // already open: stay where the reader is
+    if (listening.current) handleListenProgress(false);
+    handleContinue(book);
+  };
+
   const profileButton = {
     onOpen: () => {
       setProfileAt('Profile');
@@ -1544,6 +1567,8 @@ export default function Home() {
         <EchoBookshelf
           books={libraryBooks}
           order={shelfOrderIds}
+          favourites={profile.favourites}
+          onFavourite={handleFavourite}
           onReadAgain={handleReadAgain}
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
@@ -1568,6 +1593,8 @@ export default function Home() {
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
+            favourite={!!activeBook && profile.favourites.includes(activeBook.id)}
+            onFavourite={() => activeBook && handleFavourite(activeBook.id, !profile.favourites.includes(activeBook.id))}
             profileButton={profileButton}
           />
 
@@ -1768,6 +1795,8 @@ export default function Home() {
           onProfile={setProfile}
           config={modelConfig}
           onConfigUpdated={setModelConfig}
+          favourites={favouriteBooks}
+          onOpenBook={handleOpenFavourite}
           listening={{
             voices,
             narrator: selectedVoice,

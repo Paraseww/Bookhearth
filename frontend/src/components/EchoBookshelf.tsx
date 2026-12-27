@@ -42,6 +42,9 @@ interface EchoBookshelfProps {
   progress: Record<string, number | 'done' | null>;
   /** The order books stand in (book ids; `shelfOrder`): reading first, then new, then finished. Default: `books`. */
   order?: string[];
+  /** The reader's favourite books (ids), and adding one or taking one out. */
+  favourites: string[];
+  onFavourite: (bookId: string, on: boolean) => void;
   /** "Read again" in a finished book's menu. */
   onReadAgain?: (book: BookMetadata) => void;
   continueBook: { book: BookMetadata; label: string } | null;
@@ -116,6 +119,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   hints,
   progress,
   order,
+  favourites,
+  onFavourite,
   onReadAgain,
   theme,
   onPickTheme,
@@ -369,6 +374,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
             book={book}
             w={w}
             h={h}
+            favourite={favourites.includes(book.id)}
             deleting={book.id === deletingId}
             onCancel={() => {
               focusAfter.current = { kind: 'more', id: book.id };
@@ -392,6 +398,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
           h={h}
           hitW={width}
           onOpen={() => onOpenBook(book)}
+          favourite={favourites.includes(book.id)}
+          onFavourite={() => onFavourite(book.id, !favourites.includes(book.id))}
           onRemove={() => setConfirmId(book.id)}
           onReadAgain={onReadAgain && progress[book.id] === 'done' ? () => onReadAgain(book) : undefined}
           hint={hints[book.id]}

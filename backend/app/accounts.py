@@ -46,6 +46,8 @@ class AccountStore:
                         "author TEXT, words INTEGER, PRIMARY KEY (user_id, book_id))")
             con.execute("CREATE TABLE IF NOT EXISTS achievements (user_id TEXT NOT NULL, id TEXT NOT NULL, at REAL, "
                         "seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, id))")
+            con.execute("CREATE TABLE IF NOT EXISTS favourites (user_id TEXT NOT NULL, book_id TEXT NOT NULL, at REAL, "
+                        "PRIMARY KEY (user_id, book_id))")
             have = {row[1] for row in con.execute("PRAGMA table_info(finished_books)")}
             for column in ("author TEXT", "words INTEGER"):  # a file from before achievements
                 if column.split()[0] not in have:
@@ -127,6 +129,25 @@ class AccountStore:
         with self._connect() as con:
             rows = con.execute("SELECT at, author, words FROM finished_books WHERE user_id = ? ORDER BY at", (user_id,)).fetchall()
         return [{"at": at or 0, "author": author, "words": words} for at, author, words in rows]
+
+    # -- favourite books ------------------------------------------------------------------------------------
+    def get_favourites(self, user_id: str) -> list:
+        """The book ids, the newest favourite first."""
+        with self._connect() as con:
+            rows = con.execute("SELECT book_id FROM favourites WHERE user_id = ? ORDER BY at DESC, rowid DESC", (user_id,)).fetchall()
+        return [book_id for (book_id,) in rows]
+
+    def set_favourite(self, user_id: str, book_id: str, on: bool) -> None:
+        with self._connect() as con:
+            if on:
+                con.execute("INSERT OR IGNORE INTO favourites (user_id, book_id, at) VALUES (?, ?, ?)", (user_id, book_id, time.time()))
+            else:
+                con.execute("DELETE FROM favourites WHERE user_id = ? AND book_id = ?", (user_id, book_id))
+
+    def forget_favourite(self, book_id: str) -> None:
+        """The book was removed from Echo."""
+        with self._connect() as con:
+            con.execute("DELETE FROM favourites WHERE book_id = ?", (book_id,))
 
     # -- achievements (services/achievements.py) ----------------------------------------------------------
     def get_achievements(self, user_id: str) -> dict:

@@ -410,6 +410,14 @@ export async function saveProfile(change: { name?: string; avatar?: string }): P
   });
 }
 
+export async function setFavourite(bookId: string, on: boolean): Promise<Profile> {
+  return request<Profile>(`/api/profile/favourites/${encodeURIComponent(bookId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on }),
+  });
+}
+
 export async function getAchievements(): Promise<Progress[]> {
   return (await request<{ achievements: Progress[] }>('/api/profile/achievements')).achievements;
 }

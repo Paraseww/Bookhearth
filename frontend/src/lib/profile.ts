@@ -12,6 +12,8 @@ export interface Profile {
   new_achievements: string[];
   /** Avatars won with achievements. */
   rewards: string[];
+  /** Favourite books (ids), the newest first. */
+  favourites: string[];
 }
 
 /** The animals a reader can choose (user, 2026-12-27); drawn in components/Avatar.tsx, checked by the backend. */
@@ -32,6 +34,19 @@ export function listenedText(seconds: number): string {
 }
 
 export const finishedLabel = (books: number) => (books === 1 ? 'book finished' : 'books finished');
+
+/** Favourites with one book added in front or taken out: shown at once, before it is saved. */
+export function withFavourite(favourites: string[], bookId: string, on: boolean): string[] {
+  const others = favourites.filter((id) => id !== bookId);
+  if (!on) return others;
+  return favourites.includes(bookId) ? favourites : [bookId, ...others];
+}
+
+export const favouriteWords = (on: boolean) => (on ? 'Take out of favourites' : 'Add to favourites');
+
+/** How far the reader is in a favourite book. */
+export const progressWords = (progress: number | 'done' | null | undefined) =>
+  progress === 'done' ? 'Finished' : progress == null ? 'Not started' : `${progress}%`;
 
 /** The words beside the avatar on the shelf. */
 export function profileLabel(config: ModelConfigResponse | null, name: string): string {

@@ -72,6 +72,7 @@ PLANNED_ADDITIONS = {
     ("POST", "/api/profile/listened"),
     ("GET", "/api/profile/achievements"),
     ("POST", "/api/profile/achievements/seen"),
+    ("PUT", "/api/profile/favourites/{book_id}"),
     ("GET", "/api/storage/voices"),
     ("DELETE", "/api/storage/voices"),
     # The find step's spots and jumbled pages
