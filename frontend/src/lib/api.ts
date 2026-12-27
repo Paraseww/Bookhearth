@@ -419,6 +419,16 @@ export async function addListened(seconds: number): Promise<Profile> {
   });
 }
 
+/** The space the saved voices take, in bytes. */
+export async function getSavedVoices(): Promise<{ bytes: number }> {
+  return request<{ bytes: number }>('/api/storage/voices');
+}
+
+/** Clears them; the answer is what is left. */
+export async function clearSavedVoices(): Promise<{ bytes: number }> {
+  return request<{ bytes: number }>('/api/storage/voices', { method: 'DELETE' });
+}
+
 /** The reader's Echo choices: prepare chapters automatically, character voices. */
 export interface EchoChoices {
   ai_auto: boolean;

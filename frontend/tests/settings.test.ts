@@ -37,3 +37,11 @@ test('a theme the reader picked wins over the device', () => {
   assert.equal(parseSavedSettings('{"theme":"sepia"}', true).theme, 'sepia');
   assert.equal(parseSavedSettings('{"theme":"cream"}', true).theme, 'cream');
 });
+
+test('same as Windows follows the computer, not the last colours', () => {
+  const raw = '{"theme":"sepia","sameAsWindows":true}';
+  assert.equal(parseSavedSettings(raw, true).theme, 'dark');
+  assert.equal(parseSavedSettings(raw, false).theme, 'cream');
+  assert.equal(parseSavedSettings(raw).sameAsWindows, true);
+  assert.equal(parseSavedSettings('{"theme":"sepia","sameAsWindows":"yes"}', true).theme, 'sepia');
+});

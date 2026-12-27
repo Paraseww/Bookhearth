@@ -94,9 +94,12 @@ test('the Voices panel shows no character list (user, 2026-12-21: not useful to 
 });
 
 test('the narrator voice is chosen with themed buttons, not a grey system dropdown (user, 2026-12-21)', () => {
-  const code = readFileSync(new URL('../src/components/VoicesPanel.tsx', import.meta.url), 'utf8');
-  assert.ok(!code.includes('<select'));
-  assert.match(code, /role="radiogroup"/);
+  const read = (file: string) => readFileSync(new URL(`../src/components/${file}.tsx`, import.meta.url), 'utf8');
+  for (const screen of ['VoicesPanel', 'ProfileSections']) {
+    assert.ok(!read(screen).includes('<select'), screen);
+    assert.match(read(screen), /<ChoiceButtons/);
+  }
+  assert.match(read('ChoiceButtons'), /role="radiogroup"/);
 });
 
 test('the Voices panel ends with a calm sound wave and one line (user picked C, 2026-12-22)', () => {
@@ -133,6 +136,7 @@ test('notebook notes and highlights are chat bubbles (user picked B, 2026-12-22)
 test('Text and colours: page swatches, pill switches and a live sample (user picked A, 2026-12-22)', () => {
   const code = readFileSync(new URL('../src/components/ReaderDisplayModal.tsx', import.meta.url), 'utf8');
   assert.match(code, /data-text-sample/);
-  assert.match(code, /data-theme-swatch/);
+  assert.match(code, /<ThemeSwatches/);
+  assert.match(readFileSync(new URL('../src/components/ThemeSwatches.tsx', import.meta.url), 'utf8'), /data-theme-swatch/);
   assert.match(code, /aria-label=\{`Line spacing: \$\{name\}`\}/);
 });

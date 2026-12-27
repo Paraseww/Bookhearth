@@ -83,6 +83,7 @@ import { VoicesPanel } from '@/components/VoicesPanel';
 import { ProfileWindow } from '@/components/ProfileWindow';
 import { Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
+import { useSleepTimer } from '@/lib/useSleepTimer';
 import { profileLabel, type Profile } from '@/lib/profile';
 import { aiName, withAiState } from '@/lib/ai';
 
@@ -123,6 +124,8 @@ import {
 } from '@/lib/api';
 
 const VOICE_KEY = 'echo_voice';
+const DARK = '(prefers-color-scheme: dark)';
+const windowsIsDark = () => window.matchMedia?.(DARK).matches ?? false;
 /** Until the profile is loaded. It counts as saved: a failed load must not ask the reader who they are. */
 const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0 };
 
@@ -285,6 +288,10 @@ export default function Home() {
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
   // Hours listened count only while a voice is heard: a chapter or a summary, not a wait for the next part.
   useListenedTime((isPlaying && !streamWaiting && !voicesWait) || summaryListen === 'playing', setProfile);
+  const sleep = useSleepTimer((isPlaying && !streamWaiting && !voicesWait) || summaryListen === 'playing', () => {
+    setIsPlaying(false);
+    summaryAudio.current?.pause();
+  });
   // The listening speed from the bar (1 = normal), so the time-left lines follow it.
   const [listenRate, setListenRate] = useState(1);
   // When each word of the summary is spoken, and where its audio is, for the highlight in the panel.
@@ -391,8 +398,7 @@ export default function Home() {
   // Initialize display settings & voice from localStorage, and fetch models/voices/library
   useEffect(() => {
     try {
-      const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY), prefersDark);
+      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY), windowsIsDark());
       setDisplaySettings(saved);
       applyTheme(saved.theme);
       const savedVoice = localStorage.getItem(VOICE_KEY);
@@ -547,6 +553,20 @@ export default function Home() {
     setIsProfileOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
+
+  // "Same as Windows": the colours change with Windows while Echo is open.
+  const { sameAsWindows } = displaySettings;
+  useEffect(() => {
+    const dark = window.matchMedia?.(DARK);
+    if (!sameAsWindows || !dark) return;
+    const follow = () => {
+      const theme = dark.matches ? 'dark' : 'cream';
+      setDisplaySettings((s) => ({ ...s, theme }));
+      applyTheme(theme);
+    };
+    dark.addEventListener('change', follow);
+    return () => dark.removeEventListener('change', follow);
+  }, [sameAsWindows]);
 
   const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
@@ -1315,9 +1335,9 @@ export default function Home() {
   };
 
   useEffect(() => {
-    if (currentView !== 'reader') return;
+    if (currentView !== 'reader' && !isProfileOpen) return;
     getEchoChoices().then((c) => setCharacterVoices(c.character_voices)).catch(() => {});
-  }, [currentView]);
+  }, [currentView, isProfileOpen]);
 
   const handlePlayPause = () => {
     if (!audioUrl) {
@@ -1369,6 +1389,15 @@ export default function Home() {
     if (!a) return;
     a.currentTime = seconds;
     setSummaryListen((s) => (s === 'idle' ? 'paused' : s));
+  };
+
+  /** The summary's voice file is going: the next listen asks for it again. The chapter's voice plays from its own copy. */
+  const forgetSummaryVoice = () => {
+    const a = summaryAudio.current;
+    a?.pause();
+    a?.removeAttribute('src');
+    summaryAudioFor.current = null;
+    setSummaryListen((s) => (s === 'loading' ? s : 'idle'));
   };
 
   const handleListenSummary = async () => {
@@ -1482,7 +1511,7 @@ export default function Home() {
           hints={shelfHints}
           progress={shelfProgress}
           theme={displaySettings.theme}
-          onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme })}
+          onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme, sameAsWindows: false })}
         />
       ) : (
         /* Distraction-Free Reader Canvas */
@@ -1575,6 +1604,7 @@ export default function Home() {
           onOpenReader={() => setCurrentView('reader')}
           nextChapter={nextChapter}
           onNextChapter={handleNextChapter}
+          sleep={sleep}
         />
       )}
 
@@ -1679,6 +1709,18 @@ export default function Home() {
           onProfile={setProfile}
           config={modelConfig}
           onConfigUpdated={setModelConfig}
+          listening={{
+            voices,
+            narrator: selectedVoice,
+            onNarrator: handleVoiceChange,
+            busy: isSynthesizing,
+            characterVoices,
+            onCharacterVoices: (on) => void handleCharacterVoices(on),
+            sleep: sleep.usual,
+            onSleep: sleep.setUsual,
+          }}
+          colours={{ settings: displaySettings, onChange: handleUpdateDisplaySettings, windowsIsDark }}
+          onVoicesCleared={forgetSummaryVoice}
         />
       )}
     </div>

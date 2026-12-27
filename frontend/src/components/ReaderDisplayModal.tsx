@@ -4,13 +4,12 @@ import React from 'react';
 import { useEscapeKey } from '@/lib/hooks';
 
 import type { ReaderDisplaySettings } from '@/lib/settings';
-import { PALETTES, THEME_LABELS, type ReaderTheme } from '@/lib/theme';
+import { ThemeSwatches } from './ThemeSwatches';
 
 // Kept so components that still import the types from here keep compiling.
 export type { ReaderDisplaySettings, ReaderFont } from '@/lib/settings';
 export type { ReaderTheme } from '@/lib/theme';
 
-const THEMES: ReaderTheme[] = ['cream', 'sepia', 'dark'];
 const LINE_HEIGHTS: [number, string][] = [
   [1.5, 'Compact'],
   [1.65, 'Normal'],
@@ -70,32 +69,7 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
         </div>
 
         <span className={label}>Colours</span>
-        <div className="flex gap-2.5">
-          {THEMES.map((t) => {
-            const on = settings.theme === t;
-            return (
-              <button
-                key={t}
-                type="button"
-                data-theme-swatch
-                aria-pressed={on}
-                onClick={() => onChange({ ...settings, theme: t })}
-                style={{
-                  background: PALETTES[t].page,
-                  color: PALETTES[t].ink,
-                  borderColor: PALETTES[t].line,
-                  boxShadow: on ? '0 0 0 2px var(--paper), 0 0 0 4px var(--accent)' : undefined,
-                }}
-                className="flex-1 rounded-xl border px-3 py-2.5 text-left outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
-              >
-                <span aria-hidden="true" className="block text-xl leading-tight">
-                  Aa
-                </span>
-                <span className="text-xs">{THEME_LABELS[t]}</span>
-              </button>
-            );
-          })}
-        </div>
+        <ThemeSwatches theme={settings.theme} onPick={(theme) => onChange({ ...settings, theme, sameAsWindows: false })} />
 
         <span className={label}>Typeface</span>
         <div className="flex rounded-full bg-page p-1">
