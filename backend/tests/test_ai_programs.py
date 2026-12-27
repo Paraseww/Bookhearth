@@ -208,6 +208,53 @@ def test_cancel_leaves_nothing_and_it_can_start_again(make, tmp_path):
     assert _end(programs)["phase"] == "ready"
 
 
+def _held(monkeypatch, times):
+    """Windows refuses to move the program while something, such as a virus scanner, has it open."""
+    real, asked = os.rename, []
+
+    def rename(a, b):
+        asked.append(1)
+        if len(asked) <= times:
+            raise PermissionError(13, "Access is denied")
+        real(a, b)
+
+    monkeypatch.setattr("app.services.ai_programs.os.rename", rename)
+    return asked
+
+
+def test_a_program_another_one_still_reads_is_put_in_place_a_little_later(make, monkeypatch, tmp_path):
+    asked = _held(monkeypatch, 3)
+    programs = make(_whole)
+    programs.start("chatgpt")
+    assert _end(programs)["phase"] == "ready" and len(asked) == 4
+    assert _left(tmp_path) == ["chatgpt/1.0/tool.exe"]
+
+
+def test_a_program_that_stays_held_ends_plainly(make, monkeypatch, tmp_path):
+    asked = _held(monkeypatch, 10_000)
+    programs = make(_whole)
+    programs.start("chatgpt")
+    state = _end(programs)
+    assert state["phase"] == "failed" and "Try again" in state["message"] and 5 < len(asked) < 100
+    assert _left(tmp_path) == []
+
+
+def test_cancel_works_while_the_program_is_held(make, monkeypatch, tmp_path):
+    asked = _held(monkeypatch, 10_000)
+    programs = make(_whole, retry_wait_s=0.2)
+    programs.start("chatgpt")
+    for _ in range(300):
+        if asked:
+            break
+        time.sleep(0.01)
+    assert programs.cancel("chatgpt")["phase"] == "idle"
+    for _ in range(300):
+        if not _left(tmp_path):
+            break
+        time.sleep(0.01)
+    assert _left(tmp_path) == [] and len(asked) < 5
+
+
 def test_a_second_click_joins_the_same_download(make):
     go, begun, asked = threading.Event(), threading.Event(), []
     slow = _slow(go, begun)
