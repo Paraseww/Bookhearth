@@ -2,16 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  activateClaude, cancelClaudeLogin, chatGptApi, claudeLogout, getClaudeLoginState, getClaudeStatus, getModelConfig, grokApi,
+  activateClaude, cancelClaudeLogin, chatGptApi, claudeLogout, getClaudeLoginState, getClaudeStatus, getModelConfig, googleApi, grokApi,
   startClaudeLogin, submitClaudeLoginCode, updateModelConfig,
 } from './api';
-import { AI_IDS, chatgptSignInLink, claudeSignInLink, grokSignInLink, type AiId, type AiStatus } from './ai';
+import { AI_IDS, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, type AiId, type AiStatus } from './ai';
 import type { AiAccountStatus, AiLoginState, ClaudeEngineStatus, ModelConfigResponse } from './types';
 
 const API = {
   claude_code: { start: startClaudeLogin, state: getClaudeLoginState, cancel: cancelClaudeLogin, use: activateClaude, signOut: claudeLogout, link: claudeSignInLink },
   chatgpt: { ...chatGptApi, link: chatgptSignInLink },
   grok: { ...grokApi, link: grokSignInLink },
+  google: { ...googleApi, link: googleSignInLink },
 };
 
 const POLL_MS = 2000;
@@ -35,18 +36,20 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
   const [claude, setClaude] = useState<ClaudeEngineStatus | null>(null);
   const [chatgpt, setChatgpt] = useState<AiAccountStatus | null>(null);
   const [grok, setGrok] = useState<AiAccountStatus | null>(null);
+  const [google, setGoogle] = useState<AiAccountStatus | null>(null);
   const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(
     async (fresh = false) => {
-      // Each card shows its answer as soon as it comes: Grok's program needs seconds for it.
+      // Each card shows its answer as soon as it comes: some programs need seconds for it.
       await Promise.all([
         // Claude has one sign-in inside Echo
         getClaudeStatus(fresh).then((c) => setClaude({ ...c, signed_in: c.app.signed_in, plan: c.app.plan ?? null })),
         chatGptApi.status(fresh).then(setChatgpt),
         grokApi.status(fresh).then(setGrok),
+        googleApi.status(fresh).then(setGoogle),
       ]);
       onConfigUpdated(await getModelConfig());
     },
@@ -129,7 +132,7 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     if (ai !== 'chatgpt' && link) window.open(link, '_blank', 'noopener,noreferrer');
   };
 
-  const statuses: Record<AiId, AiStatus | null> = { claude_code: claude, chatgpt, grok };
+  const statuses: Record<AiId, AiStatus | null> = { claude_code: claude, chatgpt, grok, google };
   return {
     claude,
     statuses,
@@ -142,8 +145,8 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     /** Signs this account out of Echo and starts a new sign-in: another account, or the same one again. */
     changeAccount: (ai: AiId) =>
       run(`sign-in:${ai}`, async () => { await API[ai].signOut(true); await begin(ai); await refresh(); }, 'The sign-in could not start.'),
-    submitCode: (code: string) =>
-      run('code', async () => follow('claude_code', await submitClaudeLoginCode(code)), 'The sign-in could not finish.'),
+    submitCode: (ai: AiId, code: string) =>
+      run('code', async () => follow(ai, await (ai === 'google' ? googleApi.submitCode(code) : submitClaudeLoginCode(code))), 'The sign-in could not finish.'),
     cancel: () =>
       run(
         'cancel',

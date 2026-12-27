@@ -250,7 +250,7 @@ def test_the_real_releases_are_the_companies_own():
     from app.services.ai_programs import RELEASES
 
     for by_ai in RELEASES.values():
-        assert set(by_ai) == {"claude_code", "chatgpt", "grok"}
+        assert set(by_ai) == {"claude_code", "chatgpt", "grok", "google"}
         for r in by_ai.values():
             assert r.url.startswith("https://") and httpx.URL(r.url).host == r.hosts[0]
             assert len(r.sha256) == 64 and r.version in r.url and r.size > 100_000_000

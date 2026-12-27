@@ -134,7 +134,7 @@ export interface ModelProviderInfo {
   plan?: string | null;
 }
 
-/** State of a running sign-in (Claude, ChatGPT or Grok). */
+/** State of a running sign-in (Claude, ChatGPT, Gemini or Grok). */
 export interface AiLoginState {
   phase: 'idle' | 'starting' | 'waiting' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
   flow_id?: string | null;
@@ -145,7 +145,7 @@ export interface AiLoginState {
   user_code?: string | null;
 }
 
-/** ChatGPT or Grok. */
+/** ChatGPT, Gemini or Grok. */
 export interface AiAccountStatus {
   installed: boolean;
   signed_in: boolean;

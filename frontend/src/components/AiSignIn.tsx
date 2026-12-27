@@ -33,25 +33,26 @@ export const AiSignIn: React.FC<{ ai: Ai; signIn: SignIn }> = ({ ai, signIn }) =
       </a>
     );
 
-  if (signIn.ai === 'claude_code') {
+  if (signIn.ai === 'claude_code' || signIn.ai === 'google') {
+    const page = signIn.ai === 'google' ? 'Google’s page' : 'Claude’s page';
     return (
       <div className="rounded border border-hairline bg-paper p-5 text-ink">
         <p className="mb-2 text-base font-semibold">Waiting for you to sign in…</p>
-        <p className="text-sm leading-relaxed">Sign in on Claude’s page and approve. Then copy the code it shows and paste it here.</p>
+        <p className="text-sm leading-relaxed">Sign in on {page} and approve. Then copy the code it shows and paste it here.</p>
         <WaitingLine />
         <form
           className="flex items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (code.trim()) void ai.submitCode(code.trim());
+            if (code.trim()) void ai.submitCode(signIn.ai, code.trim());
           }}
         >
           <input
             type="text"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="Code from Claude’s page"
-            aria-label="Code from Claude’s page"
+            placeholder={`Code from ${page}`}
+            aria-label={`Code from ${page}`}
             autoComplete="off"
             spellCheck={false}
             className="min-w-0 flex-1 rounded border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-ink focus:outline-none"

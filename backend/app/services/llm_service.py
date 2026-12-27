@@ -21,6 +21,10 @@ from app.services.codex_engine import DEFAULT_MODEL as CHATGPT_MODEL
 from app.services.codex_engine import MODEL_CHOICES as CHATGPT_MODELS
 from app.services.codex_engine import NOT_SIGNED_IN as CHATGPT_NOT_SIGNED_IN
 from app.services.codex_engine import CodexEngine, CodexError
+from app.services.gemini_engine import DEFAULT_MODEL as GOOGLE_MODEL
+from app.services.gemini_engine import MODEL_CHOICES as GOOGLE_MODELS
+from app.services.gemini_engine import NOT_SIGNED_IN as GOOGLE_NOT_SIGNED_IN
+from app.services.gemini_engine import GeminiEngine
 from app.services.grok_engine import DEFAULT_MODEL as GROK_MODEL
 from app.services.grok_engine import MODEL_CHOICES as GROK_MODELS
 from app.services.grok_engine import NEEDS_PAID as GROK_NEEDS_PAID
@@ -212,6 +216,8 @@ def _normalize_metadata(data: Any, default_title: str, default_author: str) -> O
 CLAUDE_CODE = "claude_code"
 CHATGPT = "chatgpt"
 GROK = "grok"
+GOOGLE = "google"  # Gemini on the person's own Google account ("gemini" below takes an API key)
+PLAN_AIS = (CHATGPT, GROK, GOOGLE)
 
 POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
     CLAUDE_CODE: {
@@ -251,6 +257,18 @@ POPULAR_PROVIDERS: Dict[str, Dict[str, Any]] = {
         "auth_url": "https://grok.com",
         "env_var": None,
         "description": "Uses the SuperGrok plan you already have. Sign in once; no API key needed."
+    },
+    GOOGLE: {
+        "name": "Gemini",
+        "vendor": "Your Google account, through Google's Antigravity program",
+        "category": "Sign in with your subscription",
+        "auth": "cli",
+        "default_base_url": "",
+        "default_model": GOOGLE_MODEL,
+        "popular_models": list(GOOGLE_MODELS),
+        "auth_url": "https://antigravity.google",
+        "env_var": None,
+        "description": "Uses your own Google account. Sign in once; no API key needed."
     },
     "gemini": {
         "name": "Google Gemini",
@@ -342,6 +360,7 @@ TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
     },
     CHATGPT: {"default": CHATGPT_MODEL},
     GROK: {"default": GROK_MODEL},
+    GOOGLE: {"default": GOOGLE_MODEL},
     "gemini": {
         "default": "gemini-3.8-flash",
         "structure_detection": "gemini-3.5-flash-lite",
@@ -383,7 +402,7 @@ TASK_MODEL_ROUTING: Dict[str, Dict[str, str]] = {
 def is_cli_provider(provider_id: str) -> bool:
     return POPULAR_PROVIDERS.get(provider_id, {}).get("auth") == "cli"
 
-# What ChatGPT (and Grok, tested with the same lines) needs to be told besides the shared rules (rules.md), by task and start of the request. Kept apart from
+# What ChatGPT (and Grok and Gemini, tested with the same lines) needs to be told besides the shared rules (rules.md), by task and start of the request. Kept apart from
 # rules.md so Claude's work, and the chapters it already prepared, stay as they are. Measured 2026-12-23: without the
 # first note it leaves "alternatives" empty, so no word fix counts as proven.
 CHATGPT_NOTES: Tuple[Tuple[str, str, str], ...] = (
@@ -413,6 +432,7 @@ SCRIPT_CHUNK_CHARS = 8000
 CAST_CHUNK_CHARS = 10000
 SUMMARY_SINGLE_PASS_CHARS = 200000  # about 70,000 tokens: read whole, in one request (tested at 147,000 letters)
 SUMMARY_MAP_CHUNK_CHARS = 75000
+SUMMARY_WORDS_AROUND_BYTES = 4000  # room for the instructions, where an AI's program takes only so many bytes
 LLM_PARALLELISM = 3
 # Extraction repair: at most this many paragraphs per AI call, and a fixed paragraph may
 # differ from the original by at most this share of its words (else it is rejected).
@@ -472,6 +492,7 @@ class UniversalAIGateway:
         *,
         codex: Optional[CodexEngine] = None,
         grok: Optional[GrokEngine] = None,
+        google: Optional[GeminiEngine] = None,
         saved: Optional[Dict[str, Any]] = None,
         save: Optional[Callable[[Dict[str, Any]], None]] = None,
     ):
@@ -479,12 +500,13 @@ class UniversalAIGateway:
         self.claude_code = claude_code or ClaudeCodeEngine()
         self.codex = codex or CodexEngine()
         self.grok = grok or GrokEngine()
+        self.google = google or GeminiEngine()
         # provider -> (until, the plan gave that time, "limit" or "account"): its AI work waits
         self._rests: Dict[str, Tuple[float, bool, str]] = {}
         self._refused: set = set()  # providers whose last answer was "not this account": never called connected
         self._set_up = False  # an AI was chosen here and not signed out since: the reader keeps their books
         self.settled_sign_ins: set = set()  # sign-ins already followed by a choice (routers/settings.py)
-        # Per-user mode (``save`` given): one person's own Claude, ChatGPT or Grok only. Nothing is read from
+        # Per-user mode (``save`` given): one person's own Claude, ChatGPT, Grok or Gemini only. Nothing is read from
         # or written to the shared .env; the choice lives in that person's account record.
         self._save = save
         self.api_keys: Dict[str, str] = {}
@@ -498,7 +520,7 @@ class UniversalAIGateway:
             self._claude_model = model if model in info["popular_models"] else info["default_model"]
             self.active_model = self._claude_model
             self.active_base_url = ""
-            if saved.get("provider") in (CHATGPT, GROK):  # only ever saved when the person chose it
+            if saved.get("provider") in PLAN_AIS:  # only ever saved when the person chose it
                 self.active_provider_id = saved["provider"]
                 self.active_model = POPULAR_PROVIDERS[self.active_provider_id]["default_model"]
             if saved.get("claude_account") == ACCOUNT_APP:
@@ -645,7 +667,7 @@ class UniversalAIGateway:
 
     def _cli_engine(self, provider_id: str) -> Union[ClaudeCodeEngine, CodexEngine]:
         """The program that answers for a subscription provider."""
-        return {CHATGPT: self.codex, GROK: self.grok}.get(provider_id, self.claude_code)
+        return {CHATGPT: self.codex, GROK: self.grok, GOOGLE: self.google}.get(provider_id, self.claude_code)
 
     def _last_cli_usage(self) -> Optional[Dict[str, Any]]:
         """Usage of this thread's last call on the subscription in use (None for a key provider)."""
@@ -654,7 +676,7 @@ class UniversalAIGateway:
 
     @property
     def ai_name(self) -> str:
-        """The AI in use, as people know it ("Claude", "ChatGPT", "Grok")."""
+        """The AI in use, as people know it ("Claude", "ChatGPT", "Grok", "Gemini")."""
         return POPULAR_PROVIDERS[self.active_provider_id]["name"]
 
     def use_chatgpt(self) -> Dict[str, Any]:
@@ -671,6 +693,12 @@ class UniversalAIGateway:
         if not has_paid_plan(status["plan"]):
             raise CodexError(GROK_NEEDS_PAID)
         return self._use(GROK)
+
+    def use_google(self) -> Dict[str, Any]:
+        """Makes Gemini, on the person's own Google account (free or paid), the AI in use."""
+        if not self.google.status(force=True)["signed_in"]:
+            raise CodexError(GOOGLE_NOT_SIGNED_IN)
+        return self._use(GOOGLE)
 
     def _use(self, provider_id: str) -> Dict[str, Any]:
         self._refused.discard(provider_id)
@@ -709,7 +737,7 @@ class UniversalAIGateway:
         self._persist_to_env(self.active_provider_id if self.per_user else CLAUDE_CODE, claude_account="")
 
     def sign_out(self, provider_id: str) -> None:
-        """Signs ChatGPT or Grok out of Echo (Claude: ``forget_claude_account``)."""
+        """Signs ChatGPT, Grok or Gemini out of Echo (Claude: ``forget_claude_account``)."""
         self._cli_engine(provider_id).logout()
         if self.active_provider_id == provider_id and self.per_user:
             self._set_up = False
@@ -1041,7 +1069,7 @@ class UniversalAIGateway:
                 return _fail("Claude Code is not installed on this computer." if pid == CLAUDE_CODE else engine.NOT_INSTALLED)
             if not engine.status(force=True)["signed_in"]:
                 return _fail("No signed-in Claude account is chosen. Choose one in AI settings." if pid == CLAUDE_CODE
-                             else GROK_NOT_SIGNED_IN if pid == GROK else CHATGPT_NOT_SIGNED_IN)
+                             else engine.NOT_SIGNED_IN)
             t0 = time.time()
             try:
                 self._dispatch_completion(pid, target_model, "", "", "You are a health check assistant.",
@@ -1101,7 +1129,7 @@ class UniversalAIGateway:
     ) -> str:
         """Dispatches completion request across Claude Code, Gemini, Anthropic, or OpenAI-compatible endpoints."""
 
-        # 0. The person's own Claude, ChatGPT or Grok plan, through that company's own program
+        # 0. The person's own Claude, ChatGPT, Grok or Gemini plan, through that company's own program
         if is_cli_provider(provider_id):
             try:
                 answer = self._cli_engine(provider_id).complete(system_prompt, user_prompt, model=model,
@@ -1127,7 +1155,7 @@ class UniversalAIGateway:
             self._refused.discard(provider_id)
             return answer
         if images:
-            raise ValueError("Page images need Claude, ChatGPT or Grok.")
+            raise ValueError("Page images need Claude, ChatGPT, Grok or Gemini.")
 
         # 1. Google Gemini via google-genai SDK
         if provider_id == "gemini":
@@ -1206,13 +1234,13 @@ class UniversalAIGateway:
         )
 
     # ==============================================================
-    # Chapter guide and summary check (Claude, ChatGPT or Grok; never asked to copy the book's text)
+    # Chapter guide and summary check (Claude, ChatGPT, Grok or Gemini; never asked to copy the book's text)
     # ==============================================================
 
     def _ask(self, task: str, system_prompt: str, user_prompt: str,
              images: Optional[List[bytes]] = None) -> Tuple[str, Dict[str, Any]]:
         """One JSON-reply call with its usage (read in this thread, so parallel calls do not mix)."""
-        if self.active_provider_id in (CHATGPT, GROK):
+        if self.active_provider_id in PLAN_AIS:
             notes = [note for name, start, note in CHATGPT_NOTES if name == task and user_prompt.startswith(start)]
             system_prompt = "\n\n".join([system_prompt, *notes])
         raw = self._complete(self.resolve_model_for_task(task), system_prompt, user_prompt,
@@ -1464,7 +1492,7 @@ class UniversalAIGateway:
 
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
-        if pid in (CHATGPT, GROK):
+        if pid in PLAN_AIS:
             return f"{self.ai_name} is not connected. Open “Your AI” and sign in."
         if is_cli_provider(pid):
             return "Claude is not connected. Open “Your AI” and sign in."
@@ -1661,6 +1689,15 @@ Return ONLY valid JSON with this exact schema:
                     changed += 1
         return {"blocks": out, "changed": changed, "error": "; ".join(dict.fromkeys(errors)) or None}
 
+    def _most_letters(self, text: str) -> int:
+        """How many letters of ``text`` fit in one message to the AI in use. Google's program counts bytes: a curly
+        quote is 3, and so is every Hindi letter."""
+        most = getattr(self._cli_engine(self.active_provider_id), "max_message_bytes", None) if is_cli_provider(self.active_provider_id) else None
+        size = len(text.encode("utf-8"))
+        if most is None or size <= most - SUMMARY_WORDS_AROUND_BYTES:
+            return max(len(text), SUMMARY_SINGLE_PASS_CHARS)
+        return int((most - SUMMARY_WORDS_AROUND_BYTES) * len(text) / size * 0.8)  # some parts hold more bytes than others
+
     def summarize_chapter(self, chapter_title: str, chapter_text: str) -> Dict[str, Any]:
         pid = self.active_provider_id
         routed_model = self.resolve_model_for_task("summary", pid)
@@ -1681,9 +1718,10 @@ Return ONLY valid JSON with this exact schema:
 
         source_text = chapter_text
         source_label = "TEXT"
-        if len(chapter_text) > SUMMARY_SINGLE_PASS_CHARS:
+        most = self._most_letters(chapter_text)
+        if len(chapter_text) > min(SUMMARY_SINGLE_PASS_CHARS, most):
             # Map step: condense each part into plain-text notes so nothing is cut off.
-            parts = self._chunk_text(chapter_text, max_chunk_chars=SUMMARY_MAP_CHUNK_CHARS)
+            parts = self._chunk_text(chapter_text, max_chunk_chars=min(SUMMARY_MAP_CHUNK_CHARS, most))
             notes_sys = "You are a meticulous note taker. Output plain text only, no JSON."
 
             def _notes(indexed: Tuple[int, str]) -> Optional[str]:

@@ -12,25 +12,23 @@ those after each task.
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import threading
 import time
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from app.services.claude_code import (COMPLETION_TIMEOUT, NOT_FOUND_RETRY_SECONDS, STATUS_TTL_SIGNED_IN, AccountRefused,
-                                      ContentFilterBlocked, UsageLimitReached, _MODEL_RE, _NO_WINDOW, file_mark, has_paid_plan)
-from app.services.codex_engine import CodexEngine, CodexError, logger
+from app.services.claude_code import (COMPLETION_TIMEOUT, AccountRefused,
+                                      ContentFilterBlocked, UsageLimitReached, _MODEL_RE, _NO_WINDOW, has_paid_plan)
+from app.services.codex_engine import CodexError, logger
+from app.services.plan_engine import PlanEngine, json_in, seconds
 
 DEFAULT_MODEL = "grok-4.7"
 MODEL_CHOICES = (DEFAULT_MODEL,)
 # On a real chapter "low" named the same speaker for all 37 quotes as the default ("high"), in half the time and with
 # 40% of the output.
 EFFORT = "low"
-SIGN_IN_FILE = "auth.json"  # only looked at from outside, never opened
 STATUS_TIMEOUT = 45.0
 
 # Everything Grok could do besides answering. Checked against the real program (1.0.116).
@@ -80,18 +78,18 @@ def grok_link(value: Optional[str]) -> Optional[str]:
     return value
 
 
-class GrokEngine(CodexEngine):
+class GrokEngine(PlanEngine):
     NAME = "Grok"
     FOLDER = "grok"
     NOT_INSTALLED = NOT_INSTALLED
+    NOT_SIGNED_IN = NOT_SIGNED_IN
+    SIGN_IN_FILE = "auth.json"
+    LEFT_BEHIND = ("sessions",)
     link_of = staticmethod(grok_link)
 
     def __init__(self, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
         self._plan: Optional[str] = None
-        self._full_until: Optional[float] = None  # the plan is used up until then
-        self._asking = threading.Lock()  # one look at the account at a time
-        self._running = 0
 
     # -- finding and starting the program ---------------------------------------------------------------
     def _resolve(self) -> Optional[List[str]]:
@@ -109,8 +107,7 @@ class GrokEngine(CodexEngine):
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(_NOT_PASSED_ON)}
         return list(cmd), {**env, **_ENVIRONMENT, "GROK_HOME": self.config_dir()}
 
-    @staticmethod
-    def _login_args(device: bool) -> List[str]:
+    def _login_args(self, device: bool) -> List[str]:
         return ["login", "--device-auth"]
 
     def start_login(self, device: bool = False) -> Dict[str, Any]:
@@ -118,30 +115,6 @@ class GrokEngine(CodexEngine):
         return super().start_login(device=True)
 
     # -- sign-in and plan -------------------------------------------------------------------------------
-    def _sign_in_mark(self) -> Any:
-        return file_mark(self.config_dir(), SIGN_IN_FILE)
-
-    def status(self, force: bool = False) -> Dict[str, Any]:
-        """``{installed, signed_in, plan}``. The program needs seconds to answer, so an older answer is given at once
-        while a new one is fetched."""
-        if not self.is_installed():
-            return {"installed": False, "signed_in": False, "plan": None}
-        mark = self._sign_in_mark()
-        if mark is None:  # no sign-in on this computer: nothing to ask
-            with self._lock:
-                self._signed_in, self._plan, self._full_until, self._mark = False, None, None, None
-            return self._answer()
-        with self._lock:
-            known = bool(self._signed_in) and not force
-            old = self._mark != mark or time.time() - self._status_at >= STATUS_TTL_SIGNED_IN
-            recent_no = self._signed_in is False and self._mark == mark and time.time() - self._status_at < NOT_FOUND_RETRY_SECONDS
-        if known and old and self._asking.acquire(blocking=False):
-            threading.Thread(target=self._ask_and_release, daemon=True, name="GrokStatus").start()
-        elif not known and (force or not recent_no):
-            with self._asking:
-                self._ask_account()
-        return self._answer()
-
     def _answer(self) -> Dict[str, Any]:
         with self._lock:
             return {"installed": True, "signed_in": bool(self._signed_in), "plan": self._plan if self._signed_in else None}
@@ -150,11 +123,9 @@ class GrokEngine(CodexEngine):
         status = self.status()
         return status["signed_in"] and has_paid_plan(status["plan"])
 
-    def _ask_and_release(self) -> None:
-        try:
-            self._ask_account()
-        finally:
-            self._asking.release()
+    def _signed_out(self) -> None:
+        super()._signed_out()
+        self._plan = None
 
     def _ask_account(self) -> None:
         """The plan and how much of it is used, from the program itself (this uses nothing of the plan)."""
@@ -170,9 +141,9 @@ class GrokEngine(CodexEngine):
                 self._signed_in, self._plan = True, str(out.get("subscription_tier") or "") or None
                 used = config.get("creditUsagePercent")  # not there: nothing used
                 full = isinstance(used, (int, float)) and used >= 100
-                self._full_until = _seconds((config.get("currentPeriod") or {}).get("end")) if full else None
+                self._full_until = seconds((config.get("currentPeriod") or {}).get("end")) if full else None
             elif self._signed_in is None or _SIGNED_OUT_RE.search(said):
-                self._signed_in, self._plan, self._full_until = False, None, None
+                self._signed_out()
             # Otherwise (no internet): what was known stays.
             self._status_at, self._mark = time.time(), mark
 
@@ -190,7 +161,7 @@ class GrokEngine(CodexEngine):
             for number, (method, params) in enumerate((("initialize", hello), ("_x.ai/billing", {})), 1):
                 process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n")
                 process.stdin.flush()
-                reply = next((m for m in map(_json_in, process.stdout) if m.get("id") == number and "method" not in m), {})
+                reply = next((m for m in map(json_in, process.stdout) if m.get("id") == number and "method" not in m), {})
             return json.dumps(reply.get("error") or ""), reply.get("result") or {}
         finally:
             stop.cancel()
@@ -231,26 +202,12 @@ class GrokEngine(CodexEngine):
                     "--disable-web-search", "--no-subagents", "--no-memory", "--no-plan", "--disallowed-tools", ",".join(off)]
             for name in names:
                 args += ["--allow", f"Read({name})"]
-            with self._slots:
-                with self._lock:
-                    self._running += 1
-                try:
-                    proc = self._run(args, timeout=timeout, cwd=folder)
-                finally:
-                    with self._lock:
-                        self._running -= 1
-                    self._forget_conversations()
+            with self._task():
+                proc = self._run(args, timeout=timeout, cwd=folder)
         return self._read_result(proc)
 
-    def _forget_conversations(self) -> None:
-        """Removes what Grok wrote down of the book, once no task is running. What cannot be removed yet goes next time."""
-        with self._lock:
-            if self._running:
-                return
-            shutil.rmtree(os.path.join(self.config_dir(), "sessions"), ignore_errors=True)
-
     def _read_result(self, proc: Any) -> str:
-        result = _json_in(proc.stdout)
+        result = json_in(proc.stdout)
         usage = result.get("usage")
         if isinstance(usage, dict):
             self._count(usage)
@@ -291,20 +248,3 @@ class GrokEngine(CodexEngine):
             return CodexError("The Grok program on this computer needs an update.")
         return CodexError(f"Grok returned an error: {detail[:300]}")
 
-
-def _json_in(text: Optional[str]) -> Dict[str, Any]:
-    """The JSON object in the program's output, with or without other lines around it."""
-    text = text or ""
-    start = text.find("{")
-    try:
-        found = json.JSONDecoder().raw_decode(text[start:])[0] if start >= 0 else {}
-    except ValueError:
-        return {}
-    return found if isinstance(found, dict) else {}
-
-
-def _seconds(moment: Any) -> Optional[float]:
-    try:
-        return datetime.fromisoformat(str(moment).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None

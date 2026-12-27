@@ -1,4 +1,4 @@
-"""Gets an AI's own program (Claude Code, OpenAI's Codex, xAI's Grok) for a reader who does not have it.
+"""Gets an AI's own program (Claude Code, OpenAI's Codex, xAI's Grok, Google's Antigravity) for a reader who does not have it.
 
 The rules: the reader asked for it; it comes only from the company's own address over https; it is exactly the file
 Echo was tested with (its SHA-256 is written below); Windows confirms the company's signature; it is kept unmodified in
@@ -77,6 +77,14 @@ RELEASES: Dict[Tuple[str, str], Dict[str, Release]] = {
             sha256="e99f48bc783ee5e0e1f07bb8be2b2501b95f51a877d8b62f21669f4a05940310",
             program="grok.exe", signer="X Corp.",
         ),
+        "google": Release(
+            version="1.6.4",
+            url="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/windows-x64/cli_windows_x64.exe",
+            hosts=("storage.googleapis.com",),
+            size=335_365_632, disk_size=335_365_632,
+            sha256="a96005a611213c9136a0d54c3b842076c2ee93ee7fd40455e24bd84da1203018",
+            program="agy.exe", signer="Google LLC",
+        ),
     },
 }
 
@@ -105,7 +113,7 @@ def _signed_by(path: str, signer: str) -> bool:
 def _starts(path: str) -> bool:
     try:
         return subprocess.run([path, "--version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=90,
-                              creationflags=_NO_WINDOW).returncode == 0
+                              env={**os.environ, "AGY_CLI_DISABLE_AUTO_UPDATE": "true"}, creationflags=_NO_WINDOW).returncode == 0
     except (OSError, subprocess.SubprocessError) as e:
         logger.warning(f"The downloaded program does not start: {e}")
         return False

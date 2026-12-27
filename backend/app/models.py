@@ -207,7 +207,7 @@ class ClaudeLoginState(BaseModel):
     expires_at: Optional[float] = None
     message: str = ""
 
-class ClaudeLoginCodeRequest(BaseModel):
+class LoginCodeRequest(BaseModel):
     code: str = Field(..., min_length=8, max_length=1024)
 
 class AiAccountStatus(BaseModel):
@@ -234,7 +234,7 @@ class SignOutRequest(ConfirmRequest):
     again: bool = False  # only to sign in again: the reader's books stay open
 
 class AiProgramRequest(ConfirmRequest):
-    ai: Literal["claude_code", "chatgpt", "grok"]
+    ai: Literal["claude_code", "chatgpt", "grok", "google"]
 
 class AiProgramState(BaseModel):
     """The download of an AI's own program, for a reader who does not have it."""

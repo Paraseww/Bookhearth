@@ -28,6 +28,7 @@ os.environ.pop("ECHO_CLAUDE_CLI", None)
 # The same for OpenAI's Codex program (ChatGPT).
 os.environ["ECHO_DISABLE_CODEX"] = "1"
 os.environ["ECHO_DISABLE_GROK"] = "1"
+os.environ["ECHO_DISABLE_GEMINI"] = "1"
 os.environ.pop("ECHO_CODEX_CLI", None)
 os.environ["ECHO_ENV_FILE"] = os.path.join(_SESSION_TMP, "session.env")
 os.environ["ECHO_STORAGE_DIR"] = os.path.join(_SESSION_TMP, "storage")

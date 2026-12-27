@@ -252,7 +252,7 @@ export function activateClaude(): Promise<ClaudeEngineStatus> {
   return postJson<ClaudeEngineStatus>(`${CLAUDE}/use`, { account: 'app' });
 }
 
-// --- Sign in with a ChatGPT or Grok plan (through that company's own program) ---
+// --- Sign in with a ChatGPT, Grok or Google account (through that company's own program) ---
 
 const planApi = (url: string) => ({
   status: (refresh = false) => request<AiAccountStatus>(`${url}${refresh ? '?refresh=true' : ''}`),
@@ -266,6 +266,10 @@ const planApi = (url: string) => ({
 
 export const chatGptApi = planApi('/api/settings/chatgpt');
 export const grokApi = planApi('/api/settings/grok');
+export const googleApi = {
+  ...planApi('/api/settings/google'),
+  submitCode: (code: string) => postJson<AiLoginState>('/api/settings/google/login/code', { code }),
+};
 
 export function enhanceChapterLayout(bookId: string, chapterId: string): Promise<EnhancedLayoutResponse> {
   return postJson<EnhancedLayoutResponse>(`${bookPath(bookId, chapterId)}/enhance-layout`);

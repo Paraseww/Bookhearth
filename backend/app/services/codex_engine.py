@@ -86,6 +86,7 @@ class _LoginFlow:
         self.link: Optional[str] = None
         self.code: Optional[str] = None
         self.ready = threading.Event()
+        self.done = threading.Event()  # the program ended and the result is known
         self.phase = "starting"  # starting | waiting | succeeded | failed | cancelled | expired
         self.message = ""
         self.expires_at = time.time() + LOGIN_LIFETIME
@@ -96,10 +97,12 @@ class _LoginFlow:
 
 
 class CodexEngine:
-    """Also the base of ``GrokEngine``: finding and starting the program and signing in work the same way."""
+    """Also the base of ``GrokEngine`` and ``GeminiEngine``: finding and starting the program and signing in work the same way."""
     NAME = "ChatGPT"
     FOLDER = "chatgpt"
     NOT_INSTALLED = NOT_INSTALLED
+    NOT_SIGNED_IN = NOT_SIGNED_IN
+    LOGIN_INPUT = subprocess.DEVNULL  # nothing to type into the program
     link_of = staticmethod(openai_link)
 
     def __init__(self, command: Optional[List[str]] = None, config_dir: Optional[str] = None,
@@ -349,8 +352,7 @@ class CodexEngine:
         return {"phase": phase, "flow_id": flow_id, "authorization_url": link, "user_code": code,
                 "expires_at": expires_at, "message": message}
 
-    @staticmethod
-    def _login_args(device: bool) -> List[str]:
+    def _login_args(self, device: bool) -> List[str]:
         return ["login"] + (["--device-auth"] if device else [])
 
     def start_login(self, device: bool = False) -> Dict[str, Any]:
@@ -367,7 +369,7 @@ class CodexEngine:
                 try:
                     process = subprocess.Popen(
                         cmd + self._login_args(device),
-                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        stdin=self.LOGIN_INPUT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                         text=True, encoding="utf-8", errors="replace", bufsize=1,
                         cwd=self._run_dir(), env=env, creationflags=_NO_WINDOW,
                     )
@@ -402,6 +404,7 @@ class CodexEngine:
                 flow.phase, flow.message = "failed", "Sign-in did not complete. Start sign-in again."
                 logger.info(f"{self.NAME} sign-in ended without success (exit code {flow.process.returncode})")
         flow.ready.set()
+        flow.done.set()
 
     def cancel_login(self) -> Dict[str, Any]:
         with self._flow_lock:

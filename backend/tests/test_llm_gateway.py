@@ -66,7 +66,7 @@ def test_popular_cloud_providers_directory(gateway):
     status = gateway.get_status()
     provider_ids = [p["id"] for p in status["providers"]]
     # The subscription sign-ins come first; the API-key providers follow.
-    assert provider_ids == ["claude_code", "chatgpt", "grok", "gemini", "anthropic", "openai", "groq", "deepseek"]
+    assert provider_ids == ["claude_code", "chatgpt", "grok", "google", "gemini", "anthropic", "openai", "groq", "deepseek"]
     assert "local" not in provider_ids
 
 
