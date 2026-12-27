@@ -51,7 +51,7 @@ _KEY_VARS = ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN")
 LIMITS_TIMEOUT = 20.0  # seconds to wait for the program to say when the plan resets
 
 NOT_INSTALLED = "The ChatGPT program is not on this computer."
-NOT_SIGNED_IN = "ChatGPT is not signed in. Open “Your AI” and sign in."
+NOT_SIGNED_IN = "ChatGPT is not signed in. Open your profile and sign in."
 
 
 class CodexError(RuntimeError):

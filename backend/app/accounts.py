@@ -1,4 +1,4 @@
-"""The reader of this computer: their choices and their places in books, kept in a small SQLite file."""
+"""The reader of this computer: their profile, their choices and their places in books, kept in a small SQLite file."""
 
 import json
 import os
@@ -6,6 +6,12 @@ import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
+from typing import Optional
+
+# The animals drawn in the frontend (components/Avatar.tsx); the first one is everybody's until they choose.
+AVATARS = ("fox", "owl", "cat", "bear", "rabbit", "penguin", "dog", "panda", "lion", "koala", "frog", "hedgehog")
+MAX_NAME = 30
+
 
 @dataclass(frozen=True)
 class User:
@@ -33,6 +39,9 @@ class AccountStore:
                 "PRIMARY KEY (user_id, book_id))"
             )
             con.execute("CREATE TABLE IF NOT EXISTS prefs (user_id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+            con.execute("CREATE TABLE IF NOT EXISTS profile (user_id TEXT PRIMARY KEY, name TEXT, avatar TEXT, listened REAL)")
+            con.execute("CREATE TABLE IF NOT EXISTS finished_books (user_id TEXT NOT NULL, book_id TEXT NOT NULL, at REAL, "
+                        "PRIMARY KEY (user_id, book_id))")
         try:
             os.chmod(db_path, 0o600)  # best effort: not every platform has chmod
         except OSError:
@@ -71,6 +80,36 @@ class AccountStore:
         with self._connect() as con:
             con.execute("UPDATE users SET ai_settings = ? WHERE id = ?", (json.dumps(settings), user_id))
 
+    # -- the reader's profile ---------------------------------------------------------------------------
+    def get_profile(self, user_id: str) -> dict:
+        with self._connect() as con:
+            row = con.execute("SELECT name, avatar, listened FROM profile WHERE user_id = ?", (user_id,)).fetchone()
+            finished = con.execute("SELECT COUNT(*) FROM finished_books WHERE user_id = ?", (user_id,)).fetchone()[0]
+        name, avatar, listened = row or (None, None, None)
+        return {"saved": avatar is not None, "name": name or "", "avatar": avatar if avatar in AVATARS else AVATARS[0],
+                "books_finished": finished, "listened_seconds": listened or 0}
+
+    def set_profile(self, user_id: str, name: Optional[str] = None, avatar: Optional[str] = None) -> dict:
+        """Changes what is given; the name may be empty."""
+        now = self.get_profile(user_id)
+        if name is not None:
+            now["name"] = " ".join(name.split())[:MAX_NAME].strip()
+        with self._connect() as con:
+            con.execute("INSERT INTO profile (user_id, name, avatar) VALUES (?, ?, ?) "
+                        "ON CONFLICT(user_id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar",
+                        (user_id, now["name"], avatar or now["avatar"]))
+        return self.get_profile(user_id)
+
+    def add_listened(self, user_id: str, seconds: float) -> dict:
+        with self._connect() as con:
+            con.execute("INSERT INTO profile (user_id, listened) VALUES (?, ?) "
+                        "ON CONFLICT(user_id) DO UPDATE SET listened = COALESCE(listened, 0) + excluded.listened", (user_id, seconds))
+        return self.get_profile(user_id)
+
+    def add_finished(self, user_id: str, book_id: str) -> None:
+        """Each book counts once, and stays counted when it is read again or removed."""
+        with self._connect() as con:
+            con.execute("INSERT OR IGNORE INTO finished_books (user_id, book_id, at) VALUES (?, ?, ?)", (user_id, book_id, time.time()))
 
     # -- the reader's Echo choices (prepare with Claude automatically, character voices) -----------------
     PREF_DEFAULTS = {"ai_auto": True, "character_voices": True}

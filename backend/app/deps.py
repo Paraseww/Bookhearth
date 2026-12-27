@@ -86,7 +86,7 @@ def require_working_ai(user: User = Depends(current_user), _chosen: None = Depen
     """For what only an AI can do (a summary): the account must work right now."""
     llm = ai_for_user(user.id)
     if not llm.is_configured():
-        raise HTTPException(status_code=409, detail=f"Echo can't use your {llm.ai_name} account right now. Open “Your AI” to check it.")
+        raise HTTPException(status_code=409, detail=f"Echo can't use your {llm.ai_name} account right now. Open your profile to check it.")
 
 
 def resolve_book(book_id: str) -> Dict[str, Any]:

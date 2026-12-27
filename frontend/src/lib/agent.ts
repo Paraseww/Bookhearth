@@ -23,7 +23,7 @@ export interface PlanRest {
 export function restNote(rest: PlanRest | null | undefined, now: number = Date.now()): string | null {
   if (!rest) return null;
   if (rest.reason === 'account')
-    return `Echo can’t use your ${rest.ai} account right now. Open “Your AI” to check it. You can keep reading and listening.`;
+    return `Echo can’t use your ${rest.ai} account right now. Open your profile to check it. You can keep reading and listening.`;
   let when = 'for now';
   if (rest.known) {
     const at = new Date(rest.until * 1000);

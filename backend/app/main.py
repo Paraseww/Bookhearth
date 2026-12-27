@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from app import deps  # noqa: F401  (creates storage dirs and service singletons)
 from app.auth import current_user, owns_path_book
 from app.config import CORS_ORIGINS, FRONTEND_OUT_DIR, SESSIONS_DIR
-from app.routers import ai, audio, books, listen, reading, settings
+from app.routers import ai, audio, books, listen, profile, reading, settings
 
 
 @contextlib.asynccontextmanager
@@ -44,7 +44,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for _module in (settings, audio, listen):
+for _module in (settings, profile, audio, listen):
     app.include_router(_module.router)
 for _module in (books, ai, reading):
     app.include_router(_module.router, dependencies=[Depends(current_user), Depends(owns_path_book)])

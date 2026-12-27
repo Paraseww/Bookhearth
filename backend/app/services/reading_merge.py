@@ -240,3 +240,11 @@ def merge(a: Any, b: Any) -> Dict[str, Any]:
     if last:
         out["last_chapter"] = last
     return clean(out)
+
+
+FINISHED_PERCENT = 99.5  # the same as the shelf's tick (frontend/src/lib/reading.ts)
+
+
+def finished(data: Dict[str, Any]) -> bool:
+    """Did the reader reach the end of the book, reading or listening?"""
+    return any((data.get(k) or {}).get("percent", 0) >= FINISHED_PERCENT for k in ("here", "audio"))

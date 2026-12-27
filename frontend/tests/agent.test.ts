@@ -44,5 +44,5 @@ test('Echo keeps looking while the plan rests', () => {
 
 test('an account that cannot be used is told, with what to do', () => {
   const note = restNote({ ai: 'Claude', until: 1, known: false, reason: 'account' });
-  assert.equal(note, 'Echo can’t use your Claude account right now. Open “Your AI” to check it. You can keep reading and listening.');
+  assert.equal(note, 'Echo can’t use your Claude account right now. Open your profile to check it. You can keep reading and listening.');
 });
