@@ -80,9 +80,11 @@ import {
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
-import { YourAi } from '@/components/YourAi';
-import { ChooseAi } from '@/components/ChooseAi';
-import { aiButtonLabel, aiName, withAiState } from '@/lib/ai';
+import { ProfileWindow } from '@/components/ProfileWindow';
+import { Welcome } from '@/components/Welcome';
+import { useListenedTime } from '@/lib/useListenedTime';
+import { profileLabel, type Profile } from '@/lib/profile';
+import { aiName, withAiState } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -96,6 +98,7 @@ import {
   getAiState,
   getAudioWords,
   getModelConfig,
+  getProfile,
   getVoices,
   listBooks,
   getBook,
@@ -120,6 +123,8 @@ import {
 } from '@/lib/api';
 
 const VOICE_KEY = 'echo_voice';
+/** Until the profile is loaded. It counts as saved: a failed load must not ask the reader who they are. */
+const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0 };
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -255,6 +260,12 @@ export default function Home() {
   const [modelConfig, setModelConfig] = useState<ModelConfigResponse | null>(null);
   // False until the first status answer (or failure), so the sign-in screen does not flash.
   const [configChecked, setConfigChecked] = useState(false);
+  // Who is reading: name, avatar, books finished, time listened. Known (or not to be had) before the first screen shows.
+  const [profile, setProfile] = useState<Profile>(NO_PROFILE);
+  const [profileChecked, setProfileChecked] = useState(false);
+  useEffect(() => {
+    getProfile().then(setProfile).catch((e) => console.warn('Could not load the profile:', e)).finally(() => setProfileChecked(true));
+  }, []);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string>('af_heart');
 
@@ -263,7 +274,7 @@ export default function Home() {
   const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
-  const [isAiOpen, setIsAiOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
@@ -272,6 +283,8 @@ export default function Home() {
   const summaryAudio = useRef<HTMLAudioElement | null>(null);
   const summaryAudioFor = useRef<string | null>(null);
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  // Hours listened count only while a voice is heard: a chapter or a summary, not a wait for the next part.
+  useListenedTime((isPlaying && !streamWaiting && !voicesWait) || summaryListen === 'playing', setProfile);
   // The listening speed from the bar (1 = normal), so the time-left lines follow it.
   const [listenRate, setListenRate] = useState(1);
   // When each word of the summary is spoken, and where its audio is, for the highlight in the panel.
@@ -531,7 +544,7 @@ export default function Home() {
   const isAiReady = Boolean(modelConfig?.configured || modelConfig?.set_up);
   useEffect(() => {
     if (isAiReady) return;
-    setIsAiOpen(false);
+    setIsProfileOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
 
@@ -1130,7 +1143,7 @@ export default function Home() {
       return res;
     } catch (err) {
       const message = errorText(err, 'Could not fix this');
-      if (message === 'Connect AI to fix this.') setIsAiOpen(true);
+      if (message === 'Connect AI to fix this.') setIsProfileOpen(true);
       else setErrorMessage(message);
       return null;
     } finally {
@@ -1420,10 +1433,17 @@ export default function Home() {
   };
 
   // The gate comes first: nothing else shows until an AI is chosen.
-  if (!configChecked) return <div className="min-h-screen" />;
+  if (!configChecked || (!isAiReady && !profileChecked)) return <div className="min-h-screen" />;
   if (!isAiReady) {
-    return <ChooseAi onConfigUpdated={setModelConfig} />;
+    return <Welcome profile={profile} onProfile={setProfile} config={modelConfig} onConfigUpdated={setModelConfig} />;
   }
+
+  const profileButton = {
+    onOpen: () => setIsProfileOpen(true),
+    avatar: profile.avatar,
+    label: profileLabel(modelConfig, profile.name),
+    trouble: Boolean(modelConfig && !modelConfig.configured),
+  };
 
   // No background on the frame: the body shows the page colour (the shelf draws its window light over it).
   return (
@@ -1455,8 +1475,7 @@ export default function Home() {
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
-          onOpenAi={() => setIsAiOpen(true)}
-          aiLabel={aiButtonLabel(modelConfig)}
+          profileButton={profileButton}
           notes={NO_NOTES}
           continueBook={continueBook}
           onContinue={() => continueBook && handleContinue(continueBook.book)}
@@ -1476,8 +1495,7 @@ export default function Home() {
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
-            onOpenAi={() => setIsAiOpen(true)}
-          aiLabel={aiButtonLabel(modelConfig)}
+            profileButton={profileButton}
           />
 
           {/* Central Editorial Reading Column */}
@@ -1654,7 +1672,15 @@ export default function Home() {
         aiName={aiName(modelConfig)}
       />
 
-      {isAiOpen && <YourAi onClose={() => setIsAiOpen(false)} config={modelConfig} onConfigUpdated={setModelConfig} />}
+      {isProfileOpen && (
+        <ProfileWindow
+          onClose={() => setIsProfileOpen(false)}
+          profile={profile}
+          onProfile={setProfile}
+          config={modelConfig}
+          onConfigUpdated={setModelConfig}
+        />
+      )}
     </div>
   );
 }

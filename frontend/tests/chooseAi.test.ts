@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { aiButtonLabel, withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, AI_IDS, BEFORE_SIGN_IN, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
+import { withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, AI_IDS, BEFORE_SIGN_IN, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
+import { profileLabel } from '../src/lib/profile.ts';
 
 const config = (active: string, providers: { id: string; name: string }[]) => ({ active_provider: active, providers }) as never;
 const both = [{ id: 'claude_code', name: 'Claude' }, { id: 'chatgpt', name: 'ChatGPT' }];
@@ -21,14 +22,12 @@ test('a refused account is never called in use', () => {
 test('a fresh look changes the button, and nothing is drawn again when nothing changed', () => {
   const before = { ...(config('chatgpt', both) as object), configured: true, set_up: true } as never;
   assert.equal(withAiState(before, { configured: true, set_up: true }), before);
-  assert.equal(aiButtonLabel(withAiState(before, { configured: false, set_up: true })), 'Check your AI');
+  assert.equal(profileLabel(withAiState(before, { configured: false, set_up: true }), 'Para'), 'Check your AI');
   assert.equal(withAiState(null, { configured: true, set_up: true }), null);
   assert.match(read('app/page.tsx'), /getAiState\(\)/);
 });
 
-test('the button asks to check an AI that cannot be used', () => {
-  assert.equal(aiButtonLabel({ ...(config('claude_code', both) as object), configured: true } as never), 'Your AI: Claude');
-  assert.equal(aiButtonLabel({ ...(config('claude_code', both) as object), configured: false } as never), 'Check your AI');
+test('the shelf stays open when the AI cannot be used', () => {
   assert.match(read('app/page.tsx'), /configured \|\| modelConfig\?\.set_up/); // the shelf stays open
 });
 
@@ -48,7 +47,7 @@ test('a free Claude plan cannot be used, whatever else is true', () => {
 });
 
 test('the cards say which plans work', () => {
-  const code = read('components/ChooseAi.tsx');
+  const code = read('components/AiSetup.tsx');
   assert.match(code, /Needs a paid Claude plan, such as Pro or Max\./);
   assert.match(code, /Best with Plus or Pro/);
   assert.match(code, /free account works too/);
@@ -65,7 +64,7 @@ test('sign-in links only ever go to the company itself', () => {
 test('Grok is a third choice, with a paid plan only', () => {
   assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: 'Free' }), 'free-plan');
   assert.match(FREE_PLAN.grok ?? '', /SuperGrok or SuperGrok Heavy/);
-  assert.match(read('components/ChooseAi.tsx'), /Needs a paid Grok plan: SuperGrok or SuperGrok Heavy\./);
+  assert.match(read('components/AiSetup.tsx'), /Needs a paid Grok plan: SuperGrok or SuperGrok Heavy\./);
   assert.ok(grokSignInLink('https://accounts.x.ai/oauth2/device?user_code=A'));
   for (const bad of ['http://accounts.x.ai/x', 'https://accounts.x.ai.evil.com/x', 'https://a:b@accounts.x.ai/x', 'https://cursor.com/x', null])
     assert.equal(grokSignInLink(bad), null, String(bad));
@@ -76,7 +75,7 @@ test('Gemini is a fourth choice, for any Google account, and says what Google ma
   assert.equal(cardState({ installed: true, signed_in: true, active: false }), 'use');
   assert.equal(FREE_PLAN.google, undefined);
   assert.match(BEFORE_SIGN_IN.google ?? '', /Google may use .* people at Google may read it/);
-  for (const screen of ['ChooseAi', 'YourAi']) assert.match(read(`components/${screen}.tsx`), /BEFORE_SIGN_IN\[/, screen);
+  assert.match(read('components/AiSetup.tsx'), /BEFORE_SIGN_IN\[/);
   assert.ok(googleSignInLink('https://accounts.google.com/o/oauth2/auth?x=1'));
   for (const bad of ['http://accounts.google.com/o/oauth2/auth', 'https://accounts.google.com.evil.com/x', 'https://a:b@accounts.google.com/x', 'https://google.com/x', null])
     assert.equal(googleSignInLink(bad), null, String(bad));
@@ -93,8 +92,6 @@ const read = (name: string) => readFileSync(new URL(`../src/${name}`, import.met
 test('the old Claude-only screens are gone and the new ones are used', () => {
   for (const old of ['AiGate', 'ClaudeAccountModal', 'ClaudeAccountButton', 'ClaudeCare'])
     assert.ok(!existsSync(new URL(`../src/components/${old}.tsx`, import.meta.url)), old);
-  assert.match(read('app/page.tsx'), /<ChooseAi/);
-  assert.match(read('app/page.tsx'), /<YourAi/);
 });
 
 test('ChatGPT opens its own page: Echo must not open a second one', () => {

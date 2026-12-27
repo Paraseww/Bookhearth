@@ -31,7 +31,7 @@ export interface SignIn {
 }
 
 /** Every AI's status, the sign-in that is waiting, and what the reader can do about them. Used by the first screen
- * and by the "Your AI" window; loads when it appears. */
+ * and by the profile window; loads when it appears. */
 export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
   const [claude, setClaude] = useState<ClaudeEngineStatus | null>(null);
   const [chatgpt, setChatgpt] = useState<AiAccountStatus | null>(null);
