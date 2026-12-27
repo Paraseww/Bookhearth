@@ -38,6 +38,8 @@ interface ProfileWindowProps {
   colours: ColoursProps;
   /** Before the saved voices are cleared: nothing may go on playing from them. */
   onVoicesCleared: () => void;
+  /** The tour that new readers get, once more. */
+  onTour: () => void;
   /** Where it opens; a trouble with the AI comes first. */
   openAt?: Section;
 }
@@ -47,7 +49,7 @@ export type Section = (typeof SECTIONS)[number];
 
 /** The reader's own window (user, 2026-12-27, picked C): the sections in a list at the left, like most programs. A new
  * section is one more name in the list. */
-export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, favourites, onOpenBook, readingNow, listenRate, annotated, onOpenNote, listening, colours, onVoicesCleared, openAt = 'Profile' }) => {
+export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated, favourites, onOpenBook, readingNow, listenRate, annotated, onOpenNote, listening, colours, onVoicesCleared, onTour, openAt = 'Profile' }) => {
   const ai = useAi(onConfigUpdated);
   const [choices, setChoices] = useState<EchoChoices | null>(null);
   const [editing, setEditing] = useState(false);
@@ -162,6 +164,18 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
           }}
         />
         <NotesLine count={notes.reduce((n, b) => n + b.items.length, 0)} onOpen={() => setNotesOpen(true)} />
+        <p className="mt-5">
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              onTour();
+            }}
+            className={LINK}
+          >
+            See the tour again
+          </button>
+        </p>
       </>
     ),
     Achievements: () => <AchievementsSection profile={profile} onProfile={onProfile} />,

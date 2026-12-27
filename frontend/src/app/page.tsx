@@ -85,7 +85,8 @@ import { VoicesPanel } from '@/components/VoicesPanel';
 import { ProfileWindow, type Section } from '@/components/ProfileWindow';
 import { EndStamps, StampNote } from '@/components/NewStamps';
 import { comesFromABook } from '@/lib/achievements';
-import { Welcome } from '@/components/Welcome';
+import type { ReaderTheme } from '@/lib/theme';
+import { TourAgain, Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
 import type { NoteItem } from '@/lib/profileBooks';
@@ -577,6 +578,14 @@ export default function Home() {
     setIsProfileOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
+
+  // A new reader leaves the welcome with its last button, not at the moment their AI is ready.
+  const [welcoming, setWelcoming] = useState(false);
+  const newReader = configChecked && profileChecked && !isAiReady && !profile.saved;
+  useEffect(() => {
+    if (newReader) setWelcoming(true);
+  }, [newReader]);
+  const [tourOpen, setTourOpen] = useState(false);
 
   // "Same as Windows": the colours change with Windows while Echo is open.
   const { sameAsWindows } = displaySettings;
@@ -1510,8 +1519,22 @@ export default function Home() {
 
   // The gate comes first: nothing else shows until an AI is chosen.
   if (!configChecked || (!isAiReady && !profileChecked)) return <div className="min-h-screen" />;
-  if (!isAiReady) {
-    return <Welcome profile={profile} onProfile={setProfile} config={modelConfig} onConfigUpdated={setModelConfig} />;
+  const tourColours = {
+    theme: displaySettings.theme,
+    onPick: (theme: ReaderTheme) => handleUpdateDisplaySettings({ ...displaySettings, theme, sameAsWindows: false }),
+  };
+  if (!isAiReady || welcoming) {
+    return (
+      <Welcome
+        profile={profile}
+        onProfile={setProfile}
+        config={modelConfig}
+        onConfigUpdated={setModelConfig}
+        ready={isAiReady}
+        onShelf={() => setWelcoming(false)}
+        colours={tourColours}
+      />
+    );
   }
 
   /** A click on the star: shown at once, then saved (and put back when it could not be). */
@@ -1832,9 +1855,15 @@ export default function Home() {
           }}
           colours={{ settings: displaySettings, onChange: handleUpdateDisplaySettings, windowsIsDark }}
           onVoicesCleared={forgetSummaryVoice}
+          onTour={() => {
+            setIsPlaying(false); // the tour has voices of its own
+            summaryAudio.current?.pause();
+            setTourOpen(true);
+          }}
           openAt={profileAt}
         />
       )}
+      {tourOpen && <TourAgain colours={tourColours} onClose={() => setTourOpen(false)} />}
     </div>
   );
 }
