@@ -5,6 +5,8 @@ import { nextSpeed } from '@/lib/speeds';
 import { Chapter } from '@/lib/types';
 import { getAudioStreamUrl } from '@/lib/api';
 import { publishTime } from '@/lib/playbackClock';
+import type { Sleep } from '@/lib/useSleepTimer';
+import { SleepButton } from './SleepButton';
 
 
 import { clock, slideMs, timeLeft, voiceChip } from '@/lib/audioBar';
@@ -44,6 +46,7 @@ interface ReaderAudioRibbonProps {
   /** On the shelf (the voice keeps playing there): "Book · Chapter", a button back to the reader. */
   shelfLabel?: string;
   onOpenReader?: () => void;
+  sleep: Sleep;
 }
 
 /** How often the listening spot is saved while playing. */
@@ -81,6 +84,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   nextChapter,
   onNextChapter,
   onStartApplied,
+  sleep,
 }) => {
   const lastReport = useRef(0);
   // Read-along: while playing, publish the time every frame (the reader only acts when the spoken word changes).
@@ -371,7 +375,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               </button>
             )}
           </div>
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-end gap-1 sm:gap-2">
+            <SleepButton sleep={sleep} />
             <button
               type="button"
               aria-label={`Playback speed ${playbackRate}x, change speed`}

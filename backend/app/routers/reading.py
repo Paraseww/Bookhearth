@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from app import deps
 from app.accounts import User
 from app.auth import current_user
-from app.services.reading_merge import merge
+from app.services.reading_merge import finished, merge
 
 router = APIRouter()
 _lock = threading.Lock()  # read-merge-write of one user's rows is not interleaved with another request's
@@ -30,6 +30,8 @@ def sync_reading(body: Dict[str, Any] = Body(...), user: User = Depends(current_
                 merged = merge(saved.get(book_id), sent.get(book_id))
                 if book_id in sent:
                     deps.accounts.put_reading(user.id, book_id, merged)
+                if finished(merged):
+                    deps.accounts.add_finished(user.id, book_id, *deps.store.author_and_words(book_id))
                 out[book_id] = merged
     return {"books": out}
 
@@ -42,4 +44,6 @@ def put_reading(book_id: str, data: Dict[str, Any] = Body(...), user: User = Dep
     with _lock:
         merged = merge(deps.accounts.get_reading(user.id).get(book_id), data)
         deps.accounts.put_reading(user.id, book_id, merged)
+        if finished(merged):
+            deps.accounts.add_finished(user.id, book_id, *deps.store.author_and_words(book_id))
     return merged

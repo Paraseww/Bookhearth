@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { scrollShare } from '@/lib/scrollLine';
 import { barChapterName } from '@/lib/chapterHead';
-import { YourAiButton } from './YourAiButton';
+import { ProfileButton, type ProfileButtonProps } from './ProfileButton';
 
 interface ReaderNavbarProps {
   bookTitle?: string;
@@ -12,9 +12,8 @@ interface ReaderNavbarProps {
   onOpenToc: () => void;
   onOpenDisplay: () => void;
   onOpenNotes: () => void;
-  onOpenAi: () => void;
-  /** "Your AI: Claude", or "Check your AI" when it cannot be used now. */
-  aiLabel: string;
+  /** The reader's avatar and name on the button that opens their profile. */
+  profileButton: Omit<ProfileButtonProps, 'compact'>;
 }
 
 const ICON_BUTTON =
@@ -29,8 +28,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
   onOpenToc,
   onOpenDisplay,
   onOpenNotes,
-  onOpenAi,
-  aiLabel,
+  profileButton,
 }) => (
   <header className="sticky top-0 z-30 w-full border-b border-hairline bg-page px-3 py-1.5 sm:px-6">
     <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
@@ -65,7 +63,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
             <span className="text-xs">a</span>
           </span>
         </button>
-        <YourAiButton onOpen={onOpenAi} label={aiLabel} compact />
+        <ProfileButton {...profileButton} compact />
       </div>
     </div>
     <ScrollLine />

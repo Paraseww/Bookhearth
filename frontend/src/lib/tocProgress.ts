@@ -37,13 +37,15 @@ export function rowNote(c: Section, share: number | undefined, rate = 1): string
 
 /** The list's top line: "8 of 13 chapters read · about 2 h 8 min to the end". `leftMin`, when given, is the time from
  * where the reader is to the end of the book, the same number the listening bar shows (user picked this over a total of
- * every unheard chapter, which felt discouraging, 2026-12-22). */
-export function listSummary(chapters: Section[], shares: Record<string, number>, rate = 1, leftMin?: number | null): string {
+ * every unheard chapter, which felt discouraging, 2026-12-22). `marked`: some chapters were marked as read by hand, so
+ * their time is not to go any more, and a book marked to its end is not called finished. */
+export function listSummary(chapters: Section[], shares: Record<string, number>, rate = 1, leftMin?: number | null, marked = false): string {
   const parts = chapters.filter(narrated);
   const read = parts.filter((c) => (shares[c.id] ?? 0) >= 1).length;
-  const left = leftMin ?? parts.reduce((n, c) => n + listenMinutes({ word_count: words(c) || 1000 }, rate) * (1 - (shares[c.id] ?? 0)), 0);
+  const unread = parts.reduce((n, c) => n + listenMinutes({ word_count: words(c) || 1000 }, rate) * (1 - (shares[c.id] ?? 0)), 0);
+  const left = marked ? Math.min(leftMin ?? unread, unread) : (leftMin ?? unread);
   const head = `${read} of ${parts.length} ${parts.length === 1 ? 'chapter' : 'chapters'} read`;
-  if (left < 1) return `${head} · finished`;
+  if (left < 1) return marked ? head : `${head} · finished`;
   const rounded = Math.round(left);
   const h = Math.floor(rounded / 60);
   const m = rounded % 60;
@@ -56,7 +58,10 @@ export function listSummary(chapters: Section[], shares: Record<string, number>,
  * skipped chapters read). Kept per device: book id -> chapter id -> the furthest share reached and when.
  */
 export const CHAPTER_READ_KEY = 'echo_chapter_read_v1';
-export type ChapterRead = Record<string, Record<string, { share: number; at: number }>>;
+export type ChapterRead = Record<string, Record<string, ReadRecord>>;
+/** `ticked`: when the reader marked the chapter as read by hand (a paper copy; user, 2026-12-28). It never touches
+ * `share`, the reader's place or the finished books, so a tick earns no achievement. */
+type ReadRecord = { share: number; at: number; ticked?: number };
 
 export function parseChapterRead(raw: string | null): ChapterRead {
   try {
@@ -65,10 +70,11 @@ export function parseChapterRead(raw: string | null): ChapterRead {
     const out: ChapterRead = {};
     for (const [book, chs] of Object.entries(v as Record<string, unknown>)) {
       if (!chs || typeof chs !== 'object') continue;
-      const kept: Record<string, { share: number; at: number }> = {};
+      const kept: Record<string, ReadRecord> = {};
       for (const [ch, r] of Object.entries(chs as Record<string, unknown>)) {
-        const rec = r as { share?: unknown; at?: unknown };
-        if (typeof rec?.share === 'number' && typeof rec?.at === 'number' && rec.share >= 0) kept[ch] = { share: Math.min(1, rec.share), at: rec.at };
+        const rec = r as { share?: unknown; at?: unknown; ticked?: unknown };
+        if (typeof rec?.share !== 'number' || typeof rec?.at !== 'number' || !(rec.share >= 0)) continue;
+        kept[ch] = { share: Math.min(1, rec.share), at: rec.at, ...(typeof rec.ticked === 'number' ? { ticked: rec.ticked } : {}) };
       }
       out[book] = kept;
     }
@@ -99,10 +105,39 @@ export function shareInChapter(chapters: Section[], chapterId: string, percent: 
 export function recordRead(all: ChapterRead, bookId: string, chapterId: string, share: number, at: number): ChapterRead {
   const now = all[bookId]?.[chapterId];
   if (now && now.share >= share) return all;
-  return { ...all, [bookId]: { ...(all[bookId] ?? {}), [chapterId]: { share, at } } };
+  return { ...all, [bookId]: { ...(all[bookId] ?? {}), [chapterId]: { ...now, share, at } } };
 }
 
-/** Each chapter's read share for the list; reading saved before "Read again" (`restart`) no longer counts. */
+/** Marks chapters as read by hand, or takes the marks away; what was really read stays as it is. */
+export function tickChapters(all: ChapterRead, bookId: string, chapterIds: string[], on: boolean, now: number = Date.now()): ChapterRead {
+  const mine = { ...(all[bookId] ?? {}) };
+  for (const id of chapterIds) {
+    const { share, at } = mine[id] ?? { share: 0, at: 0 };
+    mine[id] = on ? { share, at, ticked: now } : { share, at };
+  }
+  return { ...all, [bookId]: mine };
+}
+
+/** The chapters marked by hand and not (yet) read to the end in Echo. */
+export function tickedChapters(all: ChapterRead, bookId: string, chapters: Section[], restart?: number): Set<string> {
+  const mine = all[bookId] ?? {};
+  const read = (r: ReadRecord) => r.share >= 1 && !(restart && r.at <= restart);
+  return new Set(
+    chapters
+      .filter(narrated)
+      .map((c) => c.id)
+      .filter((id) => mine[id]?.ticked && !(restart && mine[id].ticked! <= restart) && !read(mine[id])),
+  );
+}
+
+/** The chapters before this one that are not read: offered together when it is marked. */
+export function unreadBefore(chapters: Section[], chapterId: string, shares: Record<string, number>): string[] {
+  const parts = chapters.filter(narrated);
+  return parts.slice(0, Math.max(0, parts.findIndex((c) => c.id === chapterId))).map((c) => c.id).filter((id) => (shares[id] ?? 0) < 1);
+}
+
+/** Each chapter's read share for the list, a marked one counts as read; anything from before "Read again" (`restart`)
+ * no longer counts. */
 export function readShares(all: ChapterRead, bookId: string, chapters: Section[], restart?: number): Record<string, number> {
   const mine = all[bookId] ?? {};
   const out: Record<string, number> = {};
@@ -110,6 +145,7 @@ export function readShares(all: ChapterRead, bookId: string, chapters: Section[]
     const r = mine[c.id];
     out[c.id] = r && !(restart && r.at <= restart) ? r.share : 0;
   }
+  for (const id of tickedChapters(all, bookId, chapters, restart)) out[id] = 1;
   return out;
 }
 

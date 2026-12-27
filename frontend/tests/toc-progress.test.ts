@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { chapterShares, rowNote, listSummary, shareInChapter, recordRead, readShares, parseChapterRead } from '../src/lib/tocProgress.ts';
+import { chapterShares, listSummary, parseChapterRead, readShares, recordRead, rowNote, shareInChapter, tickChapters, tickedChapters, unreadBefore } from '../src/lib/tocProgress.ts';
 
 const book = [
   { id: 'toc', kind: 'front', word_count: 100 },
@@ -104,4 +104,43 @@ test('chapter search: names, the shown label, and numbers (user, 2026-12-22)', (
 test('while searching, "Also in this book" shows only when one of its sections matches', () => {
   const code = readFileSync(new URL('../src/components/ReaderTocDrawer.tsx', import.meta.url), 'utf8');
   assert.match(code, /\(query\.trim\(\) \? shownOthers\.length > 0 : others\.length > 0\) &&/);
+});
+
+const paper = [{ id: 'f', kind: 'front', word_count: 50 }, ...['a', 'b', 'c', 'd'].map((id) => ({ id, kind: 'chapter', word_count: 1000 }))];
+
+test('a chapter marked by hand shows as read and never changes what was really read', () => {
+  const read = recordRead({}, 'bk', 'a', 0.4, 100);
+  const ticked = tickChapters(read, 'bk', ['a', 'b'], true, 200);
+  assert.deepEqual(readShares(ticked, 'bk', paper), { a: 1, b: 1, c: 0, d: 0 });
+  assert.deepEqual([...tickedChapters(ticked, 'bk', paper)], ['a', 'b']);
+  assert.match(listSummary(paper, readShares(ticked, 'bk', paper)), /^2 of 4 chapters read/);
+  const undone = tickChapters(ticked, 'bk', ['a', 'b'], false);
+  assert.deepEqual(readShares(undone, 'bk', paper), { a: 0.4, b: 0, c: 0, d: 0 });
+  assert.deepEqual(readShares(read, 'bk', paper), { a: 0.4, b: 0, c: 0, d: 0 });
+});
+
+test('a marked chapter later read in Echo becomes a real one', () => {
+  const all = recordRead(tickChapters({}, 'bk', ['a'], true, 200), 'bk', 'a', 1, 300);
+  assert.equal(tickedChapters(all, 'bk', paper).size, 0);
+  assert.equal(readShares(all, 'bk', paper).a, 1);
+});
+
+test('marks are kept when Echo closes, and "Read again" clears them', () => {
+  const all = parseChapterRead(JSON.stringify(tickChapters({}, 'bk', ['a'], true, 200)));
+  assert.deepEqual([...tickedChapters(all, 'bk', paper)], ['a']);
+  assert.equal(tickedChapters(all, 'bk', paper, 250).size, 0);
+  assert.equal(readShares(all, 'bk', paper, 250).a, 0);
+});
+
+test('the unread chapters before a marked one are offered, not the front pages', () => {
+  assert.deepEqual(unreadBefore(paper, 'd', { a: 1, b: 0.5, c: 0, d: 1 }), ['b', 'c']);
+  assert.deepEqual(unreadBefore(paper, 'a', {}), []);
+  assert.deepEqual(unreadBefore(paper, 'gone', {}), []);
+});
+
+test('marked chapters are not to go any more, and marking all is not finishing', () => {
+  const parts = ['a', 'b'].map((id) => ({ id, kind: 'chapter', word_count: 1750 })); // 10 min each
+  assert.equal(listSummary(parts, { a: 1, b: 0 }, 1, 20, true), '1 of 2 chapters read · about 10 min to the end');
+  assert.equal(listSummary(parts, { a: 1, b: 1 }, 1, 20, true), '2 of 2 chapters read');
+  assert.equal(listSummary(parts, { a: 1, b: 0 }, 1, 20), '1 of 2 chapters read · about 20 min to the end');
 });

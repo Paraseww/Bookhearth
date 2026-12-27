@@ -1493,11 +1493,11 @@ class UniversalAIGateway:
     def _not_configured_error(self) -> str:
         pid = self.active_provider_id
         if pid in PLAN_AIS:
-            return f"{self.ai_name} is not connected. Open “Your AI” and sign in."
+            return f"{self.ai_name} is not connected. Open your profile and sign in."
         if is_cli_provider(pid):
-            return "Claude is not connected. Open “Your AI” and sign in."
+            return "Claude is not connected. Open your profile and sign in."
         name = POPULAR_PROVIDERS.get(pid, {}).get("name", pid)
-        return f"{name} is not configured. Open “Your AI” and sign in."
+        return f"{name} is not configured. Open your profile and sign in."
 
     # ==============================================================
     # Pillar 1: Metadata Detective

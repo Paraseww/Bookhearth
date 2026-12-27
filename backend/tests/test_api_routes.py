@@ -66,6 +66,14 @@ PLANNED_ADDITIONS = {
     ("GET", "/api/settings/echo"),
     ("GET", "/api/books/{book_id}/characters"),
     ("PUT", "/api/settings/echo"),
+    # The reader's profile (2026-12-27)
+    ("GET", "/api/profile"),
+    ("PUT", "/api/profile"),
+    ("POST", "/api/profile/listened"),
+    ("GET", "/api/profile/achievements"),
+    ("POST", "/api/profile/achievements/seen"),
+    ("GET", "/api/storage/voices"),
+    ("DELETE", "/api/storage/voices"),
     # The find step's spots and jumbled pages
     ("GET", "/api/books/{book_id}/chapters/{chapter_id}/spots"),
     # Remove a book from the library

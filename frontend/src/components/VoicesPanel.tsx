@@ -5,6 +5,8 @@ import type { Chapter, VoiceInfo } from '@/lib/types';
 import { getBookCharacters, getEchoChoices, prepareChapter, type EchoChoices } from '@/lib/api';
 import { charactersNote, type BookCharacter } from '@/lib/characters';
 import { useEscapeKey } from '@/lib/hooks';
+import { ChoiceButtons } from './ChoiceButtons';
+import { Switch } from './Switch';
 
 interface VoicesPanelProps {
   isOpen: boolean;
@@ -25,34 +27,6 @@ interface VoicesPanelProps {
 const OVERLAY = { background: 'color-mix(in srgb, var(--ink) 20%, transparent)' };
 const FOCUS =
   'outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
-const Switch: React.FC<{
-  label: string;
-  hint?: string;
-  checked: boolean;
-  onChange: (on: boolean) => void;
-  disabled?: boolean;
-}> = ({ label, hint, checked, onChange, disabled = false }) => (
-  <div className="flex items-start justify-between gap-4">
-    <div>
-      <p className="text-sm text-ink">{label}</p>
-      {hint && <p className="text-xs text-muted">{hint}</p>}
-    </div>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`shrink-0 rounded border border-ink px-3 py-1 font-serif text-sm disabled:opacity-50 ${FOCUS} ${
-        checked ? 'bg-ink text-paper' : 'bg-paper text-ink'
-      }`}
-    >
-      {checked ? 'On' : 'Off'}
-    </button>
-  </div>
-);
-
 export const VoicesPanel: React.FC<VoicesPanelProps> = ({
   isOpen,
   onClose,
@@ -121,47 +95,13 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
         </div>
 
         <div className="min-h-0 shrink space-y-6 overflow-y-auto pr-1">
-          {/* Themed buttons instead of a system dropdown: its dropdown's grey highlight can't take the theme's colours. */}
-          <div>
-            <span id="narrator-voice-label" className="mb-1.5 block text-sm text-ink">
-              Narrator voice
-            </span>
-            <div
-              role="radiogroup"
-              aria-labelledby="narrator-voice-label"
-              className="flex flex-wrap gap-2"
-              onKeyDown={(e) => {
-                if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key) || voices.length === 0) return;
-                e.preventDefault();
-                const at = voices.findIndex((v) => v.id === narratorVoice);
-                const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
-                const next = voices[(at + step + voices.length) % voices.length];
-                onNarratorChange(next.id);
-                (e.currentTarget.querySelector(`[data-voice="${next.id}"]`) as HTMLElement | null)?.focus();
-              }}
-            >
-              {voices.map((v) => {
-                const on = v.id === narratorVoice;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    data-voice={v.id}
-                    tabIndex={on || (!voices.some((x) => x.id === narratorVoice) && v === voices[0]) ? 0 : -1}
-                    disabled={isSynthesizing}
-                    onClick={() => onNarratorChange(v.id)}
-                    className={`min-w-[5.5rem] rounded border px-4 py-1.5 text-sm disabled:opacity-50 ${FOCUS} ${
-                      on ? 'border-ink bg-ink text-paper' : 'border-hairline bg-page text-ink hover:border-ink'
-                    }`}
-                  >
-                    {v.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <ChoiceButtons
+            label="Narrator voice"
+            options={voices.map((v) => ({ value: v.id, name: v.name }))}
+            value={narratorVoice}
+            onChange={onNarratorChange}
+            disabled={isSynthesizing}
+          />
 
           <Switch
             label="Character voices"

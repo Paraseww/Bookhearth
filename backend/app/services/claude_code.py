@@ -546,8 +546,8 @@ class ClaudeCodeEngine:
         if _REFUSED_RE.search(detail):
             self._forget_status(account)
             if "not logged in" in lowered or "/login" in lowered:
-                raise ClaudeRefused("Claude is not signed in. Open “Your AI” and sign in.")
-            raise ClaudeRefused(f"Claude did not accept your account. Open “Your AI” to check it. {detail[:200]}")
+                raise ClaudeRefused("Claude is not signed in. Open your profile and sign in.")
+            raise ClaudeRefused(f"Claude did not accept your account. Open your profile to check it. {detail[:200]}")
         raise ClaudeCodeError(f"Claude Code returned an error: {detail[:300] or f'exit code {proc.returncode}'}")
 
     # ------------------------------------------------------------------

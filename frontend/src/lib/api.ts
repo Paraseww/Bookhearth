@@ -4,6 +4,8 @@ import type { AgentState } from './agent';
 import type { AiId, AiProgramState } from './ai';
 import type { BookCharacter } from './characters';
 import type { PartInfo } from './listenStream.ts';
+import type { Progress } from './achievements';
+import type { Profile } from './profile';
 import type {
   AiAccountStatus,
   BookDetailResponse,
@@ -394,6 +396,51 @@ export function cancelAiProgram(ai: AiId): Promise<AiProgramState> {
 /** How much Echo used one AI for this reader. */
 export async function getAiUsage(ai: AiId): Promise<AiUsage> {
   return request<AiUsage>(`/api/settings/ai/usage?ai=${ai}`);
+}
+
+export async function getProfile(): Promise<Profile> {
+  return request<Profile>('/api/profile');
+}
+
+export async function saveProfile(change: { name?: string; avatar?: string }): Promise<Profile> {
+  return request<Profile>('/api/profile', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
+}
+
+export async function getAchievements(): Promise<Progress[]> {
+  return (await request<{ achievements: Progress[] }>('/api/profile/achievements')).achievements;
+}
+
+/** These were shown to the reader. */
+export async function seeAchievements(ids: string[]): Promise<Profile> {
+  return request<Profile>('/api/profile/achievements/seen', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+}
+
+/** The voice played for this long since the last time. Also sent while the window closes. */
+export async function addListened(seconds: number): Promise<Profile> {
+  return request<Profile>('/api/profile/listened', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ seconds }),
+    keepalive: true,
+  });
+}
+
+/** The space the saved voices take, in bytes. */
+export async function getSavedVoices(): Promise<{ bytes: number }> {
+  return request<{ bytes: number }>('/api/storage/voices');
+}
+
+/** Clears them; the answer is what is left. */
+export async function clearSavedVoices(): Promise<{ bytes: number }> {
+  return request<{ bytes: number }>('/api/storage/voices', { method: 'DELETE' });
 }
 
 /** The reader's Echo choices: prepare chapters automatically, character voices. */

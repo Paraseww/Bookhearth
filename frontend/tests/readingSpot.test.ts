@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ReadingSpotTracker, savesReadingSpot } from '../src/lib/readingSpot.ts';
+import { ReadingSpotTracker, readTo, savesReadingSpot } from '../src/lib/readingSpot.ts';
 
 const c = (para: number) => ({ para, snippet: `block ${para}`, fraction: para / 100 });
 /** The saved spot without its time. */
@@ -109,4 +109,9 @@ test('test_play_start_is_saved_block', async () => {
   assert.equal(playStart(undefined, 'c2'), null);
   // Listened to the end: Play starts the chapter again.
   assert.equal(playStart({ audio: sp('c2', 30, 100, { done: true }) }, 'c2'), null);
+});
+
+test('with the last line on the screen the chapter is read to its end, at the same place', () => {
+  assert.deepEqual(readTo(c(97), 700, 800), { ...c(97), fraction: 1 });
+  assert.deepEqual(readTo(c(97), 900, 800), c(97));
 });

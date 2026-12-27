@@ -52,7 +52,7 @@ _ENVIRONMENT = {"AGY_CLI_DISABLE_AUTO_UPDATE": "true", "AGY_CLI_FORCE_FILE_TOKEN
 _NOT_PASSED_ON = ("GEMINI_", "GOOGLE_", "AGY_", "ANTIGRAVITY_")
 
 NOT_INSTALLED = "The Gemini program is not on this computer."
-NOT_SIGNED_IN = "Gemini is not signed in. Open “Your AI” and sign in."
+NOT_SIGNED_IN = "Gemini is not signed in. Open your profile and sign in."
 
 _CODE_RE = re.compile(r"^[\x21-\x7e]{8,1000}$")
 _LIMIT_RE = re.compile(r"resource_exhausted|quota|usage limit|rate limit|weekly limit|exhausted your capacity|too many requests",

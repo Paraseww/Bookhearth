@@ -19,8 +19,8 @@ test('how far the download is, and how long it still takes', () => {
   assert.equal(downloadLine(state({ phase: 'checking', done_bytes: 209_374_184 })), 'Checking the download…');
 });
 
-test('both screens offer the download for a missing program', () => {
-  for (const p of ['components/ChooseAi.tsx', 'components/YourAi.tsx']) assert.match(read(p), /<GetProgram /);
+test('the set-up steps offer the download for a missing program', () => {
+  assert.match(read('components/AiSetup.tsx'), /<GetProgram /);
   const get = read('components/GetProgram.tsx');
   assert.match(get, /role="progressbar"/);
   assert.match(get, />\s*Cancel\s*</);

@@ -15,7 +15,7 @@ import logging
 import os
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.models import BookMetadata, Chapter
 from app.services import epub_ingest
@@ -106,6 +106,18 @@ class BookStore:
         entry = self.books.get(book_id)
         owner = (rec or {}).get("owner_id") or (entry or {}).get("owner_id")
         return owner or None
+
+    def author_and_words(self, book_id: str) -> Tuple[Optional[str], Optional[int]]:
+        """The book's author and the words of its real chapters (not its notes or index); None when unknown."""
+        entry = self.books.get(book_id)
+        if entry is not None:
+            author, chapters = entry["metadata"].author, [(c.kind, c.word_count) for c in entry["chapters"].values()]
+        else:
+            with self._lock:
+                rec = self._records.get(book_id) or {}
+            author = (rec.get("metadata") or {}).get("author")
+            chapters = [(c.get("kind", "chapter"), c.get("word_count")) for c in rec.get("chapters") or []]
+        return author, sum(words or 0 for kind, words in chapters if kind == "chapter") or None
 
     def put(self, book_id: str, entry: BookEntry, owner_id: str) -> None:
         """Registers a book in memory and in the persisted manifest, owned by ``owner_id``."""

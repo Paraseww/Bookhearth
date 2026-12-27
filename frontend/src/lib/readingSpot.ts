@@ -71,6 +71,14 @@ export class ReadingSpotTracker {
 }
 
 /**
+ * The spot when the chapter's last line is on the screen: the same place, but read to the end. The top line alone
+ * never gets there, so a book read without the voice was never finished (found 2026-12-27).
+ */
+export function readTo(c: SpotCandidate, lastLineBottom: number, screenHeight: number): SpotCandidate {
+  return lastLineBottom <= screenHeight ? { ...c, fraction: 1 } : c;
+}
+
+/**
  * Whether a jump to a block becomes the reading spot. A Continue jump goes to a spot already saved (a mark, or where
  * listening stopped, with its word), so saving it again as a plain reading spot would hide that spot; a jump the
  * reader chose (a contents link, a highlight in the Notebook) is where they now are.

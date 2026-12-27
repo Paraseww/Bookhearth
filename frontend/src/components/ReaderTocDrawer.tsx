@@ -5,7 +5,7 @@ import { Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
 import { othersLine, splitParts, startsOpen } from '@/lib/parts';
 import { barChapterName } from '@/lib/chapterHead';
-import { chapterMatches, listSummary, rowNote } from '@/lib/tocProgress';
+import { chapterMatches, listSummary, rowNote, unreadBefore } from '@/lib/tocProgress';
 
 interface ReaderTocDrawerProps {
   isOpen: boolean;
@@ -16,6 +16,9 @@ interface ReaderTocDrawerProps {
   onSelectChapter: (chapter: Chapter) => void;
   /** How much of each chapter has really been read or listened to (0..1). */
   readShares?: Record<string, number>;
+  /** The chapters the reader marked as read by hand, and marking more (or taking a mark away). */
+  ticked?: Set<string>;
+  onTick?: (chapterIds: string[], on: boolean) => void;
   /** Listening speed (1 = normal); the minutes follow it. */
   listenRate?: number;
   /** Minutes from where the reader is to the end of the book (as the listening bar shows). */
@@ -32,15 +35,21 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   activeChapterId,
   onSelectChapter,
   readShares,
+  ticked,
+  onTick,
   listenRate = 1,
   minutesToEnd,
 }) => {
   const [query, setQuery] = useState('');
+  // The chapter just marked: the unread ones before it are offered under it.
+  const [justTicked, setJustTicked] = useState<string | null>(null);
   // null: follow the default (open when the open part or a search result is among the other parts)
   const [othersToggled, setOthersToggled] = useState<boolean | null>(null);
   useEscapeKey(isOpen, onClose);
   useEffect(() => {
-    if (!isOpen) setOthersToggled(null);
+    if (isOpen) return;
+    setOthersToggled(null);
+    setJustTicked(null);
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -53,6 +62,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
   const readyCount = chapters.filter((c) => c.extraction_status === 'ready' || Boolean(c.enhanced_layout_text)).length;
   const progressPct = chapters.length ? Math.round((readyCount / chapters.length) * 100) : 0;
   const shares = readShares ?? {};
+  const before = justTicked && ticked?.has(justTicked) ? unreadBefore(chapters, justTicked, shares) : [];
 
   return (
     <div onClick={onClose} style={OVERLAY} className="fixed inset-0 z-50 flex items-stretch justify-end">
@@ -69,7 +79,7 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
               Chapters
             </h3>
             <span className="text-xs text-muted">
-              {listSummary(chapters, shares, listenRate, minutesToEnd)}
+              {listSummary(chapters, shares, listenRate, minutesToEnd, !!ticked?.size)}
             </span>
           </div>
           <button
@@ -119,18 +129,41 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
             </p>
           )}
           {shownMain.map((chapter) => (
-            <PartRow
-              key={chapter.id}
-              chapter={chapter}
-              isActive={chapter.id === activeChapterId}
-              share={shares[chapter.id]}
-              listenRate={listenRate}
-              showPages={showPages}
-              onSelect={() => {
-                onSelectChapter(chapter);
-                onClose();
-              }}
-            />
+            <React.Fragment key={chapter.id}>
+              <PartRow
+                chapter={chapter}
+                isActive={chapter.id === activeChapterId}
+                share={shares[chapter.id]}
+                ticked={ticked?.has(chapter.id)}
+                onTick={
+                  onTick &&
+                  ((on) => {
+                    onTick([chapter.id], on);
+                    setJustTicked(on ? chapter.id : null);
+                  })
+                }
+                listenRate={listenRate}
+                showPages={showPages}
+                onSelect={() => {
+                  onSelectChapter(chapter);
+                  onClose();
+                }}
+              />
+              {chapter.id === justTicked && before.length > 0 && (
+                <p role="status" className="px-3 pb-2.5 text-right">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTick?.(before, true);
+                      setJustTicked(null);
+                    }}
+                    className="rounded border border-hairline px-3 py-1.5 text-xs text-ink hover:border-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+                  >
+                    {before.length === 1 ? 'Also mark the chapter before it' : `Also mark the ${before.length} chapters before it`}
+                  </button>
+                </p>
+              )}
+            </React.Fragment>
           ))}
 
           {/* While searching, only when one of these matches (user, 2026-12-22: an unrelated "Also in this book" under "No chapter matches" is noise). */}
@@ -176,10 +209,12 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
 
 /** One chapter (user picked mockup B, 2026-12-22): a small label, its full name (wrapping, never "…") and a thin line
  * showing how much of it is read. The open chapter has a soft gold background; page numbers show on hover. */
-const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; listenRate?: number; showPages: boolean; onSelect: () => void }> = ({
+const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; ticked?: boolean; onTick?: (on: boolean) => void; listenRate?: number; showPages: boolean; onSelect: () => void }> = ({
   chapter,
   isActive,
   share,
+  ticked = false,
+  onTick,
   listenRate = 1,
   showPages,
   onSelect,
@@ -191,29 +226,60 @@ const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; l
       : undefined;
   const label = chapter.chapter_number ? `Chapter ${chapter.chapter_number}` : '';
   const name = chapter.chapter_number ? barChapterName(chapter.title) : chapter.title;
-  const note = status === 'extracting' ? 'Preparing…' : status === 'queued' ? 'Waiting' : rowNote(chapter, share, listenRate);
+  const note = status === 'extracting' ? 'Preparing…' : status === 'queued' ? 'Waiting' : ticked ? 'Marked as read' : rowNote(chapter, share, listenRate);
+  const read = !ticked && share !== undefined && share >= 1;
   return (
-    <button
-      type="button"
-      aria-current={isActive ? 'true' : undefined}
-      onClick={onSelect}
-      title={pages}
-      className={`block w-full rounded-md px-3 py-2.5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
-        isActive ? 'bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]' : 'hover:bg-page'
-      }`}
-    >
-      {label && (
-        <span className={`block text-[10px] uppercase tracking-[0.15em] ${isActive ? 'text-accent' : 'text-muted'}`}>{label}</span>
-      )}
-      <span className="mt-0.5 block text-sm leading-snug text-ink">{name}</span>
-      <span className="mt-1.5 flex items-center gap-2">
-        {share !== undefined && (
-          <span data-chapter-progress aria-hidden="true" className="h-0.5 flex-1 bg-hairline">
-            <span className="block h-full bg-accent" style={{ width: `${Math.round(share * 100)}%` }} />
-          </span>
+    <div className={`flex items-center rounded-md ${isActive ? 'bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]' : 'hover:bg-page'}`}>
+      <button
+        type="button"
+        aria-current={isActive ? 'true' : undefined}
+        onClick={onSelect}
+        title={pages}
+        className="block min-w-0 flex-1 rounded-md px-3 py-2.5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+      >
+        {label && (
+          <span className={`block text-[10px] uppercase tracking-[0.15em] ${isActive ? 'text-accent' : 'text-muted'}`}>{label}</span>
         )}
-        <span className={`shrink-0 text-[11px] text-muted ${share === undefined ? 'italic' : ''}`}>{note}</span>
-      </span>
-    </button>
+        <span className="mt-0.5 block text-sm leading-snug text-ink">{name}</span>
+        <span className="mt-1.5 flex items-center gap-2">
+          {share !== undefined && (
+            <span data-chapter-progress aria-hidden="true" className="h-0.5 flex-1 bg-hairline">
+              <span className={`block h-full ${ticked ? 'bg-line' : 'bg-accent'}`} style={{ width: `${Math.round(share * 100)}%` }} />
+            </span>
+          )}
+          <span className={`shrink-0 text-[11px] text-muted ${share === undefined ? 'italic' : ''}`}>{note}</span>
+        </span>
+      </button>
+      {/* Read in Echo: a filled tick, nothing to change. Else the reader may mark it (read on paper): an outlined tick. */}
+      {share !== undefined && onTick && (read ? (
+        <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center">
+          <TickMark filled />
+        </span>
+      ) : (
+        <button
+          type="button"
+          aria-pressed={ticked}
+          aria-label={`Mark ${label || name} as read`}
+          title={ticked ? 'Take the mark away' : 'Mark as read'}
+          onClick={() => onTick(!ticked)}
+          className="group/tick grid h-11 w-11 shrink-0 place-items-center rounded-full outline-offset-[-4px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        >
+          <TickMark ticked={ticked} />
+        </button>
+      ))}
+    </div>
   );
 };
+
+const TickMark: React.FC<{ filled?: boolean; ticked?: boolean }> = ({ filled = false, ticked = false }) => (
+  <span
+    aria-hidden="true"
+    className={`grid h-5 w-5 place-items-center rounded-full border ${
+      filled ? 'border-accent bg-accent text-paper' : ticked ? 'border-ink text-ink' : 'border-line text-transparent group-hover/tick:border-ink group-hover/tick:text-muted'
+    }`}
+  >
+    <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2.5 6.5l2.5 2.5 4.5-5.5" />
+    </svg>
+  </span>
+);

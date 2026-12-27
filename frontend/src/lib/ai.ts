@@ -21,11 +21,6 @@ export function aiName(config: ModelConfigResponse | null): string {
   return config?.providers.find((p) => p.id === config.active_provider)?.name ?? 'your AI';
 }
 
-/** The words on the button that opens "Your AI". */
-export function aiButtonLabel(config: ModelConfigResponse | null): string {
-  return config && !config.configured ? 'Check your AI' : `Your AI: ${aiName(config)}`;
-}
-
 /** What a card offers: get the program, sign in, another account (a free Claude or Grok plan cannot be used), use this one,
  * or nothing (it is in use). */
 export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'refused' | 'use' | 'in-use' {

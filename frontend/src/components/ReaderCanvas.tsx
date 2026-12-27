@@ -18,7 +18,7 @@ import { seekForWord, type Word } from '@/lib/readalong';
 import { HighlightCtor, buildReadAlong, highlights, pageWordAt, sentenceAtPoint, sentenceRangeOf, wordRange, type ReadAlongIndex } from '@/lib/readalongDom';
 import { onTime } from '@/lib/playbackClock';
 import { paraFraction, snippetOf, wordAround } from '@/lib/reading';
-import { ReadingSpotTracker, savesJump, type SpotCandidate } from '@/lib/readingSpot';
+import { ReadingSpotTracker, readTo, savesJump, type SpotCandidate } from '@/lib/readingSpot';
 import type { Highlight, HighlightColor } from '@/lib/highlights';
 import { usePageHighlights } from './usePageHighlights';
 import { HighlightBar } from './HighlightBar';
@@ -28,7 +28,7 @@ import { numberWord, dropChapterNumber, openingIndexes } from '@/lib/chapterHead
 interface ReaderCanvasProps {
   chapter: Chapter | null;
   /** The book ends with this chapter: "The End" after its text (`firstTime`: the words fade in). */
-  ending?: { title: string; chapters: number; listening: string; firstTime: boolean } | null;
+  ending?: { title: string; chapters: number; listening: string; firstTime: boolean; stamps?: React.ReactNode } | null;
   onBackToShelf?: () => void;
   /** The last chapter is reached for the first time: its opening lights up once (ChapterOpening). */
   lastChapterSurprise?: boolean;
@@ -205,7 +205,10 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
     const measure = () => {
       frame = 0;
       const p = bandTop();
-      if (p !== null) tracker.bandTop(candidate(p));
+      if (p === null) return;
+      const blocks = articleRef.current?.querySelectorAll<HTMLElement>('[data-para]');
+      const end = blocks?.[blocks.length - 1]?.getBoundingClientRect().bottom ?? Infinity;
+      tracker.bandTop(readTo(candidate(p), end, window.innerHeight));
     };
     const flush = () => {
       clearTimeout(timer);
@@ -1406,6 +1409,7 @@ const BookEnd: React.FC<{ ending: NonNullable<ReaderCanvasProps['ending']>; onBa
     <p className="mt-1 !indent-0 text-xs text-muted" style={{ textAlign: 'center' }}>
       {ending.chapters} {ending.chapters === 1 ? 'chapter' : 'chapters'} · {ending.listening}
     </p>
+    {ending.stamps}
     {onBackToShelf && (
       <button
         type="button"

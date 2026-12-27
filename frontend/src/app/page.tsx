@@ -50,7 +50,7 @@ import { nextSpeed } from '@/lib/speeds';
 import { PACE_KEY, learnPace, parsePace, spokenWords } from '@/lib/summaryVoice';
 import { usableSummary } from '@/lib/summaryResult';
 import { bookEnding, earnedLastChapter, END_SEEN_KEY, LAST_CHAPTER_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
-import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, type ChapterRead } from '@/lib/tocProgress';
+import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, tickChapters, tickedChapters, type ChapterRead } from '@/lib/tocProgress';
 import { listenFromDecision, spokenStartMs, type Word } from '@/lib/readalong';
 import {
   ListenStream,
@@ -61,7 +61,7 @@ import {
   supportsParts,
 } from '@/lib/listenStream';
 import { onTime } from '@/lib/playbackClock';
-import { fromServer, mergeReading, SyncQueue, toServer, type BookReading } from '@/lib/readingSync';
+import { fromServer, mergeReading, SyncQueue, toServer, type BookReading, isFinished } from '@/lib/readingSync';
 import { X, AlertCircle } from 'lucide-react';
 import { ReaderNavbar } from '@/components/ReaderNavbar';
 import { linkTarget, needsChapterText } from '@/lib/epubHtml';
@@ -80,9 +80,14 @@ import {
   type ReaderDisplaySettings,
 } from '@/lib/settings';
 import { VoicesPanel } from '@/components/VoicesPanel';
-import { YourAi } from '@/components/YourAi';
-import { ChooseAi } from '@/components/ChooseAi';
-import { aiButtonLabel, aiName, withAiState } from '@/lib/ai';
+import { ProfileWindow, type Section } from '@/components/ProfileWindow';
+import { EndStamps, StampNote } from '@/components/NewStamps';
+import { comesFromABook } from '@/lib/achievements';
+import { Welcome } from '@/components/Welcome';
+import { useListenedTime } from '@/lib/useListenedTime';
+import { useSleepTimer } from '@/lib/useSleepTimer';
+import { profileLabel, type Profile } from '@/lib/profile';
+import { aiName, withAiState } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -96,6 +101,8 @@ import {
   getAiState,
   getAudioWords,
   getModelConfig,
+  getProfile,
+  seeAchievements,
   getVoices,
   listBooks,
   getBook,
@@ -120,6 +127,10 @@ import {
 } from '@/lib/api';
 
 const VOICE_KEY = 'echo_voice';
+const DARK = '(prefers-color-scheme: dark)';
+const windowsIsDark = () => window.matchMedia?.(DARK).matches ?? false;
+/** Until the profile is loaded. It counts as saved: a failed load must not ask the reader who they are. */
+const NO_PROFILE: Profile = { saved: true, name: '', avatar: 'fox', books_finished: 0, listened_seconds: 0, new_achievements: [], rewards: [] };
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -191,9 +202,20 @@ export default function Home() {
       // ignore storage failures
     }
   }, []);
+  /** Books saved as finished since Echo opened: each asks once what it brought. */
+  const finishedNow = useRef(new Set<string>());
+  const onSavedReading = useCallback(
+    (id: string, data: BookReading) => {
+      applyReading({ [id]: data });
+      if (!isFinished(data) || finishedNow.current.has(id)) return;
+      finishedNow.current.add(id);
+      getProfile().then(setProfile).catch(() => {});
+    },
+    [applyReading],
+  );
   const readingQueue = useRef<SyncQueue | null>(null);
   if (!readingQueue.current) {
-    readingQueue.current = new SyncQueue(putReading, (id, data) => applyReading({ [id]: data }));
+    readingQueue.current = new SyncQueue(putReading, onSavedReading);
   }
 
   const updateSpots = useCallback((change: (prev: Spots) => Spots) => {
@@ -255,6 +277,12 @@ export default function Home() {
   const [modelConfig, setModelConfig] = useState<ModelConfigResponse | null>(null);
   // False until the first status answer (or failure), so the sign-in screen does not flash.
   const [configChecked, setConfigChecked] = useState(false);
+  // Who is reading: name, avatar, books finished, time listened. Known (or not to be had) before the first screen shows.
+  const [profile, setProfile] = useState<Profile>(NO_PROFILE);
+  const [profileChecked, setProfileChecked] = useState(false);
+  useEffect(() => {
+    getProfile().then(setProfile).catch((e) => console.warn('Could not load the profile:', e)).finally(() => setProfileChecked(true));
+  }, []);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [selectedVoice, setSelectedVoice] = useState<string>('af_heart');
 
@@ -263,7 +291,8 @@ export default function Home() {
   const [isDisplayModalOpen, setIsDisplayModalOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
-  const [isAiOpen, setIsAiOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [profileAt, setProfileAt] = useState<Section>('Profile');
 
   // Study Notes & Script Doctor
   const [chapterSummary, setChapterSummary] = useState<StudySummary | null>(null);
@@ -272,6 +301,12 @@ export default function Home() {
   const summaryAudio = useRef<HTMLAudioElement | null>(null);
   const summaryAudioFor = useRef<string | null>(null);
   const [summaryListen, setSummaryListen] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  // Hours listened count only while a voice is heard: a chapter or a summary, not a wait for the next part.
+  useListenedTime((isPlaying && !streamWaiting && !voicesWait) || summaryListen === 'playing', setProfile);
+  const sleep = useSleepTimer((isPlaying && !streamWaiting && !voicesWait) || summaryListen === 'playing', () => {
+    setIsPlaying(false);
+    summaryAudio.current?.pause();
+  });
   // The listening speed from the bar (1 = normal), so the time-left lines follow it.
   const [listenRate, setListenRate] = useState(1);
   // When each word of the summary is spoken, and where its audio is, for the highlight in the panel.
@@ -378,8 +413,7 @@ export default function Home() {
   // Initialize display settings & voice from localStorage, and fetch models/voices/library
   useEffect(() => {
     try {
-      const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY), prefersDark);
+      const saved = parseSavedSettings(localStorage.getItem(SETTINGS_KEY), windowsIsDark());
       setDisplaySettings(saved);
       applyTheme(saved.theme);
       const savedVoice = localStorage.getItem(VOICE_KEY);
@@ -419,7 +453,7 @@ export default function Home() {
     // Nothing is sent until the first sync.
     sentReading.current = {};
     setReadingSynced(false);
-    readingQueue.current = new SyncQueue(putReading, (id, data) => applyReading({ [id]: data }));
+    readingQueue.current = new SyncQueue(putReading, onSavedReading);
     listBooks()
       .then((books) => {
         setLibraryBooks((prev) => {
@@ -437,12 +471,15 @@ export default function Home() {
         return syncReading(local)
           .then(applyReading)
           .catch((e) => console.warn('Could not load saved reading places:', e))
-          .finally(() => setReadingSynced(true));
+          .finally(() => {
+            setReadingSynced(true);
+            getProfile().then(setProfile).catch(() => {}); // books finished before may have brought achievements
+          });
       })
       .catch(() => {
         // Library listing is optional (older backends lack GET /api/books).
       });
-  }, [applyReading]);
+  }, [applyReading, onSavedReading]);
 
   // Every change of where the reader stopped is saved on the account, per book (after the first sync).
   useEffect(() => {
@@ -531,9 +568,23 @@ export default function Home() {
   const isAiReady = Boolean(modelConfig?.configured || modelConfig?.set_up);
   useEffect(() => {
     if (isAiReady) return;
-    setIsAiOpen(false);
+    setIsProfileOpen(false);
     setErrorMessage(null);
   }, [isAiReady]);
+
+  // "Same as Windows": the colours change with Windows while Echo is open.
+  const { sameAsWindows } = displaySettings;
+  useEffect(() => {
+    const dark = window.matchMedia?.(DARK);
+    if (!sameAsWindows || !dark) return;
+    const follow = () => {
+      const theme = dark.matches ? 'dark' : 'cream';
+      setDisplaySettings((s) => ({ ...s, theme }));
+      applyTheme(theme);
+    };
+    dark.addEventListener('change', follow);
+    return () => dark.removeEventListener('change', follow);
+  }, [sameAsWindows]);
 
   const handleUpdateDisplaySettings = (updated: ReaderDisplaySettings) => {
     setDisplaySettings(updated);
@@ -972,6 +1023,17 @@ export default function Home() {
       /* private mode: starts empty */
     }
   }, []);
+  /** Chapters read somewhere else, marked by hand in the chapter list (user, 2026-12-28). */
+  const handleTickChapters = (chapterIds: string[], on: boolean) => {
+    if (!bookId) return;
+    const next = tickChapters(chapterRead, bookId, chapterIds, on);
+    setChapterRead(next);
+    try {
+      window.localStorage.setItem(CHAPTER_READ_KEY, JSON.stringify(next));
+    } catch {
+      /* private mode: until Echo closes */
+    }
+  };
   const hereSpot = bookId ? spots[bookId]?.here : undefined;
   const audioSpot = bookId ? spots[bookId]?.audio : undefined;
   useEffect(() => {
@@ -1009,12 +1071,24 @@ export default function Home() {
     }
     setEndSeenBefore({ chapterId: activeChapterId, seen: seenEnding(raw, bookId) });
   }, [endingInfo, bookId, activeChapterId, endSeenBefore]);
+  // A book just finished on this page brings its stamps to "The End"; every other new stamp waits in a small note.
+  const [endStamps, setEndStamps] = useState<{ bookId: string; ids: string[] } | null>(null);
+  const atTheEnd = currentView === 'reader' && !!endingInfo && !!bookId && finishedNow.current.has(bookId);
+  const newStamps = profile.new_achievements;
+  useEffect(() => {
+    const ids = newStamps.filter(comesFromABook);
+    if (!atTheEnd || !bookId || ids.length === 0) return;
+    setEndStamps((was) => ({ bookId, ids: was?.bookId === bookId ? [...new Set([...was.ids, ...ids])] : ids }));
+    seeAchievements(ids).then(setProfile).catch(() => {});
+  }, [atTheEnd, bookId, newStamps]);
+  const noteStamps = atTheEnd ? newStamps.filter((id) => !comesFromABook(id)) : newStamps;
   const ending =
     endingInfo && activeBook
       ? {
           title: displayTitle(activeBook.title),
           ...endingInfo,
           firstTime: endSeenBefore?.chapterId === activeChapterId ? !endSeenBefore.seen : false,
+          stamps: endStamps?.bookId === bookId ? <EndStamps ids={endStamps.ids} profile={profile} onProfile={setProfile} /> : null,
         }
       : null;
 
@@ -1130,7 +1204,7 @@ export default function Home() {
       return res;
     } catch (err) {
       const message = errorText(err, 'Could not fix this');
-      if (message === 'Connect AI to fix this.') setIsAiOpen(true);
+      if (message === 'Connect AI to fix this.') setIsProfileOpen(true);
       else setErrorMessage(message);
       return null;
     } finally {
@@ -1302,9 +1376,9 @@ export default function Home() {
   };
 
   useEffect(() => {
-    if (currentView !== 'reader') return;
+    if (currentView !== 'reader' && !isProfileOpen) return;
     getEchoChoices().then((c) => setCharacterVoices(c.character_voices)).catch(() => {});
-  }, [currentView]);
+  }, [currentView, isProfileOpen]);
 
   const handlePlayPause = () => {
     if (!audioUrl) {
@@ -1356,6 +1430,15 @@ export default function Home() {
     if (!a) return;
     a.currentTime = seconds;
     setSummaryListen((s) => (s === 'idle' ? 'paused' : s));
+  };
+
+  /** The summary's voice file is going: the next listen asks for it again. The chapter's voice plays from its own copy. */
+  const forgetSummaryVoice = () => {
+    const a = summaryAudio.current;
+    a?.pause();
+    a?.removeAttribute('src');
+    summaryAudioFor.current = null;
+    setSummaryListen((s) => (s === 'loading' ? s : 'idle'));
   };
 
   const handleListenSummary = async () => {
@@ -1420,10 +1503,20 @@ export default function Home() {
   };
 
   // The gate comes first: nothing else shows until an AI is chosen.
-  if (!configChecked) return <div className="min-h-screen" />;
+  if (!configChecked || (!isAiReady && !profileChecked)) return <div className="min-h-screen" />;
   if (!isAiReady) {
-    return <ChooseAi onConfigUpdated={setModelConfig} />;
+    return <Welcome profile={profile} onProfile={setProfile} config={modelConfig} onConfigUpdated={setModelConfig} />;
   }
+
+  const profileButton = {
+    onOpen: () => {
+      setProfileAt('Profile');
+      setIsProfileOpen(true);
+    },
+    avatar: profile.avatar,
+    label: profileLabel(modelConfig, profile.name),
+    trouble: Boolean(modelConfig && !modelConfig.configured),
+  };
 
   // No background on the frame: the body shows the page colour (the shelf draws its window light over it).
   return (
@@ -1455,15 +1548,14 @@ export default function Home() {
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
           onUploadSuccess={handleUploadSuccess}
-          onOpenAi={() => setIsAiOpen(true)}
-          aiLabel={aiButtonLabel(modelConfig)}
+          profileButton={profileButton}
           notes={NO_NOTES}
           continueBook={continueBook}
           onContinue={() => continueBook && handleContinue(continueBook.book)}
           hints={shelfHints}
           progress={shelfProgress}
           theme={displaySettings.theme}
-          onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme })}
+          onPickTheme={(theme) => handleUpdateDisplaySettings({ ...displaySettings, theme, sameAsWindows: false })}
         />
       ) : (
         /* Distraction-Free Reader Canvas */
@@ -1476,8 +1568,7 @@ export default function Home() {
             onOpenToc={() => setIsTocOpen(true)}
             onOpenDisplay={() => setIsDisplayModalOpen(true)}
             onOpenNotes={() => setIsNotesOpen(true)}
-            onOpenAi={() => setIsAiOpen(true)}
-          aiLabel={aiButtonLabel(modelConfig)}
+            profileButton={profileButton}
           />
 
           {/* Central Editorial Reading Column */}
@@ -1557,6 +1648,7 @@ export default function Home() {
           onOpenReader={() => setCurrentView('reader')}
           nextChapter={nextChapter}
           onNextChapter={handleNextChapter}
+          sleep={sleep}
         />
       )}
 
@@ -1571,6 +1663,8 @@ export default function Home() {
         listenRate={listenRate}
         minutesToEnd={readingProgress?.bookMin ?? null}
         readShares={bookId ? readShares(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
+        ticked={bookId ? tickedChapters(chapterRead, bookId, chapters, spots[bookId]?.restart) : undefined}
+        onTick={handleTickChapters}
       />
 
       {/* Aa Display Settings Modal */}
@@ -1654,7 +1748,41 @@ export default function Home() {
         aiName={aiName(modelConfig)}
       />
 
-      {isAiOpen && <YourAi onClose={() => setIsAiOpen(false)} config={modelConfig} onConfigUpdated={setModelConfig} />}
+      {/* Never while a voice plays: it would pull the listener out of the story. */}
+      {noteStamps.length > 0 && !isProfileOpen && !isPlaying && !isSynthesizing && summaryListen !== 'playing' && (
+        <StampNote
+          ids={noteStamps}
+          raised={currentView === 'reader' || !!audioUrl}
+          onOpen={() => {
+            setProfileAt('Achievements');
+            setIsProfileOpen(true);
+          }}
+          onClose={() => void seeAchievements(noteStamps).then(setProfile).catch(() => {})}
+        />
+      )}
+
+      {isProfileOpen && (
+        <ProfileWindow
+          onClose={() => setIsProfileOpen(false)}
+          profile={profile}
+          onProfile={setProfile}
+          config={modelConfig}
+          onConfigUpdated={setModelConfig}
+          listening={{
+            voices,
+            narrator: selectedVoice,
+            onNarrator: handleVoiceChange,
+            busy: isSynthesizing,
+            characterVoices,
+            onCharacterVoices: (on) => void handleCharacterVoices(on),
+            sleep: sleep.usual,
+            onSleep: sleep.setUsual,
+          }}
+          colours={{ settings: displaySettings, onChange: handleUpdateDisplaySettings, windowsIsDark }}
+          onVoicesCleared={forgetSummaryVoice}
+          openAt={profileAt}
+        />
+      )}
     </div>
   );
 }

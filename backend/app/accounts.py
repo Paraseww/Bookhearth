@@ -1,4 +1,4 @@
-"""The reader of this computer: their choices and their places in books, kept in a small SQLite file."""
+"""The reader of this computer: their profile, their choices and their places in books, kept in a small SQLite file."""
 
 import json
 import os
@@ -6,6 +6,14 @@ import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
+from typing import Optional
+
+from app.services.achievements import REWARDS
+
+# The animals drawn in the frontend (components/Avatar.tsx); the first one is everybody's until they choose.
+AVATARS = ("fox", "owl", "cat", "bear", "rabbit", "penguin", "dog", "panda", "lion", "koala", "frog", "hedgehog")
+MAX_NAME = 30
+
 
 @dataclass(frozen=True)
 class User:
@@ -33,6 +41,15 @@ class AccountStore:
                 "PRIMARY KEY (user_id, book_id))"
             )
             con.execute("CREATE TABLE IF NOT EXISTS prefs (user_id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+            con.execute("CREATE TABLE IF NOT EXISTS profile (user_id TEXT PRIMARY KEY, name TEXT, avatar TEXT, listened REAL)")
+            con.execute("CREATE TABLE IF NOT EXISTS finished_books (user_id TEXT NOT NULL, book_id TEXT NOT NULL, at REAL, "
+                        "author TEXT, words INTEGER, PRIMARY KEY (user_id, book_id))")
+            con.execute("CREATE TABLE IF NOT EXISTS achievements (user_id TEXT NOT NULL, id TEXT NOT NULL, at REAL, "
+                        "seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, id))")
+            have = {row[1] for row in con.execute("PRAGMA table_info(finished_books)")}
+            for column in ("author TEXT", "words INTEGER"):  # a file from before achievements
+                if column.split()[0] not in have:
+                    con.execute(f"ALTER TABLE finished_books ADD COLUMN {column}")
         try:
             os.chmod(db_path, 0o600)  # best effort: not every platform has chmod
         except OSError:
@@ -71,6 +88,59 @@ class AccountStore:
         with self._connect() as con:
             con.execute("UPDATE users SET ai_settings = ? WHERE id = ?", (json.dumps(settings), user_id))
 
+    # -- the reader's profile ---------------------------------------------------------------------------
+    def get_profile(self, user_id: str) -> dict:
+        with self._connect() as con:
+            row = con.execute("SELECT name, avatar, listened FROM profile WHERE user_id = ?", (user_id,)).fetchone()
+            finished = con.execute("SELECT COUNT(*) FROM finished_books WHERE user_id = ?", (user_id,)).fetchone()[0]
+        name, avatar, listened = row or (None, None, None)
+        return {"saved": avatar is not None, "name": name or "", "avatar": avatar if avatar in AVATARS or avatar in REWARDS else AVATARS[0],
+                "books_finished": finished, "listened_seconds": listened or 0}
+
+    def set_profile(self, user_id: str, name: Optional[str] = None, avatar: Optional[str] = None) -> dict:
+        """Changes what is given; the name may be empty."""
+        now = self.get_profile(user_id)
+        if name is not None:
+            now["name"] = " ".join(name.split())[:MAX_NAME].strip()
+        with self._connect() as con:
+            con.execute("INSERT INTO profile (user_id, name, avatar) VALUES (?, ?, ?) "
+                        "ON CONFLICT(user_id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar",
+                        (user_id, now["name"], avatar or now["avatar"]))
+        return self.get_profile(user_id)
+
+    def add_listened(self, user_id: str, seconds: float) -> dict:
+        with self._connect() as con:
+            con.execute("INSERT INTO profile (user_id, listened) VALUES (?, ?) "
+                        "ON CONFLICT(user_id) DO UPDATE SET listened = COALESCE(listened, 0) + excluded.listened", (user_id, seconds))
+        return self.get_profile(user_id)
+
+    def add_finished(self, user_id: str, book_id: str, author: Optional[str] = None, words: Optional[int] = None) -> None:
+        """Each book counts once, and stays counted when it is read again or removed (so its author and length are
+        kept here too)."""
+        with self._connect() as con:
+            con.execute("INSERT INTO finished_books (user_id, book_id, at, author, words) VALUES (?, ?, ?, ?, ?) "
+                        "ON CONFLICT(user_id, book_id) DO UPDATE SET author = COALESCE(excluded.author, author), "
+                        "words = COALESCE(excluded.words, words)", (user_id, book_id, time.time(), author, words))
+
+    def get_finished(self, user_id: str) -> list:
+        """The finished books, the first one first."""
+        with self._connect() as con:
+            rows = con.execute("SELECT at, author, words FROM finished_books WHERE user_id = ? ORDER BY at", (user_id,)).fetchall()
+        return [{"at": at or 0, "author": author, "words": words} for at, author, words in rows]
+
+    # -- achievements (services/achievements.py) ----------------------------------------------------------
+    def get_achievements(self, user_id: str) -> dict:
+        with self._connect() as con:
+            rows = con.execute("SELECT id, at, seen FROM achievements WHERE user_id = ?", (user_id,)).fetchall()
+        return {name: {"at": at or 0, "seen": bool(seen)} for name, at, seen in rows}
+
+    def earn(self, user_id: str, achievement: str, at: float) -> None:
+        with self._connect() as con:
+            con.execute("INSERT OR IGNORE INTO achievements (user_id, id, at) VALUES (?, ?, ?)", (user_id, achievement, at))
+
+    def see_achievements(self, user_id: str, ids: list) -> None:
+        with self._connect() as con:
+            con.executemany("UPDATE achievements SET seen = 1 WHERE user_id = ? AND id = ?", [(user_id, i) for i in ids])
 
     # -- the reader's Echo choices (prepare with Claude automatically, character voices) -----------------
     PREF_DEFAULTS = {"ai_auto": True, "character_voices": True}
