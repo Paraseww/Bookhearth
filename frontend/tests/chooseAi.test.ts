@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { aiButtonLabel, withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, grokSignInLink, AI_IDS, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
+import { aiButtonLabel, withAiState, aiName, cardState, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, AI_IDS, BEFORE_SIGN_IN, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
 
 const config = (active: string, providers: { id: string; name: string }[]) => ({ active_provider: active, providers }) as never;
 const both = [{ id: 'claude_code', name: 'Claude' }, { id: 'chatgpt', name: 'ChatGPT' }];
@@ -63,13 +63,23 @@ test('sign-in links only ever go to the company itself', () => {
 });
 
 test('Grok is a third choice, with a paid plan only', () => {
-  assert.deepEqual(AI_IDS, ['claude_code', 'chatgpt', 'grok']);
   assert.equal(cardState({ installed: true, signed_in: true, active: false, plan: 'Free' }), 'free-plan');
   assert.match(FREE_PLAN.grok ?? '', /SuperGrok or SuperGrok Heavy/);
   assert.match(read('components/ChooseAi.tsx'), /Needs a paid Grok plan: SuperGrok or SuperGrok Heavy\./);
   assert.ok(grokSignInLink('https://accounts.x.ai/oauth2/device?user_code=A'));
   for (const bad of ['http://accounts.x.ai/x', 'https://accounts.x.ai.evil.com/x', 'https://a:b@accounts.x.ai/x', 'https://cursor.com/x', null])
     assert.equal(grokSignInLink(bad), null, String(bad));
+});
+
+test('Gemini is a fourth choice, for any Google account, and says what Google may do with the text', () => {
+  assert.deepEqual(AI_IDS, ['claude_code', 'chatgpt', 'google', 'grok']);
+  assert.equal(cardState({ installed: true, signed_in: true, active: false }), 'use');
+  assert.equal(FREE_PLAN.google, undefined);
+  assert.match(BEFORE_SIGN_IN.google ?? '', /Google may use .* people at Google may read it/);
+  for (const screen of ['ChooseAi', 'YourAi']) assert.match(read(`components/${screen}.tsx`), /BEFORE_SIGN_IN\[/, screen);
+  assert.ok(googleSignInLink('https://accounts.google.com/o/oauth2/auth?x=1'));
+  for (const bad of ['http://accounts.google.com/o/oauth2/auth', 'https://accounts.google.com.evil.com/x', 'https://a:b@accounts.google.com/x', 'https://google.com/x', null])
+    assert.equal(googleSignInLink(bad), null, String(bad));
 });
 
 test('use is told in requests, not tokens', () => {

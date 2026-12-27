@@ -14,7 +14,7 @@ from app import deps
 from app.deps import ai_for_user
 from app.services.claude_code import ACCOUNT_APP, ACCOUNT_SYSTEM, ClaudeCodeError
 from app.services.codex_engine import CodexError
-from app.services.llm_service import CHATGPT, CLAUDE_CODE, GROK
+from app.services.llm_service import CHATGPT, CLAUDE_CODE, GOOGLE, GROK
 from app.models import (
     AiAccountStatus,
     AiProgramRequest,
@@ -23,11 +23,11 @@ from app.models import (
     ChatGptLoginRequest,
     ChatGptLoginState,
     ClaudeEngineStatus,
-    ClaudeLoginCodeRequest,
     ClaudeLoginState,
     ClaudeUseRequest,
     ConfirmRequest,
     GrokStatus,
+    LoginCodeRequest,
     ModelConfigResponse,
     SignOutRequest,
     UpdateModelConfigRequest,
@@ -95,7 +95,7 @@ def _claude_status(llm, force: bool = False) -> ClaudeEngineStatus:
 
 def _engines(llm, ai: str) -> tuple:
     """(the engine of ``ai``, the other ones)"""
-    engines = {CLAUDE_CODE: llm.claude_code, CHATGPT: llm.codex, GROK: llm.grok}
+    engines = {CLAUDE_CODE: llm.claude_code, CHATGPT: llm.codex, GROK: llm.grok, GOOGLE: llm.google}
     return engines.pop(ai), list(engines.values())
 
 
@@ -106,6 +106,8 @@ def _choose(llm, ai: str) -> None:
         llm.use_chatgpt()
     elif ai == GROK:
         llm.use_grok()
+    elif ai == GOOGLE:
+        llm.use_google()
     else:
         llm.use_claude_subscription(ACCOUNT_APP)
     engine, others = _engines(llm, ai)
@@ -177,7 +179,7 @@ def claude_login_state(user: User = _User):
 
 
 @router.post("/api/settings/claude/login/code", response_model=ClaudeLoginState)
-def claude_login_code(req: ClaudeLoginCodeRequest, user: User = _User):
+def claude_login_code(req: LoginCodeRequest, user: User = _User):
     """Hands the code from Anthropic's page to the waiting Claude Code sign-in."""
     try:
         llm = ai_for_user(user.id)
@@ -226,7 +228,7 @@ def claude_logout(req: SignOutRequest, user: User = _User):
 # ------------------------------------------------------------------
 
 @router.get("/api/settings/ai/program", response_model=AiProgramState)
-def ai_program(ai: Literal["claude_code", "chatgpt", "grok"], user: User = _User):
+def ai_program(ai: Literal["claude_code", "chatgpt", "grok", "google"], user: User = _User):
     return deps.ai_programs.state(ai)
 
 
@@ -243,11 +245,11 @@ def ai_program_cancel(req: AiProgramRequest, user: User = _User):
 
 
 # ------------------------------------------------------------------
-# Sign in with a ChatGPT or Grok plan (through OpenAI's or xAI's own program)
+# Sign in with a ChatGPT, Grok or Google account (through that company's own program)
 # ------------------------------------------------------------------
 
 def _plan_routes(ai: str, answer: type) -> None:
-    """The same routes for each AI whose program ends the sign-in by itself."""
+    """The same routes for each of these AIs."""
     url = f"/api/settings/{ai}"
 
     def status_of(llm, force: bool = False):
@@ -305,6 +307,17 @@ def _plan_routes(ai: str, answer: type) -> None:
 
 _plan_routes(CHATGPT, AiAccountStatus)
 _plan_routes(GROK, GrokStatus)
+_plan_routes(GOOGLE, AiAccountStatus)
+
+
+@router.post("/api/settings/google/login/code", response_model=ChatGptLoginState)
+def google_login_code(req: LoginCodeRequest, user: User = _User):
+    """Hands the code from Google's page to the waiting sign-in."""
+    llm = ai_for_user(user.id)
+    try:
+        return _after_login(llm, GOOGLE, llm.google.submit_code(req.code))
+    except CodexError as e:
+        raise _ai_error(e) from e
 
 
 class EchoChoices(BaseModel):

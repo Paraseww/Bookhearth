@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { getAiUsage, getEchoChoices, saveEchoChoices, type EchoChoices } from '@/lib/api';
-import { AI_IDS, AI_NAMES, FREE_PLAN, cardState, refusedText, requestsLine, type AiId, type AiStatus } from '@/lib/ai';
+import { AI_IDS, AI_NAMES, BEFORE_SIGN_IN, FREE_PLAN, cardState, refusedText, requestsLine, type AiId, type AiStatus } from '@/lib/ai';
 import { useEscapeKey } from '@/lib/hooks';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
@@ -61,7 +61,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
       !state ? 'One moment…'
       : state === 'missing' ? 'Not on this computer yet'
       : !signedIn ? 'Not signed in'
-      : (id === 'claude_code' && ai.claude?.app.email) || `Signed in with your ${name} plan`;
+      : (id === 'claude_code' && ai.claude?.app.email) || `Signed in with your ${id === 'google' ? 'Google account' : `${name} plan`}`;
     const models = config?.providers.find((p) => p.id === id)?.popular_models ?? [];
     return (
       <section aria-label={name} className="rounded border border-hairline bg-page p-4">
@@ -92,6 +92,7 @@ export const YourAi: React.FC<YourAiProps> = ({ onClose, config, onConfigUpdated
             <GetProgram id={id} ai={ai} button={QUIET} />
           </div>
         )}
+        {(state === 'missing' || state === 'sign-in') && BEFORE_SIGN_IN[id] && <p className="mt-2 text-xs leading-relaxed text-muted">{BEFORE_SIGN_IN[id]}</p>}
         {state === 'refused' && <p className="mt-2 text-xs leading-relaxed">{refusedText(id)}</p>}
         {state === 'free-plan' && <p className="mt-2 text-xs leading-relaxed">{FREE_PLAN[id]}</p>}
         {state === 'in-use' && id === 'claude_code' && models.length > 1 && (

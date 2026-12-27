@@ -1,8 +1,8 @@
 import type { ModelConfigResponse } from './types';
 
 /** The AIs a reader can choose. Each works on the reader's own plan, through that company's own program. */
-export type AiId = 'claude_code' | 'chatgpt' | 'grok';
-export const AI_IDS: readonly AiId[] = ['claude_code', 'chatgpt', 'grok'];
+export type AiId = 'claude_code' | 'chatgpt' | 'google' | 'grok';
+export const AI_IDS: readonly AiId[] = ['claude_code', 'chatgpt', 'google', 'grok'];
 
 export interface AiStatus {
   installed: boolean;
@@ -14,7 +14,7 @@ export interface AiStatus {
   refused?: boolean;
 }
 
-export const AI_NAMES: Record<AiId, string> = { claude_code: 'Claude', chatgpt: 'ChatGPT', grok: 'Grok' };
+export const AI_NAMES: Record<AiId, string> = { claude_code: 'Claude', chatgpt: 'ChatGPT', google: 'Gemini', grok: 'Grok' };
 
 /** The name of the AI in use, for buttons and messages. */
 export function aiName(config: ModelConfigResponse | null): string {
@@ -41,6 +41,11 @@ export const FREE_PLAN: Partial<Record<AiId, string>> = {
   grok: 'This Grok account has no paid plan. Grok needs SuperGrok or SuperGrok Heavy to work in Echo.',
 };
 
+/** What a reader should know before signing in. */
+export const BEFORE_SIGN_IN: Partial<Record<AiId, string>> = {
+  google:
+    'Google may use what Echo sends, also text from your books, to improve its AI, and people at Google may read it. You can turn this off in the settings of Google’s Antigravity app.',
+};
 
 export const refusedText = (ai: AiId) => `${AI_NAMES[ai]} did not accept your account. Sign in again.`;
 
@@ -72,6 +77,7 @@ export const claudeSignInLink = (value: string | null | undefined) =>
 export const chatgptSignInLink = (value: string | null | undefined) => httpsLink(value, (host) => host === 'auth.openai.com');
 export const grokSignInLink = (value: string | null | undefined) =>
   httpsLink(value, (host) => host === 'accounts.x.ai' || host === 'auth.x.ai');
+export const googleSignInLink = (value: string | null | undefined) => httpsLink(value, (host) => host === 'accounts.google.com');
 
 /** The download of an AI's own program, for a reader who does not have it. */
 export interface AiProgramState {

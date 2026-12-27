@@ -77,7 +77,7 @@ book_details = BookDetails(store, pdf_service, ai_for_book)
 
 
 def require_ai(user: User = Depends(current_user)) -> None:  # noqa: B008
-    """Dependency for every route that needs AI: Echo does nothing until the user's own AI (Claude, ChatGPT or Grok) is connected."""
+    """Dependency for every route that needs AI: Echo does nothing until the user's own AI (Claude, ChatGPT, Grok or Gemini) is connected."""
     if not ai_for_user(user.id).may_use_echo():
         raise HTTPException(status_code=409, detail="Choose your AI to use Echo.")
 
