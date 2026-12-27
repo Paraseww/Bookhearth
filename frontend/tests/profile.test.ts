@@ -105,9 +105,10 @@ test('a favourite says how far the reader is, in plain words', () => {
   assert.equal(favouriteWords(true), 'Take out of favourites');
 });
 
-test('the daily average stands beside the time listened, from one minute a day', () => {
+test('the daily average stands beside the time listened, from the first seconds', () => {
   assert.equal(listenedLabel(0), 'listened');
-  assert.equal(listenedLabel(59), 'listened');
+  assert.equal(listenedLabel(39), 'listened · less than 1 min a day');
+  assert.equal(listenedLabel(60), 'listened · about 1 min a day');
   assert.equal(listenedLabel(25 * 60 + 40), 'listened · about 25 min a day');
   assert.equal(listenedLabel(80 * 60), 'listened · about 1 h 20 min a day');
 });
