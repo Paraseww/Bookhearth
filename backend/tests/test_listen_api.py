@@ -236,6 +236,21 @@ def test_listening_does_not_wait_when_the_cast_is_ready(manager, client, dialogu
     assert res.json()["waiting_for_voices"] is False
 
 
+def test_nothing_is_read_before_the_wait_for_voices_begins(manager, client, dialogue, monkeypatch):
+    """Seen 2026-12-27: 3 seconds were read, then the voice was silent for a minute until the characters' voices came."""
+    monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: True)
+
+    to_read = []
+
+    def eta(b, c):
+        to_read.append(manager._pick()[0])  # what the worker, which goes on meanwhile, would start on
+        return 75
+
+    monkeypatch.setattr(deps, "voices_eta_s", eta)
+    listen(client, dialogue, voice="af_heart")
+    assert to_read == [None] and manager._pick()[0] is None
+
+
 def test_waiting_tells_roughly_how_long(manager, client, dialogue, monkeypatch):
     monkeypatch.setattr(deps, "character_voices_coming", lambda b, c: True)
     monkeypatch.setattr(deps, "voices_eta_s", lambda b, c: 75)
