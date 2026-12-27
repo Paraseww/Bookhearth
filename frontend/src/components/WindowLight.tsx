@@ -37,7 +37,7 @@ const GLOW: readonly [number, number][] = [[0, 1], [0.1, 0.96], [0.2, 0.85], [0.
 
 const SILL = 'matrix(1 .08 -.3 1 1130 40)';
 
-const SCENES: Record<Exclude<Wallpaper, 'plain' | 'lamp'>, Scene> = {
+const SCENES: Record<Exclude<Wallpaper, 'plain' | 'lamp' | 'evening'>, Scene> = {
   leaves: {
     light: (
       <g transform="matrix(1 .1 -.36 1 950 -120)">
@@ -149,6 +149,8 @@ interface WallpaperPictureProps {
 export const WallpaperPicture: React.FC<WallpaperPictureProps> = ({ wallpaper, small = false, className }) => {
   const id = useId();
   if (wallpaper === 'plain') return null;
+  // Only a glow, sized by the window itself, so its corner is always the window's corner.
+  if (wallpaper === 'evening') return <div className={className} style={{ background: 'var(--evening)' }} aria-hidden="true" data-wallpaper={wallpaper} />;
   const svg = { className, preserveAspectRatio: 'xMaxYMin slice', 'aria-hidden': true, 'data-wallpaper': wallpaper } as const;
   if (wallpaper === 'lamp') {
     return (

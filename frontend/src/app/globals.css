@@ -68,6 +68,10 @@ body {
 :root[data-theme='sepia'] { --sun-near: #FFEFC9; --sun-far: #FBDDA4; --sun-op: 0.88; --wall-dim: #5E4015; --wall-dim-op: 0.11; }
 :root[data-theme='dark'] { --sun-near: #A9C0E6; --sun-far: #6F8AB8; --sun-op: 0.19; --lamp-near: #FFC987; --lamp-far: #D9924A; --wall-dim: #000000; --wall-dim-op: 0.12; }
 
+/* The evening sun: a peach glow from the lower corner. Only Cream and Sepia have it; Night has the lamp. */
+:root, :root[data-theme='cream'] { --evening: radial-gradient(ellipse 94% 106% at 100% 92%, #FACFA6 0, #F9D5B0 20%, #F7DDBF 45%, #F5E6CE 70%, #F4ECDA 100%); }
+:root[data-theme='sepia'] { --evening: radial-gradient(ellipse 94% 106% at 100% 92%, #F2C698 0, #F0CB9F 20%, #EDCDA6 45%, #EAD6B5 70%, #E9DCC0 100%); }
+
 /* Custom scrollbars that blend invisibly like an e-reader */
 ::-webkit-scrollbar {
   width: 5px;

@@ -28,21 +28,30 @@ test('the shelf stays readable on the wall and in the light, in every colour', (
   }
 });
 
-test('Night starts with the reading lamp, the light colours with the leaves', () => {
-  assert.deepEqual(DEFAULT_SETTINGS.wallpapers, { day: 'leaves', night: 'lamp' });
-  assert.deepEqual(parseSavedSettings('{"theme":"sepia"}').wallpapers, { day: 'leaves', night: 'lamp' });
+test('words stay readable on the evening sun, which fades into the page', () => {
+  for (const theme of ['cream', 'sepia'] as const) {
+    const colours = css.match(new RegExp(`:root\\[data-theme='${theme}'\\] \\{ --evening: ([^;]+);`))?.[1].match(/#[0-9A-F]{6}/g) ?? [];
+    assert.equal(colours.length, 5);
+    assert.equal(colours[4], PALETTES[theme].page);
+    for (const c of colours) assert.ok(contrastRatio(PALETTES[theme].muted, c) >= 4.5, `${theme} muted on ${c}`);
+  }
+});
+
+test('Night starts with the reading lamp, the light colours with the evening sun', () => {
+  assert.deepEqual(DEFAULT_SETTINGS.wallpapers, { day: 'evening', night: 'lamp' });
+  assert.deepEqual(parseSavedSettings('{"theme":"sepia"}').wallpapers, { day: 'evening', night: 'lamp' });
   assert.deepEqual([timeOf('cream'), timeOf('sepia'), timeOf('dark')], ['day', 'day', 'night']);
 });
 
-test('the lamp is offered only in Night', () => {
+test('the lamp is offered only in Night, the evening sun only by day', () => {
   assert.deepEqual(wallpapersFor('night').map((w) => w.name), ['Reading lamp', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
-  assert.deepEqual(wallpapersFor('day').map((w) => w.name), ['Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
+  assert.deepEqual(wallpapersFor('day').map((w) => w.name), ['Evening sun', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
 });
 
 test('day and night keep their own choice, and a broken one gives the first', () => {
   assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"palm","night":"plain"}}').wallpapers, { day: 'palm', night: 'plain' });
-  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"lamp","night":"rain"}}').wallpapers, { day: 'leaves', night: 'lamp' });
-  assert.deepEqual(parseSavedSettings('{"wallpapers":null}').wallpapers, { day: 'leaves', night: 'lamp' });
+  assert.deepEqual(parseSavedSettings('{"wallpapers":{"day":"lamp","night":"rain"}}').wallpapers, { day: 'evening', night: 'lamp' });
+  assert.deepEqual(parseSavedSettings('{"wallpapers":null}').wallpapers, { day: 'evening', night: 'lamp' });
 });
 
 test('the plants are drawn the same way every time', () => {

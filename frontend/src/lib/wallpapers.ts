@@ -1,9 +1,10 @@
 import type { ReaderTheme } from './theme.ts';
 
-/** What the shelf can have behind it (user picked these, 2026-12-27). The lamp is only for Night, which starts with it:
- * by day it looks like a pale stain. Cream and Sepia start with the leaves. */
+/** What the shelf can have behind it (user picked these, 2026-12-27). Night starts with a
+ * lamp; by day that looks like a pale stain, so Cream and Sepia start with an evening sun that matches it. */
 export const WALLPAPERS = [
-  { id: 'lamp', name: 'Reading lamp' },
+  { id: 'lamp', name: 'Reading lamp', only: 'night' },
+  { id: 'evening', name: 'Evening sun', only: 'day' },
   { id: 'leaves', name: 'Leaves' },
   { id: 'window', name: 'Window sill' },
   { id: 'palm', name: 'Palm' },
@@ -19,12 +20,12 @@ export interface WallpaperPicks {
   night: Wallpaper;
 }
 
-export const FIRST_WALLPAPERS: WallpaperPicks = { day: 'leaves', night: 'lamp' };
+export const FIRST_WALLPAPERS: WallpaperPicks = { day: 'evening', night: 'lamp' };
 
 export const timeOf = (theme: ReaderTheme): keyof WallpaperPicks => (theme === 'dark' ? 'night' : 'day');
 
 /** The wallpapers to choose from in these colours. */
-export const wallpapersFor = (time: keyof WallpaperPicks) => WALLPAPERS.filter((w) => time === 'night' || w.id !== 'lamp');
+export const wallpapersFor = (time: keyof WallpaperPicks) => WALLPAPERS.filter((w) => !('only' in w) || w.only === time);
 
 /** Saved picks, with the first ones in place of anything missing or not on offer. */
 export function parseWallpapers(value: unknown): WallpaperPicks {
