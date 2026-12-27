@@ -82,7 +82,7 @@ test('the same twelve animals are drawn, offered and accepted', () => {
 });
 
 test('one place for the AI: the welcome and the profile window share it', () => {
-  for (const screen of ['Welcome', 'ProfileWindow']) assert.match(read(`components/${screen}.tsx`), /<AiSetup/);
+  for (const screen of ['Welcome', 'ProfileWindow']) assert.match(read(`components/${screen}.tsx`), /<AiSetup|useAiSetup\(/);
   for (const old of ['ChooseAi', 'YourAi', 'YourAiButton']) assert.ok(!existsSync(new URL(`../src/components/${old}.tsx`, import.meta.url)), old);
   assert.match(read('app/page.tsx'), /<Welcome/);
   assert.match(read('app/page.tsx'), /<ProfileWindow/);

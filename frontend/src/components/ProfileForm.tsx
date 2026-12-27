@@ -14,7 +14,36 @@ interface ProfileFormProps {
   onCancel?: () => void;
 }
 
-/** The reader's name and avatar: in the welcome, and in the profile window. */
+interface AvatarPickerProps {
+  value: string;
+  onChange: (id: string) => void;
+  /** Avatars won with achievements. */
+  rewards?: string[];
+  className: string;
+}
+
+export const AvatarPicker: React.FC<AvatarPickerProps> = ({ value, onChange, rewards = [], className }) => (
+  <div className={`grid ${className}`}>
+    {[...AVATARS, ...REWARDS.filter((r) => rewards.includes(r.id))].map((a) => (
+      <label key={a.id} title={a.name} className="cursor-pointer">
+        <input
+          type="radio"
+          name="avatar"
+          value={a.id}
+          checked={value === a.id}
+          onChange={() => onChange(a.id)}
+          aria-label={a.name}
+          className="peer sr-only"
+        />
+        <span className="block rounded-full border-2 border-transparent p-1 transition hover:border-hairline peer-checked:border-ink peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)]">
+          <Avatar id={a.id} className="h-auto w-full" />
+        </span>
+      </label>
+    ))}
+  </div>
+);
+
+/** The reader's name and avatar, in the profile window; a new reader fills in a card (ReaderCard). */
 export const ProfileForm: React.FC<ProfileFormProps> = ({ profile, button, onSaved, onCancel }) => {
   const [name, setName] = useState(profile.name);
   const [avatar, setAvatar] = useState(profile.avatar);
@@ -52,24 +81,7 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({ profile, button, onSav
       </div>
       <fieldset className="mt-6">
         <legend className="mb-2 text-sm font-semibold">Your avatar</legend>
-        <div className="grid grid-cols-4 gap-3 sm:grid-cols-6">
-          {[...AVATARS, ...REWARDS.filter((r) => profile.rewards.includes(r.id))].map((a) => (
-            <label key={a.id} title={a.name} className="cursor-pointer">
-              <input
-                type="radio"
-                name="avatar"
-                value={a.id}
-                checked={avatar === a.id}
-                onChange={() => setAvatar(a.id)}
-                aria-label={a.name}
-                className="peer sr-only"
-              />
-              <span className="block rounded-full border-2 border-transparent p-1 transition hover:border-hairline peer-checked:border-ink peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)]">
-                <Avatar id={a.id} className="h-auto w-full" />
-              </span>
-            </label>
-          ))}
-        </div>
+        <AvatarPicker value={avatar} onChange={setAvatar} rewards={profile.rewards} className="grid-cols-4 gap-3 sm:grid-cols-6" />
       </fieldset>
       {problem && (
         <p role="alert" className="mt-4 text-sm">

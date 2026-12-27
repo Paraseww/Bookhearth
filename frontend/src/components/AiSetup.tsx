@@ -46,17 +46,20 @@ const Step: React.FC<{ n: number; title: string; note?: string; state: 'done' | 
   </li>
 );
 
-interface AiSetupProps {
+interface AiSetupOptions {
   ai: Ai;
   config: ModelConfigResponse | null;
   /** Which AI's part is open at first; none in the welcome. */
   first?: AiId | null;
+}
+
+interface AiSetupProps extends AiSetupOptions {
   /** The cards' colour: the other one than the screen behind them. */
   card?: 'bg-page' | 'bg-paper';
 }
 
-/** The four AIs by their logos and, under them, only the chosen one: how to set it up, or the account in use. */
-export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null, card = 'bg-page' }) => {
+/** The parts of the set-up: the profile window shows them under each other, the welcome on the two pages of its book. */
+export function useAiSetup({ ai, config, first = null }: AiSetupOptions) {
   const [picked, setPicked] = useState<AiId | null>(first);
   const [leaving, setLeaving] = useState(false);
   const [today, setToday] = useState<number | null>(null);
@@ -78,7 +81,7 @@ export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null, card
     };
   }, [picked]);
 
-  const pick = (id: AiId) => {
+  const pick = (id: AiId | null) => {
     if (waitingFor && waitingFor !== id) void ai.cancel(); // a sign-in nobody watches must not change the AI later
     setPicked(id);
   };
@@ -203,40 +206,61 @@ export const AiSetup: React.FC<AiSetupProps> = ({ ai, config, first = null, card
   const hint = picked && picked === config?.active_provider ? aiHint(config, online) : null;
   const status = picked && ai.statuses[picked];
   const state = status && cardState(status);
+  return {
+    picked,
+    pick,
+    /** What went wrong, or what passes by itself. */
+    notices: (
+      <>
+        <AiProblem text={ai.error} />
+        {picked && hint && !hint.stays && (
+          <p role="status" className="mb-3 rounded border border-accent bg-paper px-3 py-2 text-sm leading-relaxed">
+            {hintText(hint, picked)}
+          </p>
+        )}
+      </>
+    ),
+    logos: (look: string, logo: string) =>
+      AI_IDS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => pick(id)}
+          aria-pressed={picked === id}
+          className={`rounded border ${look} text-center text-ink outline-offset-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
+            picked === id ? 'border-ink ring-1 ring-ink' : 'border-hairline hover:border-line'
+          }`}
+        >
+          <AiLogo id={id} className={`mx-auto mb-2 ${logo}`} />
+          <span className="block text-sm font-semibold">{AI_NAMES[id]}</span>
+          <span className="block text-[11px] leading-snug text-muted">{small(id)}</span>
+        </button>
+      )),
+    /** The chosen AI: how to set it up, or the account. */
+    panel: picked && (
+      <>
+        {!state ? (
+          <p className="py-2 text-center text-sm text-muted">One moment…</p>
+        ) : state === 'missing' || state === 'sign-in' || waitingFor === picked ? (
+          steps(picked, state === 'missing')
+        ) : (
+          account(picked, state)
+        )}
+      </>
+    ),
+  };
+}
+
+/** The four AIs by their logos and, under them, only the chosen one. */
+export const AiSetup: React.FC<AiSetupProps> = ({ card = 'bg-page', ...options }) => {
+  const { picked, notices, logos, panel } = useAiSetup(options);
   return (
     <div>
-      <AiProblem text={ai.error} />
-      {picked && hint && !hint.stays && (
-        <p role="status" className="mb-3 rounded border border-accent bg-paper px-3 py-2 text-sm leading-relaxed">
-          {hintText(hint, picked)}
-        </p>
-      )}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {AI_IDS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => pick(id)}
-            aria-pressed={picked === id}
-            className={`rounded border ${card} px-1.5 pb-2.5 pt-3.5 text-center text-ink outline-offset-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
-              picked === id ? 'border-ink ring-1 ring-ink' : 'border-hairline hover:border-line'
-            }`}
-          >
-            <AiLogo id={id} className="mx-auto mb-2 h-8 w-8" />
-            <span className="block text-sm font-semibold">{AI_NAMES[id]}</span>
-            <span className="block text-[11px] leading-snug text-muted">{small(id)}</span>
-          </button>
-        ))}
-      </div>
+      {notices}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">{logos(`${card} px-1.5 pb-2.5 pt-3.5`, 'h-8 w-8')}</div>
       {picked && (
         <section aria-label={AI_NAMES[picked]} className={`mt-2.5 rounded border border-hairline ${card} p-4 text-ink`}>
-          {!state ? (
-            <p className="py-2 text-center text-sm text-muted">One moment…</p>
-          ) : state === 'missing' || state === 'sign-in' || waitingFor === picked ? (
-            steps(picked, state === 'missing')
-          ) : (
-            account(picked, state)
-          )}
+          {panel}
         </section>
       )}
     </div>
