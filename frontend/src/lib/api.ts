@@ -1,3 +1,4 @@
+import type { ShelfChapter } from './profileBooks';
 import type { Word } from './readalong';
 import type { BookReading } from './readingSync';
 import type { AgentState } from './agent';
@@ -408,6 +409,11 @@ export async function saveProfile(change: { name?: string; avatar?: string }): P
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),
   });
+}
+
+/** The chapters of every book on the shelf (names and lengths), without opening the books. */
+export async function getShelfChapters(): Promise<Record<string, ShelfChapter[]>> {
+  return request<Record<string, ShelfChapter[]>>('/api/profile/chapters');
 }
 
 export async function setFavourite(bookId: string, on: boolean): Promise<Profile> {

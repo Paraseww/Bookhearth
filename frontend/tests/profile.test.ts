@@ -104,3 +104,9 @@ test('a favourite says how far the reader is, in plain words', () => {
   assert.equal(favouriteWords(false), 'Add to favourites');
   assert.equal(favouriteWords(true), 'Take out of favourites');
 });
+
+test('the profile has a box each for the total time listened and the average a day', () => {
+  const code = read('components/ProfileWindow.tsx');
+  assert.match(code, /number\(listenedText\(profile\.listened_seconds\), 'listened in total'\)/);
+  assert.match(code, /number\(listenedText\(profile\.daily_seconds\), 'average a day'/);
+});

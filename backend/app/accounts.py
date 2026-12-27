@@ -1,5 +1,6 @@
 """The reader of this computer: their profile, their choices and their places in books, kept in a small SQLite file."""
 
+import datetime
 import json
 import os
 import sqlite3
@@ -12,6 +13,7 @@ from app.services.achievements import REWARDS
 
 # The animals drawn in the frontend (components/Avatar.tsx); the first one is everybody's until they choose.
 AVATARS = ("fox", "owl", "cat", "bear", "rabbit", "penguin", "dog", "panda", "lion", "koala", "frog", "hedgehog")
+AVERAGE_DAYS = 7
 MAX_NAME = 30
 
 
@@ -46,6 +48,8 @@ class AccountStore:
                         "author TEXT, words INTEGER, PRIMARY KEY (user_id, book_id))")
             con.execute("CREATE TABLE IF NOT EXISTS achievements (user_id TEXT NOT NULL, id TEXT NOT NULL, at REAL, "
                         "seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, id))")
+            con.execute("CREATE TABLE IF NOT EXISTS listened_days (user_id TEXT NOT NULL, day TEXT NOT NULL, seconds REAL NOT NULL, "
+                        "PRIMARY KEY (user_id, day))")
             con.execute("CREATE TABLE IF NOT EXISTS favourites (user_id TEXT NOT NULL, book_id TEXT NOT NULL, at REAL, "
                         "PRIMARY KEY (user_id, book_id))")
             have = {row[1] for row in con.execute("PRAGMA table_info(finished_books)")}
@@ -110,11 +114,29 @@ class AccountStore:
                         (user_id, now["name"], avatar or now["avatar"]))
         return self.get_profile(user_id)
 
-    def add_listened(self, user_id: str, seconds: float) -> dict:
+    def add_listened(self, user_id: str, seconds: float, day: Optional[datetime.date] = None) -> dict:
+        """Adds to the total and to the day (today, on this computer's clock)."""
         with self._connect() as con:
+            con.execute("INSERT INTO listened_days (user_id, day, seconds) VALUES (?, ?, ?) "
+                        "ON CONFLICT(user_id, day) DO UPDATE SET seconds = seconds + excluded.seconds",
+                        (user_id, (day or datetime.date.today()).isoformat(), seconds))
             con.execute("INSERT INTO profile (user_id, listened) VALUES (?, ?) "
                         "ON CONFLICT(user_id) DO UPDATE SET listened = COALESCE(listened, 0) + excluded.listened", (user_id, seconds))
         return self.get_profile(user_id)
+
+    def daily_average(self, user_id: str, today: Optional[datetime.date] = None) -> float:
+        """Seconds listened per day over the last 7 days, today included; a reader whose days were first counted less
+        than a week ago has fewer days."""
+        today = today or datetime.date.today()
+        with self._connect() as con:
+            first = con.execute("SELECT MIN(day) FROM listened_days WHERE user_id = ?", (user_id,)).fetchone()[0]
+            if not first:
+                return 0
+            week_ago = today - datetime.timedelta(days=AVERAGE_DAYS - 1)
+            total = con.execute("SELECT SUM(seconds) FROM listened_days WHERE user_id = ? AND day BETWEEN ? AND ?",
+                                (user_id, week_ago.isoformat(), today.isoformat())).fetchone()[0]
+        days = (today - datetime.date.fromisoformat(first)).days + 1
+        return (total or 0) / min(AVERAGE_DAYS, max(1, days))
 
     def add_finished(self, user_id: str, book_id: str, author: Optional[str] = None, words: Optional[int] = None) -> None:
         """Each book counts once, and stays counted when it is read again or removed (so its author and length are
@@ -148,6 +170,10 @@ class AccountStore:
         """The book was removed from Echo."""
         with self._connect() as con:
             con.execute("DELETE FROM favourites WHERE book_id = ?", (book_id,))
+
+    def finished_this_year(self, user_id: str) -> int:
+        year = datetime.date.today().year
+        return sum(datetime.date.fromtimestamp(b["at"]).year == year for b in self.get_finished(user_id))
 
     # -- achievements (services/achievements.py) ----------------------------------------------------------
     def get_achievements(self, user_id: str) -> dict:

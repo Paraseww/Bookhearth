@@ -119,6 +119,18 @@ class BookStore:
             chapters = [(c.get("kind", "chapter"), c.get("word_count")) for c in rec.get("chapters") or []]
         return author, sum(words or 0 for kind, words in chapters if kind == "chapter") or None
 
+    def shelf_chapters(self, user_id: str) -> Dict[str, List[Dict[str, Any]]]:
+        """Name, number, kind and length of every chapter of the reader's books, without opening the books."""
+        with self._lock:
+            records = {k: r.get("chapters") or [] for k, r in self._records.items() if r.get("owner_id") == user_id}
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        for book_id, saved in records.items():
+            entry = self.books.get(book_id)
+            chapters = [c.model_dump() for c in entry["chapters"].values()] if entry is not None else saved
+            out[book_id] = [{"id": c["id"], "title": c.get("title") or "", "chapter_number": c.get("chapter_number"),
+                             "kind": c.get("kind") or "chapter", "word_count": c.get("word_count") or 0} for c in chapters if c.get("id")]
+        return out
+
     def put(self, book_id: str, entry: BookEntry, owner_id: str) -> None:
         """Registers a book in memory and in the persisted manifest, owned by ``owner_id``."""
         entry["owner_id"] = owner_id

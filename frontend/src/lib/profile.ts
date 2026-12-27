@@ -7,7 +7,10 @@ export interface Profile {
   name: string;
   avatar: string;
   books_finished: number;
+  books_this_year: number;
   listened_seconds: number;
+  /** Listened per day, over the last 7 days. */
+  daily_seconds: number;
   /** Achievements earned and not shown yet. */
   new_achievements: string[];
   /** Avatars won with achievements. */
@@ -33,7 +36,9 @@ export function listenedText(seconds: number): string {
   return h >= 10 || minutes % 60 === 0 ? `${h} h` : `${h} h ${minutes % 60} min`;
 }
 
-export const finishedLabel = (books: number) => (books === 1 ? 'book finished' : 'books finished');
+/** "books finished · 4 in 2026" */
+export const finishedLabel = (books: number, thisYear = 0, year = new Date().getFullYear()) =>
+  `${books === 1 ? 'book finished' : 'books finished'}${thisYear > 0 ? ` · ${thisYear} in ${year}` : ''}`;
 
 /** Favourites with one book added in front or taken out: shown at once, before it is saved. */
 export function withFavourite(favourites: string[], bookId: string, on: boolean): string[] {
