@@ -109,9 +109,10 @@ async def start_listening(book_id: str, chapter_id: str, req: ListenRequest, use
 
     start = find_start(units, req.from_snippet, req.from_fraction)
     units = start_at_sentence(units, start, req.from_sentence)
+    eta = await run_in_threadpool(deps.voices_eta_s, book_id, chapter_id) if wait else None
+    # No ``await`` from here on: the worker would read the first words before it knows that it has to wait.
     session = deps.listening.start(user.id, book_id, chapter_id, units, start, next_chapter)
     session.recast = recast
-    eta = await run_in_threadpool(deps.voices_eta_s, book_id, chapter_id) if wait else None
     if wait:
         session.wait_for_cast = lambda: deps.character_voices_coming(book_id, chapter_id)
         session.wait_until = deps.listening.clock() + VOICES_WAIT_S
