@@ -1,26 +1,54 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DEFAULT_SETTINGS, parseSavedSettings } from '../src/lib/settings.ts';
+import { PALETTES, contrastRatio, type ReaderTheme } from '../src/lib/theme.ts';
+import { WALLPAPERS, branch, palm } from '../src/lib/wallpapers.ts';
 import { existsSync, readFileSync } from 'node:fs';
 
-// The shelf's background is window light through leaves: morning sun in Cream, golden afternoon in Sepia, moonlight in
-// Night (user picked leaf shadows for the light themes and moonlight through leaves for Night, 2026-12-21).
+// The shelf's background is light on a wall, and the reader chooses which (user, 2026-12-27).
 const src = (p: string) => new URL(`../src/${p}`, import.meta.url);
 const css = readFileSync(src('app/globals.css'), 'utf8');
+const NAMES = ['--sun-near', '--sun-far', '--sun-op', '--wall-dim', '--wall-dim-op', '--lamp-near', '--lamp-far'];
+const lightOf = (theme: string) => {
+  const rule = css.match(new RegExp(`:root\\[data-theme='${theme}'\\] \\{ --sun-near[^}]*\\}`))?.[0] ?? '';
+  return NAMES.map((n) => rule.match(new RegExp(`${n}: ([^;]+);`))?.[1] ?? '');
+};
+const mix = (under: string, over: string, share: number) =>
+  '#' + [1, 3, 5].map((i) => Math.round(parseInt(under.slice(i, i + 2), 16) * (1 - share) + parseInt(over.slice(i, i + 2), 16) * share).toString(16).padStart(2, '0')).join('');
 
-test('every theme gives the window its own light and leaf shadow', () => {
-  for (const theme of ['cream', 'sepia', 'dark']) {
-    const rule = css.match(new RegExp(`:root\\[data-theme='${theme}'\\] \\{ --window-light[^}]*\\}`))?.[0] ?? '';
-    for (const v of ['--window-light:', '--window-light-op:', '--leaf:', '--leaf-op:']) assert.ok(rule.includes(v), `${theme} ${v}`);
+test('the shelf stays readable on the wall and in the light, in every colour', () => {
+  for (const theme of ['cream', 'sepia', 'dark'] as ReaderTheme[]) {
+    const [near, far, sun, dim, dimOp, lampNear, lampFar] = lightOf(theme);
+    const { page, ink, muted } = PALETTES[theme];
+    const wall = mix(page, dim, Number(dimOp));
+    for (const behind of [wall, mix(wall, near, Number(sun)), mix(wall, far, Number(sun)), mix(wall, lampNear, Number(sun)), mix(wall, lampFar, Number(sun))]) {
+      assert.ok(contrastRatio(ink, behind) >= 7, `${theme} ink on ${behind}`);
+      assert.ok(contrastRatio(muted, behind) >= 4.5, `${theme} muted on ${behind}: ${contrastRatio(muted, behind)}`);
+    }
   }
 });
 
-test('the window light sits behind the shelf and is hidden from screen readers', () => {
+test('everybody starts with the reading lamp, and a choice is kept', () => {
+  assert.equal(WALLPAPERS[0].id, 'lamp');
+  assert.equal(DEFAULT_SETTINGS.wallpaper, 'lamp');
+  assert.equal(parseSavedSettings('{"theme":"sepia"}').wallpaper, 'lamp');
+  assert.equal(parseSavedSettings('{"wallpaper":"palm"}').wallpaper, 'palm');
+  assert.equal(parseSavedSettings('{"wallpaper":"rain"}').wallpaper, 'lamp');
+  assert.deepEqual(WALLPAPERS.map((w) => w.name), ['Reading lamp', 'Leaves', 'Window sill', 'Palm', 'Blinds', 'Plain']);
+});
+
+test('the plants are drawn the same way every time', () => {
+  const one = branch([0, 0, 50, 10, 100, 80], 7, 1, 3);
+  assert.deepEqual(one, branch([0, 0, 50, 10, 100, 80], 7, 1, 3));
+  assert.equal(one.leaves.length, 7);
+  assert.equal(new Set(one.leaves.map((l) => l.at)).size, 7);
+  assert.equal(new Set(palm(700, 1).leaves.map((l) => l.at)).size, 52);
+});
+
+test('the light sits behind the shelf and is hidden from screen readers', () => {
   const code = readFileSync(src('components/WindowLight.tsx'), 'utf8');
-  assert.match(code, /aria-hidden="true"/);
-  assert.match(code, /pointer-events-none/);
-  assert.match(code, /var\(--window-light\)/);
-  assert.match(code, /var\(--leaf\)/);
-  assert.match(readFileSync(src('components/EchoBookshelf.tsx'), 'utf8'), /<WindowLight \/>/);
+  assert.match(code, /<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0/);
+  assert.match(readFileSync(src('components/EchoBookshelf.tsx'), 'utf8'), /<WindowLight wallpaper=\{wallpaper\} \/>/);
 });
 
 test('the lamp scene and the doodles are gone', () => {

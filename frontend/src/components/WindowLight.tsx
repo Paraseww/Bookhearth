@@ -1,47 +1,197 @@
-'use client';
+import React, { useId } from 'react';
+import { branch, palm, type Drawing, type Wallpaper } from '@/lib/wallpapers';
 
-import React from 'react';
+/** Light on the wall behind the shelf. What is drawn in `light` lets it in; `far` and `near` stand in its way, the far
+ * ones with softer edges, like real shadows. */
+interface Scene {
+  light: React.ReactNode;
+  far?: React.ReactNode;
+  near?: React.ReactNode;
+  /** How soft the light's own edge is, and the near shadows'. */
+  edge?: number;
+  sharp?: number;
+  /** A lamp's light, warm at night too. */
+  warm?: boolean;
+  /** The part that a small picture of it shows. */
+  part: string;
+}
 
-/** Leaf shapes of the shadow (x, y, turn, size), in the leaves' own drawing space. */
-const LEAVES: [number, number, number, number][] = [
-  [300, 30, 20, 1.2], [350, 60, -30, 1], [320, 110, 40, 1.3], [390, 20, 70, 0.9], [420, 90, -10, 1.1], [360, 150, 15, 1],
-  [440, 160, 60, 1.2], [280, 180, -40, 0.9], [400, 220, 30, 1.1], [460, 40, -60, 1], [330, 240, 50, 1],
-  // Further along the branch, towards the window's right edge (so the art runs off the window, not off a box).
-  [560, -30, -20, 1.1], [620, -62, 30, 1], [596, 12, -50, 1.2], [660, -18, 40, 0.9], [510, -48, 10, 1], [700, -50, -30, 1.1],
-  [680, 20, 70, 1],
-];
-const SOFT_ID = 'echo-leaf-soft';
+const Plant: React.FC<{ drawing: Drawing; at?: string }> = ({ drawing, at }) => (
+  <g transform={at}>
+    <path d={drawing.stem} fill="none" stroke="black" strokeWidth={drawing.stemWidth} strokeLinecap="round" />
+    {drawing.leaves.map((leaf) => (
+      <path key={leaf.at} d={leaf.d} transform={leaf.at} />
+    ))}
+  </g>
+);
 
-/**
- * The shelf's background (user, 2026-12-21): light from an unseen window falling across the shelf in a slanted band,
- * with the soft shadows of a leafy branch in it. Morning sun in Cream, golden afternoon in Sepia, moonlight in Night
- * (colours: --window-light, --window-light-op, --leaf, --leaf-op in globals.css). It stays put in the window while the
- * shelf scrolls, sits behind everything (the shelf comes later in the page) and catches no clicks.
- */
-export const WindowLight: React.FC = () => (
-  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-    <div className="relative mx-auto h-full max-w-5xl">
-      {/* The band of light, slanting down to the left from the top right. */}
-      <svg className="absolute top-0 h-full" style={{ right: -40, width: 640 }} viewBox="0 0 640 100" preserveAspectRatio="none">
-        <polygon points="240,0 640,0 640,100 100,100" style={{ fill: 'var(--window-light)', opacity: 'var(--window-light-op)' }} />
-      </svg>
-      {/* The rest of the band, from there to the window's right edge (user, 2026-12-21). */}
-      <div className="absolute top-0 bottom-0" style={{ left: 'calc(100% + 40px)', right: 'calc(50% - 50vw)', background: 'var(--window-light)', opacity: 'var(--window-light-op)' }} />
-      {/* The leaf shadows, soft-edged, in the top right of the light. The branch reaches past the top and the right edge
-          of the window, which crops it there (overflow-hidden above), never at the drawing's own edge. */}
-      <svg className="absolute" style={{ left: 'calc(100% - 580px)', top: -150 }} width="940" height="770" viewBox="200 -90 500 410">
-        <defs>
-          <filter id={SOFT_ID} x="-10%" y="-10%" width="120%" height="120%">
-            <feGaussianBlur stdDeviation="3.5" />
-          </filter>
-        </defs>
-        <g filter={`url(#${SOFT_ID})`} transform="skewX(-12)" style={{ fill: 'var(--leaf)', stroke: 'var(--leaf)', opacity: 'var(--leaf-op)' }}>
-          {LEAVES.map(([x, y, r, s]) => (
-            <path key={`${x}-${y}`} transform={`translate(${x} ${y}) rotate(${r}) scale(${s})`} d="M0 0c10-14 30-16 44-6c-12 14-32 16-44 6z" />
+const Panes: React.FC<{ y?: number; width: number; height: number; columns: number; rows: number; gap: number }> = ({ y = 0, width, height, columns, rows, gap }) => (
+  <>
+    {Array.from({ length: columns * rows }, (_, i) => (
+      <rect key={i} x={(i % columns) * (width + gap)} y={y + Math.floor(i / columns) * (height + gap)} width={width} height={height} rx="3" />
+    ))}
+  </>
+);
+
+/** How a lamp's light falls off: all of it near the lamp, then slowly nothing. */
+const GLOW: readonly [number, number][] = [[0, 1], [0.2, 0.92], [0.4, 0.62], [0.6, 0.3], [0.8, 0.09], [1, 0]];
+
+const SILL = 'matrix(1 .08 -.3 1 1130 40)';
+
+const SCENES: Record<Exclude<Wallpaper, 'plain'>, Scene> = {
+  lamp: {
+    light: (
+      <>
+        <radialGradient id="echo-lamp-glow">
+          {GLOW.map(([at, share]) => (
+            <stop key={at} offset={at} stopColor="white" stopOpacity={share} />
           ))}
-          <path d="M760 -110C680 -70 590 -40 520 0C460 60 420 120 380 260M470 60l-60 30M440 130l-70-10M410 200l-50 20M600 -40l-20-40M660 -64l40 50" fill="none" strokeWidth="5" />
+        </radialGradient>
+        <circle cx="1330" cy="330" r="820" fill="url(#echo-lamp-glow)" />
+      </>
+    ),
+    warm: true,
+    part: '700 0 900 660',
+  },
+  leaves: {
+    light: (
+      <g transform="matrix(1 .1 -.36 1 950 -120)">
+        <Panes width={300} height={350} columns={3} rows={4} gap={26} />
+      </g>
+    ),
+    far: (
+      <>
+        <Plant drawing={branch([1700, -60, 1330, 120, 1010, 560], 15, 1.25, 7)} />
+        <Plant drawing={branch([1690, 420, 1500, 560, 1330, 900], 9, 1.15, 21)} />
+      </>
+    ),
+    near: (
+      <>
+        <Plant drawing={branch([1720, -120, 1480, 60, 1290, 430], 12, 1.55, 11)} />
+        <Plant drawing={branch([1330, -90, 1190, 30, 1090, 240], 7, 1.15, 5)} />
+      </>
+    ),
+    part: '860 0 740 540',
+  },
+  window: {
+    light: (
+      <g transform={SILL}>
+        <path d="M0 330A215 215 0 0 1 205 116V330Z" />
+        <path d="M227 116A215 215 0 0 1 432 330H227Z" />
+        <Panes y={352} width={205} height={205} columns={2} rows={2} gap={22} />
+      </g>
+    ),
+    near: (
+      <g transform={SILL}>
+        <g transform="translate(330 690)">
+          <path d="M-40 105L-52 25H52L40 105Z" />
+          <Plant drawing={branch([0, 30, -10, -60, -60, -150], 7, 0.8, 3)} />
+          <Plant drawing={branch([0, 30, 20, -80, 55, -190], 8, 0.85, 9)} />
+          <Plant drawing={branch([0, 30, 40, -20, 110, -70], 5, 0.75, 15)} />
         </g>
-      </svg>
-    </div>
+        {/* The cat. */}
+        <g transform="translate(112 786) scale(1.12)">
+          <path d="M-58 14C-66-52-40-96-28-116C-46-134-48-160-42-192L-20-172C-8-178 10-178 22-172L44-192C50-160 48-134 30-116C44-94 66-52 58 14Z" />
+          <path d="M50 4C92 10 104-24 88-52C82-64 92-74 100-66" fill="none" stroke="black" strokeWidth="15" strokeLinecap="round" />
+        </g>
+      </g>
+    ),
+    sharp: 3.2,
+    part: '830 330 800 584',
+  },
+  palm: {
+    light: <path d="M1010-60H1760V1100H560Z" />,
+    far: (
+      <>
+        <Plant drawing={palm(700, 1)} at="translate(1690 60) rotate(158)" />
+        <Plant drawing={palm(560, 0.95)} at="translate(1700 800) rotate(190)" />
+      </>
+    ),
+    near: (
+      <>
+        <Plant drawing={palm(860, 1.15)} at="translate(1720 -110) rotate(133)" />
+        <Plant drawing={palm(470, 0.8)} at="translate(1290 -150) rotate(102)" />
+      </>
+    ),
+    part: '760 0 840 613',
+  },
+  blinds: {
+    light: (
+      <g transform="matrix(1 .16 -.3 1 960 -190)">
+        {Array.from({ length: 19 }, (_, i) => (
+          <rect key={i} y={i * 62} width="800" height="34" rx="2" />
+        ))}
+      </g>
+    ),
+    near: (
+      <>
+        <Plant drawing={branch([1660, 1080, 1560, 800, 1330, 610], 11, 1.5, 17)} />
+        <Plant drawing={branch([1720, 980, 1650, 700, 1560, 470], 9, 1.3, 31)} />
+      </>
+    ),
+    part: '800 260 800 584',
+  },
+};
+
+const Soft: React.FC<{ id: string; by: number }> = ({ id, by }) => (
+  <filter id={id} x="-20%" y="-20%" width="140%" height="140%">
+    <feGaussianBlur stdDeviation={by} />
+  </filter>
+);
+
+interface WallpaperPictureProps {
+  wallpaper: Wallpaper;
+  /** Only its most telling part, for a small picture. */
+  small?: boolean;
+  className: string;
+}
+
+/** Morning sun in Cream, golden afternoon in Sepia, moonlight in Night (--sun-*, --wall-* in globals.css). */
+export const WallpaperPicture: React.FC<WallpaperPictureProps> = ({ wallpaper, small = false, className }) => {
+  const id = useId();
+  if (wallpaper === 'plain') return null;
+  const { light, far, near, edge = 6, sharp = 4.2, warm = false, part } = SCENES[wallpaper];
+  const colour = warm ? 'lamp' : 'sun';
+  return (
+    <svg className={className} viewBox={small ? part : '0 0 1600 1000'} preserveAspectRatio="xMaxYMin slice" aria-hidden="true" data-wallpaper={wallpaper}>
+      <defs>
+        <linearGradient id={`${id}sun`} x1="1" y1="0" x2="0" y2="1">
+          <stop offset="0" style={{ stopColor: `var(--${colour}-near)` }} />
+          <stop offset=".62" style={{ stopColor: `var(--${colour}-far)`, stopOpacity: 0.86 }} />
+          <stop offset="1" style={{ stopColor: `var(--${colour}-far)`, stopOpacity: 0.3 }} />
+        </linearGradient>
+        <Soft id={`${id}edge`} by={edge} />
+        <Soft id={`${id}far`} by={11} />
+        <Soft id={`${id}near`} by={sharp} />
+        <mask id={`${id}light`} maskUnits="userSpaceOnUse" x="0" y="0" width="1600" height="1000">
+          <rect width="1600" height="1000" fill="black" />
+          <g fill="white" filter={`url(#${id}edge)`}>
+            {light}
+          </g>
+          {far && (
+            <g filter={`url(#${id}far)`} opacity=".55">
+              {far}
+            </g>
+          )}
+          {near && (
+            <g filter={`url(#${id}near)`} opacity=".8">
+              {near}
+            </g>
+          )}
+        </mask>
+      </defs>
+      <rect width="1600" height="1000" style={{ fill: 'var(--wall-dim)', opacity: 'var(--wall-dim-op)' }} />
+      <g style={{ opacity: 'var(--sun-op)' }}>
+        <rect width="1600" height="1000" fill={`url(#${id}sun)`} mask={`url(#${id}light)`} />
+      </g>
+    </svg>
+  );
+};
+
+/** The shelf's background (user, 2026-12-27: light like real sun, and a choice of wallpapers). It stays put in the window
+ * while the shelf scrolls, sits behind everything (the shelf comes later in the page) and catches no clicks. */
+export const WindowLight: React.FC<{ wallpaper: Wallpaper }> = ({ wallpaper }) => (
+  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden [will-change:transform]">
+    <WallpaperPicture wallpaper={wallpaper} className="h-full w-full" />
   </div>
 );

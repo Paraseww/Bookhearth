@@ -62,11 +62,11 @@ body {
   font-family: 'Lora', Georgia, 'Times New Roman', serif;
 }
 
-/* The shelf's window light through leaves (components/WindowLight.tsx): morning sun in Cream, golden afternoon in Sepia,
-   moonlight in Night. */
-:root, :root[data-theme='cream'] { --window-light: #F7D98A; --window-light-op: 0.14; --leaf: #8A7458; --leaf-op: 0.13; }
-:root[data-theme='sepia'] { --window-light: #E9A94A; --window-light-op: 0.16; --leaf: #6B5532; --leaf-op: 0.16; }
-:root[data-theme='dark'] { --window-light: #9DB4D6; --window-light-op: 0.09; --leaf: #05060A; --leaf-op: 0.55; }
+/* The light on the wall behind the shelf (components/WindowLight.tsx): morning sun in Cream, golden afternoon in Sepia,
+   moonlight in Night; the lamp stays warm. The wall is a little darker than the page, so the light can be brighter than it. */
+:root, :root[data-theme='cream'] { --sun-near: #FFFBEF; --sun-far: #FFF1CF; --sun-op: 0.96; --lamp-near: #FFF7E0; --lamp-far: #FFE9BC; --wall-dim: #94703A; --wall-dim-op: 0.15; }
+:root[data-theme='sepia'] { --sun-near: #FFEFC9; --sun-far: #FBDDA4; --sun-op: 0.88; --lamp-near: #FFEDC2; --lamp-far: #F9D693; --wall-dim: #5E4015; --wall-dim-op: 0.11; }
+:root[data-theme='dark'] { --sun-near: #A9C0E6; --sun-far: #6F8AB8; --sun-op: 0.19; --lamp-near: #FFC987; --lamp-far: #D9924A; --wall-dim: #000000; --wall-dim-op: 0.12; }
 
 /* Custom scrollbars that blend invisibly like an e-reader */
 ::-webkit-scrollbar {
