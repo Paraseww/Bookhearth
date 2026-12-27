@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { getEchoChoices, getProfile, saveEchoChoices, type EchoChoices } from '@/lib/api';
 import { AI_IDS } from '@/lib/ai';
 import { useEscapeKey } from '@/lib/hooks';
-import { finishedLabel, listenedLabel, listenedText, type Profile } from '@/lib/profile';
+import { finishedLabel, listenedText, type Profile } from '@/lib/profile';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
 import { AchievementsSection } from './AchievementsSection';
@@ -90,8 +90,8 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
   );
 
   const number = (value: string, label: string, hint?: string) => (
-    <div title={hint} className="py-3 [&+&]:border-l [&+&]:border-hairline [&+&]:pl-5">
-      <p className="text-2xl font-semibold leading-tight">{value}</p>
+    <div title={hint} className="py-3 [&+&]:border-l [&+&]:border-hairline [&+&]:pl-3 sm:[&+&]:pl-5">
+      <p className="whitespace-nowrap text-base font-semibold leading-tight sm:text-2xl">{value}</p>
       <p className="text-xs text-muted">{label}</p>
     </div>
   );
@@ -122,9 +122,10 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
             </div>
           </div>
         )}
-        <div className="grid grid-cols-2 border-y border-hairline">
+        <div className="grid grid-cols-3 border-y border-hairline">
           {number(String(profile.books_finished), finishedLabel(profile.books_finished))}
-          {number(listenedText(profile.listened_seconds), listenedLabel(profile.daily_seconds), 'A day: over the last 7 days')}
+          {number(listenedText(profile.listened_seconds), 'listened in total')}
+          {number(listenedText(profile.daily_seconds), 'average a day', 'Over the last 7 days')}
         </div>
         <FavouriteBooks
           books={favourites}

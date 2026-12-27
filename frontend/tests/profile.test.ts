@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { AVATARS, ListenClock, favouriteWords, finishedLabel, listenedLabel, listenedText, profileLabel, progressWords, withFavourite } from '../src/lib/profile.ts';
+import { AVATARS, ListenClock, favouriteWords, finishedLabel, listenedText, profileLabel, progressWords, withFavourite } from '../src/lib/profile.ts';
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 
@@ -105,10 +105,8 @@ test('a favourite says how far the reader is, in plain words', () => {
   assert.equal(favouriteWords(true), 'Take out of favourites');
 });
 
-test('the daily average stands beside the time listened, from the first seconds', () => {
-  assert.equal(listenedLabel(0), 'listened');
-  assert.equal(listenedLabel(39), 'listened · less than 1 min a day');
-  assert.equal(listenedLabel(60), 'listened · about 1 min a day');
-  assert.equal(listenedLabel(25 * 60 + 40), 'listened · about 25 min a day');
-  assert.equal(listenedLabel(80 * 60), 'listened · about 1 h 20 min a day');
+test('the profile has a box each for the total time listened and the average a day', () => {
+  const code = read('components/ProfileWindow.tsx');
+  assert.match(code, /number\(listenedText\(profile\.listened_seconds\), 'listened in total'\)/);
+  assert.match(code, /number\(listenedText\(profile\.daily_seconds\), 'average a day'/);
 });

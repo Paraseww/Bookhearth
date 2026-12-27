@@ -35,13 +35,6 @@ export function listenedText(seconds: number): string {
   return h >= 10 || minutes % 60 === 0 ? `${h} h` : `${h} h ${minutes % 60} min`;
 }
 
-/** Beside the time listened: "listened · about 25 min a day". It shows from the first seconds (user, 2026-12-27: hidden
- * under a minute, it looked missing); only "listened" when nothing was heard in the last 7 days. */
-export function listenedLabel(dailySeconds: number): string {
-  if (dailySeconds <= 0) return 'listened';
-  return `listened · ${dailySeconds < 60 ? 'less than 1 min' : `about ${listenedText(dailySeconds)}`} a day`;
-}
-
 export const finishedLabel = (books: number) => (books === 1 ? 'book finished' : 'books finished');
 
 /** Favourites with one book added in front or taken out: shown at once, before it is saved. */
