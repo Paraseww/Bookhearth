@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, X } from 'lucide-react';
 import { getEchoChoices, getProfile, saveEchoChoices, type EchoChoices } from '@/lib/api';
-import { AI_IDS } from '@/lib/ai';
+import { AI_IDS, AI_NAMES } from '@/lib/ai';
 import { useEscapeKey } from '@/lib/hooks';
 import { finishedLabel, listenedText, type Profile } from '@/lib/profile';
 import { useAi } from '@/lib/useAi';
 import type { ModelConfigResponse } from '@/lib/types';
+import { AiLogo } from './AiLogo';
 import { AiSetup } from './AiSetup';
 import { LINK } from './AiSignIn';
 import { Avatar } from './Avatar';
@@ -21,17 +22,28 @@ interface ProfileWindowProps {
   onConfigUpdated: (updated: ModelConfigResponse) => void;
 }
 
-/** The reader's own small window (user, 2026-12-27): name and avatar, what they finished and listened to, their AI, and
- * when Echo prepares chapters. */
+/** The reader's own small window (user, 2026-12-27): name and avatar, what they finished and listened to, and under them
+ * one row for each section. A section opens as its own page in the window, so more of them can be added. */
 export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, onProfile, config, onConfigUpdated }) => {
   const ai = useAi(onConfigUpdated);
   const [choices, setChoices] = useState<EchoChoices | null>(null);
   const [editing, setEditing] = useState(false);
+  const inUse = AI_IDS.find((id) => id === config?.active_provider) ?? null;
+  const trouble = Boolean(config && !config.configured);
+  // "Check your AI" on the button leads straight to it.
+  const [section, setSection] = useState<'ai' | null>(trouble ? 'ai' : null);
 
   // A sign-in nobody watches any more must not change the AI later.
-  const close = () => {
+  const leaveAi = () => {
     if (ai.signIn) void ai.cancel();
+  };
+  const close = () => {
+    leaveAi();
     onClose();
+  };
+  const back = () => {
+    leaveAi();
+    setSection(null);
   };
   useEscapeKey(true, close);
 
@@ -83,41 +95,63 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
         <button type="button" onClick={close} aria-label="Close" className="absolute right-4 top-4 rounded p-1 text-ink transition hover:bg-page">
           <X className="h-5 w-5" />
         </button>
-        {editing ? (
-          <div className="pb-6 pr-0 pt-6">
-            <ProfileForm
-              profile={profile}
-              button="Save"
-              onCancel={() => setEditing(false)}
-              onSaved={(p) => {
-                onProfile(p);
-                setEditing(false);
-              }}
-            />
-          </div>
-        ) : (
-          <div className="flex items-center gap-4 pb-5 pr-10">
-            <Avatar id={profile.avatar} className="h-16 w-16" />
-            <div className="min-w-0">
-              <h2 className="break-words text-2xl font-semibold leading-tight">{profile.name || 'Your profile'}</h2>
-              <button type="button" onClick={() => setEditing(true)} className={`${LINK} mt-1`}>
-                {profile.name ? 'Change name or avatar' : 'Add your name'}
+        {section === 'ai' ? (
+          <>
+            <div className="mb-1 flex items-center gap-2 pr-10">
+              <button type="button" autoFocus onClick={back} aria-label="Back to your profile" className="-ml-1.5 rounded p-1.5 text-ink transition hover:bg-page">
+                <ArrowLeft className="h-5 w-5" />
               </button>
+              <h2 className="text-2xl font-semibold leading-tight">AI models</h2>
             </div>
-          </div>
+            <p className="mb-4 text-xs leading-relaxed text-muted">Your AI prepares new chapters. Chapters already prepared stay as they are.</p>
+            <AiSetup ai={ai} config={config} first={inUse} />
+            <fieldset className="mt-5 space-y-1.5">
+              <legend className="mb-1.5 text-sm font-semibold">Prepare chapters</legend>
+              {radio(true, 'By itself, for the open chapter and the next one')}
+              {radio(false, 'Only when I ask')}
+            </fieldset>
+          </>
+        ) : (
+          <>
+            {editing ? (
+              <div className="pb-6 pr-0 pt-6">
+                <ProfileForm
+                  profile={profile}
+                  button="Save"
+                  onCancel={() => setEditing(false)}
+                  onSaved={(p) => {
+                    onProfile(p);
+                    setEditing(false);
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="flex items-center gap-4 pb-5 pr-10">
+                <Avatar id={profile.avatar} className="h-16 w-16" />
+                <div className="min-w-0">
+                  <h2 className="break-words text-2xl font-semibold leading-tight">{profile.name || 'Your profile'}</h2>
+                  <button type="button" onClick={() => setEditing(true)} className={`${LINK} mt-1`}>
+                    {profile.name ? 'Change name or avatar' : 'Add your name'}
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-2 border-y border-hairline">
+              {number(String(profile.books_finished), finishedLabel(profile.books_finished))}
+              {number(listenedText(profile.listened_seconds), 'listened')}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSection('ai')}
+              className="-mx-2 -mb-2 mt-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded px-2 py-3 text-left transition hover:bg-page"
+            >
+              {inUse && <AiLogo id={inUse} className="h-6 w-6 shrink-0" />}
+              <span className="min-w-0 flex-1 text-base font-semibold">AI models</span>
+              <span className="text-sm text-muted">{trouble ? 'Check your AI' : inUse && `${AI_NAMES[inUse]} in use`}</span>
+              <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+            </button>
+          </>
         )}
-        <div className="mb-5 grid grid-cols-2 border-y border-hairline">
-          {number(String(profile.books_finished), finishedLabel(profile.books_finished))}
-          {number(listenedText(profile.listened_seconds), 'listened')}
-        </div>
-        <h3 className="text-lg font-semibold">Your AI</h3>
-        <p className="mb-3 text-xs leading-relaxed text-muted">It prepares new chapters. Chapters already prepared stay as they are.</p>
-        <AiSetup ai={ai} config={config} first={AI_IDS.find((id) => id === config?.active_provider)} />
-        <fieldset className="mt-5 space-y-1.5">
-          <legend className="mb-1.5 text-sm font-semibold">Prepare chapters</legend>
-          {radio(true, 'By itself, for the open chapter and the next one')}
-          {radio(false, 'Only when I ask')}
-        </fieldset>
       </div>
     </div>
   );
