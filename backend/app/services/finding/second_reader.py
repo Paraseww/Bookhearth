@@ -79,6 +79,8 @@ _NUMBER = re.compile(r"\d+")
 _ROMAN = re.compile(r"(?=[mdclxvi]{2,}$)m*(?:c[md]|d?c{0,3})(?:x[cl]|l?x{0,3})(?:i[xv]|v?i{0,3})")
 _EDGE = re.compile(r"^[^\w]+|[^\w]+$")
 
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: no black window of its own
+
 
 def tesseract_path() -> Optional[str]:
     return shutil.which("tesseract")
@@ -91,6 +93,7 @@ def run_tesseract(image, dpi: int) -> str:
     result = subprocess.run(
         [tesseract_path() or "tesseract", "stdin", "stdout", "-l", "eng", "--dpi", str(dpi), "tsv"],
         input=buffer.getvalue(), capture_output=True, timeout=TIMEOUT_SECONDS, check=True,
+        creationflags=_NO_WINDOW,
     )
     return result.stdout.decode("utf-8", errors="replace")
 
