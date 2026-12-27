@@ -189,6 +189,8 @@ export interface ClaudeEngineStatus {
   app: ClaudeAccountInfo;
 }
 
+export type AiProblemKind = 'missing' | 'signed-out' | 'unreachable' | 'no-plan' | 'refused' | 'limit';
+
 export interface ModelConfigResponse {
   active_provider: string;
   active_model: string;
@@ -196,6 +198,9 @@ export interface ModelConfigResponse {
   configured: boolean;
   /** An AI was chosen here before: the reader's books stay open even when it cannot be used now. */
   set_up?: boolean;
+  /** Why it cannot help now, and until when (Unix seconds) if that is known. */
+  problem?: AiProblemKind | null;
+  until?: number | null;
   providers: ModelProviderInfo[];
 }
 

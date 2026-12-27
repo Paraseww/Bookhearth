@@ -106,7 +106,7 @@ class PlanRest(BaseModel):
     ai: str
     until: float  # Unix seconds
     known: bool  # the plan itself gave the time
-    reason: str = "limit"  # or "account": it cannot be used (signed out, the paid plan ended)
+    reason: str = "limit"  # or "account": it cannot be used (signed out, the paid plan ended); or "unreachable"
 
 class AgentState(BaseModel):
     """The book agent's progress on one chapter (steps extract, find, fix, script, voices)."""
@@ -174,6 +174,8 @@ class ModelConfigResponse(BaseModel):
     active_base_url: str
     configured: bool
     set_up: bool = False  # an AI was chosen here: the reader's books stay open even when it cannot be used
+    problem: Optional[str] = None  # why it cannot help now (``UniversalAIGateway.problem``)
+    until: Optional[float] = None
     providers: List[ModelProviderInfo]
 
 class ClaudeAccountInfo(BaseModel):
@@ -249,6 +251,8 @@ class AiProgramState(BaseModel):
 class AiState(BaseModel):
     configured: bool
     set_up: bool
+    problem: Optional[str] = None
+    until: Optional[float] = None
 
 class ConnectAccountRequest(BaseModel):
     provider: str

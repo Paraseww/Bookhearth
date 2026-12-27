@@ -90,7 +90,8 @@ import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
 import type { NoteItem } from '@/lib/profileBooks';
 import { withFavourite, type Profile } from '@/lib/profile';
-import { aiInUse, aiName, withAiState } from '@/lib/ai';
+import { useOnline } from '@/lib/useOnline';
+import { aiHint, aiInUse, aiName, withAiState } from '@/lib/ai';
 
 import {
   BookMetadata,
@@ -296,6 +297,7 @@ export default function Home() {
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isVoicesOpen, setIsVoicesOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const online = useOnline();
   const [profileAt, setProfileAt] = useState<Section>('Profile');
 
   // Study Notes & Script Doctor
@@ -1554,7 +1556,7 @@ export default function Home() {
     },
     label: profile.name || 'Your profile',
     ai: aiInUse(modelConfig),
-    trouble: Boolean(modelConfig && !modelConfig.configured),
+    hint: aiHint(modelConfig, online),
     quiet: isProfileOpen,
   };
 

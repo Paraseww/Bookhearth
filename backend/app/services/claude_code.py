@@ -242,6 +242,7 @@ class ClaudeCodeEngine:
         self.on_usage: Optional[Callable[[Dict[str, Any]], None]] = None
         self._statuses: Dict[str, Dict[str, Any]] = {}
         self._status_times: Dict[str, float] = {}
+        self._unsure: set = set()  # accounts called "not signed in" only because the program gave no answer
         self._marks: Dict[str, Optional[Tuple[int, int]]] = {}  # the sign-in file as it was when the status was read
         self._status_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_PARALLEL_CALLS)
@@ -386,6 +387,7 @@ class ClaudeCodeEngine:
                     return dict(cached)
         mark = self._mark(account)  # before asking: a change during the check is seen at the next look
         result: Dict[str, Any] = {"signed_in": False, "plan": None, "email": None}
+        unsure = False
         if self.command() is not None:
             try:
                 proc = self._run(["auth", "status"], account=account, timeout=45)
@@ -395,9 +397,11 @@ class ClaudeCodeEngine:
                     result["plan"] = data.get("subscriptionType") or data.get("planTier") or None
                     result["email"] = data.get("email") or None
             except (ClaudeCodeError, ValueError) as e:
+                unsure = True
                 logger.info(f"Could not read Claude Code sign-in status ({account}): {e}")
         with self._status_lock:
             self._statuses[account] = result
+            (self._unsure.add if unsure else self._unsure.discard)(account)
             self._status_times[account] = time.time()
             self._marks[account] = mark
         return dict(result)
@@ -438,6 +442,10 @@ class ClaudeCodeEngine:
     def select_account(self, account: Optional[str]) -> None:
         """Chooses the account AI tasks run on (``None`` = none chosen)."""
         self.account = check_account(account) if account is not None else None
+
+    @property
+    def unsure(self) -> bool:
+        return self.account in self._unsure
 
     def is_ready(self) -> bool:
         status = self.status()

@@ -68,9 +68,9 @@ test('time that could not be saved is sent again, never more than an hour at onc
 test('the avatar on the shelf shows the AI in use, and its bubble comes by itself only for a new AI', () => {
   const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
   const button = read('components/ProfileButton.tsx');
-  assert.match(button, /pointed \|\| says \|\| trouble/);
-  assert.match(button, /useSaysAi\(compact \|\| trouble \? null : ai, quiet\)/);
-  assert.match(read('components/AiBubble.tsx'), /getItem\(SAID_KEY\) === ai\) return/);
+  assert.match(button, /pointed \|\| says \|\| hint\?\.stays/);
+  assert.match(button, /useSaysAi\(compact \|\| hint\?\.stays \? null : ai, hint, quiet\)/);
+  assert.match(read('components/AiBubble.tsx'), /getItem\(SAID_KEY\) === ai\) return false/);
 });
 
 test('the same twelve animals are drawn, offered and accepted', () => {

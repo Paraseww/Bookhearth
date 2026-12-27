@@ -1,3 +1,4 @@
+import type { AiState } from './ai';
 import type { ShelfChapter } from './profileBooks';
 import type { Word } from './readalong';
 import type { BookReading } from './readingSync';
@@ -211,7 +212,7 @@ export async function getAudioWords(wordsUrl: string): Promise<Word[]> {
 }
 
 /** Is the AI in use connected? Cheap: asked every few seconds while Echo is on screen. */
-export function getAiState(): Promise<{ configured: boolean; set_up: boolean }> {
+export function getAiState(): Promise<AiState> {
   return request('/api/settings/ai/state');
 }
 

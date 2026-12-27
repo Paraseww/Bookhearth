@@ -503,7 +503,8 @@ class UniversalAIGateway:
         self.google = google or GeminiEngine()
         # provider -> (until, the plan gave that time, "limit" or "account"): its AI work waits
         self._rests: Dict[str, Tuple[float, bool, str]] = {}
-        self._refused: set = set()  # providers whose last answer was "not this account": never called connected
+        # provider -> "signed-out" or "refused": its last answer was "not this account", so it is never called connected
+        self._refused: Dict[str, str] = {}
         self._set_up = False  # an AI was chosen here and not signed out since: the reader keeps their books
         self.settled_sign_ins: set = set()  # sign-ins already followed by a choice (routers/settings.py)
         # Per-user mode (``save`` given): one person's own Claude, ChatGPT, Grok or Gemini only. Nothing is read from
@@ -638,7 +639,8 @@ class UniversalAIGateway:
         if until <= time.time():
             if not self.per_user or self.is_configured():
                 return None
-            until, known, reason = self._rests[pid] = (time.time() + ACCOUNT_CHECK_S, False, "account")
+            until, known, reason = self._rests[pid] = (
+                time.time() + ACCOUNT_CHECK_S, False, "unreachable" if self.problem()[0] == "unreachable" else "account")
         return {"ai": self.ai_name, "until": until, "known": known, "reason": reason}
 
     def refused(self, provider_id: str) -> bool:
@@ -648,6 +650,27 @@ class UniversalAIGateway:
     def works(self) -> bool:
         """What the reader is told: the AI in use is connected. (``is_configured``: it can at least be tried.)"""
         return self.is_configured() and not self.refused(self.active_provider_id)
+
+    def problem(self) -> Tuple[Optional[str], Optional[float]]:
+        """Why the AI in use cannot help now, so that the reader gets the right hint, and until when if that is known:
+        "missing" (the program), "signed-out", "unreachable" (nobody could be asked), "no-plan", "refused", "limit"."""
+        pid = self.active_provider_id
+        if not is_cli_provider(pid):
+            return (None if self.works() else "signed-out"), None
+        engine = self._cli_engine(pid)
+        if not engine.is_installed():
+            return "missing", None
+        if not engine.status()["signed_in"]:
+            return ("unreachable" if engine.unsure else "signed-out"), None
+        if not engine.is_ready():
+            return "no-plan", None
+        if pid in self._refused:
+            return self._refused[pid], None
+        until, known, reason = self._rests.get(pid, (0.0, False, ""))
+        if reason == "limit" and until > time.time():
+            return "limit", until if known else None
+        full = getattr(engine, "full_until", None)
+        return ("limit", full) if full and full > time.time() else (None, None)
 
     def keep_books_open(self) -> None:
         """Signed out only to sign in again: the shelf stays open meanwhile."""
@@ -701,7 +724,7 @@ class UniversalAIGateway:
         return self._use(GOOGLE)
 
     def _use(self, provider_id: str) -> Dict[str, Any]:
-        self._refused.discard(provider_id)
+        self._refused.pop(provider_id, None)
         self._rests.pop(provider_id, None)  # chosen (again): it may be another account by now
         self._set_up = True
         return self.update_model_config(provider=provider_id)
@@ -721,7 +744,7 @@ class UniversalAIGateway:
             raise ClaudeCodeError("That Claude account is not signed in.")
         if not has_paid_plan(status["plan"]):
             raise ClaudeCodeError(CLAUDE_NEEDS_PAID)
-        self._refused.discard(CLAUDE_CODE)
+        self._refused.pop(CLAUDE_CODE, None)
         self._rests.pop(CLAUDE_CODE, None)  # chosen (again): it may be another account by now
         self._set_up = True
         self.claude_code.select_account(account)
@@ -1000,12 +1023,15 @@ class UniversalAIGateway:
                 "auth_method": auth_method
             })
 
+        problem, until = self.problem()
         return {
             "active_provider": self.active_provider_id,
             "active_model": self.active_model,
             "active_base_url": self.active_base_url,
             "configured": self.works(),
             "set_up": self.may_use_echo(),
+            "problem": problem,
+            "until": until,
             "model": self.active_model,
             "providers": provider_list,
             "available_providers": provider_list
@@ -1138,21 +1164,21 @@ class UniversalAIGateway:
                 known = e.resets_at is not None and e.resets_at > time.time()
                 self._rests[provider_id] = (e.resets_at if known else time.time() + REST_UNKNOWN_S, known, "limit")
                 raise
-            except AccountRefused:
-                self._refused.add(provider_id)
+            except AccountRefused as e:
+                self._refused[provider_id] = "signed-out" if "not signed in" in str(e) else "refused"
                 self._rests[provider_id] = (time.time() + REST_UNKNOWN_S, False, "account")
                 raise
             except (ClaudeCodeError, CodexError) as e:
                 # Words Echo does not know: look at the account itself (the plan may have just ended).
                 engine = self._cli_engine(provider_id)
                 engine._forget_status()
-                if engine.is_installed() and not engine.is_ready():
-                    self._refused.add(provider_id)
+                if engine.is_installed() and not engine.is_ready() and not engine.unsure:
+                    self._refused[provider_id] = "refused"
                     self._rests[provider_id] = (time.time() + REST_UNKNOWN_S, False, "account")
                     raise AccountRefused(str(e)) from e
                 raise
             self._rests.pop(provider_id, None)
-            self._refused.discard(provider_id)
+            self._refused.pop(provider_id, None)
             return answer
         if images:
             raise ValueError("Page images need Claude, ChatGPT, Grok or Gemini.")

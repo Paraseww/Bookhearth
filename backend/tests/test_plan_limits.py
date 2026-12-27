@@ -240,7 +240,7 @@ def test_a_refused_account_rests_and_unknown_words_make_echo_look(reader, monkey
 def test_a_refused_account_is_not_called_connected(reader, monkeypatch, ai, url):  # noqa: F811
     monkeypatch.setattr(UniversalAIGateway, "_dispatch_completion", REAL_DISPATCH)
     use(reader, ai)
-    state = lambda: reader.client.get("/api/settings/ai/state").json()  # noqa: E731
+    state = lambda: {k: v for k, v in reader.client.get("/api/settings/ai/state").json().items() if k in ("configured", "set_up")}  # noqa: E731
     assert state() == {"configured": True, "set_up": True}
     with pytest.raises(AccountRefused):
         reader.gateway._ask("voices", "s", "FAIL-AUTH")
@@ -304,7 +304,8 @@ def test_looking_often_does_not_start_the_program_often(reader, monkeypatch, ai)
 def test_signing_in_again_keeps_the_books_open(reader, ai, url):  # noqa: F811
     use(reader, ai)
     reader.client.post(f"{url}/logout", json={"confirm": True, "again": True})
-    assert reader.client.get("/api/settings/ai/state").json() == {"configured": False, "set_up": True}
+    assert reader.client.get("/api/settings/ai/state").json() == {
+        "configured": False, "set_up": True, "problem": "signed-out", "until": None}
     assert deps.accounts.get_ai_settings(reader.user.id)["set_up"]
 
 

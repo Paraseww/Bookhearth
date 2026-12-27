@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { withAiState, aiInUse, aiName, cardState, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, AI_IDS, BEFORE_SIGN_IN, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
+import { aiHint, hintText, withAiState, aiInUse, aiName, cardState, chatgptSignInLink, claudeSignInLink, googleSignInLink, grokSignInLink, AI_IDS, BEFORE_SIGN_IN, FREE_PLAN, requestsLine } from '../src/lib/ai.ts';
 
 const config = (active: string, providers: { id: string; name: string }[]) => ({ active_provider: active, providers }) as never;
 const both = [{ id: 'claude_code', name: 'Claude' }, { id: 'chatgpt', name: 'ChatGPT' }];
@@ -103,4 +103,29 @@ test('ChatGPT opens its own page: Echo must not open a second one', () => {
   const code = read('lib/useAi.ts');
   assert.equal(code.match(/window\.open/g)?.length, 1);
   assert.match(code, /ai !== 'chatgpt' && link\) window\.open/);
+});
+
+test('every AI problem has its own hint, with what to do', () => {
+  const now = new Date(2026, 11, 27, 14, 0).getTime();
+  const at = (problem: string | null, until: number | null = null, online = true) => {
+    const h = aiHint({ ...(config('claude_code', both) as object), configured: problem === 'limit' || problem === null, set_up: true, problem, until } as never, online, now);
+    return h && [hintText(h, 'claude_code'), h.stays];
+  };
+  assert.equal(at(null), null);
+  assert.equal(aiHint(null, false), null);
+  assert.deepEqual(at('missing'), ['The Claude program is missing. Click here to get it again.', true]);
+  assert.deepEqual(at('signed-out'), ['You’re signed out of Claude. Click here to sign in.', true]);
+  assert.deepEqual(at('no-plan'), ['This Claude account has no paid plan. Click here to see what you can do.', true]);
+  assert.deepEqual(at('refused'), ['Claude didn’t accept your account. Check your plan, or click here to sign in again.', true]);
+  assert.deepEqual(at('unreachable'), ['I can’t reach Claude now. Check your internet. You don’t need to sign in again.', false]);
+  assert.deepEqual(at('limit', new Date(2026, 11, 27, 15, 45).getTime() / 1000), ['Your Claude plan is used up until 3:45 PM.', false]);
+  assert.deepEqual(at('limit', new Date(2026, 11, 28, 9, 0).getTime() / 1000), ['Your Claude plan is used up until Monday, 9:00 AM.', false]);
+  assert.deepEqual(at('limit'), ['Your Claude plan is used up for now. Try again a little later.', false]);
+  assert.deepEqual(at('signed-out', null, false), ['No internet. Claude can help again when you’re back online.', false]);
+});
+
+test('a new reason is drawn even when the AI was already not connected', () => {
+  const before = { ...(config('chatgpt', both) as object), configured: false, set_up: true, problem: 'unreachable', until: null } as never;
+  assert.equal(withAiState(before, { configured: false, set_up: true, problem: 'unreachable', until: null }), before);
+  assert.equal(withAiState(before, { configured: false, set_up: true, problem: 'signed-out', until: null })?.problem, 'signed-out');
 });

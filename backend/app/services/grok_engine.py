@@ -144,6 +144,7 @@ class GrokEngine(PlanEngine):
                 self._full_until = seconds((config.get("currentPeriod") or {}).get("end")) if full else None
             elif self._signed_in is None or _SIGNED_OUT_RE.search(said):
                 self._signed_out()
+                self.unsure = not _SIGNED_OUT_RE.search(said)
             # Otherwise (no internet): what was known stays.
             self._status_at, self._mark = time.time(), mark
 
