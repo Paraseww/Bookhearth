@@ -27,6 +27,7 @@ logger = logging.getLogger("ai_programs")
 
 MAX_REDIRECTS = 5
 MAX_BREAKS = 8  # how often a broken connection is taken up again where it stopped
+MAX_MOVES = 45  # tries, 2 seconds apart, to put the program in its place
 SPARE_BYTES = 200_000_000  # left free on the disk
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -237,12 +238,8 @@ class AiPrograms:
             self._download(release, run, target)
             run.phase = "checking"
             self._check(release, run, target, content)
-            with self._lock:
-                run.go_on()
-                final = os.path.join(folder, release.version)
-                shutil.rmtree(final, ignore_errors=True)
-                os.rename(content, final)
-                phase, message = "ready", ""
+            self._put_in_place(run, content, os.path.join(folder, release.version))
+            phase, message = "ready", ""
         except _Stop as stop:
             message = str(stop)
         except Exception as e:  # the reader gets a plain message, the log the reason
@@ -250,6 +247,22 @@ class AiPrograms:
         finally:
             shutil.rmtree(new, ignore_errors=True)
             run.message, run.phase = message, phase
+
+    def _put_in_place(self, run: _Run, content: str, final: str) -> None:
+        """Windows refuses the move while another program, such as a virus scanner, has a file in it open."""
+        for left in reversed(range(MAX_MOVES)):
+            try:
+                with self._lock:
+                    run.go_on()
+                    shutil.rmtree(final, ignore_errors=True)
+                    os.rename(content, final)
+                return
+            except PermissionError as e:
+                if not left:
+                    raise
+                logger.info(f"The program is still in use, trying again: {e}")
+            if run.cancelled.wait(self._retry_wait_s):
+                raise _Stop("")
 
     def _check(self, release: Release, run: _Run, target: str, content: str) -> None:
         digest = hashlib.sha256()
