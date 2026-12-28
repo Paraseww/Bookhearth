@@ -10,7 +10,7 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        serif: ['Gentium Book Plus', 'Georgia', 'Times New Roman', 'serif'],
+        serif: ['Literata', 'Georgia', 'Times New Roman', 'serif'],
       },
       colors: {
         page: 'var(--page)',

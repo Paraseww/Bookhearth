@@ -428,7 +428,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
         dominantBaseline="central"
         textAnchor="middle"
         fill="#FFFFFF"
-        style={{ font: `600 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px 'Gentium Book Plus', Georgia, serif` }}
+        style={{ font: `600 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px 'Literata', Georgia, serif` }}
       >
         {progress === 'done' ? '✓' : progress}
         {progress !== 'done' && (

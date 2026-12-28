@@ -6,7 +6,7 @@
   overflow: hidden;
   background: var(--page);
   color: var(--ink);
-  font-family: 'Gentium Book Plus', Georgia, 'Times New Roman', serif;
+  font-family: 'Literata', Georgia, 'Times New Roman', serif;
   perspective: 2600px;
   --fold: var(--ink);
 }
@@ -40,7 +40,7 @@
 .tour-leaf .tour-left { transform: rotateY(180deg); }
 @keyframes tour-turn { to { transform: rotateY(-180deg); } }
 
-.tour h1 { font-size: 38px; line-height: 1.15; font-weight: 400; }
+.tour h1 { font-size: 38px; line-height: 1.15; font-weight: 600; }
 .tour h1.tour-h1-small { font-size: 33px; overflow-wrap: anywhere; }
 .tour-say { margin-top: 14px; font-size: 19px; line-height: 1.55; color: var(--muted); }
 .tour-say span { color: var(--ink); animation: tour-ink 0.55s ease-out both; }
@@ -187,7 +187,7 @@
 .tour-card dt { font-size: 11px; color: var(--muted); }
 .tour-card dd { margin-bottom: 13px; min-height: 32px; border-bottom: 1px dotted var(--line); font-size: 15px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Handwriting that Windows has; Echo's own font where it does not. */
-.tour-card .tour-hand { min-height: 37px; font: 26px/36px 'Ink Free', 'Segoe Print', 'Gentium Book Plus', cursive; }
+.tour-card .tour-hand { min-height: 37px; font: 26px/36px 'Ink Free', 'Segoe Print', 'Literata', cursive; }
 .tour-card-rows { margin-top: 8px; }
 .tour-card-rows i { display: block; height: 22px; border-bottom: 1px solid var(--hairline); }
 .tour-welcome-stamp { position: absolute; right: 16px; bottom: 12px; width: 122px; height: 122px; color: var(--stamp-books); transform: rotate(-9deg); animation: tour-welcome 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both; }

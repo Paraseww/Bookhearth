@@ -492,7 +492,7 @@ const SkipIcon: React.FC<{ forward: boolean }> = ({ forward }) => (
   <svg aria-hidden="true" width="26" height="26" viewBox="-2 -4 24 26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M5 3.5A8 8 0 1 0 15 3.5" />
     <path d={forward ? 'M15 3.5h3.5V0' : 'M5 3.5H1.5V0'} />
-    <text x="10" y="14.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none" fontFamily="'Gentium Book Plus', Georgia, serif">15</text>
+    <text x="10" y="14.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none" fontFamily="'Literata', Georgia, serif">15</text>
   </svg>
 );
 

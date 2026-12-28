@@ -311,16 +311,16 @@ export function titleFontSize(title: string): number {
   return 9;
 }
 
-/** Width of a character in em for the estimate: capitals (~0.68em) are wider than lowercase and digits (~0.55em). */
+/** Width of a character in em for the estimate: capitals (~0.74em) are wider than lowercase and digits (~0.56em). */
 function charEm(c: string): number {
-  return c !== c.toLowerCase() && c === c.toUpperCase() ? 0.7 : 0.54;
+  return c !== c.toLowerCase() && c === c.toUpperCase() ? 0.74 : 0.56;
 }
 const wordEm = (w: string) => Array.from(w).reduce((sum, c) => sum + charEm(c), 0);
 
-/** Rough line count for a greedy word wrap at 0.54em per character (0.70em per capital). Guards the layout budget; the browser measures the real fit. */
+/** Rough line count for a greedy word wrap at 0.56em per character (0.74em per capital). Guards the layout budget; the browser measures the real fit. */
 export function estimateTitleLines(title: string, fontPx: number, boxWidthPx: number): number {
-  const limit = Math.max(0.7, boxWidthPx / fontPx);
-  const space = 0.54;
+  const limit = Math.max(0.74, boxWidthPx / fontPx);
+  const space = 0.56;
   let lines = 0;
   let cur = 0;
   for (const word of title.split(/\s+/).filter(Boolean)) {

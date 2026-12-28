@@ -1,4 +1,4 @@
-/* The font ships with the app (no internet needed): Gentium Book Plus everywhere. */
+/* The font ships with the app (no internet needed): Literata everywhere. */
 @import './fonts.css';
 
 @tailwind base;
@@ -52,7 +52,7 @@
 body {
   background: var(--page);
   color: var(--ink);
-  font-family: 'Gentium Book Plus', Georgia, 'Times New Roman', serif;
+  font-family: 'Literata', Georgia, 'Times New Roman', serif;
 }
 
 /* The light on the wall behind the shelf (components/WindowLight.tsx): morning sun in Cream, golden afternoon in Sepia,
@@ -87,7 +87,7 @@ body {
 
 /* Typography classes */
 .font-bookerly {
-  font-family: 'Gentium Book Plus', Georgia, 'Times New Roman', serif;
+  font-family: 'Literata', Georgia, 'Times New Roman', serif;
 }
 
 /* Sans option in Aa uses the system's own sans-serif face. */
