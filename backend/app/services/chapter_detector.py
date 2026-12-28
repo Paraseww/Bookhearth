@@ -132,6 +132,8 @@ _NUM = r"(\d{1,3}|[IVXLCivxlc]{1,7}|[A-Za-z]+(?:-[A-Za-z]+)?)"
 _SEP = "\\s*[:.\\-–—]\\s*"
 _CHAPTER_RE = re.compile(rf"^(chapter|chap\.?)\s*{_NUM}(?:{_SEP}(.+)|\s+(.+))?$", re.I)
 _PART_RE = re.compile(rf"^(part|book|act)\s+{_NUM}(?:{_SEP}(.+)|\s+(.+))?$", re.I)
+_DOTTED_NUMBER = re.compile(rf"^(?:chapter|chap\.?|part|book|act)\s*{_NUM}\.$", re.I)
+_BARE_NUMERAL = re.compile(r"^(?:\d{1,3}|[IVXLC]{1,7})\.$")
 _APPENDIX_RE = re.compile("^appendix(?:\\s+[A-Za-z0-9]{1,3})?(?:\\s*[:.\\-–—]\\s*.+)?$", re.I)
 _PAGE_NUMBER_RE = re.compile("^(?:page\\s+)?[-–— ]*([0-9a-z]{1,7})[-–— ]*(?:of\\s+\\d+)?$", re.I)
 _TOC_ENTRY_RE = re.compile("^(.*?\\S)[\\s._·…]*[\\s._·…](\\d{1,4}|[ivxlc]{1,7})$", re.I)
@@ -195,6 +197,8 @@ def classify_title(title: str) -> str:
         return kind
     if _APPENDIX_RE.match(text):
         return KIND_BACK
+    if is_licence_title(text):
+        return KIND_BACK
     key = norm_key(text)
     for prefix, pkind in _TITLE_PREFIX_KINDS:
         if key.startswith(prefix) and len(key) <= len(prefix) + 12:
@@ -210,7 +214,9 @@ def _looks_like_title(line: str, *, continuation: bool = False) -> bool:
     ``continuation`` is for the second line of a wrapped title ("and Women Talk"),
     which may start in lower case.
     """
-    if not line or len(line) > MAX_TITLE_LINE_CHARS or line.endswith(_SENTENCE_END):
+    if not line or len(line) > MAX_TITLE_LINE_CHARS:
+        return False
+    if line.endswith(_SENTENCE_END) and not (line.isupper() and line[-1] in "!?"):  # "DO YOU BELIEVE IN FAIRIES?"
         return False
     words = [w for w in line.split() if any(c.isalpha() for c in w)]
     if not words or len(words) > (7 if continuation else 12):
@@ -229,6 +235,11 @@ def _numbered_heading(line: str, pattern: re.Pattern, *, strict: bool) -> Option
     """
     if len(line) > MAX_HEADING_CHARS:
         return None
+    if _DOTTED_NUMBER.match(line):
+        # "CHAPTER I." is a heading; away from a page's top "Chapter 2." may be the end of a sentence.
+        if strict and not line.split()[0].isupper():
+            return None
+        line = line[:-1]
     m = pattern.match(line)
     if not m or not m.group(1)[0].isupper():
         return None
@@ -252,6 +263,43 @@ def _is_heading_like(line: str) -> bool:
         or _numbered_heading(line, _PART_RE, strict=False)
         or named_heading_kind(line)
     )
+
+
+# ---------------------------------------------------------------------------
+# What a free e-book puts around the story: title pages and the distributor's licence
+# ---------------------------------------------------------------------------
+GUTENBERG_LICENCE_TITLE = "Project Gutenberg License"
+# The line that ends the story in every Project Gutenberg book; older files print "End of ... by ..." above it.
+GUTENBERG_END = re.compile(
+    r"^\W*(?:\*{2,} ?END OF (?:THE|THIS) PROJECT GUTENBERG|End of (?:the )?Project Gutenberg(?:'s|’s)?\b.{0,20}\b(?:e-?book|e-?text|by)\b)", re.I)
+TITLE_PAGE_MAX_WORDS = 150
+EDITION_MAX_WORDS = 30  # "The Millennium Fulcrum Edition 3.0", not a "Note to the Third Edition"
+_NUMBERED_TITLE = re.compile(r"^(?:chapter|chap|letter|part|book|act|scene|canto|stave|section)\b\W*(?:\d|[ivxlc]+\b|one\b|the first\b|first\b)|^(?:\d+|[ivxlc]+)\b\s*[.:]", re.I)
+
+
+def is_licence_title(title: str) -> bool:
+    key = norm_key(title)
+    return "projectgutenberg" in key and ("license" in key or "licence" in key)
+
+
+def is_title_page(title: str, text: str, book_title: str, author: str = "") -> bool:
+    """A short section that only names the book: its title is the book's, or it carries the author's name, or it is a
+    line or two of a title or edition ("or, the Modern Prometheus")."""
+    if _NUMBERED_TITLE.match(clean_line(title)) or len(text.split()) > TITLE_PAGE_MAX_WORDS:
+        return False
+    key, book = norm_key(title), norm_key(book_title)
+    if len(key) >= 4 and book and (book.startswith(key) or key.startswith(book) or (len(key) >= 8 and key in book)):
+        return True
+    names = [norm_key(a) for a in re.split(r",| and |&|;", author or "") if len(norm_key(a)) >= 5]
+    body = norm_key(text)
+    if any(f"by{name}" in body for name in names):
+        return True
+    return "edition" in key and len(text.split()) <= EDITION_MAX_WORDS
+
+
+def is_numbered_title(title: str) -> bool:
+    """"Chapter 1", "CHAPTER II.", "Letter 3", "IV. The Flight"."""
+    return bool(_NUMBERED_TITLE.match(clean_line(title)))
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +352,7 @@ def _toc_entry(line: str) -> Optional[Tuple[str, str]]:
     return title, m.group(2)
 
 
-def _is_contents_title(line: str) -> bool:
+def is_contents_title(line: str) -> bool:
     return norm_key(line.rstrip(":")) in ("contents", "tableofcontents")
 
 
@@ -316,6 +364,40 @@ def opening_title(pages: Sequence[PageLines]) -> str:
     return TITLE_PAGE_TITLE
 
 
+def _listed_titles(lines: Sequence[str]) -> List[str]:
+    """The lines under a "Contents" heading near a page's top."""
+    top = next((i for i, ln in enumerate(lines[:4]) if is_contents_title(ln)), None)
+    out: List[str] = []
+    for ln in lines[top + 1:] if top is not None else []:
+        if out and _BARE_NUMERAL.match(out[-1]):  # a scan reads "I." and its title as two lines
+            out[-1] = f"{out[-1]} {ln}"
+        else:
+            out.append(ln)
+    return out
+
+
+def _lists_titles(lines: Sequence[str]) -> bool:
+    """A contents page without page numbers (a printed web page): "Contents", then nothing but short titles."""
+    listed = _listed_titles(lines)
+    if sum(1 for ln in listed if _toc_entry(ln)) >= 3:
+        return False  # it has page numbers
+    return len(listed) >= 3 and all(len(ln) <= MAX_HEADING_CHARS for ln in listed) \
+        and sum(_looks_like_title(ln) for ln in listed) >= 0.8 * len(listed)
+
+
+def _contents_pages(pages: Sequence[PageLines], limit: int) -> List[int]:
+    """The contents pages up to page ``limit``, with the pages their list starts on (its foot) and ends on (its top)."""
+    found = {p for p, lines in pages if p <= limit and is_toc_page(lines)}
+    for p, lines in pages:
+        at = next((i for i, ln in enumerate(lines) if is_contents_title(ln)), None)
+        if p + 1 in found and at is not None and len(lines) > at + 1 and all(_is_heading_like(ln) for ln in lines[at + 1:]):
+            found.add(p)
+        elif p <= limit and p - 1 in found and lines and all(
+                _numbered_heading(ln, _CHAPTER_RE, strict=False) for ln in lines):
+            found.add(p)
+    return sorted(found)
+
+
 def is_toc_page(lines: Sequence[str]) -> bool:
     """A contents page: several lines that end in a page number, or many heading-like lines."""
     if len(lines) < 3:
@@ -323,21 +405,23 @@ def is_toc_page(lines: Sequence[str]) -> bool:
     entries = [_toc_entry(ln) for ln in lines]
     with_page = sum(1 for e in entries if e)
     heading_like = sum(1 for ln, e in zip(lines, entries, strict=True) if _is_heading_like(ln) or (e and _is_heading_like(e[0])))
-    if any(_is_contents_title(ln) for ln in lines[:4]) and with_page >= 3:
+    if any(is_contents_title(ln) for ln in lines[:4]) and with_page >= 3:
         return True
-    if heading_like >= 4:
+    if heading_like >= 4 or _lists_titles(lines):
         return True
     return with_page >= 6 and with_page >= len(lines) * 0.6
 
 
 def parse_toc(lines: Sequence[str]) -> List[str]:
     """Titles listed on a contents page, in order."""
+    if _lists_titles(lines):
+        return _listed_titles(lines)
     titles = []
     for ln in lines:
         entry = _toc_entry(ln)
         if entry:
             titles.append(entry[0])
-        elif _is_heading_like(ln) and not _is_contents_title(ln):
+        elif _is_heading_like(ln) and not is_contents_title(ln):
             titles.append(ln)
     return titles
 
@@ -413,6 +497,22 @@ def _toc_title_candidates(pages: Sequence[PageLines], toc_titles: Sequence[str],
     return found if len(found) >= max(2, int(len(wanted) * 0.6)) else []
 
 
+def _numeral_candidates(pages: Sequence[PageLines], toc_titles: Sequence[str], skip: set) -> List[Dict[str, Any]]:
+    """Chapters headed only by a number and a name at the top of a page ("IV." / "THE FLIGHT"). Trusted when at least
+    three count up from one; the name is the contents page's where it lists it (a scan's heading may be misread)."""
+    listed = {norm_key(t): t for t in toc_titles}
+    found: List[Dict[str, Any]] = []
+    for page_no, lines in pages:
+        if page_no in skip or len(lines) < 2 or not _BARE_NUMERAL.match(lines[0]) or not _looks_like_title(lines[1]):
+            continue
+        if parse_number(lines[0].rstrip(".")) != len(found) + 1:
+            continue
+        name = f"{lines[0]} {lines[1]}"
+        found.append({"page": page_no, "line": 0, "type": "toc", "number": None, "label": listed.get(norm_key(name), name),
+                      "subtitle": "", "marker": lines[0], "kind": KIND_CHAPTER, "mid": False})
+    return found if len(found) >= 3 else []
+
+
 def _filter_candidates(cands: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Drops repeated chapter headings and named headings that are really sub-sections."""
     out: List[Dict[str, Any]] = []
@@ -472,6 +572,16 @@ def _title_for(cand: Dict[str, Any], toc_titles: Sequence[str]) -> str:
     return f"{label}: {subtitle}" if subtitle else label
 
 
+def _licence_start(pages: Sequence[PageLines]) -> Optional[Dict[str, Any]]:
+    """The line where a Project Gutenberg book ends and its licence begins, as a section start."""
+    for page_no, lines in reversed(pages):
+        for i, line in enumerate(lines):
+            if GUTENBERG_END.match(line) and any(before for p, before in pages if p < page_no):
+                return {"page": page_no, "line": i, "type": "licence", "number": None, "label": GUTENBERG_LICENCE_TITLE,
+                        "subtitle": "", "marker": line, "kind": KIND_BACK, "mid": i > 0}
+    return None
+
+
 def _front_matter_start() -> Dict[str, Any]:
     return {"page": 1, "line": 0, "type": "front", "number": None, "label": "Front Matter", "subtitle": "",
             "marker": "", "kind": KIND_FRONT, "mid": False}
@@ -485,7 +595,7 @@ def detect_sections(pages: Sequence[PageLines], total_pages: Optional[int] = Non
     total = total_pages or max(p for p, _ in prepared)
     page_lines = dict(prepared)
 
-    toc_pages = [p for p, lines in prepared if p <= max(30, total // 5) and is_toc_page(lines)]
+    toc_pages = _contents_pages(prepared, max(30, total // 5))
     toc_titles: List[str] = []
     for p in toc_pages:
         toc_titles.extend(parse_toc(page_lines[p]))
@@ -495,6 +605,9 @@ def detect_sections(pages: Sequence[PageLines], total_pages: Optional[int] = Non
         if page_no not in toc_pages:
             cands.extend(_candidates_on_page(page_no, lines))
     cands = _filter_candidates(cands)
+    licence = _licence_start(prepared)
+    if licence:
+        cands = [c for c in cands if (c["page"], c["line"]) < (licence["page"], licence["line"])] + [licence]
 
     taken = {c["page"] for c in cands} | set(toc_pages)
     cands.extend(_toc_title_candidates(prepared, toc_titles, taken))
@@ -503,7 +616,11 @@ def detect_sections(pages: Sequence[PageLines], total_pages: Optional[int] = Non
     numbered = [c for c in cands if c["type"] == "chapter"]
     body = [c for c in cands if c["kind"] == KIND_CHAPTER and c["type"] != "part"]
     if len(numbered) < 2 and len(body) < 3:
-        return []
+        counted = _numeral_candidates(prepared, toc_titles, set(toc_pages))
+        if not counted:
+            return []
+        cands = sorted([c for c in cands if c["type"] == "licence" or c["kind"] != KIND_CHAPTER] + counted,
+                       key=lambda c: (c["page"], c["line"]))
 
     # A part divider ("Part Two") directly before a chapter is folded into that chapter.
     merged: List[Dict[str, Any]] = []
@@ -704,6 +821,11 @@ def refine_sections(sections: Sequence[Section], pages: Sequence[PageLines], tot
                     break
         sec["start_page"] = start
     ordered.sort(key=lambda s: s["start_page"])
+    licence = _licence_start(sorted(page_lines.items()))
+    if licence and licence["page"] >= max([s["start_page"] for s in ordered if not is_licence_title(s["title"])] or [1]):
+        ordered = [s for s in ordered if not is_licence_title(s["title"])]
+    else:
+        licence = None
 
     out: List[Section] = []
     if ordered[0]["start_page"] > 1:
@@ -721,6 +843,9 @@ def refine_sections(sections: Sequence[Section], pages: Sequence[PageLines], tot
             "mid": bool(hit and hit[1] >= MID_PAGE_CHARS),
         })
 
+    if licence:
+        out.append({"title": licence["label"], "start_page": licence["page"], "kind": KIND_BACK, "chapter_number": None,
+                    "start_marker": licence["marker"], "mid": licence["mid"]})
     body_pages = [s["start_page"] for s in out if s["kind"] == KIND_CHAPTER]
     for i, sec in enumerate(out):
         nxt = out[i + 1] if i + 1 < len(out) else None

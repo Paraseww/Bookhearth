@@ -18,12 +18,13 @@ from xml.etree import ElementTree as ET
 from bs4 import BeautifulSoup
 
 from app.services.chapter_detector import (
-    CONTENTS_TITLE, KIND_BACK, KIND_CHAPTER, KIND_FRONT, TITLE_PAGE_TITLE, classify_title, named_heading_kind,
+    CONTENTS_TITLE, KIND_BACK, KIND_CHAPTER, KIND_FRONT, TITLE_PAGE_TITLE, classify_title, named_heading_kind, norm_key,
 )
 from app.services.epub_markdown import (
     HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, drop_hidden, hidden_classes, mark_layout,
     markdown_from_soup, parse, style_hints,
 )
+from app.services.epub_tidy import captions_out_of_headings, mark_title_pages, part_licence
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
 
 logger = logging.getLogger("echo.epub")
@@ -38,7 +39,9 @@ logger = logging.getLogger("echo.epub")
 # 8: half-title pages (the book's name again) are left out instead of opening the first chapter (user, 2026-12-03).
 # 9: the completeness guard checks every section against the book's own pages (guard_sections).
 # 10: Preface, Introduction... take no chapter number; "About the Authors..." is never a chapter (user, 2026-12-17).
-EPUB_VERSION = 10
+# 11: a caption inside a heading is not the chapter's title, title pages are front pages, a preface behind the title
+#     page is a part of its own, the Project Gutenberg licence is a back page (epub_tidy; user, 2026-12-28).
+EPUB_VERSION = 11
 
 NOT_READABLE = "This file is not a readable EPUB."
 DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
@@ -55,6 +58,7 @@ TITLE_PAGE_MARKS = {"part", "volume", "division", "titlepage", "halftitlepage"}
 # A title that is only a chapter number ("XI", "7", "IX.") reads as "Chapter XI". Only real roman numerals up to 399
 # count, so all-caps words ("CIVIL", "MIX", "DID") and single letters like "M" or "D" stay as they are.
 BARE_NUMBER = re.compile(r"^(?:(?=[IVXLC])C{0,3}(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})|\d+)\.?$")  # I..CCCXCIX
+GLUED_NUMBER = re.compile(r"^(chapter)(?=(?:[IVXLC]+|\d+)\b)", re.I)  # "CHAPTERXXVII."
 NCX_TYPE = "application/x-dtbncx+xml"
 PAGE_TYPES = ("application/xhtml+xml", "text/html", "application/x-dtbook+xml", "text/x-oeb1-document", "")
 
@@ -367,6 +371,11 @@ class _Pages:
         self._soups: Dict[str, Optional[BeautifulSoup]] = {}
         self._css: Dict[str, str] = {}  # stylesheet zip name -> its text
         self._orders: Dict[str, dict] = {}
+        self._renamed: Dict[str, str] = {}  # headings that held a caption: old words -> the title alone
+
+    def title(self, title: str) -> str:
+        """A contents entry's title without the picture caption its heading held (the page must have been read)."""
+        return self._renamed.get(norm_key(title), title)
 
     def soup(self, name: str) -> Optional[BeautifulSoup]:
         if name not in self._soups:
@@ -377,6 +386,7 @@ class _Pages:
                 self._soups[name] = None  # too large or damaged: this file is skipped
             if self._soups[name] is not None:
                 _drop_half_title(self._soups[name])
+                self._renamed.update(captions_out_of_headings(self._soups[name]))
                 css = self._css_of(name, self._soups[name])
                 drop_hidden(self._soups[name], hidden_classes(css))
                 mark_layout(self._soups[name], style_hints(css))
@@ -509,6 +519,7 @@ def _make_section(title: str, markdown: str, ordinal: int, kind: Optional[str] =
     title = _collapse(title) or _first_heading(markdown) or f"Section {ordinal}"
     if BARE_NUMBER.match(title):
         title = f"Chapter {title.rstrip('.')}"
+    title = GLUED_NUMBER.sub(r"\1 ", title)
     if kind is None:
         kind = classify_title(title)
         # A name the title rules know (Preface, Introduction, Epilogue...) keeps its kind; others follow the file's mark.
@@ -567,6 +578,32 @@ def _flatten(nodes: List[Node], package: _Package, pages: "_Pages") -> List[Entr
     return out
 
 
+def _with_prefaces(entries: List[Entry], package: _Package, pages: "_Pages") -> List[Entry]:
+    """A Preface or Introduction printed behind the title page, which the contents list leaves out, gets an entry."""
+    book = norm_key(package.title)
+    out: List[Entry] = []
+    for number, entry in enumerate(entries):
+        out.append(entry)
+        title, name, fragment, _ = entry
+        key = norm_key(title)
+        if number > 1 or len(key) < 4 or not (book.startswith(key) or key.startswith(book)) or not package.has(name):
+            continue
+        soup = pages.soup(name)
+        for place, heading in enumerate(soup.find_all(["h1", "h2", "h3"]) if soup is not None else []):
+            words = _collapse(heading.get_text(" "))
+            if named_heading_kind(words.rstrip(".")) != KIND_CHAPTER:
+                continue
+            anchor = heading.get("id") or f"echo-part-{place}"
+            heading["id"] = anchor
+            order = pages.anchors(name)
+            after = order.get(fragment, -1) if fragment else -1
+            limit = next((order.get(e[2], -1) if e[2] else -1 for e in entries[number + 1:] if e[1] == name), None)
+            here = order.get(anchor, -1)
+            if here > after and (limit is None or here < limit):
+                out.append((words, name, anchor, name))
+    return out
+
+
 def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Pages) -> List[EpubSection]:
     spine = package.spine
     index = {}
@@ -622,7 +659,7 @@ def _sections_from_entries(package: _Package, entries: List[Entry], pages: _Page
         else:
             end = nxt[0] if nxt else len(spine)
             files = (name,) + tuple(spine[position + 1:end]) + ((nxt[1],) if nxt and nxt[2] is not None else ())
-        section = _make_section(title, md, len(sections) + 1, matter=pages.matter(kind_file), html=html,
+        section = _make_section(pages.title(title), md, len(sections) + 1, matter=pages.matter(kind_file), html=html,
                                 start=(name, fragment), files=files)
         if section:
             sections.append(section)
@@ -883,9 +920,13 @@ def _read_epub(path) -> EpubBook:
     package = open_epub(path)
     try:
         pages = _Pages(package)
-        sections = _sections_from_entries(package, _flatten(_contents(package), package, pages), pages) or _sections_from_spine(package, pages)
+        sections = _sections_from_entries(
+            package, _with_prefaces(_flatten(_contents(package), package, pages), package, pages), pages) or _sections_from_spine(package, pages)
         if not sections:
             raise EpubError(NO_TEXT)
+        part_licence(sections, lambda title, md, html, files: EpubSection(
+            title=title, kind=KIND_BACK, markdown=md, html=html, files=files))
+        mark_title_pages(sections, package.title, package.author)
         guard_sections(sections, [(name, pages.text(name)) for name in package.spine])
         _link_chapters(sections, pages)
         return EpubBook(
