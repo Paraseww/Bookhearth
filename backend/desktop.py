@@ -22,6 +22,7 @@ SHOW_PATH = "/echo-window/show"
 COOKIE = "echo_window"
 KEY_HEADER = "x-echo-window"
 APP_NAME = "Echo.Audiobooks"
+TITLE = "Echo Audio Books"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo.ico")
 
 COULD_NOT_START = (
@@ -260,7 +261,7 @@ def tell_reader(message):
     if sys.platform == "win32":
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, message, "Echo", 0x40 | 0x10000)  # information, in front
+        ctypes.windll.user32.MessageBoxW(None, message, TITLE, 0x40 | 0x10000)  # information, in front
     else:
         print(message, file=sys.stderr)
 
@@ -309,7 +310,7 @@ def run_window(folder):
     server = start_server(WindowOnly(app, key, on_show=show), sock)
     try:
         save_window_address(folder, server.port, key)
-        windows.append(webview.create_window("Echo", f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
+        windows.append(webview.create_window(TITLE, f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
                                              width=1280, height=860, text_select=True, zoomable=True))
         windows[0].events.before_show += lambda: add_zoom(windows[0].native.webview, folder)
         webview.start(private_mode=False, storage_path=os.path.join(folder, "window"), icon=ICON)
