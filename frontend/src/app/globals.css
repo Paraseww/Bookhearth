@@ -498,14 +498,3 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .echo-bubble { animation: none; }
 }
-
-/* The small logo beside Echo's name on the shelf (EchoName): the book opens, then its sound goes out and swells once. */
-.echo-name-far { opacity: 0.55; }
-@media (prefers-reduced-motion: no-preference) {
-  .echo-name-book path { transform-box: fill-box; transform-origin: 100% 50%; animation: echo-name-open 0.75s cubic-bezier(0.3, 0.9, 0.4, 1) 0.2s both; }
-  .echo-name-near, .echo-name-far { transform-origin: 50px 52px; animation: echo-name-out 0.6s ease-out 0.8s both, echo-name-swell 0.5s ease-in-out 1.45s 2 alternate; }
-  .echo-name-far { animation-delay: 1s, 1.65s; }
-}
-@keyframes echo-name-open { from { transform: scaleX(0.12); } }
-@keyframes echo-name-out { from { opacity: 0; transform: scale(0.72); } }
-@keyframes echo-name-swell { to { transform: scale(1.09); } }

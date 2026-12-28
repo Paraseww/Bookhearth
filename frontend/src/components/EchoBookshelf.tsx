@@ -5,7 +5,6 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BookMetadata, Chapter } from '@/lib/types';
 import { ProfileButton, type ProfileButtonProps } from './ProfileButton';
 import { BookCover, BookNote, CoverFilters, RemoveConfirm } from './BookCover';
-import { EchoName } from './EchoName';
 import { ShelfPlank, ADD_GAP, type PlankSlot } from './ShelfPlank';
 import { WindowLight } from './WindowLight';
 import type { Wallpaper } from '@/lib/wallpapers';
@@ -461,7 +460,9 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       />
 
       <header className="flex items-center justify-between border-b border-hairline pb-4 mb-8">
-        <EchoName />
+        <h1 className="font-serif text-xl font-semibold">
+          Echo <em className="font-normal text-muted">audiobooks</em>
+        </h1>
         <div className="flex items-center gap-3">
           <ThemeDots theme={theme} onPick={onPickTheme} />
           <ProfileButton {...profileButton} />
