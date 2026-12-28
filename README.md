@@ -31,7 +31,7 @@ Echo finds the chapters, reads them aloud, and marks every word on the page as y
 ## Listen your way
 
 <p align="center">
-  <img src="docs/scene-listen.webp" width="100%" alt="A chapter of Alice in Wonderland in Echo, with the sleep timer open at the player: 15, 30 or 60 minutes. Beside it, the list of chapters with the time left in each.">
+  <img src="docs/scene-listen.webp" width="100%" alt="A passage of Alice in Wonderland with the spoken word marked. Beside it the sleep timer: 15, 30 or 60 minutes. Below it the player.">
 </p>
 
 Pick a speed from 0.75× to 2×, jump 15 seconds back or forward, and let the sleep timer stop the voice at night. Find any chapter by name, and see how much time is left in it.
@@ -39,7 +39,7 @@ Pick a speed from 0.75× to 2×, jump 15 seconds back or forward, and let the sl
 ## A voice for every character
 
 <p align="center">
-  <img src="docs/scene-voices.webp" width="100%" alt="A page of The Story of Doctor Dolittle open in Echo. In front of it, the Voices panel: a female or male narrator, and character voices turned on.">
+  <img src="docs/scene-voices.webp" width="100%" alt="A conversation from Alice in Wonderland. The words of the Caterpillar, Alice and the narrator are marked in three colours, to show that each has its own voice.">
 </p>
 
 Echo finds out who is speaking and gives each person a voice that fits, so a conversation sounds like one. Prefer a single voice? Turn character voices off, and one narrator reads it all.
@@ -54,7 +54,7 @@ The AI you choose reads the chapter, lists its characters, and says who speaks e
 ## A chapter in two minutes
 
 <p align="center">
-  <img src="docs/scene-summary.webp" width="100%" alt="A page of Cornelli open in Echo. In front of it, the notebook with the summary of the chapter and a play button, about 2 minutes long.">
+  <img src="docs/scene-summary.webp" width="100%" alt="A pile of book pages, and in front of it one short summary with a play button, about 2 minutes long.">
 </p>
 
 Not sure a chapter is for you, or want to remember what happened? Get its main points in about two minutes. Read them, or listen to them.
@@ -62,7 +62,7 @@ Not sure a chapter is for you, or want to remember what happened? Get its main p
 ## Your shelf, your notes
 
 <p align="center">
-  <img src="docs/scene-life.webp" width="100%" alt="The shelf in Echo with nine colourful books, each showing how much of it has been read. Beside it, the notebook with notes and highlights.">
+  <img src="docs/scene-life.webp" width="100%" alt="Nine colourful books from the shelf, each showing how much of it has been read. Below them, highlights and notes like little papers.">
 </p>
 
 Every book on your shelf shows how far you are. Highlight the sentences you love in four colours, write notes, and find those from all your books in one place.
@@ -70,7 +70,7 @@ Every book on your shelf shows how far you are. Highlight the sentences you love
 ## Make it yours
 
 <p align="center">
-  <img src="docs/scene-looks.webp" width="100%" alt="The same page of Alice in Wonderland in Cream, Sepia and Night. In front, the panel for colours, typeface, text size and line spacing.">
+  <img src="docs/scene-looks.webp" width="100%" alt="One page of Alice in Wonderland in three parts: Cream, Sepia and Night. Below it, the three colours to choose from.">
 </p>
 
 Read in Cream, Sepia or Night, or let Echo follow Windows. Choose the typeface, the text size, the line spacing, and a wallpaper for your shelf.
@@ -78,7 +78,7 @@ Read in Cream, Sepia or Night, or let Echo follow Windows. Choose the typeface, 
 ## Your reading life
 
 <p align="center">
-  <img src="docs/scene-profile.webp" width="100%" alt="The profile in Echo with a cat avatar, one finished book, 12 hours of listening and the favourite books. Beside it, the stamps for finished books and hours listened.">
+  <img src="docs/scene-profile.webp" width="100%" alt="A cat avatar with stamps around it for finished books and hours listened. Below: 1 book finished, 12 hours listened, 43 minutes a day.">
 </p>
 
 Pick an animal avatar, and see your books, your listening time and your favourites. The books you finish and the hours you listen earn you stamps, and some stamps bring new avatars.
