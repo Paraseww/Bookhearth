@@ -6,7 +6,7 @@
   overflow: hidden;
   background: var(--page);
   color: var(--ink);
-  font-family: 'Literata', Georgia, 'Times New Roman', serif;
+  font-family: 'Nunito Sans Variable', 'Segoe UI', system-ui, sans-serif;
   perspective: 2600px;
   --page: #FAF5EA;
   --paper: #FAF5EA;
@@ -16,7 +16,10 @@
 :root[data-theme='dark'] .tour { --page: #1C1D21; --paper: #1C1D21; --hairline: #34363C; }
 /* One calm page in one colour, with only a thin line between its halves (user picked it, 2026-12-28: simple and cosy). */
 .tour::after { content: ''; position: absolute; left: 50%; top: 9%; bottom: 9%; z-index: 6; width: 1px; background: linear-gradient(to bottom, transparent, var(--line) 18% 82%, transparent); opacity: 0.45; pointer-events: none; }
+/* Titles, and everything that stands in a book, in the book's font. */
+.tour :is(h1, h3, q, .tour-sheet, .tour-vol, .tour-card-head) { font-family: 'Literata', Georgia, 'Times New Roman', serif; }
 .tour b { font-weight: 600; }
+.tour-points b { font-weight: 700; }
 .tour :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .tour-colours { position: absolute; top: 16px; right: 20px; z-index: 10; display: flex; align-items: center; gap: 4px; }
@@ -51,7 +54,7 @@
 /* A big title, so each page says at once what it is about (user picked it, 2026-12-28). */
 .tour h1 { font-size: 54px; line-height: 1.05; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
 .tour h1.tour-h1-small { font-size: 42px; overflow-wrap: anywhere; }
-.tour-say { margin-top: 16px; font-size: 20px; line-height: 1.55; text-wrap: balance; color: var(--muted); }
+.tour-say { margin-top: 16px; font-size: 19.5px; line-height: 1.55; text-wrap: balance; color: var(--muted); }
 .tour-say span { color: var(--ink); animation: tour-ink 0.55s ease-out both; }
 @keyframes tour-ink { from { color: color-mix(in srgb, var(--muted) 32%, var(--paper)); } }
 /* While a page turns, the new line waits and the one already read keeps its ink. */

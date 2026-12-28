@@ -45,7 +45,7 @@ export const ReaderNavbar: React.FC<ReaderNavbarProps> = ({
         </button>
       </div>
 
-      <p className="min-w-0 max-w-[60%] shrink text-center font-serif leading-tight">
+      <p className="min-w-0 max-w-[60%] shrink text-center font-sans leading-tight">
         {bookTitle && (
           <span data-bar-book className="block truncate text-[10px] uppercase tracking-[0.18em] text-muted">
             {bookTitle}

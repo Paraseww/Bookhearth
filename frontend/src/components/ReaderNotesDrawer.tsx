@@ -194,7 +194,7 @@ const HighlightEditor: React.FC<{ h: Highlight; onSave: (change: { color: Highli
       style={{ borderLeftColor: `var(--hl-${color})`, background: `color-mix(in srgb, var(--hl-${color}) 45%, transparent)` }}
       className="rounded-r border-l-4 px-3 py-2"
     >
-      <span className="line-clamp-3 text-[13px] italic leading-relaxed text-muted">&ldquo;{h.text}&rdquo;</span>
+      <span className="line-clamp-3 font-serif text-[13px] italic leading-relaxed text-muted">&ldquo;{h.text}&rdquo;</span>
       <div role="radiogroup" aria-label="Highlight colour" className="my-2 flex gap-1.5">
         {HIGHLIGHT_COLORS.map((c) => (
           <button
@@ -293,11 +293,11 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         aria-labelledby="notes-drawer-title"
         data-scroll
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-sm flex-col overflow-y-auto border-l border-hairline bg-paper p-6 font-serif text-ink sm:max-w-md"
+        className="flex h-full w-full max-w-sm flex-col overflow-y-auto border-l border-hairline bg-paper p-6 font-sans text-ink sm:max-w-md"
       >
         <div className="mb-3 flex items-start justify-between">
           <div className="min-w-0">
-            <h3 id="notes-drawer-title" className="text-xl font-semibold">
+            <h3 id="notes-drawer-title" className="font-serif text-xl font-semibold">
               Notebook
             </h3>
             {chapter && <p className="truncate text-xs text-muted">{chapter.title}</p>}
@@ -384,7 +384,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                     }
                     // The book's words: a bubble from the left, tinted with its highlight colour and topped with it.
                     const style = { borderTopColor: `var(--hl-${h.color})`, background: `color-mix(in srgb, var(--hl-${h.color}) 45%, var(--page))` };
-                    const quote = <span className="line-clamp-5 text-[14px] leading-relaxed text-ink">{h.text}</span>;
+                    const quote = <span className="line-clamp-5 font-serif text-[14px] leading-relaxed text-ink">{h.text}</span>;
                     return (
                       <li key={h.id} className="space-y-2">
                         <div data-book-bubble style={style} className={`max-w-[94%] rounded-[18px_18px_18px_4px] border-t-[5px] px-3.5 pb-2 pt-2.5 ${at ? '' : 'opacity-60'}`}>
@@ -432,7 +432,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         ) : (
           <div className="text-sm">
             {summary ? (
-              <div ref={summaryText} {...lineTaps} className="space-y-3">
+              <div ref={summaryText} {...lineTaps} className="space-y-3 font-serif">
                 <SummaryPlayer words={spokenWords(summary)} firstVoice={!voiceStarted} state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} onSeek={onSeekSummary} speed={summarySpeed} onSpeed={onSummarySpeed} />
                 <div className="rounded-lg bg-page p-4">
                   <h4 className="mb-1.5 font-semibold text-ink">The main idea</h4>
@@ -582,7 +582,7 @@ const SummaryPlayer: React.FC<{
   return (
     // Stays at the top while the panel follows the voice, on a strip of the panel's own colour that hides the text under it.
     <div className="sticky -top-6 z-10 -mx-6 -mt-3 bg-paper px-6 pb-2 pt-3">
-      <div data-summary-player className="rounded-lg bg-page px-3.5 py-3">
+      <div data-summary-player className="rounded-lg font-sans bg-page px-3.5 py-3">
         <div className="flex items-center gap-3">
           <button
             type="button"

@@ -71,11 +71,11 @@ export const ReaderTocDrawer: React.FC<ReaderTocDrawerProps> = ({
         aria-modal="true"
         aria-labelledby="toc-drawer-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-sm flex-col border-l border-hairline bg-paper p-6 font-serif text-ink sm:max-w-md"
+        className="flex h-full w-full max-w-sm flex-col border-l border-hairline bg-paper p-6 font-sans text-ink sm:max-w-md"
       >
         <div className="mb-4 flex items-start justify-between border-b border-hairline pb-4">
           <div>
-            <h3 id="toc-drawer-title" className="text-xl font-semibold">
+            <h3 id="toc-drawer-title" className="font-serif text-xl font-semibold">
               Chapters
             </h3>
             <span className="text-xs text-muted">

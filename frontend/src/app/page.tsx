@@ -1589,7 +1589,7 @@ export default function Home() {
       {errorMessage && (
         <div
           role="alert"
-          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded border border-ink bg-paper text-ink text-xs font-serif"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded border border-ink bg-paper text-ink text-xs font-sans"
         >
           <AlertCircle className="w-4 h-4 text-ink shrink-0 mt-0.5" aria-hidden="true" />
           <p className="flex-1 leading-relaxed break-words">{errorMessage}</p>

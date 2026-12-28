@@ -285,12 +285,12 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   const shownDuration = madeSeconds ?? duration;
 
   const BTN =
-    'rounded px-2 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
+    'rounded px-2 py-1 font-sans text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
   const ICON_BTN =
     'flex h-9 w-9 items-center justify-center rounded-full text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-40';
 
   return (
-    <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-serif text-ink">
+    <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-sans text-ink">
       <audio
         ref={audioRef}
         onTimeUpdate={handleTimeUpdate}
@@ -389,7 +389,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               type="button"
               onClick={onOpenVoices}
               aria-label={`Voices, now ${mode === 'cinematic' ? 'Character voices' : 'Narrator'}`}
-              className="shrink-0 rounded-full border border-hairline px-3 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+              className="shrink-0 rounded-full border border-hairline px-3 py-1 font-sans text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
             >
               {voiceChip(mode)}
             </button>

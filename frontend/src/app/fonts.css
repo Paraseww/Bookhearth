@@ -1,4 +1,4 @@
-/* Literata, Echo's one typeface (user picked it as the easiest to read, 2026-12-28); the files ship with the app. Made
+/* Literata, Echo's font for books and titles (user picked it as the easiest to read, 2026-12-28); the files ship with the app. Made
    from @fontsource/literata. Its small letters are half the font size (formulas.ts counts on that); the two overrides
    keep a line, and a highlight, from growing taller than its letters need. */
 

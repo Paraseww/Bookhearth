@@ -27,9 +27,10 @@ test('no page code loads fonts or styles from the internet', () => {
   assert.deepEqual(found, [])
 })
 
-test('Literata ships with the app; Gentium, Lora and Inter do not', () => {
+test('Literata and Nunito Sans ship with the app; Gentium, Lora and Inter do not', () => {
   const css = readFileSync(join(SRC, 'app', 'globals.css'), 'utf8')
   assert.ok(css.includes("@import './fonts.css'"))
+  for (const face of ['wght', 'wght-italic']) assert.ok(css.includes(`@import '@fontsource-variable/nunito-sans/${face}.css'`), face)
   const fonts = readFileSync(join(SRC, 'app', 'fonts.css'), 'utf8')
   for (const face of ['latin-400-normal', 'latin-400-italic', 'latin-600-normal', 'latin-700-italic']) {
     assert.ok(fonts.includes(`literata-${face}.woff2`), face)

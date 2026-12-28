@@ -32,7 +32,7 @@ export const AllNotes: React.FC<{ books: BookNotes[]; onBack: () => void; onOpen
             <li key={n.id} className="border-b border-hairline">
               <button type="button" onClick={() => onOpen(b.id, n)} className={`block w-full px-1 py-2.5 text-left ${ROW}`}>
                 {n.quote && (
-                  <span className="block break-words text-sm leading-relaxed">
+                  <span className="block break-words font-serif text-sm leading-relaxed">
                     <mark className="whitespace-pre-line text-inherit" style={{ background: `var(--hl-${n.colour})` }}>
                       {n.quote}
                     </mark>

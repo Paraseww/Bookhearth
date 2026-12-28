@@ -26,7 +26,7 @@ export const ChapterLoading: React.FC<ChapterLoadingProps> = ({ label, pages, sc
   }, []);
 
   return (
-    <div className="py-8 text-center font-serif" role="status">
+    <div className="py-8 text-center font-sans" role="status">
       <span className="sr-only">{label}</span>
       <div className="echo-loading-page mx-auto" aria-hidden="true">
         <span className="echo-loading-beam" />

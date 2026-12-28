@@ -52,10 +52,10 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
         aria-modal="true"
         aria-labelledby="display-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border border-hairline bg-paper p-5 font-serif text-ink sm:p-6"
+        className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border border-hairline bg-paper p-5 font-sans text-ink sm:p-6"
       >
         <div className="flex items-center justify-between">
-          <span id="display-modal-title" className="text-lg font-semibold">
+          <span id="display-modal-title" className="font-serif font-semibold text-lg ">
             Text and colours
           </span>
           <button

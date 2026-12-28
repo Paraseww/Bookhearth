@@ -40,7 +40,7 @@ export const HighlightBar: React.FC<{
         role="dialog"
         aria-label="Note on this highlight"
         style={{ position: 'fixed', zIndex: 60, width: 300, ...place(bar.x, bar.y, 300) }}
-        className="rounded border border-ink bg-paper p-3 font-serif text-sm text-ink"
+        className="rounded border border-ink bg-paper p-3 font-sans text-sm text-ink"
       >
         <p className="mb-2 line-clamp-2 italic text-muted">&ldquo;{bar.h.text}&rdquo;</p>
         <textarea
@@ -81,7 +81,7 @@ export const HighlightBar: React.FC<{
       aria-label={bar.kind === 'edit' ? 'Change this highlight' : 'Highlight the selected words'}
       onMouseDown={keep}
       style={{ position: 'fixed', zIndex: 60, background: 'var(--ink)', color: 'var(--paper)', ...place(bar.x, bar.y, width) }}
-      className="flex items-center gap-1 rounded-md px-1.5 py-1 font-serif text-sm"
+      className="flex items-center gap-1 rounded-md px-1.5 py-1 font-sans text-sm"
     >
       {HIGHLIGHT_COLORS.map((c) => (
         <button

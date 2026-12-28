@@ -75,11 +75,11 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
         aria-modal="true"
         aria-labelledby="voices-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-full w-full max-w-sm flex-col rounded-lg border border-hairline bg-paper p-6 font-serif text-ink"
+        className="flex max-h-full w-full max-w-sm flex-col rounded-lg border border-hairline bg-paper p-6 font-sans text-ink"
       >
         <div className="mb-4 flex items-start justify-between border-b border-hairline pb-4">
           <div>
-            <h3 id="voices-title" className="text-xl font-semibold">
+            <h3 id="voices-title" className="font-serif text-xl font-semibold">
               Voices
             </h3>
             <span className="text-xs text-muted">{chapter ? chapter.title : 'Open a chapter first'}</span>

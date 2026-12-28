@@ -1,5 +1,8 @@
-/* The font ships with the app (no internet needed): Literata everywhere. */
+/* The fonts ship with the app (no internet needed): Literata for books and titles, Nunito Sans for menus, buttons and
+   small texts (user picked it, 2026-12-28). */
 @import './fonts.css';
+@import '@fontsource-variable/nunito-sans/wght.css';
+@import '@fontsource-variable/nunito-sans/wght-italic.css';
 
 @tailwind base;
 @tailwind components;
@@ -52,7 +55,7 @@
 body {
   background: var(--page);
   color: var(--ink);
-  font-family: 'Literata', Georgia, 'Times New Roman', serif;
+  font-family: 'Nunito Sans Variable', 'Segoe UI', system-ui, sans-serif;
 }
 
 /* The light on the wall behind the shelf (components/WindowLight.tsx): morning sun in Cream, golden afternoon in Sepia,

@@ -435,7 +435,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
     <div className="w-full overflow-x-clip">
     <WindowLight wallpaper={wallpaper} />
     {/* Positioned and later than the window light, so the shelf always draws over it. */}
-    <div className="relative max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-serif text-ink">
+    <div className="relative max-w-5xl mx-auto px-5 sm:px-10 py-8 w-full font-sans text-ink">
       <CoverFilters />
       {dragging && (
         <div
@@ -460,7 +460,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       />
 
       <header className="flex items-center justify-between border-b border-hairline pb-4 mb-8">
-        <h1 className="text-xl font-semibold">
+        <h1 className="font-serif text-xl font-semibold">
           Echo <em className="font-normal text-muted">audiobooks</em>
         </h1>
         <div className="flex items-center gap-3">
@@ -470,7 +470,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       </header>
 
       <div className="flex items-baseline justify-between mb-2">
-        <h2 className="text-2xl font-semibold">Your shelf</h2>
+        <h2 className="font-serif text-2xl font-semibold">Your shelf</h2>
         <span className="text-sm text-muted">
           {books.length} {books.length === 1 ? 'book' : 'books'}
         </span>
