@@ -27,9 +27,11 @@ Drop in a PDF or an EPUB. Echo finds the chapters, reads them aloud, and marks e
 
 <p align="center">
   <a href="#what-echo-does-for-you"><b>What it does</b></a> ·
+  <a href="#listen-your-way"><b>Listening</b></a> ·
   <a href="#a-voice-for-every-character"><b>Voices</b></a> ·
   <a href="#a-chapter-in-two-minutes"><b>Summaries</b></a> ·
   <a href="#your-shelf-your-notes"><b>Your shelf</b></a> ·
+  <a href="#make-it-yours"><b>Looks</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
   <a href="#your-privacy"><b>Privacy</b></a>
 </p>
@@ -44,6 +46,14 @@ Drop in a PDF or an EPUB. Echo finds the chapters, reads them aloud, and marks e
 | have only two minutes | sums up the chapter, to read or to listen to |
 | listen in bed | stops by itself with the sleep timer |
 | come back tomorrow | remembers your place in every book |
+
+## Listen your way
+
+<p align="center">
+  <img src="docs/scene-listen.webp" width="100%" alt="A chapter of Alice in Wonderland in Echo, with the sleep timer open at the player: 15, 30 or 60 minutes. Beside it, the list of chapters with the time left in each.">
+</p>
+
+Pick a speed from 0.75× to 2×, jump 15 seconds back or forward, and let the sleep timer stop the voice at night. Find any chapter by name, and see how much time is left in it.
 
 ## A voice for every character
 
@@ -71,10 +81,26 @@ Not sure a chapter is for you, or want to remember what happened? Get its main p
 ## Your shelf, your notes
 
 <p align="center">
-  <img src="docs/scene-life.webp" width="100%" alt="The shelf in Echo with nine colourful books, each showing how much of it has been read. Around it, stamps for the first book and ten hours of listening, and the notebook with notes and highlights.">
+  <img src="docs/scene-life.webp" width="100%" alt="The shelf in Echo with nine colourful books, each showing how much of it has been read. Beside it, the notebook with notes and highlights.">
 </p>
 
-Every book on your shelf shows how far you are. Mark the sentences you love, write notes beside them, and find it all in one notebook. The books you finish and the hours you listen earn you stamps.
+Every book on your shelf shows how far you are. Highlight the sentences you love in four colours, write notes, and find those from all your books in one place.
+
+## Make it yours
+
+<p align="center">
+  <img src="docs/scene-looks.webp" width="100%" alt="The same page of Alice in Wonderland in Cream, Sepia and Night. In front, the panel for colours, typeface, text size and line spacing.">
+</p>
+
+Read in Cream, Sepia or Night, or let Echo follow Windows. Choose the typeface, the text size, the line spacing, and a wallpaper for your shelf.
+
+## Your reading life
+
+<p align="center">
+  <img src="docs/scene-profile.webp" width="100%" alt="The profile in Echo with a cat avatar, one finished book, 12 hours of listening and the favourite books. Beside it, the stamps for finished books and hours listened.">
+</p>
+
+Pick an animal avatar, and see your books, your listening time and your favourites. The books you finish and the hours you listen earn you stamps, and some stamps bring new avatars.
 
 <details>
 <summary><b>Everything Echo does, in one list</b></summary>
