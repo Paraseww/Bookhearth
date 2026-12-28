@@ -311,7 +311,7 @@ export function titleFontSize(title: string): number {
   return 9;
 }
 
-/** Width of a character in em for the estimate: capitals (Lora ~0.68em) are wider than lowercase and digits (~0.54em). */
+/** Width of a character in em for the estimate: capitals (~0.68em) are wider than lowercase and digits (~0.55em). */
 function charEm(c: string): number {
   return c !== c.toLowerCase() && c === c.toUpperCase() ? 0.7 : 0.54;
 }

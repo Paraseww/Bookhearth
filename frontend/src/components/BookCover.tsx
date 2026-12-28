@@ -337,7 +337,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
               <line x1={Math.round(W * 0.05)} y1="1" x2={Math.round(W * 0.05)} y2={H - 1} stroke="black" strokeOpacity="0.18" strokeWidth="1" />
               <line x1={Math.round(W * 0.085)} y1="1" x2={Math.round(W * 0.085)} y2={H - 1} stroke="white" strokeOpacity="0.35" strokeWidth="1" />
             </svg>
-            {/* Title in Lora at the top-left, as written; on a started book it stops above the ring. Author in Lora italic at the bottom-left. */}
+            {/* Title at the top-left, as written; on a started book it stops above the ring. Author in italic at the bottom-left. */}
             <span
               className="absolute flex flex-col"
               style={{
@@ -428,7 +428,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
         dominantBaseline="central"
         textAnchor="middle"
         fill="#FFFFFF"
-        style={{ font: `600 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Lora, Georgia, serif` }}
+        style={{ font: `600 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px 'Gentium Book Plus', Georgia, serif` }}
       >
         {progress === 'done' ? '✓' : progress}
         {progress !== 'done' && (

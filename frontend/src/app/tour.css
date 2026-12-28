@@ -6,7 +6,7 @@
   overflow: hidden;
   background: var(--page);
   color: var(--ink);
-  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-family: 'Gentium Book Plus', Georgia, 'Times New Roman', serif;
   perspective: 2600px;
   --fold: var(--ink);
 }
@@ -178,8 +178,8 @@
 .tour-card dl { flex: 1; min-width: 0; }
 .tour-card dt { font-size: 11px; color: var(--muted); }
 .tour-card dd { margin-bottom: 13px; min-height: 32px; border-bottom: 1px dotted var(--line); font-size: 15px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Handwriting that Windows has; Lora where it does not. */
-.tour-card .tour-hand { min-height: 37px; font: 26px/36px 'Ink Free', 'Segoe Print', 'Lora', cursive; }
+/* Handwriting that Windows has; Echo's own font where it does not. */
+.tour-card .tour-hand { min-height: 37px; font: 26px/36px 'Ink Free', 'Segoe Print', 'Gentium Book Plus', cursive; }
 .tour-card-rows { margin-top: 8px; }
 .tour-card-rows i { display: block; height: 22px; border-bottom: 1px solid var(--hairline); }
 .tour-welcome-stamp { position: absolute; right: 16px; bottom: 12px; width: 122px; height: 122px; color: var(--stamp-books); transform: rotate(-9deg); animation: tour-welcome 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both; }

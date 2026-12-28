@@ -62,7 +62,7 @@ test('no jargon words in visible text', () => {
   assert.deepEqual(bad, [])
 })
 
-// One typeface on the shelf (user, 2026-12-21): covers, rings and the add spot use Lora like the rest of the page.
+// One typeface on the shelf (user, 2026-12-21): covers, rings and the add spot use the same font as the rest of the page.
 test('the shelf uses one typeface', () => {
   for (const name of ['BookCover.tsx', 'EchoBookshelf.tsx']) {
     const code = readFileSync(join(SRC, 'components', name), 'utf8')

@@ -103,7 +103,7 @@ test('inkOnly: colour, a photo or a filled picture keeps its card', () => {
 import { CUT_SCALE, pictureWidth } from '../src/lib/formulas.ts';
 
 test('pictureWidth: the book letters come out as big as the reader text', () => {
-  // A 300 pt wide picture from a book whose small letters are 5 pt high, read at 20 px (Lora's small
+  // A 300 pt wide picture from a book whose small letters are 5 pt high, read at 20 px (Echo's small
   // letters are half its size: 10 px). 1 pt of the book shows as 2 px: 600 px.
   assert.equal(pictureWidth(300 * CUT_SCALE, 5, 20), 600);
   // Bigger reader text, bigger picture.

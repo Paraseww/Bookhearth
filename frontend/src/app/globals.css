@@ -1,12 +1,5 @@
-/* Fonts ship with the app (no internet needed): Lora everywhere (one typeface, user 2026-12-21). */
-@import '@fontsource/lora/400.css';
-@import '@fontsource/lora/500.css';
-@import '@fontsource/lora/600.css';
-@import '@fontsource/lora/700.css';
-@import '@fontsource/lora/400-italic.css';
-@import '@fontsource/lora/500-italic.css';
-@import '@fontsource/lora/600-italic.css';
-@import '@fontsource/lora/700-italic.css';
+/* The font ships with the app (no internet needed): Gentium Book Plus everywhere. */
+@import './fonts.css';
 
 @tailwind base;
 @tailwind components;
@@ -61,7 +54,7 @@
 body {
   background: var(--page);
   color: var(--ink);
-  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-family: 'Gentium Book Plus', Georgia, 'Times New Roman', serif;
 }
 
 /* The light on the wall behind the shelf (components/WindowLight.tsx): morning sun in Cream, golden afternoon in Sepia,
@@ -96,7 +89,7 @@ body {
 
 /* Typography classes */
 .font-bookerly {
-  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-family: 'Gentium Book Plus', Georgia, 'Times New Roman', serif;
 }
 
 /* Sans option in Aa uses the system's own sans-serif face. */
