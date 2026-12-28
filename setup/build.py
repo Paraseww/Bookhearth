@@ -23,12 +23,15 @@ UNUSED = (
     "Lib/site-packages/torch/include", "Lib/site-packages/torch/share", "Lib/site-packages/bin",
 )
 UNUSED_FILES = ("Lib/site-packages/torch/**/*.lib", "Lib/site-packages/**/*.pdb", "Lib/site-packages/**/*.pyi")
-TEST_FOLDERS = ("pandas", "scipy", "sympy", "networkx", "spacy", "thinc", "blis", "preshed", "srsly", "shapely")
+TEST_FOLDERS = ("pandas", "scipy", "sympy", "networkx", "shapely")
 
 # Echo's Python looks only at its own folders. "import site" must stay out: it would also bring in the packages the
 # person has in AppData\\Roaming\\Python. The two win32 folders are what pywin32 would have added through it.
 PATHS = ("python312.zip\nDLLs\nLib\nLib\\site-packages\nLib\\site-packages\\win32\nLib\\site-packages\\win32\\lib\n"
          "..\\backend\n")
+
+# Python's ready files are not checked against the files' times: installing changes those.
+READY = ("-m", "compileall", "-q", "-j", "4", "--invalidation-mode", "unchecked-hash")
 
 ESPEAK = """espeak-ng says unusual names. It is a separate program that Echo starts; it is not part of Echo's own code.
 Licence: GNU General Public License, version 3 or later (https://www.gnu.org/licenses/gpl-3.0.html)
@@ -72,6 +75,7 @@ def licences(python, target, screens=ROOT / "frontend" / "node_modules"):
             shutil.copyfile(file, place)
     shutil.copyfile(python / "LICENSE.txt", target / "Python.txt")
     shutil.copyfile(ROOT / "backend/app/services/kokoro/LICENSE-misaki.txt", target / "Kokoro and misaki (Apache 2.0).txt")
+    shutil.copyfile(ROOT / "backend/app/services/kokoro/LICENSE-spacy.txt", target / "spaCy (MIT).txt")
     (target / "espeak-ng.txt").write_text(ESPEAK, encoding="utf-8")
     return without
 
@@ -111,8 +115,8 @@ def main():
     without = licences(python, echo / "licences")
     print("   no licence text inside:", ", ".join(without) or "none")
     print("5/5 Getting Python's files ready, for a quick first start", flush=True)
-    subprocess.run([python / "python.exe", "-m", "compileall", "-q", "-j", "4", python / "Lib", echo / "backend"],
-                   check=False, stdout=subprocess.DEVNULL)
+    subprocess.run([python / "python.exe", *READY, python / "Lib", echo / "backend"], check=False,
+                   stdout=subprocess.DEVNULL)
     (python / "python312._pth").write_text(PATHS, encoding="utf-8")
 
     files = [f for f in echo.rglob("*") if f.is_file()]

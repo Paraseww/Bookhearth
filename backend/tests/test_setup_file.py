@@ -42,6 +42,15 @@ def test_no_leftover_tools_go_out():
     assert not {"edge-tts", "onnx", "pytest", "ruff", "pymupdf", "phonemizer", "espeakng-loader"} & set(_packages())
 
 
+def test_no_package_that_windows_blocks_and_echo_does_not_need():
+    assert not {"spacy", "thinc", "blis", "preshed", "srsly", "cymem", "murmurhash"} & set(_packages())
+
+
+def test_pythons_ready_files_stay_usable_after_installing(build):
+    """Installing changes the files' times: files checked by time were made again, and the first start took 47 s."""
+    assert "unchecked-hash" in build.READY
+
+
 def test_echo_uses_only_its_own_python_folders(build):
     lines = build.PATHS.splitlines()
     assert "..\\backend" in lines and "Lib\\site-packages" in lines
