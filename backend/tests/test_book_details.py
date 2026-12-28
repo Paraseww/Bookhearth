@@ -102,6 +102,18 @@ def test_shelf_listing_starts_cover_read_for_unknown_authors(client, books_db, m
     assert started == ["u1"]
 
 
+def test_a_known_shelf_never_asks_the_ai(client, monkeypatch):
+    from app import deps
+
+    def never():
+        raise AssertionError("the shelf asked the AI")
+
+    monkeypatch.setattr(deps.store, "list_books", lambda uid: [
+        BookMetadata(book_id="k1", filename="b.pdf", title="B", author="Jane", total_pages=1, total_chapters=1)])
+    monkeypatch.setattr(deps.llm_service, "is_configured", never)
+    assert client.get("/api/books").status_code == 200
+
+
 def test_upload_starts_cover_read(client, sample_pdf, monkeypatch):
     from app import deps
 

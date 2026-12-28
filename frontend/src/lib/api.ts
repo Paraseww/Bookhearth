@@ -202,8 +202,9 @@ export async function getVoices(): Promise<VoiceInfo[]> {
   return data.voices || [];
 }
 
-export function getModelConfig(): Promise<ModelConfigResponse> {
-  return request<ModelConfigResponse>('/api/llm/status');
+/** `quick`: at once, without asking the AI itself (it may need seconds); an AI that was set up counts as connected. */
+export function getModelConfig(quick = false): Promise<ModelConfigResponse> {
+  return request<ModelConfigResponse>(`/api/llm/status${quick ? '?quick=true' : ''}`);
 }
 
 /** When each word of an audio file is spoken. */

@@ -92,6 +92,17 @@ def test_show_needs_the_key():
     assert shown == [1]
 
 
+def test_the_page_colours_the_bar_and_nobody_else_does():
+    bars = []
+    client = TestClient(desktop.WindowOnly(_plain_app(), KEY, on_show=lambda: None, on_bar=bars.append),
+                        base_url="http://127.0.0.1")
+    assert client.post("/echo-window/bar?colour=121316").status_code == 403
+    client.get(f"/echo-window/open?key={KEY}", follow_redirects=False)
+    assert client.post("/echo-window/bar?colour=121316").status_code == 204
+    assert client.post("/echo-window/bar?colour=blue").status_code == 400
+    assert bars == ["121316"]
+
+
 # --- one Echo per bookshelf ----------------------------------------------------------------------
 
 

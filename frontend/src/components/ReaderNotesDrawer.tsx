@@ -147,7 +147,7 @@ const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void
       <p data-my-bubble className={MY_BUBBLE}>
         {note.text}
       </p>
-      <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
+      <span className="mt-1 flex items-center gap-1.5 text-xs text-muted">
         {formatNoteTime(note.made)}
         <RoundIcon label={`Edit note: ${note.text.slice(0, 60)}`} onClick={() => setEditing(true)}>
           ✎
@@ -163,11 +163,11 @@ const NoteBubble: React.FC<{ note: ChapterBubble; onEdit: (text: string) => void
 /** The reader's own words in the notebook: a gold bubble on the right, like a reply (user picked chat bubbles, 2026-12-22).
  * The gold is darkened toward the ink so the paper-coloured words stay readable (>= 4.5:1 in every theme). */
 const MY_BUBBLE =
-  'max-w-[88%] whitespace-pre-wrap break-words rounded-[18px_18px_4px_18px] bg-[color-mix(in_srgb,var(--accent)_70%,var(--ink))] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-paper';
+  'max-w-[88%] whitespace-pre-wrap break-words rounded-[18px_18px_4px_18px] bg-[color-mix(in_srgb,var(--accent)_70%,var(--ink))] px-3.5 py-2.5 text-sm leading-relaxed text-paper';
 
 /** A note on a highlight: the same reply bubble, in the highlight's colour with ink words (readable in every theme). */
 const HL_NOTE_BUBBLE =
-  'max-w-[88%] whitespace-pre-wrap break-words rounded-[18px_18px_4px_18px] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink';
+  'max-w-[88%] whitespace-pre-wrap break-words rounded-[18px_18px_4px_18px] px-3.5 py-2.5 text-sm leading-relaxed text-ink';
 
 /** A small round icon button (edit, remove) under a bubble. */
 const RoundIcon: React.FC<{ label: string; onClick: () => void; children: React.ReactNode }> = ({ label, onClick, children }) => (
@@ -176,7 +176,7 @@ const RoundIcon: React.FC<{ label: string; onClick: () => void; children: React.
     onClick={onClick}
     aria-label={label}
     title={label.split(':')[0]}
-    className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-page text-[11px] text-muted hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+    className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-page text-xs text-muted hover:text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
   >
     <span aria-hidden="true">{children}</span>
   </button>
@@ -194,7 +194,7 @@ const HighlightEditor: React.FC<{ h: Highlight; onSave: (change: { color: Highli
       style={{ borderLeftColor: `var(--hl-${color})`, background: `color-mix(in srgb, var(--hl-${color}) 45%, transparent)` }}
       className="rounded-r border-l-4 px-3 py-2"
     >
-      <span className="line-clamp-3 text-[13px] italic leading-relaxed text-muted">&ldquo;{h.text}&rdquo;</span>
+      <span className="line-clamp-3 font-serif text-sm italic leading-relaxed text-muted">&ldquo;{h.text}&rdquo;</span>
       <div role="radiogroup" aria-label="Highlight colour" className="my-2 flex gap-1.5">
         {HIGHLIGHT_COLORS.map((c) => (
           <button
@@ -275,7 +275,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
     requestAnimationFrame(() => list.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }));
   };
 
-  const label = 'mb-1.5 block text-[11px] uppercase tracking-[0.18em] text-muted';
+  const label = 'mb-1.5 block text-xs uppercase tracking-[0.15em] text-muted';
   const tabClass = (t: Tab) =>
     `-mb-px border-b-2 px-1 pb-2 text-sm outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
       tab === t ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
@@ -293,11 +293,11 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         aria-labelledby="notes-drawer-title"
         data-scroll
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-sm flex-col overflow-y-auto border-l border-hairline bg-paper p-6 font-serif text-ink sm:max-w-md"
+        className="flex h-full w-full max-w-sm flex-col overflow-y-auto border-l border-hairline bg-paper p-6 font-sans text-ink sm:max-w-md"
       >
         <div className="mb-3 flex items-start justify-between">
           <div className="min-w-0">
-            <h3 id="notes-drawer-title" className="text-xl font-semibold">
+            <h3 id="notes-drawer-title" className="font-serif text-xl font-semibold">
               Notebook
             </h3>
             {chapter && <p className="truncate text-xs text-muted">{chapter.title}</p>}
@@ -384,7 +384,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                     }
                     // The book's words: a bubble from the left, tinted with its highlight colour and topped with it.
                     const style = { borderTopColor: `var(--hl-${h.color})`, background: `color-mix(in srgb, var(--hl-${h.color}) 45%, var(--page))` };
-                    const quote = <span className="line-clamp-5 text-[14px] leading-relaxed text-ink">{h.text}</span>;
+                    const quote = <span className="line-clamp-5 font-serif text-sm leading-relaxed text-ink">{h.text}</span>;
                     return (
                       <li key={h.id} className="space-y-2">
                         <div data-book-bubble style={style} className={`max-w-[94%] rounded-[18px_18px_18px_4px] border-t-[5px] px-3.5 pb-2 pt-2.5 ${at ? '' : 'opacity-60'}`}>
@@ -400,7 +400,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                           ) : (
                             quote
                           )}
-                          <span className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted">
+                          <span className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted">
                             <span>{at ? formatNoteTime(h.at) : 'text changed'}</span>
                             <span className="flex gap-1.5">
                               <RoundIcon label={`Edit highlight: ${h.text.slice(0, 60)}`} onClick={() => setEditingHl(h.id)}>
@@ -432,7 +432,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         ) : (
           <div className="text-sm">
             {summary ? (
-              <div ref={summaryText} {...lineTaps} className="space-y-3">
+              <div ref={summaryText} {...lineTaps} className="space-y-3 font-serif">
                 <SummaryPlayer words={spokenWords(summary)} firstVoice={!voiceStarted} state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} onSeek={onSeekSummary} speed={summarySpeed} onSpeed={onSummarySpeed} />
                 <div className="rounded-lg bg-page p-4">
                   <h4 className="mb-1.5 font-semibold text-ink">The main idea</h4>
@@ -459,7 +459,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
               <div className="pt-10 text-center">
                 <SummaryArt />
                 <p className="mt-4 text-base text-ink">Short on time?</p>
-                <p className="mx-auto mt-1.5 max-w-[17rem] text-[13px] leading-relaxed text-muted">
+                <p className="mx-auto mt-1.5 max-w-[17rem] text-sm leading-relaxed text-muted">
                   Get this chapter&rsquo;s main idea in 2 minutes, to read or to listen to on the way.
                 </p>
                 <button
@@ -539,7 +539,7 @@ const SummaryWait: React.FC<{ askedAt: number; seconds: number }> = ({ askedAt, 
  * is decoration; the words under it say the same for screen readers. Still when motion is reduced. */
 const EmptyNotebook: React.FC = () => (
   <div data-notebook-empty className="pt-8 text-center">
-    <div aria-hidden="true" className="relative mx-auto inline-block rounded-md border border-hairline bg-page px-4 py-3.5 text-left text-[15px] leading-relaxed">
+    <div aria-hidden="true" className="relative mx-auto inline-block rounded-md border border-hairline bg-page px-4 py-3.5 text-left text-base leading-relaxed">
       <span className="text-muted">…the more she is able to</span>
       <br />
       <span className="relative inline-block">
@@ -549,10 +549,10 @@ const EmptyNotebook: React.FC = () => (
       </span>
       <br />
       <span className="text-muted">she feels heard.</span>
-      <span className="echo-demo echo-demo-bubble absolute -right-3.5 -top-4 rounded-full bg-accent px-2.5 py-1 text-[11px] text-paper">✎ Note</span>
+      <span className="echo-demo echo-demo-bubble absolute -right-3.5 -top-4 rounded-full bg-accent px-2.5 py-1 text-xs text-paper">✎ Note</span>
     </div>
     <p className="mt-6 text-base text-ink">Nothing saved yet</p>
-    <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+    <p className="mt-1.5 text-sm leading-relaxed text-muted">
       Select words on the page to highlight them,
       <br />
       or add a note to remember a thought.
@@ -582,7 +582,7 @@ const SummaryPlayer: React.FC<{
   return (
     // Stays at the top while the panel follows the voice, on a strip of the panel's own colour that hides the text under it.
     <div className="sticky -top-6 z-10 -mx-6 -mt-3 bg-paper px-6 pb-2 pt-3">
-      <div data-summary-player className="rounded-lg bg-page px-3.5 py-3">
+      <div data-summary-player className="rounded-lg font-sans bg-page px-3.5 py-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -591,7 +591,7 @@ const SummaryPlayer: React.FC<{
             aria-label={label}
             title={label}
             aria-pressed={state === 'playing'}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] text-paper disabled:opacity-60 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs text-paper disabled:opacity-60 outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
           >
             <span aria-hidden="true">{state === 'playing' ? '❚❚' : state === 'loading' ? '…' : '▶'}</span>
           </button>
@@ -611,14 +611,14 @@ const SummaryPlayer: React.FC<{
               className="echo-seek relative w-full"
             />
           </div>
-          <span className="shrink-0 text-[11px] tabular-nums text-muted">
+          <span className="shrink-0 text-xs tabular-nums text-muted">
             {state === 'loading' ? 'Preparing…' : time && time.d > 0 ? (state === 'idle' ? clock(time.d) : `${clock(time.t)} / ${clock(time.d)}`) : 'about 2 min'}
           </span>
           <button type="button" onClick={onSpeed} aria-label={`Summary speed ${speed}x, change speed`} title="Change the speed" className={`${smallButton} shrink-0 tabular-nums`}>
             {speed}×
           </button>
         </div>
-        {state === 'loading' ? <VoiceWait words={words} first={firstVoice} /> : <p className="mt-1.5 text-[11px] text-muted">Tap a line to listen from there</p>}
+        {state === 'loading' ? <VoiceWait words={words} first={firstVoice} /> : <p className="mt-1.5 text-xs text-muted">Tap a line to listen from there</p>}
       </div>
     </div>
   );

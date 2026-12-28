@@ -496,7 +496,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
   if (!chapter) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-12 text-center text-muted">
-        <p className="font-serif text-sm">Choose a chapter from the list to begin reading.</p>
+        <p className="font-sans text-sm">Choose a chapter from the list to begin reading.</p>
       </div>
     );
   }
@@ -909,7 +909,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         )}
         <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
         <ChapterOpening key={chapter.id} surprise={lastChapterSurprise} onPlayed={onLastChapterPlayed}>
-          <p className="font-serif text-xs italic text-muted sm:text-[13px]">
+          <p className="font-serif text-xs italic text-muted sm:text-sm">
             {showsPages(book) &&
               `Page ${chapter.start_page}${chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · `}
             {estMinutes} min listen
@@ -1238,7 +1238,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         <button
           type="button"
           onClick={backToVoice}
-          className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full border border-line bg-paper px-4 py-1.5 font-serif text-sm text-ink hover:border-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+          className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full border border-line bg-paper px-4 py-1.5 font-sans text-sm text-ink hover:border-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
         >
           Back to the voice
         </button>
@@ -1366,7 +1366,7 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
             type="button"
             aria-label="Close"
             onClick={() => setZoom(null)}
-            className="fixed right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-paper font-serif text-xl text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+            className="fixed right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-paper font-sans text-xl text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
           >
             ×
           </button>
@@ -1383,7 +1383,7 @@ const CutPicture: React.FC<{ src: string; formula: Formula; bodyXPt?: number | n
           {zoom.scrolls && !scrolledZoom && (
             <p
               aria-hidden
-              className="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-hairline bg-paper px-4 py-1.5 font-serif text-sm text-ink"
+              className="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-hairline bg-paper px-4 py-1.5 font-sans text-sm text-ink"
             >
               Scroll for the rest ↓
             </p>
@@ -1399,7 +1399,7 @@ const BookEnd: React.FC<{ ending: NonNullable<ReaderCanvasProps['ending']>; onBa
   <section aria-label="The end of the book" className={`mt-14 text-center ${ending.firstTime ? 'echo-book-end' : ''}`}>
     <div aria-hidden="true" className="mb-6 flex items-center justify-center gap-2">
       <span className="h-px w-10 bg-hairline" />
-      <span className="text-[10px] text-accent">◆</span>
+      <span className="text-xs text-accent">◆</span>
       <span className="h-px w-10 bg-hairline" />
     </div>
     <p className="!indent-0 text-3xl tracking-wide text-ink" style={{ textAlign: 'center' }}>The End</p>

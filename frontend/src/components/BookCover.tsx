@@ -148,7 +148,7 @@ const RemoveMenu: React.FC<{
               setOpen(false);
               onFavourite();
             }}
-            className="w-full whitespace-nowrap px-3 py-1.5 text-left text-xs font-serif text-ink hover:bg-page"
+            className="w-full whitespace-nowrap px-3 py-1.5 text-left text-xs font-sans text-ink hover:bg-page"
           >
             {favouriteWords(favourite)}
           </button>
@@ -159,7 +159,7 @@ const RemoveMenu: React.FC<{
                 setOpen(false);
                 onReadAgain();
               }}
-              className="w-full whitespace-nowrap px-3 py-1.5 text-left text-xs font-serif text-ink hover:bg-page"
+              className="w-full whitespace-nowrap px-3 py-1.5 text-left text-xs font-sans text-ink hover:bg-page"
             >
               Read again
             </button>
@@ -170,7 +170,7 @@ const RemoveMenu: React.FC<{
               setOpen(false);
               onRemove();
             }}
-            className="w-full px-3 py-1.5 text-left text-xs font-serif text-ink hover:bg-page"
+            className="w-full px-3 py-1.5 text-left text-xs font-sans text-ink hover:bg-page"
           >
             Remove
           </button>
@@ -337,7 +337,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, bg, text: ink, w: W,
               <line x1={Math.round(W * 0.05)} y1="1" x2={Math.round(W * 0.05)} y2={H - 1} stroke="black" strokeOpacity="0.18" strokeWidth="1" />
               <line x1={Math.round(W * 0.085)} y1="1" x2={Math.round(W * 0.085)} y2={H - 1} stroke="white" strokeOpacity="0.35" strokeWidth="1" />
             </svg>
-            {/* Title in Lora at the top-left, as written; on a started book it stops above the ring. Author in Lora italic at the bottom-left. */}
+            {/* Title at the top-left, as written; on a started book it stops above the ring. Author in italic at the bottom-left. */}
             <span
               className="absolute flex flex-col"
               style={{
@@ -428,7 +428,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
         dominantBaseline="central"
         textAnchor="middle"
         fill="#FFFFFF"
-        style={{ font: `600 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px Lora, Georgia, serif` }}
+        style={{ font: `600 ${Math.round(size * (progress === 'done' ? 0.42 : 0.32))}px 'Literata', Georgia, serif` }}
       >
         {progress === 'done' ? '✓' : progress}
         {progress !== 'done' && (
@@ -441,7 +441,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
 
 /** A shelf note under the ledge ("45% read" or "New"), left-aligned to its book; screen readers hear which book it belongs to (`title` is the display title). */
 export const BookNote: React.FC<{ title?: string; note: string }> = ({ title, note }) => (
-  <p className="text-[11px] italic leading-snug text-muted font-serif text-left">
+  <p className="text-xs italic leading-snug text-muted font-sans text-left">
     {title && <span className="sr-only">{title}: </span>}
     {note}
   </p>

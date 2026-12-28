@@ -14,7 +14,7 @@ export const ContentsGrid: React.FC<ContentsGridProps> = ({ entries }) => (
       const indent = { paddingLeft: `${entry.level * 1.5}rem` };
       if (entry.group) {
         return (
-          <li key={i} style={indent} className="pt-5 pb-1 font-serif text-xs font-semibold uppercase tracking-[0.2em] text-muted">
+          <li key={i} style={indent} className="pt-5 pb-1 font-sans text-xs font-semibold uppercase tracking-[0.15em] text-muted">
             {entry.title}
           </li>
         );

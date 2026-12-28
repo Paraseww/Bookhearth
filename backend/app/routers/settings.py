@@ -46,9 +46,9 @@ def _bad_request(e: ValueError) -> HTTPException:
 
 
 @router.get("/api/llm/status", response_model=ModelConfigResponse)
-def get_llm_status(user: User = _User):
-    """Returns the active provider, model, and full OpenMaus-style provider directory."""
-    return ai_for_user(user.id).get_status()
+def get_llm_status(quick: bool = False, user: User = _User):
+    """Returns the active provider, model, and full OpenMaus-style provider directory (``quick``: at once)."""
+    return ai_for_user(user.id).get_status(quick=quick)
 
 
 @router.post("/api/settings/model", response_model=ModelConfigResponse)

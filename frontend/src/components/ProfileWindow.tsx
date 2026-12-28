@@ -202,7 +202,7 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
         aria-modal="true"
         aria-label="Your profile"
         onClick={(e) => e.stopPropagation()}
-        className="relative flex h-[36rem] max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded border border-line bg-paper font-serif text-ink sm:flex-row"
+        className="relative flex h-[36rem] max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded border border-line bg-paper font-sans text-ink sm:flex-row"
       >
         <nav aria-label="Sections" className="shrink-0 border-b border-hairline bg-page p-3 sm:w-48 sm:border-b-0 sm:border-r sm:py-5">
           <div className="mb-4 hidden items-center gap-2.5 px-2.5 sm:flex">
@@ -226,7 +226,7 @@ export const ProfileWindow: React.FC<ProfileWindowProps> = ({ onClose, profile, 
           </div>
         </nav>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-6">
-          <h2 className="mb-4 pr-10 text-2xl font-semibold leading-tight">{notesOpen ? 'Notes and highlights' : section}</h2>
+          <h2 className="mb-4 pr-10 font-serif text-2xl font-semibold leading-tight">{notesOpen ? 'Notes and highlights' : section}</h2>
           {notesOpen ? (
             <AllNotes
               books={notes}

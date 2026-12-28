@@ -23,7 +23,7 @@ export const ThemeSwatches: React.FC<{ theme: ReaderTheme; onPick: (theme: Reade
           }}
           className="flex-1 rounded-xl border px-3 py-2.5 text-left outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
         >
-          <span aria-hidden="true" className="block text-xl leading-tight">
+          <span aria-hidden="true" className="font-serif block text-xl leading-tight">
             Aa
           </span>
           <span className="text-xs">{THEME_LABELS[t]}</span>

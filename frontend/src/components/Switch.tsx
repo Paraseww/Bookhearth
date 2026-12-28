@@ -23,7 +23,7 @@ export const Switch: React.FC<{
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`shrink-0 rounded border border-ink px-3 py-1 font-serif text-sm disabled:opacity-50 ${FOCUS} ${
+      className={`shrink-0 rounded border border-ink px-3 py-1 font-sans text-sm disabled:opacity-50 ${FOCUS} ${
         checked ? 'bg-ink text-paper' : 'bg-paper text-ink'
       }`}
     >

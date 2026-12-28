@@ -285,12 +285,12 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   const shownDuration = madeSeconds ?? duration;
 
   const BTN =
-    'rounded px-2 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
+    'rounded px-2 py-1 font-sans text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]';
   const ICON_BTN =
     'flex h-9 w-9 items-center justify-center rounded-full text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-40';
 
   return (
-    <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-serif text-ink">
+    <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-sans text-ink">
       <audio
         ref={audioRef}
         onTimeUpdate={handleTimeUpdate}
@@ -389,7 +389,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               type="button"
               onClick={onOpenVoices}
               aria-label={`Voices, now ${mode === 'cinematic' ? 'Character voices' : 'Narrator'}`}
-              className="shrink-0 rounded-full border border-hairline px-3 py-1 font-serif text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+              className="shrink-0 rounded-full border border-hairline px-3 py-1 font-sans text-sm text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
             >
               {voiceChip(mode)}
             </button>
@@ -433,7 +433,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             aria-valuemax={100}
             aria-valuenow={Math.min(100, Math.max(0, progress.percent))}
             aria-valuetext={`${progress.left}, ${progress.right}`}
-            className="mt-0.5 truncate text-center text-[11px] italic leading-tight text-muted"
+            className="mt-0.5 truncate text-center text-xs italic leading-tight text-muted"
           >
             {progress.book}
           </p>
@@ -492,7 +492,7 @@ const SkipIcon: React.FC<{ forward: boolean }> = ({ forward }) => (
   <svg aria-hidden="true" width="26" height="26" viewBox="-2 -4 24 26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M5 3.5A8 8 0 1 0 15 3.5" />
     <path d={forward ? 'M15 3.5h3.5V0' : 'M5 3.5H1.5V0'} />
-    <text x="10" y="14.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none" fontFamily="Lora, Georgia, serif">15</text>
+    <text x="10" y="14.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none" fontFamily="'Literata', Georgia, serif">15</text>
   </svg>
 );
 

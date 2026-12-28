@@ -58,7 +58,7 @@ export const StampNote: React.FC<{ ids: string[]; raised: boolean; onOpen: () =>
     <div
       role="status"
       data-stamp-note
-      className={`fixed right-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded border border-line bg-paper py-3 pl-3 pr-9 font-serif text-ink ${raised ? 'bottom-32' : 'bottom-4'}`}
+      className={`fixed right-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded border border-line bg-paper py-3 pl-3 pr-9 font-sans text-ink ${raised ? 'bottom-32' : 'bottom-4'}`}
     >
       <StampMark stamp={last} earned className="h-16 w-16 shrink-0" />
       <div>

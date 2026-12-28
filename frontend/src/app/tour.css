@@ -6,64 +6,85 @@
   overflow: hidden;
   background: var(--page);
   color: var(--ink);
-  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-family: 'Nunito Sans Variable', 'Segoe UI', system-ui, sans-serif;
   perspective: 2600px;
-  --fold: var(--ink);
+  --page: #FAF5EA;
+  --paper: #FAF5EA;
+  --hairline: #E4D9C2;
 }
-:root[data-theme='dark'] .tour { --fold: #000000; }
+:root[data-theme='sepia'] .tour { --page: #F0E4CB; --paper: #F0E4CB; --hairline: #D5C4A0; }
+:root[data-theme='dark'] .tour { --page: #1C1D21; --paper: #1C1D21; --hairline: #34363C; }
+/* One calm page in one colour, with only a thin line between its halves (user picked it, 2026-12-28: simple and cosy). */
+.tour::after { content: ''; position: absolute; left: 50%; top: 9%; bottom: 9%; z-index: 6; width: 1px; background: linear-gradient(to bottom, transparent, var(--line) 18% 82%, transparent); opacity: 0.45; pointer-events: none; }
+/* Titles, and everything that stands in a book, in the book's font. */
+.tour :is(h1, h3, q, .tour-sheet, .tour-vol, .tour-card-head) { font-family: 'Literata', Georgia, 'Times New Roman', serif; }
 .tour b { font-weight: 600; }
+.tour-points b { font-weight: 700; }
 .tour :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.tour-colours { position: absolute; top: 16px; right: 20px; z-index: 10; display: flex; gap: 4px; border: 1px solid var(--hairline); border-radius: 99px; padding: 3px; background: var(--paper); }
-.tour-colours button { border-radius: 99px; padding: 4px 13px; font-size: 13px; color: var(--muted); }
+.tour-colours { position: absolute; top: 16px; right: 20px; z-index: 10; display: flex; align-items: center; gap: 4px; }
+.tour-colours em { margin-right: 8px; font-size: 14px; color: var(--muted); }
+.tour-colours button { border-radius: 5px; padding: 6px; color: var(--muted); transition: color 0.15s; }
+.tour-colours svg { display: block; width: 23px; height: 23px; }
 .tour-colours button:hover { color: var(--ink); }
-.tour-colours button[aria-pressed='true'] { background: var(--ink); color: var(--page); }
+.tour-colours button[aria-pressed='true'] { color: var(--accent); }
 
 .tour-book { position: absolute; inset: 0; transform-style: preserve-3d; }
 .tour-half { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; }
 .tour-left { left: 0; background: var(--page); }
 .tour-right { right: 0; background: var(--paper); }
-/* The soft fold in the middle. */
-.tour-half::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40px; pointer-events: none; }
-.tour-left::after { right: 0; background: linear-gradient(to right, transparent, color-mix(in srgb, var(--fold) 9%, transparent)); }
-.tour-right::after { left: 0; background: linear-gradient(to left, transparent, color-mix(in srgb, var(--fold) 7%, transparent)); }
 /* A page longer than the book scrolls; a shorter one stands in the middle. */
 .tour-in { position: absolute; inset: 0; display: flex; overflow-y: auto; padding: 64px 7% 44px; }
 .tour-content { margin: auto 0; width: 100%; min-width: 0; }
-.tour-right .tour-content { max-width: 560px; }
+/* The words are as wide as they need, so they stand in the middle of their half; a form and the steps of an AI take the whole width. */
+.tour-right .tour-content { width: fit-content; max-width: 470px; margin: auto; }
+.tour-right .tour-content:has(input, .tour-setup) { width: 100%; }
 .tour-left .tour-content { display: flex; flex-direction: column; align-items: center; }
-.tour-foot { position: absolute; right: 28px; bottom: 18px; font-size: 12px; color: var(--muted); }
+.tour-foot { position: absolute; right: 28px; bottom: 18px; font-size: 14px; color: var(--muted); }
 
 .tour-leaf { position: absolute; top: 0; bottom: 0; right: 0; width: 50%; z-index: 5; transform-origin: left center; transform-style: preserve-3d; animation: tour-turn 0.82s cubic-bezier(0.45, 0.05, 0.35, 1) both; }
 .tour-leaf-back { animation-direction: reverse; }
 .tour-leaf .tour-half { left: 0; right: 0; width: 100%; backface-visibility: hidden; }
 .tour-leaf .tour-left { transform: rotateY(180deg); }
+/* Both sides have one colour: a shadow shows the leaf that turns. */
+.tour-leaf .tour-half { box-shadow: 0 0 46px rgba(60, 40, 20, 0.16); }
+:root[data-theme='dark'] .tour-leaf .tour-half { box-shadow: 0 0 46px rgba(0, 0, 0, 0.55); }
 @keyframes tour-turn { to { transform: rotateY(-180deg); } }
 
-.tour h1 { font-size: 38px; line-height: 1.15; font-weight: 600; }
-.tour h1.tour-h1-small { font-size: 33px; overflow-wrap: anywhere; }
-.tour-say { margin-top: 14px; font-size: 19px; line-height: 1.55; color: var(--muted); }
-.tour-say span { border-radius: 3px; padding: 1px; transition: background 0.15s, color 0.15s; }
-.tour-say .tour-lit { background: var(--hl-yellow); color: var(--ink); }
-.tour-small { margin-top: 14px; font-size: 15px; line-height: 1.6; color: var(--muted); }
+/* A big title, so each page says at once what it is about (user picked it, 2026-12-28). */
+.tour h1 { font-size: 54px; line-height: 1.05; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
+.tour h1.tour-h1-small { font-size: 42px; overflow-wrap: anywhere; }
+.tour-say { margin-top: 16px; font-size: 19.5px; line-height: 1.55; text-wrap: balance; color: var(--muted); }
+.tour-say span { color: var(--ink); animation: tour-ink 0.55s ease-out both; }
+@keyframes tour-ink { from { color: color-mix(in srgb, var(--muted) 32%, var(--paper)); } }
+/* While a page turns, the new line waits and the one already read keeps its ink. */
+.tour-book[inert] .tour-say span { animation-play-state: paused; }
+.tour-book[inert] .tour-old .tour-say span { animation: none; }
+.tour-small { margin-top: 14px; font-size: 15.5px; line-height: 1.6; text-wrap: pretty; color: var(--muted); }
 .tour-small.tour-close { margin-top: 8px; }
 .tour-small b { color: var(--ink); }
-.tour-points { margin-top: 20px; font-size: 15px; line-height: 1.5; }
-.tour-points li { display: flex; gap: 11px; padding: 7px 0; }
+.tour-points { margin-top: 24px; font-size: 15.5px; line-height: 1.5; text-wrap: pretty; }
+.tour-points li { display: flex; gap: 13px; padding: 7px 0; }
 .tour-points svg { width: 19px; height: 19px; flex: none; margin-top: 2px; color: var(--accent); }
-.tour-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 26px; }
-.tour-go { border: 1px solid var(--ink); border-radius: 5px; background: var(--ink); color: var(--page); padding: 10px 22px; font-size: 15px; font-weight: 600; }
-.tour-go:hover { opacity: 0.88; }
+.tour-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 28px; }
+/* A light button, so the title comes first: an outline and a gold arrow (user picked it, 2026-12-28). */
+.tour-go { display: inline-flex; align-items: center; gap: 10px; border: 1.5px solid var(--ink); border-radius: 5px; padding: 11px 24px; font-size: 16px; transition: background 0.15s; }
+.tour-go:not(.tour-done)::after { content: ''; width: 16px; height: 16px; background: var(--accent); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10h13M11 5l5 5-5 5'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform 0.2s; }
+.tour-go:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.tour-go:hover::after { transform: translateX(3px); }
 .tour-go:disabled { opacity: 0.5; }
-.tour-back { border: 1px solid var(--line); border-radius: 5px; padding: 10px 16px; font-size: 15px; }
-.tour-back:hover { background: var(--page); }
-.tour-skip { padding: 8px; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-.tour-skip:hover { color: var(--ink); }
+/* Its words start where the text above starts. */
+.tour-back { margin-left: -14px; border-radius: 5px; padding: 10px 14px; font-size: 15px; color: var(--muted); }
+.tour-back:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.tour-skip { padding: 8px; font-size: 15px; color: var(--muted); }
+.tour-skip:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 /* 1: hello */
-.tour-logo { width: 210px; height: 210px; color: var(--ink); }
+/* The logo's book is frosted white glass on every page (user picked it, 2026-12-28). */
+.tour-logo { width: 260px; height: 260px; --glass-top: 0.95; --glass-foot: 0.62; --glass-shade: rgba(107, 74, 30, 0.5); }
+:root[data-theme='dark'] .tour-logo { --glass-top: 0.86; --glass-foot: 0.5; --glass-shade: rgba(0, 0, 0, 0.7); }
 .tour-wave { display: flex; align-items: center; gap: 5px; height: 44px; margin-top: 22px; }
-.tour-wave i { width: 4px; height: 10px; border-radius: 4px; background: var(--accent); animation: tour-wave 1.1s ease-in-out infinite alternate; }
+.tour-wave i { width: 4px; height: 10px; border-radius: 4px; background: #D9A04A; animation: tour-wave 1.1s ease-in-out infinite alternate; }
 @keyframes tour-wave { to { height: 40px; } }
 
 /* 2: a book dropped on the shelf */
@@ -177,8 +198,8 @@
 .tour-card dl { flex: 1; min-width: 0; }
 .tour-card dt { font-size: 11px; color: var(--muted); }
 .tour-card dd { margin-bottom: 13px; min-height: 32px; border-bottom: 1px dotted var(--line); font-size: 15px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Handwriting that Windows has; Lora where it does not. */
-.tour-card .tour-hand { min-height: 37px; font: 26px/36px 'Ink Free', 'Segoe Print', 'Lora', cursive; }
+/* The reader's name: the book's font, slanted like a signature. */
+.tour-card .tour-hand { min-height: 37px; font: italic 600 22px/36px 'Literata', Georgia, serif; }
 .tour-card-rows { margin-top: 8px; }
 .tour-card-rows i { display: block; height: 22px; border-bottom: 1px solid var(--hairline); }
 .tour-welcome-stamp { position: absolute; right: 16px; bottom: 12px; width: 122px; height: 122px; color: var(--stamp-books); transform: rotate(-9deg); animation: tour-welcome 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
@@ -193,18 +214,20 @@
 .tour-setup h3 { font-size: 28px; line-height: 1.2; }
 
 /* A larger window: everything grows with it. */
-@media (min-width: 1100px) and (min-height: 720px) { .tour-content { zoom: 1.14; } .tour-right .tour-content { max-width: 520px; } }
-@media (min-width: 1500px) and (min-height: 860px) { .tour-content { zoom: 1.32; } }
+@media (min-width: 1100px) and (min-height: 720px) { .tour-content { zoom: 1.14; } }
+@media (min-width: 1500px) and (min-height: 860px) { .tour-content { zoom: 1.32; } .tour-colours { zoom: 1.2; } }
 
 /* A small window: one page under the other, and no leaf that turns. */
 @media (max-width: 819px) {
   .tour { overflow: visible; }
   .tour-book { position: relative; }
   .tour-half { position: relative; width: 100%; }
-  .tour-half::after { display: none; }
+  .tour::after { display: none; }
   .tour-in { position: static; padding: 30px 24px 44px; }
   .tour-left .tour-in { padding-top: 70px; }
-  .tour-right .tour-content { max-width: none; }
+  .tour-right .tour-content { width: 100%; max-width: none; }
+  .tour h1 { font-size: 42px; }
+  .tour h1.tour-h1-small { font-size: 35px; }
   .tour-leaf { display: none; }
   .tour-shelf { margin-top: 0; }
 }

@@ -62,7 +62,7 @@ export const ProfileButton: React.FC<ProfileButtonProps> = ({ onOpen, onOpenAi, 
         aria-haspopup="dialog"
         aria-label={spoken}
         title={compact ? spoken : undefined}
-        className={`flex items-center gap-2 rounded-full border border-hairline bg-paper text-xs font-medium text-ink transition hover:bg-page ${compact ? 'p-0.5' : 'py-1 pl-1 pr-3'}`}
+        className={`flex items-center gap-2 rounded-full border border-hairline bg-paper text-xs font-semibold text-ink transition hover:bg-page ${compact ? 'p-0.5' : 'py-1 pl-1 pr-3'}`}
       >
         <span ref={face} className="relative">
           <Avatar id={avatar} className="block h-7 w-7" />

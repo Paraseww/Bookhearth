@@ -109,7 +109,7 @@ export function useAiSetup({ ai, config, first = null }: AiSetupOptions) {
     );
     return (
       <>
-        <h3 className="text-lg font-semibold">Set up {name}</h3>
+        <h3 className="font-serif text-lg font-semibold">Set up {name}</h3>
         <p className="mt-0.5 text-sm leading-relaxed text-muted">{ABOUT[id].plan}</p>
         {BEFORE_SIGN_IN[id] && <p className="mt-2 text-xs leading-relaxed text-muted">{BEFORE_SIGN_IN[id]}</p>}
         <ol className="mt-4">
@@ -147,7 +147,7 @@ export function useAiSetup({ ai, config, first = null }: AiSetupOptions) {
       <>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-lg font-semibold">{name}</h3>
+            <h3 className="font-serif text-lg font-semibold">{name}</h3>
             <p className="truncate text-xs text-muted">{who}</p>
           </div>
           {state === 'use' && (
@@ -233,7 +233,7 @@ export function useAiSetup({ ai, config, first = null }: AiSetupOptions) {
         >
           <AiLogo id={id} className={`mx-auto mb-2 ${logo}`} />
           <span className="block text-sm font-semibold">{AI_NAMES[id]}</span>
-          <span className="block text-[11px] leading-snug text-muted">{small(id)}</span>
+          <span className="block text-xs leading-snug text-muted">{small(id)}</span>
         </button>
       )),
     /** The chosen AI: how to set it up, or the account. */

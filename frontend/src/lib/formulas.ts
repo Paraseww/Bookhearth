@@ -95,7 +95,7 @@ export function inkOnly(rgba: ArrayLike<number>): boolean {
 
 /** Pictures are cut from PDF pages at this many pixels per point (formula_images.SCALE, 216 dpi). */
 export const CUT_SCALE = 3;
-/** Echo's text (Lora) has small letters half as high as its size. */
+/** Echo's text has small letters half as high as its size (fonts.css sees to it). */
 const READER_SMALL_LETTERS = 0.5;
 
 /**

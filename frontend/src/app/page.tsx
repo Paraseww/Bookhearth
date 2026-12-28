@@ -89,6 +89,7 @@ import type { ReaderTheme } from '@/lib/theme';
 import { TourAgain, Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
+import { useTitleBar } from '@/lib/useTitleBar';
 import type { NoteItem } from '@/lib/profileBooks';
 import { withFavourite, type Profile } from '@/lib/profile';
 import { useOnline } from '@/lib/useOnline';
@@ -440,9 +441,9 @@ export default function Home() {
     overrides: Record<string, string>;
   } | null>(null);
 
-  // Books, AI status and voices.
+  // Books, AI status and voices. The shelf does not wait for the AI: how it really is comes right after (look, below).
   useEffect(() => {
-    getModelConfig()
+    getModelConfig(true)
       .then(setModelConfig)
       .catch((e) => console.warn('Backend currently offline or unreachable:', e))
       .finally(() => setConfigChecked(true));
@@ -562,6 +563,7 @@ export default function Home() {
         .then((now) => setModelConfig((c) => withAiState(c, now)))
         .catch(() => {}); // the next look tries again
     };
+    if (configChecked) look();
     const timer = window.setInterval(look, 5000);
     window.addEventListener('focus', look);
     document.addEventListener('visibilitychange', look);
@@ -570,7 +572,7 @@ export default function Home() {
       window.removeEventListener('focus', look);
       document.removeEventListener('visibilitychange', look);
     };
-  }, []);
+  }, [configChecked]);
 
   const isAiReady = Boolean(modelConfig?.configured || modelConfig?.set_up);
   useEffect(() => {
@@ -586,6 +588,7 @@ export default function Home() {
     if (newReader) setWelcoming(true);
   }, [newReader]);
   const [tourOpen, setTourOpen] = useState(false);
+  useTitleBar(displaySettings.theme, tourOpen || (configChecked && (isAiReady ? welcoming : profileChecked)));
 
   // "Same as Windows": the colours change with Windows while Echo is open.
   const { sameAsWindows } = displaySettings;
@@ -1589,7 +1592,7 @@ export default function Home() {
       {errorMessage && (
         <div
           role="alert"
-          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded border border-ink bg-paper text-ink text-xs font-serif"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-xl flex items-start gap-2.5 px-4 py-3 rounded border border-ink bg-paper text-ink text-xs font-sans"
         >
           <AlertCircle className="w-4 h-4 text-ink shrink-0 mt-0.5" aria-hidden="true" />
           <p className="flex-1 leading-relaxed break-words">{errorMessage}</p>

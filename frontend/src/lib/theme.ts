@@ -46,6 +46,9 @@ export const PALETTES: Record<ReaderTheme, Palette> = {
   },
 };
 
+/** The tour's one-colour pages. Keep in step with tour.css. */
+export const TOUR_PAGES: Record<ReaderTheme, string> = { cream: '#FAF5EA', sepia: '#F0E4CB', dark: '#1C1D21' };
+
 export const THEME_LABELS: Record<ReaderTheme, string> = {
   cream: 'Cream',
   sepia: 'Sepia',

@@ -62,7 +62,7 @@ test('no jargon words in visible text', () => {
   assert.deepEqual(bad, [])
 })
 
-// One typeface on the shelf (user, 2026-12-21): covers, rings and the add spot use Lora like the rest of the page.
+// One typeface on the shelf (user, 2026-12-21): covers, rings and the add spot use the same font as the rest of the page.
 test('the shelf uses one typeface', () => {
   for (const name of ['BookCover.tsx', 'EchoBookshelf.tsx']) {
     const code = readFileSync(join(SRC, 'components', name), 'utf8')
@@ -70,6 +70,19 @@ test('the shelf uses one typeface', () => {
   }
   const config = readFileSync(join(SRC, '..', 'tailwind.config.ts'), 'utf8')
   assert.ok(!/\bcover:/.test(config), 'tailwind.config.ts still has a cover font family')
+})
+
+// Two fonts and one short list of sizes (user, 2026-12-28: "consistency"). Only drawings that are scaled have their own.
+test('text sizes come from the one list, and only two fonts are named', () => {
+  const drawn = ['BookCover.tsx', 'StampMark.tsx', 'EchoBookshelf.tsx']
+  const dir = join(SRC, 'components')
+  const odd = readdirSync(dir)
+    .filter((n) => n.endsWith('.tsx') && !drawn.includes(n))
+    .filter((n) => /text-\[[\d.]+(px|rem)\]/.test(readFileSync(join(dir, n), 'utf8')))
+  assert.deepEqual(odd, [])
+  const css = ['globals.css', 'tour.css'].map((n) => readFileSync(join(SRC, 'app', n), 'utf8')).join('\n')
+  const first = [...css.matchAll(/font(?:-family)?:[^;{}]*?'([^']+)'/g)].map((m) => m[1])
+  assert.deepEqual([...new Set(first)].sort(), ['Literata', 'Nunito Sans Variable'])
 })
 
 // A short ledge stretches on hover only when something after the hovered book slides (review, 2026-12-21).

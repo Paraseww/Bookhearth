@@ -10,7 +10,9 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        serif: ['Lora', 'Georgia', 'Times New Roman', 'serif'],
+        // Menus, buttons and small texts; what comes from a book, and the titles, are serif (user, 2026-12-28).
+        sans: ['Nunito Sans Variable', 'Segoe UI', 'system-ui', 'sans-serif'],
+        serif: ['Literata', 'Georgia', 'Times New Roman', 'serif'],
       },
       colors: {
         page: 'var(--page)',
