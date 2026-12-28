@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/scene-top-dark.webp">
-    <img src="docs/scene-top-light.webp" width="100%" alt="Echo Audio Books. Your own books, read aloud to you. Three windows of Echo: the shelf, the notebook, and in front Alice's Adventures in Wonderland with the spoken word marked.">
+    <img src="docs/scene-top-light.webp" width="100%" alt="Echo Audio Books. Your own books, read aloud to you. Beside the name, two loose pages from books open in Echo.">
   </picture>
 </p>
 
