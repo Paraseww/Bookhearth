@@ -1,10 +1,10 @@
 import React from 'react';
 
 /** The left page; the notch at the fold is half of the pen's round hole. */
-const PAGE = 'M48.4 23C42 14 32 11 20.5 13C18 40 28 67 48.4 94V53A5.3 5.3 0 0 1 48.4 43Z';
-const ECHO = 'M12 24C8 45 17 69 34 86';
-const FAR_ECHO = 'M4 33C3 47 8 61 17 73';
-const MIRROR = 'translate(100 0) scale(-1 1)';
+export const PAGE = 'M48.4 23C42 14 32 11 20.5 13C18 40 28 67 48.4 94V53A5.3 5.3 0 0 1 48.4 43Z';
+export const ECHO = 'M12 24C8 45 17 69 34 86';
+export const FAR_ECHO = 'M4 33C3 47 8 61 17 73';
+export const MIRROR = 'translate(100 0) scale(-1 1)';
 
 const Pages: React.FC = () => (
   <>
