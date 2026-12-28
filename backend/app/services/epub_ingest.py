@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 from app.models import BookMetadata, Chapter
-from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, named_heading_kind
+from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT, is_numbered_title, named_heading_kind
 from app.services.epub_book import EpubError, open_epub, read_epub
 from app.services.epub_markdown import HTML_BLOCK_SEP, IMAGE_MARK_RE
 from app.services.formula_images import figure_marker
@@ -47,20 +47,23 @@ def _title(book_title: str, display_name: str) -> str:
     return clean_name.replace("-", " ").replace("_", " ").title().strip()
 
 
-def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata, List[Chapter], List[str]]:
+def build_book(path: str, book_id: str, display_name: str, tidy: bool = True) -> Tuple[BookMetadata, List[Chapter], List[str]]:
     """Reads the EPUB. Returns its metadata, chapters and each chapter's markdown (same order)."""
-    book = read_epub(path)
+    book = read_epub(path, tidy)
     chapters: List[Chapter] = []
     texts: List[str] = []
     number = 0
     first_chapter = next((i for i, s in enumerate(book.sections) if s.kind == KIND_CHAPTER), len(book.sections))
+    # Where the book numbers its chapters itself, a part before its first one ("Note to the Third Edition") takes none.
+    own = [i for i, s in enumerate(book.sections) if s.kind == KIND_CHAPTER and is_numbered_title(s.title)]
+    counted_from = own[0] if len(own) >= 2 else 0
     for n, section in enumerate(book.sections, start=1):
         if section.kind == KIND_BACK and n - 1 < first_chapter:
             section.kind = KIND_FRONT  # "About the authors" before the first chapter is front matter
         words = len(_COMMENTS.sub(" ", section.markdown).split())  # picture placeholders are not words
         chapter_number = None
         # Named sections (Preface, Introduction, Epilogue...) are read in place but carry no number, as in PDFs.
-        if section.kind == KIND_CHAPTER and named_heading_kind(section.title) is None:
+        if section.kind == KIND_CHAPTER and n - 1 >= counted_from and named_heading_kind(section.title) is None:
             number += 1
             chapter_number = number
         body = " ".join(_COMMENTS.sub(" ", section.markdown).split())

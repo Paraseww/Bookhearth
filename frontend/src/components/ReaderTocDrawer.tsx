@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
 import { othersLine, splitParts, startsOpen } from '@/lib/parts';
-import { barChapterName } from '@/lib/chapterHead';
+import { barChapterName, isOnlyNumber } from '@/lib/chapterHead';
 import { chapterMatches, listSummary, rowNote, unreadBefore } from '@/lib/tocProgress';
 
 interface ReaderTocDrawerProps {
@@ -224,8 +224,10 @@ const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; t
     showPages && chapter.start_page
       ? `p. ${chapter.start_page}${chapter.end_page && chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''}`
       : undefined;
-  const label = chapter.chapter_number ? `Chapter ${chapter.chapter_number}` : '';
-  const name = chapter.chapter_number ? barChapterName(chapter.title) : chapter.title;
+  // A chapter without a name of its own ("CHAPTER III.") is one line, not its number twice.
+  const nameless = !!chapter.chapter_number && isOnlyNumber(chapter.title, chapter.chapter_number);
+  const label = chapter.chapter_number && !nameless ? `Chapter ${chapter.chapter_number}` : '';
+  const name = nameless ? `Chapter ${chapter.chapter_number}` : chapter.chapter_number ? barChapterName(chapter.title) : chapter.title;
   const note = status === 'extracting' ? 'Preparing…' : status === 'queued' ? 'Waiting' : ticked ? 'Marked as read' : rowNote(chapter, share, listenRate);
   const read = !ticked && share !== undefined && share >= 1;
   return (

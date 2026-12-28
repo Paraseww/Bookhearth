@@ -34,6 +34,22 @@ export function dropChapterNumber(title: string, n: number): string {
   return value === n ? m[2].trim() : title;
 }
 
+/** The title says nothing but the chapter's number: "CHAPTER III.", "Chapter 3", "Chapter Three", "III.". */
+export function isOnlyNumber(title: string, n: number): boolean {
+  const m = /^(chapter\s+)?([\w-]+)\s*[.:]?$/i.exec(title.trim());
+  if (!m) return false;
+  if (m[1] && m[2].toLowerCase() === numberWord(n).toLowerCase()) return true;
+  return (/^\d+$/.test(m[2]) ? Number(m[2]) : romanValue(m[2])) === n;
+}
+
+/** The name printed under "Chapter Three": the title without its number, or "Chapter 3" when it has no name. */
+export function openingName(title: string, n: number): string {
+  const raw = title.trim();
+  if (isOnlyNumber(raw, n)) return `Chapter ${n}`;
+  const name = raw.replace(/^chapter\s+[a-z0-9-]+\s*[.:\-–—]?\s*/i, '');
+  return /[\p{L}\p{N}]/u.test(name) ? dropChapterNumber(name, n) : `Chapter ${n}`;
+}
+
 /** Index of the first item that passes, or -1. */
 export function firstIndex<T>(items: readonly T[], pass: (item: T) => boolean): number {
   return items.findIndex(pass);

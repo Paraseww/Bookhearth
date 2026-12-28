@@ -315,3 +315,46 @@ def test_book_details_reads_epub_cover(user_client, tmp_path, started, cleanup):
     assert details.fill(bid) is True
     assert "alpha beta gamma" in seen["cover"]
     assert deps.store.get(bid)["metadata"].author == "Found Author"
+
+
+def _gutenberg(tmp_path):
+    from tests.test_epub_sections import link, nav, page
+    story = "<p>" + "The rabbit ran and nobody saw it. " * 40 + "</p>"
+    files = {"t.xhtml": page("<h1>Tidy Book</h1><p>by Jane Doe</p>"), "c1.xhtml": page(f"<h2>Chapter I</h2>{story}"),
+             "c2.xhtml": page(f"<h2>Chapter II</h2>{story}<p>*** END OF THE PROJECT GUTENBERG EBOOK TIDY BOOK ***</p><p>Terms.</p>")}
+    return make_epub(tmp_path / "g.epub", title="Tidy Book", files=files, spine=list(files), nav=nav(
+        link("Tidy Book", "t.xhtml") + link("Chapter I", "c1.xhtml") + link("Chapter II", "c2.xhtml")))
+
+
+def test_a_book_on_the_shelf_keeps_its_chapters_and_what_was_made_for_them(user_client, tmp_path, started, cleanup, monkeypatch):
+    """Highlights, notes and summaries belong to a chapter's place: the tidier cut is only for books added after it."""
+    from app import deps as d
+    from app.services import epub_ingest
+    build = epub_ingest.build_book
+    monkeypatch.setattr(epub_ingest, "build_book", lambda *a, **k: build(*a, tidy=False))  # Echo before version 11
+    r = upload(user_client("epub20@example.com"), _gutenberg(tmp_path)).json()
+    bid = r["book"]["book_id"]
+    cleanup.append(bid)
+    monkeypatch.undo()
+    guide, fixes = _guide_file(bid, f"{bid}_ch_2"), d.docling_service._fixes_path(bid, f"{bid}_ch_2")
+    for made in (guide, fixes):
+        with open(made, "w") as f:
+            f.write("{}")
+    d.store._records[bid]["epub_version"] = 10
+    d.store.books.pop(bid)
+    kept = list(d.store.get_or_rehydrate(bid)["chapters"].values())
+    assert [c.title for c in kept] == ["Tidy Book", "Chapter I", "Chapter II"]
+    assert [c.chapter_number for c in kept] == [None, 1, 2]
+    assert os.path.exists(guide) and os.path.exists(fixes)
+    # A text lost from the cache comes back cut the same way, also after a restart.
+    d.store.books.pop(bid)
+    os.remove(d.docling_service._cache_path(bid, f"{bid}_ch_3"))
+    d._extract_step(bid, f"{bid}_ch_3")
+    assert d.docling_service.get_cached_markdown(bid, f"{bid}_ch_3").endswith("Terms.")
+
+
+def test_a_book_added_now_is_tidy(user_client, tmp_path, started, cleanup):
+    r = upload(user_client("epub21@example.com"), _gutenberg(tmp_path)).json()
+    cleanup.append(r["book"]["book_id"])
+    assert [(c["title"], c["kind"], c["chapter_number"]) for c in r["chapters"]] == [
+        ("Title page", "front", None), ("Chapter I", "chapter", 1), ("Chapter II", "chapter", 2), ("Project Gutenberg License", "back", None)]

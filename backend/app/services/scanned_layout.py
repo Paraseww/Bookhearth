@@ -20,6 +20,7 @@ import threading
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Sequence, Tuple
 
+from app.services.chapter_detector import is_contents_title
 from app.services.pdfium_lock import PDFIUM_LOCK
 
 logger = logging.getLogger(__name__)
@@ -188,7 +189,9 @@ def ocr_section_lines(pdf_path: str, pages: Sequence[int]) -> Dict[int, List[str
             if kind != "contents":
                 lines = layouts[page][:READ_LINES]
                 bottom = int(lines[-1].bottom * READ_SCALE / LAYOUT_SCALE) + 8
-                image = image[: min(image.shape[0], bottom)]
+                out[page] = _read(image[: min(image.shape[0], bottom)])
+                if not any(is_contents_title(ln) for ln in out[page]):
+                    continue  # a contents page lists the chapters: it is read to its end
             out[page] = _read(image)
         return out
     except Exception as e:  # OCR must never block an upload
