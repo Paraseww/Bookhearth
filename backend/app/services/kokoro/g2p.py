@@ -1,16 +1,21 @@
 """Text to Kokoro phonemes with misaki (Apache-2.0), American English.
 
-misaki's own G2P would download spaCy's model at first use; Echo loads it from its models folder instead
-(setup puts it there), so speaking needs no internet. Unknown words go to ``fallback`` (espeak-ng as a separate
+misaki's own G2P would load spaCy; Echo reads spaCy's model itself instead (word_types.py), from its models folder
+(setup puts it there), so speaking needs no internet and no program file that Windows may block. Unknown words go to ``fallback`` (espeak-ng as a separate
 program, see espeak.py). Never imports ``misaki.espeak`` (it would load GPL code into Echo).
 """
 import glob
 import os
 import re
+import sys
+from types import ModuleType, SimpleNamespace
 from typing import Callable, List, Optional
+
+import numpy as np
 
 from app.services.kokoro.spoken import respell
 from app.services.kokoro.timing import Token
+from app.services.kokoro.word_types import WordTypes, align
 
 
 def spacy_model_dir(kokoro_dir: str) -> Optional[str]:
@@ -19,18 +24,38 @@ def spacy_model_dir(kokoro_dir: str) -> Optional[str]:
     return os.path.dirname(hits[0]) if hits else None
 
 
+def _aligned(ours, theirs):
+    rows = align(ours, theirs)
+    return SimpleNamespace(y2x=SimpleNamespace(data=np.array([i for row in rows for i in row], dtype=int)))
+
+
+def _misaki():
+    """misaki.en names spaCy at its top but needs it only for what Echo does itself: it gets a stand-in."""
+    if "misaki.en" not in sys.modules:
+        stand_in = ModuleType("spacy")
+        stand_in.training = SimpleNamespace(Alignment=SimpleNamespace(from_strings=_aligned))
+        before = sys.modules.get("spacy", stand_in)
+        sys.modules["spacy"] = stand_in
+        try:
+            import misaki.en  # noqa: F401
+        finally:
+            if before is stand_in:
+                del sys.modules["spacy"]
+            else:
+                sys.modules["spacy"] = before
+    return sys.modules["misaki.en"]
+
+
 class Phonemizer:
     """``tokens(text)``: the written tokens of one paragraph with their phonemes."""
 
     def __init__(self, spacy_model: str, fallback: Optional[Callable] = None):
-        import spacy
-        from misaki import en
-
+        en = _misaki()
         g2p = en.G2P.__new__(en.G2P)
-        # en.G2P.__init__ (misaki 0.9.4), with spaCy loaded from a folder: version None, American, unk "".
+        # en.G2P.__init__ (misaki 0.9.4), with Echo's own word types: version None, American, unk "".
         g2p.version = None
         g2p.british = False
-        g2p.nlp = spacy.load(spacy_model, enable=["tok2vec", "tagger"])
+        g2p.nlp = WordTypes(spacy_model)
         g2p.lexicon = en.Lexicon(False)
         g2p.fallback = fallback
         g2p.unk = ""

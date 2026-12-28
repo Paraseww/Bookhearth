@@ -1,0 +1,1347 @@
+[
+{
+"text": "I read it yesterday, and I will read it again tomorrow.",
+"words": [
+[
+"I",
+" ",
+"PRP"
+],
+[
+"read",
+" ",
+"VBP"
+],
+[
+"it",
+" ",
+"PRP"
+],
+[
+"yesterday",
+"",
+"NN"
+],
+[
+",",
+" ",
+","
+],
+[
+"and",
+" ",
+"CC"
+],
+[
+"I",
+" ",
+"PRP"
+],
+[
+"will",
+" ",
+"MD"
+],
+[
+"read",
+" ",
+"VB"
+],
+[
+"it",
+" ",
+"PRP"
+],
+[
+"again",
+" ",
+"RB"
+],
+[
+"tomorrow",
+"",
+"NN"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "The wind blew while they wind the clock; a tear fell on the tear in her dress.",
+"words": [
+[
+"The",
+" ",
+"DT"
+],
+[
+"wind",
+" ",
+"NN"
+],
+[
+"blew",
+" ",
+"VBD"
+],
+[
+"while",
+" ",
+"IN"
+],
+[
+"they",
+" ",
+"PRP"
+],
+[
+"wind",
+" ",
+"VBP"
+],
+[
+"the",
+" ",
+"DT"
+],
+[
+"clock",
+"",
+"NN"
+],
+[
+";",
+" ",
+":"
+],
+[
+"a",
+" ",
+"DT"
+],
+[
+"tear",
+" ",
+"NN"
+],
+[
+"fell",
+" ",
+"VBD"
+],
+[
+"on",
+" ",
+"IN"
+],
+[
+"the",
+" ",
+"DT"
+],
+[
+"tear",
+" ",
+"NN"
+],
+[
+"in",
+" ",
+"IN"
+],
+[
+"her",
+" ",
+"PRP$"
+],
+[
+"dress",
+"",
+"NN"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "We live near the live music hall.",
+"words": [
+[
+"We",
+" ",
+"PRP"
+],
+[
+"live",
+" ",
+"VBP"
+],
+[
+"near",
+" ",
+"IN"
+],
+[
+"the",
+" ",
+"DT"
+],
+[
+"live",
+" ",
+"JJ"
+],
+[
+"music",
+" ",
+"NN"
+],
+[
+"hall",
+"",
+"NN"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "“Who are you?” said the Caterpillar.",
+"words": [
+[
+"“",
+"",
+"``"
+],
+[
+"Who",
+" ",
+"WP"
+],
+[
+"are",
+" ",
+"VBP"
+],
+[
+"you",
+"",
+"PRP"
+],
+[
+"?",
+"",
+"."
+],
+[
+"”",
+" ",
+"''"
+],
+[
+"said",
+" ",
+"VBD"
+],
+[
+"the",
+" ",
+"DT"
+],
+[
+"Caterpillar",
+"",
+"NNP"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "“I can’t explain myself, I’m afraid, sir,” said Alice, “because I’m not myself, you see.”",
+"words": [
+[
+"“",
+"",
+"``"
+],
+[
+"I",
+" ",
+"PRP"
+],
+[
+"ca",
+"",
+"MD"
+],
+[
+"n’t",
+" ",
+"RB"
+],
+[
+"explain",
+" ",
+"VB"
+],
+[
+"myself",
+"",
+"PRP"
+],
+[
+",",
+" ",
+","
+],
+[
+"I",
+"",
+"PRP"
+],
+[
+"’m",
+" ",
+"VBZ"
+],
+[
+"afraid",
+"",
+"JJ"
+],
+[
+",",
+" ",
+","
+],
+[
+"sir",
+"",
+"NN"
+],
+[
+",",
+"",
+","
+],
+[
+"”",
+" ",
+"''"
+],
+[
+"said",
+" ",
+"VBD"
+],
+[
+"Alice",
+"",
+"NNP"
+],
+[
+",",
+" ",
+","
+],
+[
+"“",
+"",
+"``"
+],
+[
+"because",
+" ",
+"IN"
+],
+[
+"I",
+"",
+"PRP"
+],
+[
+"’m",
+" ",
+"VBZ"
+],
+[
+"not",
+" ",
+"RB"
+],
+[
+"myself",
+"",
+"PRP"
+],
+[
+",",
+" ",
+","
+],
+[
+"you",
+" ",
+"PRP"
+],
+[
+"see",
+"",
+"VBP"
+],
+[
+".",
+"",
+"."
+],
+[
+"”",
+"",
+"''"
+]
+]
+},
+{
+"text": "It isn't John's; they'd've gone at 10:30 a.m., wouldn't they?",
+"words": [
+[
+"It",
+" ",
+"PRP"
+],
+[
+"is",
+"",
+"VBZ"
+],
+[
+"n't",
+" ",
+"RB"
+],
+[
+"John",
+"",
+"NNP"
+],
+[
+"'s",
+"",
+"POS"
+],
+[
+";",
+" ",
+":"
+],
+[
+"they",
+"",
+"PRP"
+],
+[
+"'d",
+"",
+"MD"
+],
+[
+"'ve",
+" ",
+"VB"
+],
+[
+"gone",
+" ",
+"VBN"
+],
+[
+"at",
+" ",
+"IN"
+],
+[
+"10:30",
+" ",
+"CD"
+],
+[
+"a.m.",
+"",
+"RB"
+],
+[
+",",
+" ",
+","
+],
+[
+"would",
+"",
+"MD"
+],
+[
+"n't",
+" ",
+"RB"
+],
+[
+"they",
+"",
+"PRP"
+],
+[
+"?",
+"",
+"."
+]
+]
+},
+{
+"text": "Dr. Smith paid $3.50 (about £2.75) to Mrs. O'Brien on 3 Sept. 1897.",
+"words": [
+[
+"Dr.",
+" ",
+"NNP"
+],
+[
+"Smith",
+" ",
+"NNP"
+],
+[
+"paid",
+" ",
+"VBD"
+],
+[
+"$",
+"",
+"$"
+],
+[
+"3.50",
+" ",
+"CD"
+],
+[
+"(",
+"",
+"-LRB-"
+],
+[
+"about",
+" ",
+"RB"
+],
+[
+"£",
+"",
+"$"
+],
+[
+"2.75",
+"",
+"CD"
+],
+[
+")",
+" ",
+"-RRB-"
+],
+[
+"to",
+" ",
+"IN"
+],
+[
+"Mrs.",
+" ",
+"NNP"
+],
+[
+"O'Brien",
+" ",
+"NNP"
+],
+[
+"on",
+" ",
+"IN"
+],
+[
+"3",
+" ",
+"CD"
+],
+[
+"Sept.",
+" ",
+"NNP"
+],
+[
+"1897",
+"",
+"CD"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "See https://example.com/a?b=1 or write to someone@example.org.",
+"words": [
+[
+"See",
+" ",
+"VB"
+],
+[
+"https://example.com/a?b=1",
+" ",
+"NN"
+],
+[
+"or",
+" ",
+"CC"
+],
+[
+"write",
+" ",
+"VB"
+],
+[
+"to",
+" ",
+"IN"
+],
+[
+"someone@example.org",
+"",
+"CD"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "Well--he said--it's twenty-one and/or nothing... :) :-( ",
+"words": [
+[
+"Well",
+"",
+"UH"
+],
+[
+"--",
+"",
+":"
+],
+[
+"he",
+" ",
+"PRP"
+],
+[
+"said",
+"",
+"VBD"
+],
+[
+"--",
+"",
+":"
+],
+[
+"it",
+"",
+"PRP"
+],
+[
+"'s",
+" ",
+"VBZ"
+],
+[
+"twenty",
+"",
+"CD"
+],
+[
+"-",
+"",
+"HYPH"
+],
+[
+"one",
+" ",
+"NN"
+],
+[
+"and/or",
+" ",
+"CC"
+],
+[
+"nothing",
+"",
+"NN"
+],
+[
+"...",
+" ",
+"NFP"
+],
+[
+":)",
+" ",
+"NFP"
+],
+[
+":-(",
+" ",
+"NFP"
+]
+]
+},
+{
+"text": "'Tis the '90s, rock 'n' roll; gonna gimme cannot.",
+"words": [
+[
+"'",
+"",
+"VBP"
+],
+[
+"Tis",
+" ",
+"VB"
+],
+[
+"the",
+" ",
+"DT"
+],
+[
+"'",
+"",
+"NNS"
+],
+[
+"90s",
+"",
+"NNS"
+],
+[
+",",
+" ",
+","
+],
+[
+"rock",
+" ",
+"NN"
+],
+[
+"'",
+"",
+"CC"
+],
+[
+"n",
+"",
+"CC"
+],
+[
+"'",
+" ",
+"CC"
+],
+[
+"roll",
+"",
+"NN"
+],
+[
+";",
+" ",
+":"
+],
+[
+"gon",
+"",
+"VBG"
+],
+[
+"na",
+" ",
+"TO"
+],
+[
+"gimme",
+" ",
+"NN"
+],
+[
+"can",
+"",
+"MD"
+],
+[
+"not",
+"",
+"RB"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "The U.S. Army's 2nd division, C++ and e.g. i.e. etc.",
+"words": [
+[
+"The",
+" ",
+"DT"
+],
+[
+"U.S.",
+" ",
+"NNP"
+],
+[
+"Army",
+"",
+"NNP"
+],
+[
+"'s",
+" ",
+"POS"
+],
+[
+"2nd",
+" ",
+"JJ"
+],
+[
+"division",
+"",
+"NN"
+],
+[
+",",
+" ",
+","
+],
+[
+"C++",
+" ",
+"NNP"
+],
+[
+"and",
+" ",
+"CC"
+],
+[
+"e.g.",
+" ",
+"RB"
+],
+[
+"i.e.",
+" ",
+"FW"
+],
+[
+"etc",
+"",
+"FW"
+],
+[
+".",
+"",
+"."
+]
+]
+},
+{
+"text": "  Two  spaces\nand a\ttab  here. ",
+"words": [
+[
+"  ",
+"",
+"_SP"
+],
+[
+"Two",
+" ",
+"CD"
+],
+[
+" ",
+"",
+"_SP"
+],
+[
+"spaces",
+"",
+"NNS"
+],
+[
+"\n",
+"",
+"_SP"
+],
+[
+"and",
+" ",
+"CC"
+],
+[
+"a",
+"",
+"DT"
+],
+[
+"\t",
+"",
+"_SP"
+],
+[
+"tab",
+" ",
+"NN"
+],
+[
+" ",
+"",
+"_SP"
+],
+[
+"here",
+"",
+"RB"
+],
+[
+".",
+" ",
+"."
+]
+]
+},
+{
+"text": "Polynesia—the parrot — stopped.Then she sang",
+"words": [
+[
+"Polynesia",
+"",
+"NNP"
+],
+[
+"—",
+"",
+":"
+],
+[
+"the",
+" ",
+"DT"
+],
+[
+"parrot",
+" ",
+"NN"
+],
+[
+"—",
+" ",
+":"
+],
+[
+"stopped",
+"",
+"VBD"
+],
+[
+".",
+"",
+"."
+],
+[
+"Then",
+" ",
+"RB"
+],
+[
+"she",
+" ",
+"PRP"
+],
+[
+"sang",
+"",
+"VBD"
+]
+]
+},
+{
+"text": "mark X det dep case PERSON NORM",
+"words": [
+[
+"mark",
+" ",
+"NNP"
+],
+[
+"X",
+" ",
+"NNP"
+],
+[
+"det",
+" ",
+"NNP"
+],
+[
+"dep",
+" ",
+"NN"
+],
+[
+"case",
+" ",
+"NN"
+],
+[
+"PERSON",
+" ",
+"NN"
+],
+[
+"NORM",
+"",
+"NN"
+]
+]
+},
+{
+"text": "café naïve Łódź 東京 1,234.5km 50% #1 @you",
+"words": [
+[
+"café",
+" ",
+"NNP"
+],
+[
+"naïve",
+" ",
+"NNP"
+],
+[
+"Łódź",
+" ",
+"NNP"
+],
+[
+"東京",
+" ",
+"NN"
+],
+[
+"1,234.5",
+"",
+"CD"
+],
+[
+"km",
+" ",
+"NN"
+],
+[
+"50",
+"",
+"CD"
+],
+[
+"%",
+" ",
+"NN"
+],
+[
+"#",
+"",
+"$"
+],
+[
+"1",
+" ",
+"CD"
+],
+[
+"@you",
+"",
+"CD"
+]
+]
+},
+{
+"text": "a",
+"words": [
+[
+"a",
+"",
+"DT"
+]
+]
+},
+{
+"text": "(\"[{'nested'}]\")",
+"words": [
+[
+"(",
+"",
+"-LRB-"
+],
+[
+"\"",
+"",
+"``"
+],
+[
+"[",
+"",
+"XX"
+],
+[
+"{",
+"",
+"-LRB-"
+],
+[
+"'",
+"",
+"``"
+],
+[
+"nested",
+"",
+"VBN"
+],
+[
+"'",
+"",
+"''"
+],
+[
+"}",
+"",
+"-RRB-"
+],
+[
+"]",
+"",
+"-RRB-"
+],
+[
+"\"",
+"",
+"''"
+],
+[
+")",
+"",
+"-RRB-"
+]
+]
+},
+{
+"text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA long",
+"words": [
+[
+"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+" ",
+"NNP"
+],
+[
+"long",
+"",
+"RB"
+]
+]
+},
+{
+"text": "He said:“No”…then left!!",
+"words": [
+[
+"He",
+" ",
+"PRP"
+],
+[
+"said:“No”",
+"",
+"."
+],
+[
+"…",
+"",
+":"
+],
+[
+"then",
+" ",
+"RB"
+],
+[
+"left",
+"",
+"VBD"
+],
+[
+"!",
+"",
+"."
+],
+[
+"!",
+"",
+"."
+]
+]
+},
+{
+"text": "don't Don't DON'T don’t",
+"words": [
+[
+"do",
+"",
+"VBP"
+],
+[
+"n't",
+" ",
+"RB"
+],
+[
+"Do",
+"",
+"VB"
+],
+[
+"n't",
+" ",
+"RB"
+],
+[
+"DON'T",
+" ",
+"VB"
+],
+[
+"do",
+"",
+"VB"
+],
+[
+"n’t",
+"",
+"."
+]
+]
+},
+{
+"text": "—12 5'10\" 6ft. 7pm I'll we're",
+"words": [
+[
+"—",
+"",
+":"
+],
+[
+"12",
+" ",
+"CD"
+],
+[
+"5'10",
+"",
+"CD"
+],
+[
+"\"",
+" ",
+"''"
+],
+[
+"6",
+"",
+"CD"
+],
+[
+"ft",
+"",
+"NN"
+],
+[
+".",
+" ",
+"NN"
+],
+[
+"7",
+"",
+"CD"
+],
+[
+"pm",
+" ",
+"RB"
+],
+[
+"I",
+"",
+"PRP"
+],
+[
+"'ll",
+" ",
+"MD"
+],
+[
+"we",
+"",
+"PRP"
+],
+[
+"'re",
+"",
+"VBP"
+]
+]
+}
+]
