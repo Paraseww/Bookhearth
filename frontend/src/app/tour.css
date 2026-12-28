@@ -40,7 +40,7 @@
 .tour-leaf .tour-left { transform: rotateY(180deg); }
 @keyframes tour-turn { to { transform: rotateY(-180deg); } }
 
-.tour h1 { font-size: 38px; line-height: 1.15; font-weight: 600; }
+.tour h1 { font-size: 38px; line-height: 1.15; font-weight: 400; }
 .tour h1.tour-h1-small { font-size: 33px; overflow-wrap: anywhere; }
 .tour-say { margin-top: 14px; font-size: 19px; line-height: 1.55; color: var(--muted); }
 .tour-say span { color: var(--ink); animation: tour-ink 0.55s ease-out both; }
@@ -55,13 +55,17 @@
 .tour-points li { display: flex; gap: 11px; padding: 7px 0; }
 .tour-points svg { width: 19px; height: 19px; flex: none; margin-top: 2px; color: var(--accent); }
 .tour-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 26px; }
-.tour-go { border: 1px solid var(--ink); border-radius: 5px; background: var(--ink); color: var(--page); padding: 10px 22px; font-size: 15px; font-weight: 600; }
-.tour-go:hover { opacity: 0.88; }
+/* A light button, so the title comes first: an outline and a gold arrow (user picked it, 2026-12-28). */
+.tour-go { display: inline-flex; align-items: center; gap: 10px; border: 1.5px solid var(--ink); border-radius: 5px; padding: 9px 21px; font-size: 15px; transition: background 0.15s; }
+.tour-go:not(.tour-done)::after { content: ''; width: 16px; height: 16px; background: var(--accent); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10h13M11 5l5 5-5 5'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform 0.2s; }
+.tour-go:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.tour-go:hover::after { transform: translateX(3px); }
 .tour-go:disabled { opacity: 0.5; }
-.tour-back { border: 1px solid var(--line); border-radius: 5px; padding: 10px 16px; font-size: 15px; }
-.tour-back:hover { background: var(--page); }
-.tour-skip { padding: 8px; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-.tour-skip:hover { color: var(--ink); }
+/* Its words start where the text above starts. */
+.tour-back { margin-left: -14px; border-radius: 5px; padding: 10px 14px; font-size: 15px; color: var(--muted); }
+.tour-back:hover { background: var(--page); color: var(--ink); }
+.tour-skip { padding: 8px; font-size: 14px; color: var(--muted); }
+.tour-skip:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 /* 1: hello */
 /* The logo's book is frosted white glass on every page (user picked it, 2026-12-28). */

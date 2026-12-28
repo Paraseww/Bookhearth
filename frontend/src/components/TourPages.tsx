@@ -375,7 +375,7 @@ export const TourText: React.FC<TourTextProps> = ({ page, again = false, onBack,
             Back
           </button>
         )}
-        <button type="button" data-tour-main className="tour-go" onClick={onNext}>
+        <button type="button" data-tour-main className={`tour-go ${last ? 'tour-done' : ''}`} onClick={onNext}>
           {last ? 'Done' : page === 1 ? 'Show me around' : 'Next'}
         </button>
         {!last && (
