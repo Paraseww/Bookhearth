@@ -1,54 +1,120 @@
-# Echo
+<p align="center">
+  <img src="docs/scene-banner.webp" width="100%" alt="Echo Audio Books. Your own books, read aloud to you. Beside the name, Alice's Adventures in Wonderland is open in Echo, with the spoken word marked.">
+</p>
 
-Echo reads your PDF and EPUB books aloud, in its own window on your Windows PC. It finds the chapters, follows the voice
-word by word on the page, gives the people in a story their own voices, and writes chapter summaries.
+<!-- On release day (project public, first release out), put these two before the Windows label:
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/Paraseww/Echo/total?style=flat-square&labelColor=2F261D&color=B07A2E">
+  <img alt="Version" src="https://img.shields.io/github/v/release/Paraseww/Echo?style=flat-square&label=version&labelColor=2F261D&color=B07A2E">
+-->
+<p align="center">
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-B07A2E?style=flat-square&labelColor=2F261D">
+</p>
 
-- **Your books stay on your computer.** One reader per computer, no Echo account, no website.
-- **The voices are made on your computer** by [Kokoro](https://github.com/hexgrad/kokoro), without the internet.
-- **One AI does the thinking** (chapter structure, misread words, character voices, summaries): Claude or ChatGPT, on the
-  reader's own plan. Echo runs that company's own, unmodified program, and gets it for the reader if it is missing. The
-  sign-in happens on the company's page; Echo never sees a password or stores a key.
+<h3 align="center">Turn the books you own into audiobooks.</h3>
 
-## How it is built
+<p align="center">
+Drop in a PDF or an EPUB. Echo finds the chapters, reads them aloud, and marks every word on the page as you listen. Scanned books work too, with their pictures, tables and formulas.
+</p>
 
-```
-backend/    Python 3.12
-  desktop.py       opens Echo's window (pywebview) and runs the server behind it, for this window only
-  window_zoom.py   Ctrl and +, - or 0 in that window
-  app/main.py      the FastAPI server; also serves the screens from frontend/out
-  app/routers/     books, listening, reading places, AI tasks, settings
-  app/services/    PDF and EPUB reading, voices, listening sessions, the book agent, the two AIs
-  scripts/         setup of the models and voices, checks
-  tests/           never use the internet, a real AI or your real settings
-frontend/   the screens: Next.js + React + Tailwind, exported as plain files
-scripts/    dev.sh (Linux, macOS, WSL) and dev.ps1 (Windows)
-```
+<p align="center">
+  <a href="https://github.com/Paraseww/Echo/releases/latest"><img src="docs/scene-button.webp" height="46" alt="Download for Windows"></a>
+</p>
 
-Books, places and choices are kept in `%LOCALAPPDATA%\Echo\storage`, or in `ECHO_STORAGE_DIR`.
+<p align="center"><sub>Free to use · No Echo account · Your book files stay on your computer</sub></p>
 
-## Setup for developers
+<p align="center">
+  <a href="#what-echo-does-for-you"><b>What it does</b></a> ·
+  <a href="#a-voice-for-every-character"><b>Voices</b></a> ·
+  <a href="#a-chapter-in-two-minutes"><b>Summaries</b></a> ·
+  <a href="#your-shelf-your-notes"><b>Your shelf</b></a> ·
+  <a href="#get-started"><b>Get started</b></a> ·
+  <a href="#your-privacy"><b>Privacy</b></a>
+</p>
 
-You need Python 3.12, Node.js 20 or newer, and several GB of free space (PyTorch, the reading models and the voices).
+## What Echo does for you
 
-```
-scripts/dev.sh setup --cpu-torch     Windows: scripts\dev.ps1 setup -CpuTorch
-scripts/dev.sh build                 Windows: scripts\dev.ps1 build
-python backend/desktop.py            opens Echo's window (Windows, with backend\.venv)
-```
+| When you… | Echo… |
+|---|---|
+| press play | reads the chapter aloud and marks each word as it is spoken |
+| click a line | reads on from there |
+| open a story | gives the characters their own voices |
+| have only two minutes | sums up the chapter, to read or to listen to |
+| listen in bed | stops by itself with the sleep timer |
+| come back tomorrow | remembers your place in every book |
 
-| Task | Linux, macOS, WSL | Windows |
-|---|---|---|
-| Server for development, on :8080 | `scripts/dev.sh backend` | `scripts\dev.ps1 backend` |
-| Screens with hot reload, on :3000 | `scripts/dev.sh frontend` | `scripts\dev.ps1 frontend` |
-| Export the screens | `scripts/dev.sh build` | `scripts\dev.ps1 build` |
-| Backend tests | `scripts/dev.sh test` | `scripts\dev.ps1 test` |
-| Lint and types | `scripts/dev.sh lint` | `scripts\dev.ps1 lint` |
+## A voice for every character
 
-Frontend tests: `npm test` in `frontend/`. Server settings are listed in `.env.example`.
+<p align="center">
+  <img src="docs/scene-voices.webp" width="100%" alt="A page of The Story of Doctor Dolittle open in Echo. In front of it, the Voices panel: a female or male narrator, and character voices turned on.">
+</p>
 
-## Security
+Echo finds out who is speaking and gives each person a voice that fits, so a conversation sounds like one. Prefer a single voice? Turn character voices off, and one narrator reads it all.
 
-- Echo's window opens with a secret key made at each start, and its server answers only that window, on `127.0.0.1`.
-- **The development server has no such key.** It listens on `127.0.0.1` only; never open it to a network.
-- The AI programs come only from the companies' own addresses, in the exact version Echo was tested with, and their
-  signature is checked before they run.
+<details>
+<summary>How does Echo know who is speaking?</summary>
+<br>
+
+The AI you choose reads the chapter, lists its characters, and says who speaks each line. It also picks the voices. The voices themselves are made on your own computer.
+</details>
+
+## A chapter in two minutes
+
+<p align="center">
+  <img src="docs/scene-summary.webp" width="100%" alt="A page of Cornelli open in Echo. In front of it, the notebook with the summary of the chapter and a play button, about 2 minutes long.">
+</p>
+
+Not sure a chapter is for you, or want to remember what happened? Get its main points in about two minutes. Read them, or listen to them.
+
+## Your shelf, your notes
+
+<p align="center">
+  <img src="docs/scene-life.webp" width="100%" alt="The shelf in Echo with nine colourful books, each showing how much of it has been read. Around it, stamps for the first book and ten hours of listening, and the notebook with notes and highlights.">
+</p>
+
+Every book on your shelf shows how far you are. Mark the sentences you love, write notes beside them, and find it all in one notebook. The books you finish and the hours you listen earn you stamps.
+
+## Get started
+
+1. **[Download Echo](https://github.com/Paraseww/Echo/releases/latest)** and open the setup file.
+2. **Choose your AI** and sign in on its own page. Echo never sees your password.
+3. **Drop in a book** and press play.
+
+You need a PC with **Windows 11**, and your own account with **one** of these AIs:
+
+| Claude | ChatGPT | Gemini | Grok |
+|:---:|:---:|:---:|:---:|
+| Paid plan, such as Pro or Max | Free or paid | Any Google account | SuperGrok or SuperGrok Heavy |
+
+## Your privacy
+
+| Stays on your computer | Goes to the AI you choose |
+|---|---|
+| Your book files, notes and highlights | Text from your books |
+| The voices, which are made there too | Pictures of pages, if a book is scanned or a word is unclear |
+
+The AI company's own rules apply to what it gets.
+
+## Good to know
+
+- The voices speak **English** only.
+- Books with copy protection and PDFs with a password cannot be opened.
+- Very poor scans can still have mistakes.
+- Please use only books that you are allowed to use.
+
+## For developers
+
+Want to run Echo from its code? See the [developer guide](docs/DEVELOPERS.md).
+
+## Built with
+
+<p align="center">
+  <a href="https://github.com/hexgrad/kokoro"><img alt="Voices: Kokoro" src="https://img.shields.io/badge/Voices-Kokoro-B07A2E?style=flat-square&labelColor=2F261D"></a>
+  <a href="https://github.com/docling-project/docling"><img alt="Reading PDFs: Docling" src="https://img.shields.io/badge/Reading_PDFs-Docling-B07A2E?style=flat-square&labelColor=2F261D"></a>
+  <a href="https://fastapi.tiangolo.com"><img alt="Engine: Python, FastAPI" src="https://img.shields.io/badge/Engine-Python%2C_FastAPI-B07A2E?style=flat-square&labelColor=2F261D"></a>
+  <a href="https://nextjs.org"><img alt="Screens: Next.js, React, Tailwind CSS" src="https://img.shields.io/badge/Screens-Next.js%2C_React%2C_Tailwind_CSS-B07A2E?style=flat-square&labelColor=2F261D"></a>
+</p>
+
+## Licence
+
+Echo is free to use, change and share, but **not for commercial purposes**. Its own code is under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). The tools, voices and fonts inside Echo keep their own licences.
