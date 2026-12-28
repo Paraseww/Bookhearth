@@ -64,9 +64,9 @@
 .tour-skip:hover { color: var(--ink); }
 
 /* 1: hello */
-/* The book of the logo is dark on a light page and cream at night; its gold never changes (user picked 4, 2026-12-28). */
-.tour-logo { width: 210px; height: 210px; color: #2A211A; }
-:root[data-theme='dark'] .tour-logo { color: #F1E9DC; }
+/* The logo's book is frosted white glass on every page (user picked it, 2026-12-28). */
+.tour-logo { width: 210px; height: 210px; --glass-top: 0.95; --glass-foot: 0.62; --glass-shade: rgba(107, 74, 30, 0.5); }
+:root[data-theme='dark'] .tour-logo { --glass-top: 0.86; --glass-foot: 0.5; --glass-shade: rgba(0, 0, 0, 0.7); }
 .tour-wave { display: flex; align-items: center; gap: 5px; height: 44px; margin-top: 22px; }
 .tour-wave i { width: 4px; height: 10px; border-radius: 4px; background: #D9A04A; animation: tour-wave 1.1s ease-in-out infinite alternate; }
 @keyframes tour-wave { to { height: 40px; } }
