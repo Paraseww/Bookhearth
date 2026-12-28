@@ -10,7 +10,8 @@
   perspective: 2600px;
   --fold: var(--ink);
 }
-:root[data-theme='dark'] .tour { --fold: #000000; }
+:root[data-theme='dark'] .tour,
+.tour-left:has(.tour-logo) { --fold: #000000; }
 .tour b { font-weight: 600; }
 .tour :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

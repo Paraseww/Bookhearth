@@ -6,8 +6,9 @@ const FAR_ECHO = 'M4 33C3 47 8 61 17 73';
 const MIRROR = 'translate(100 0) scale(-1 1)';
 
 /** Echo's logo (user picked A1, 2026-12-27): an open book that is also the tip of an ink pen, its shape echoing on both
- * sides. The fold of the book is the slit of the pen. In the ink and accent of the colours in use.
- * The window's icon, backend/echo.ico, is the same drawing. */
+ * sides. The fold of the book is the slit of the pen. In the ink and accent around it;
+ * the tour shows it on a page that is always Night's (globals.css). The window's icon, backend/echo.ico, is the same
+ * drawing with no background and a thin dark edge, so it also shows on a light taskbar. */
 export const EchoLogo: React.FC<{ className?: string }> = ({ className }) => {
   const id = React.useId();
   return (
