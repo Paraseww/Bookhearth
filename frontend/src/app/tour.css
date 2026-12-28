@@ -9,11 +9,11 @@
   font-family: 'Literata', Georgia, 'Times New Roman', serif;
   perspective: 2600px;
   --fold-shade: 58 46 36;
-  --fold-dark: 0.26;
-  --fold-light: 0.42;
+  --fold-dark: 0.14;
+  --fold-light: 0.22;
 }
-:root[data-theme='sepia'] .tour { --fold-dark: 0.3; --fold-light: 0.3; }
-:root[data-theme='dark'] .tour { --fold-shade: 0 0 0; --fold-dark: 0.85; --fold-light: 0.07; }
+:root[data-theme='sepia'] .tour { --fold-dark: 0.16; --fold-light: 0.16; }
+:root[data-theme='dark'] .tour { --fold-shade: 0 0 0; --fold-dark: 0.55; --fold-light: 0.035; }
 .tour b { font-weight: 600; }
 .tour :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -28,9 +28,10 @@
 .tour-half { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; }
 .tour-left { left: 0; background: var(--page); }
 .tour-right { right: 0; background: var(--paper); }
-/* The pages bend into the fold: light where a page rises, shadow where it goes down (user picked it, 2026-12-28). At
+/* The pages bend into the fold: light where a page rises, shadow where it goes down (user picked it, 2026-12-28,
+   then asked for less: keep it soft). At
    night only the light makes the shadow visible. ::before, so it lies behind the words. */
-.tour-half::before { content: ''; position: absolute; top: 0; bottom: 0; width: clamp(110px, 27%, 260px); pointer-events: none; }
+.tour-half::before { content: ''; position: absolute; top: 0; bottom: 0; width: clamp(70px, 16%, 150px); pointer-events: none; }
 .tour-left::before {
   right: 0;
   background: linear-gradient(to right, transparent, rgb(255 255 255 / calc(var(--fold-light) * 0.35)) 28%, rgb(255 255 255 / var(--fold-light)) 55%, rgb(255 255 255 / calc(var(--fold-light) * 0.45)) 72%, rgb(255 255 255 / 0) 86%),
