@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/scene-banner.webp" width="100%" alt="Echo Audio Books. Your own books, read aloud to you. Beside the name, Alice's Adventures in Wonderland is open in Echo, with the spoken word marked.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/scene-top-dark.webp">
+    <img src="docs/scene-top-light.webp" width="100%" alt="Echo Audio Books. Your own books, read aloud to you. Three windows of Echo: the shelf, the notebook, and in front Alice's Adventures in Wonderland with the spoken word marked.">
+  </picture>
 </p>
 
 <!-- On release day (project public, first release out), put these two before the Windows label:
