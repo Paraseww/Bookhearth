@@ -35,8 +35,6 @@
   --fixed: #4A7345;
 }
 
-/* The tour's page with the logo is in Night's colours always, so the logo never changes (user picked A, 2026-12-28). */
-.tour-left:has(.tour-logo),
 :root[data-theme='dark'] {
   --page: #121316;
   --paper: #1B1D22;
