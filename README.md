@@ -76,6 +76,21 @@ Not sure a chapter is for you, or want to remember what happened? Get its main p
 
 Every book on your shelf shows how far you are. Mark the sentences you love, write notes beside them, and find it all in one notebook. The books you finish and the hours you listen earn you stamps.
 
+<details>
+<summary><b>Everything Echo does, in one list</b></summary>
+<br>
+
+- **Books:** add them with a click or by dropping them on the shelf. Star your favourites, and remove a book whenever you like.
+- **Player:** six speeds from 0.75× to 2×, 15 seconds back or forward, a female or male narrator, and a sleep timer for 15, 30 or 60 minutes.
+- **On the page:** the text follows the voice. Scroll away to look around, and go back to the voice with one click. Click a picture or table to see it larger.
+- **Chapters:** find one by name, see how far you are in each, and mark chapters as read.
+- **Notes:** highlight in four colours, write a note on a highlight or on the whole chapter, and see the notes from all your books in one place.
+- **Looks:** Cream, Sepia and Night, or the same as Windows. Choose the text size, line spacing, typeface, and a wallpaper for your shelf.
+- **Your profile:** your name and an animal avatar, the books you are reading, your listening time, and stamps. Some stamps bring new avatars.
+- **Your AI:** choose between four, and change it at any time.
+- **Storage:** the voices Echo has made are kept, so you can listen again without waiting. Free up the space when you need it.
+</details>
+
 ## Get started
 
 1. **[Download Echo](https://github.com/Paraseww/Echo/releases/latest)** and open the setup file.
