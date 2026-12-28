@@ -60,7 +60,7 @@ interface StorybookProps {
   onNext?: () => void;
 }
 
-/** An open book whose pages turn: the tour, the reader's card and the choice of an AI (user, 2026-12-27). It fills the
+/** One calm page with a thin line in the middle, and a leaf that turns: the tour, the reader's card and the choice of an AI (user, 2026-12-27). It fills the
  * whole window. */
 export const Storybook: React.FC<StorybookProps> = ({ page, left, right, foot, colours, onBack, onNext }) => {
   const [lying, setLying] = useState(page);
