@@ -5,38 +5,19 @@
   </picture>
 </p>
 
-<!-- On release day (project public, first release out), put these two before the Windows label:
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/Paraseww/Echo/total?style=flat-square&labelColor=2F261D&color=B07A2E">
-  <img alt="Version" src="https://img.shields.io/github/v/release/Paraseww/Echo?style=flat-square&label=version&labelColor=2F261D&color=B07A2E">
--->
-<p align="center">
-  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-B07A2E?style=flat-square&labelColor=2F261D">
-</p>
-
 <h3 align="center">Turn the books you own into audiobooks.</h3>
 
-<p align="center">
-Drop in a PDF or an EPUB. Echo finds the chapters, reads them aloud, and marks every word on the page as you listen. Scanned books work too, with their pictures, tables and formulas.
-</p>
+<p align="center">Drop in a PDF or an EPUB, and Echo reads it to you.</p>
 
 <p align="center">
-  <a href="https://github.com/Paraseww/Echo/releases/latest"><img src="docs/scene-button.webp" height="46" alt="Download for Windows"></a>
+  <a href="https://github.com/Paraseww/Echo/releases/latest"><img src="docs/scene-button.webp" height="50" alt="Download for Windows"></a>
 </p>
 
-<p align="center"><sub>Free to use · No Echo account · Your book files stay on your computer</sub></p>
-
-<p align="center">
-  <a href="#what-echo-does-for-you"><b>What it does</b></a> ·
-  <a href="#listen-your-way"><b>Listening</b></a> ·
-  <a href="#a-voice-for-every-character"><b>Voices</b></a> ·
-  <a href="#a-chapter-in-two-minutes"><b>Summaries</b></a> ·
-  <a href="#your-shelf-your-notes"><b>Your shelf</b></a> ·
-  <a href="#make-it-yours"><b>Looks</b></a> ·
-  <a href="#get-started"><b>Get started</b></a> ·
-  <a href="#your-privacy"><b>Privacy</b></a>
-</p>
+<p align="center"><sub>Windows 11 &nbsp;·&nbsp; Free to use &nbsp;·&nbsp; No Echo account</sub></p>
 
 ## What Echo does for you
+
+Echo finds the chapters, reads them aloud, and marks every word on the page as you listen. Scanned books work too, with their pictures, tables and formulas.
 
 | When you… | Echo… |
 |---|---|
