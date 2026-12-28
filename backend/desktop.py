@@ -17,6 +17,7 @@ import traceback
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import parse_qs
 
+import window_taskbar as taskbar
 from window_bar import COLOUR, paint_bar, save_bar, saved_bar
 
 OPEN_PATH = "/echo-window/open"
@@ -24,7 +25,6 @@ SHOW_PATH = "/echo-window/show"
 BAR_PATH = "/echo-window/bar"
 COOKIE = "echo_window"
 KEY_HEADER = "x-echo-window"
-APP_NAME = "Echo.Audiobooks"
 TITLE = "Echo Audio Books"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo.ico")
 
@@ -277,14 +277,6 @@ def tell_reader(message):
         print(message, file=sys.stderr)
 
 
-def use_own_taskbar_place():
-    """Without a name of its own, Windows shows Echo in the taskbar as Python, with Python's icon."""
-    if sys.platform == "win32":
-        import ctypes
-
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)
-
-
 def bring_to_front(window):
     """Windows only. Keeps a maximised window maximised."""
     import ctypes
@@ -298,6 +290,8 @@ def bring_to_front(window):
 
 def run_window(folder):
     """Starts Echo and returns when its window is closed."""
+    taskbar.save_choices(folder, os.environ)
+    start_again = taskbar.start_command(sys.executable, os.path.abspath(__file__), folder)
     sock = window_socket(folder)
     # Read by app.config when the app is loaded.
     os.environ["ECHO_LOAD_DOTENV"] = "0"
@@ -323,18 +317,20 @@ def run_window(folder):
             paint_bar(windows[0], colour)
 
     def before_show():
+        taskbar.quietly(taskbar.describe_window, windows[0], TITLE, ICON, start_again)
         add_zoom(windows[0].native.webview, folder)
         colour = saved_bar(folder)
         if colour:
             paint_bar(windows[0], colour)
 
-    use_own_taskbar_place()
+    taskbar.use_own_place()
     server = start_server(WindowOnly(app, key, on_show=show, on_bar=colour_bar), sock)
     try:
         save_window_address(folder, server.port, key)
         windows.append(webview.create_window(TITLE, f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
                                              width=1280, height=860, text_select=True, zoomable=True))
         windows[0].events.before_show += before_show
+        windows[0].events.closing += lambda: taskbar.quietly(taskbar.forget_window, windows[0])
         webview.start(private_mode=False, storage_path=os.path.join(folder, "window"), icon=ICON)
     finally:
         server.stop()
@@ -365,6 +361,7 @@ def main():
 
 
 if __name__ == "__main__":
+    taskbar.take_choices(sys.argv[1:], os.environ)
     if sys.stdout is None or sys.stderr is None:  # started without a console
         _folder = storage_dir(os.environ, sys.platform)
         os.makedirs(_folder, exist_ok=True)

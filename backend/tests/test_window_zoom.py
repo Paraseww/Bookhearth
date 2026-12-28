@@ -106,7 +106,7 @@ def test_echos_window_is_made_to_zoom(tmp_path, monkeypatch):
     import desktop
 
     view, made = View(), {}
-    window = SimpleNamespace(native=SimpleNamespace(webview=view), events=SimpleNamespace(before_show=Hook()))
+    window = SimpleNamespace(native=SimpleNamespace(webview=view), events=SimpleNamespace(before_show=Hook(), closing=Hook()))
 
     def start(**options):
         made.update(options)
