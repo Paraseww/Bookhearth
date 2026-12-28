@@ -14,10 +14,12 @@
 .tour b { font-weight: 600; }
 .tour :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.tour-colours { position: absolute; top: 16px; right: 20px; z-index: 10; display: flex; gap: 4px; border: 1px solid var(--hairline); border-radius: 99px; padding: 3px; background: var(--paper); }
-.tour-colours button { border-radius: 99px; padding: 4px 13px; font-size: 13px; color: var(--muted); }
+.tour-colours { position: absolute; top: 16px; right: 20px; z-index: 10; display: flex; align-items: center; gap: 4px; }
+.tour-colours em { margin-right: 8px; font-size: 14px; color: var(--muted); }
+.tour-colours button { border-radius: 5px; padding: 6px; color: var(--muted); transition: color 0.15s; }
+.tour-colours svg { display: block; width: 23px; height: 23px; }
 .tour-colours button:hover { color: var(--ink); }
-.tour-colours button[aria-pressed='true'] { background: var(--ink); color: var(--page); }
+.tour-colours button[aria-pressed='true'] { color: var(--accent); }
 
 .tour-book { position: absolute; inset: 0; transform-style: preserve-3d; }
 .tour-half { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; }
@@ -203,7 +205,7 @@
 
 /* A larger window: everything grows with it. */
 @media (min-width: 1100px) and (min-height: 720px) { .tour-content { zoom: 1.14; } .tour-right .tour-content { max-width: 520px; } }
-@media (min-width: 1500px) and (min-height: 860px) { .tour-content { zoom: 1.32; } }
+@media (min-width: 1500px) and (min-height: 860px) { .tour-content { zoom: 1.32; } .tour-colours { zoom: 1.2; } }
 
 /* A small window: one page under the other, and no leaf that turns. */
 @media (max-width: 819px) {

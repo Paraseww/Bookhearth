@@ -14,15 +14,40 @@ export interface ColourChoice {
   onPick: (theme: ReaderTheme) => void;
 }
 
-const TourColours: React.FC<ColourChoice> = ({ theme, onPick }) => (
-  <div role="group" aria-label="Colours" className="tour-colours">
-    {(['cream', 'sepia', 'dark'] as const).map((t) => (
-      <button key={t} type="button" aria-pressed={theme === t} onClick={() => onPick(t)}>
-        {THEME_LABELS[t]}
-      </button>
-    ))}
-  </div>
-);
+/** Sun, lamp and moon: daylight, evening light, night (user picked it, 2026-12-28). */
+const COLOUR_ICONS: Record<ReaderTheme, string> = {
+  cream:
+    'M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8',
+  sepia: 'M8 4h8l3 9H5zM12 13v7M8 20h8',
+  dark: 'M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z',
+};
+
+const TourColours: React.FC<ColourChoice> = ({ theme, onPick }) => {
+  // The name beside the pictures: of the one pointed at, so nobody has to guess what the lamp is.
+  const [over, setOver] = useState<ReaderTheme | null>(null);
+  return (
+    <div role="group" aria-label="Colours" className="tour-colours">
+      <em aria-hidden="true">{THEME_LABELS[over ?? theme]}</em>
+      {(['cream', 'sepia', 'dark'] as const).map((t) => (
+        <button
+          key={t}
+          type="button"
+          aria-label={THEME_LABELS[t]}
+          aria-pressed={theme === t}
+          onClick={() => onPick(t)}
+          onPointerEnter={() => setOver(t)}
+          onPointerLeave={() => setOver(null)}
+          onFocus={() => setOver(t)}
+          onBlur={() => setOver(null)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={COLOUR_ICONS[t]} />
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+};
 
 interface StorybookProps {
   page: number;
