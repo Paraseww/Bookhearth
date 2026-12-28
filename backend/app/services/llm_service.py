@@ -979,12 +979,15 @@ class UniversalAIGateway:
             except OSError as e:
                 logger.error(f"Error removing {target_var} from {path}: {e}")
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self, quick: bool = False) -> Dict[str, Any]:
+        """``quick``: for the first screen. Asking the AI programs takes seconds (Gemini's 7), so an AI that was set up
+        here is taken as connected; the reader's page asks how it really is right afterwards."""
+        quick = quick and self._set_up
         provider_list = []
         for pid, pdata in POPULAR_PROVIDERS.items():
             is_active = (pid == self.active_provider_id)
             if is_cli_provider(pid):
-                provider_list.append(self._cli_provider_status(pid, pdata, is_active))
+                provider_list.append(self._cli_provider_status(pid, pdata, is_active, quick))
                 continue
 
             has_key = self._is_valid_key(self.get_api_key(pid))
@@ -1023,12 +1026,12 @@ class UniversalAIGateway:
                 "auth_method": auth_method
             })
 
-        problem, until = self.problem()
+        problem, until = (None, None) if quick else self.problem()
         return {
             "active_provider": self.active_provider_id,
             "active_model": self.active_model,
             "active_base_url": self.active_base_url,
-            "configured": self.works(),
+            "configured": quick or self.works(),
             "set_up": self.may_use_echo(),
             "problem": problem,
             "until": until,
@@ -1037,8 +1040,9 @@ class UniversalAIGateway:
             "available_providers": provider_list
         }
 
-    def _cli_provider_status(self, pid: str, pdata: Dict[str, Any], is_active: bool) -> Dict[str, Any]:
-        engine = self._cli_engine(pid).status()
+    def _cli_provider_status(self, pid: str, pdata: Dict[str, Any], is_active: bool, quick: bool = False) -> Dict[str, Any]:
+        program = self._cli_engine(pid)
+        engine = {"installed": program.is_installed(), "signed_in": is_active} if quick else program.status()
         plan = (engine.get("plan") or "").strip()
         plan_label = f"{plan.capitalize()} plan" if plan else "Signed in"
         if engine["signed_in"]:

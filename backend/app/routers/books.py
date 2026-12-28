@@ -6,7 +6,7 @@ import re
 import uuid
 from typing import Annotated, Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -93,17 +93,22 @@ def _ingest_epub(saved_path: str, display_name: str, book_id: str, owner_id: str
 
 
 @router.get("/api/books", response_model=List[BookMetadata])
-def list_books(user: User = Depends(current_user)):  # noqa: B008
+def list_books(later: BackgroundTasks, user: User = Depends(current_user)):  # noqa: B008
     """Library: the reader's books that are still on disk, newest first.
 
     Books whose author is still unknown get their cover read once in the background.
     """
     books = store.list_books(user.id)
-    if ai_for_user(user.id).is_configured():
-        for meta in books:
-            if not meta.details_checked and (meta.author or "Unknown") == "Unknown":
-                book_details.start(meta.book_id)
+    unknown = [m.book_id for m in books if not m.details_checked and (m.author or "Unknown") == "Unknown"]
+    if unknown:  # after the answer: the AI may need seconds to say that it is there, and the shelf must not wait
+        later.add_task(_read_covers, user.id, unknown)
     return books
+
+
+def _read_covers(user_id: str, book_ids: List[str]) -> None:
+    if ai_for_user(user_id).is_configured():
+        for book_id in book_ids:
+            book_details.start(book_id)
 
 
 @router.post("/api/upload", response_model=UploadResponse, dependencies=[Depends(require_ai)])

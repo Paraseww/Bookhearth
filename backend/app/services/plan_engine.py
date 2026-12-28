@@ -43,8 +43,12 @@ class PlanEngine(CodexEngine):
         if known and old and self._asking.acquire(blocking=False):
             threading.Thread(target=self._ask_and_release, daemon=True, name=f"{self.NAME}Status").start()
         elif not known and (force or not recent_no):
+            came = time.time()
             with self._asking:
-                self._ask_account()
+                with self._lock:  # somebody asked while this one waited: that answer is fresh enough
+                    answered = self._signed_in is not None and self._status_at >= came and self._mark == mark
+                if force or not answered:
+                    self._ask_account()
         return self._answer()
 
     def _answer(self) -> Dict[str, Any]:

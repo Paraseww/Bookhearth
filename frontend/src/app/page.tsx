@@ -441,9 +441,9 @@ export default function Home() {
     overrides: Record<string, string>;
   } | null>(null);
 
-  // Books, AI status and voices.
+  // Books, AI status and voices. The shelf does not wait for the AI: how it really is comes right after (look, below).
   useEffect(() => {
-    getModelConfig()
+    getModelConfig(true)
       .then(setModelConfig)
       .catch((e) => console.warn('Backend currently offline or unreachable:', e))
       .finally(() => setConfigChecked(true));
@@ -563,6 +563,7 @@ export default function Home() {
         .then((now) => setModelConfig((c) => withAiState(c, now)))
         .catch(() => {}); // the next look tries again
     };
+    if (configChecked) look();
     const timer = window.setInterval(look, 5000);
     window.addEventListener('focus', look);
     document.addEventListener('visibilitychange', look);
@@ -571,7 +572,7 @@ export default function Home() {
       window.removeEventListener('focus', look);
       document.removeEventListener('visibilitychange', look);
     };
-  }, []);
+  }, [configChecked]);
 
   const isAiReady = Boolean(modelConfig?.configured || modelConfig?.set_up);
   useEffect(() => {

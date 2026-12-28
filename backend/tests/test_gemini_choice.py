@@ -167,3 +167,19 @@ def test_a_chapter_google_would_cut_is_split_before(reader, monkeypatch, text):
     assert len(text) < 200_000 and len(text.encode()) > 192_000
     sent = _summary_calls(reader, monkeypatch, text)
     assert len(sent) > 1 and max(sent) < 190_000
+
+
+def test_the_first_screen_does_not_wait_for_the_ai(reader, monkeypatch):
+    assert reader.client.get("/api/llm/status?quick=true").json()["set_up"] is False  # a new reader: the welcome
+    reader.sign_in()
+    reader.gateway.use_google()
+    later = reader.fresh().gateway_for(reader.user.id)
+
+    def never(*_args, **_options):
+        raise AssertionError("the first screen asked an AI program")
+
+    for engine in (later.claude_code, later.codex, later.grok, later.google):
+        monkeypatch.setattr(engine, "status", never)
+    now = later.get_status(quick=True)
+    assert now["set_up"] and now["configured"] and now["problem"] is None and now["active_provider"] == GOOGLE
+    assert [p["id"] for p in now["providers"] if p["configured"] and p["auth_method"] == "cli"] == [GOOGLE]

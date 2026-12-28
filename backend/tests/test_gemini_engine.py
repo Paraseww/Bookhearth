@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -212,3 +213,21 @@ def test_only_the_companys_own_links():
                 "https://evil.example/accounts.google.com", "https://u:p@accounts.google.com/o/oauth2/auth",
                 "https://accounts.google.com/Logout", "", None):
         assert google_link(bad) is None
+
+
+def test_two_who_ask_at_once_share_one_answer(signed, home, monkeypatch):
+    """Each question takes the real program about 7 seconds."""
+    ask = signed._ask_account
+
+    def slow():
+        time.sleep(0.3)
+        ask()
+
+    monkeypatch.setattr(signed, "_ask_account", slow)
+    said = []
+    both = [threading.Thread(target=lambda: said.append(signed.status()["signed_in"])) for _ in range(2)]
+    for one in both:
+        one.start()
+    for one in both:
+        one.join()
+    assert said == [True, True] and (home / "asked").read_text() == "x"
