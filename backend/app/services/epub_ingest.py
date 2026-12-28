@@ -47,9 +47,9 @@ def _title(book_title: str, display_name: str) -> str:
     return clean_name.replace("-", " ").replace("_", " ").title().strip()
 
 
-def build_book(path: str, book_id: str, display_name: str) -> Tuple[BookMetadata, List[Chapter], List[str]]:
+def build_book(path: str, book_id: str, display_name: str, tidy: bool = True) -> Tuple[BookMetadata, List[Chapter], List[str]]:
     """Reads the EPUB. Returns its metadata, chapters and each chapter's markdown (same order)."""
-    book = read_epub(path)
+    book = read_epub(path, tidy)
     chapters: List[Chapter] = []
     texts: List[str] = []
     number = 0

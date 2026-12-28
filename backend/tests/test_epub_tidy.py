@@ -147,3 +147,13 @@ def test_a_short_note_with_an_edition_in_its_name_is_no_title_page(tmp_path):
              "c2.xhtml": page(f"<h2>CHAPTER II</h2>{STORY}")}
     found = sections(tmp_path, files, link("NOTE TO THE THIRD EDITION", "n.xhtml") + link("CHAPTER I", "c1.xhtml") + link("CHAPTER II", "c2.xhtml"))
     assert [s.kind for s in found] == [KIND_CHAPTER] * 3
+
+
+def test_a_caption_reads_as_a_caption_not_as_the_first_line_of_the_story(tmp_path):
+    files = {"a.xhtml": page(f'<h2><span class="caption">He rode a black horse.</span> CHAPTER I.</h2>{STORY}'
+                             f'<div class="figcenter"><div class="caption"><p>“He came down”</p></div></div>{STORY}'),
+             "b.xhtml": page(f"<h2>CHAPTER II.</h2>{STORY}")}
+    found = sections(tmp_path, files, link("CHAPTER I.", "a.xhtml") + link("CHAPTER II.", "b.xhtml"))
+    for words in ("He rode a black horse.", "“He came down”"):
+        assert f'<p data-align="center" data-size="sm">{words}</p>' in found[0].html
+    assert found[0].html.count("data-size") == 2

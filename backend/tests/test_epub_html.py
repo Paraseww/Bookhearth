@@ -54,7 +54,7 @@ def test_a_section_carries_its_cleaned_html_blocks(tmp_path):
     assert blocks[2] == "<p>Line one,<br/>line two.</p>"
     assert blocks[3].startswith("<table>") and '<th colspan="2">Who</th>' in blocks[3]
     assert blocks[4].startswith("<!-- echo:epubimage ") and "images/map.png" in blocks[4]
-    assert blocks[5] == "<p>Figure 1. The map.</p>"
+    assert blocks[5] == '<p data-align="center" data-size="sm">Figure 1. The map.</p>'
     assert blocks[6] == "<ul><li>first <strong>point</strong></li><li>second</li></ul>"
     assert blocks[-2:] == ["<h3>Notes</h3>", "<p>A note about the ship.</p>"]
     assert "Comic Sans" not in section.html and "class=" not in section.html and "style" not in section.html

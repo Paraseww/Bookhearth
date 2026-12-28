@@ -130,7 +130,8 @@ def ensure_epub_text(book_id: str, entry: Dict[str, Any], chapter: Chapter) -> O
     if not path or not os.path.exists(path):
         return None
     try:
-        _, chapters, texts = epub_ingest.build_book(path, book_id, entry["metadata"].filename)
+        _, chapters, texts = epub_ingest.build_book(path, book_id, entry["metadata"].filename,
+                                                    tidy=not entry.get("epub_old_cut"))
     except Exception as e:
         logger.warning(f"Could not read EPUB text for {book_id}: {e}")
         return None

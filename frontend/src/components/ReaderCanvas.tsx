@@ -23,7 +23,7 @@ import type { Highlight, HighlightColor } from '@/lib/highlights';
 import { usePageHighlights } from './usePageHighlights';
 import { HighlightBar } from './HighlightBar';
 import { ChapterOpening } from './ChapterOpening';
-import { numberWord, dropChapterNumber, openingIndexes } from '@/lib/chapterHead';
+import { numberWord, openingName, openingIndexes } from '@/lib/chapterHead';
 
 interface ReaderCanvasProps {
   chapter: Chapter | null;
@@ -512,12 +512,9 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
 
     // Explicit chapter_number available
     if (chapter.chapter_number) {
-      // "Chapter 3: Something", "Chapter IV - Something", "Chapter Three: Something"
-      const subMatch = raw.match(/^chapter\s+[\w-]+\s*[:\-–—]\s*(.+)$/i);
       const n = chapter.chapter_number;
-      const title = subMatch ? subMatch[1].trim() : raw.replace(/^chapter\s+[\w-]+\s*/i, '').trim() || `Chapter ${n}`;
       // "Chapter Two" spelled out; a number in front of the title that repeats it ("II: …") is dropped.
-      return { eyebrow: `CHAPTER ${numberWord(n)}`, mainTitle: dropChapterNumber(title, n) };
+      return { eyebrow: `CHAPTER ${numberWord(n)}`, mainTitle: openingName(raw, n) };
     }
 
     // Pattern: "Chapter 8: Discovering Our Different Emotional Needs"

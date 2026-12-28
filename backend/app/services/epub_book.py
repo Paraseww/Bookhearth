@@ -24,7 +24,7 @@ from app.services.epub_markdown import (
     HTML_BLOCK_SEP, NOTES_HEADER, anchor_matcher, anchor_order, drop_hidden, hidden_classes, mark_layout,
     markdown_from_soup, parse, style_hints,
 )
-from app.services.epub_tidy import captions_out_of_headings, mark_title_pages, part_licence
+from app.services.epub_tidy import captions_out_of_headings, mark_captions, mark_title_pages, part_licence
 from app.services.epub_markdown import epub_markdown  # noqa: F401  (public: re-exported)
 
 logger = logging.getLogger("echo.epub")
@@ -365,8 +365,9 @@ def _drop_half_title(soup: BeautifulSoup) -> None:
 class _Pages:
     """Spine files, parsed once each (only those a cut needs)."""
 
-    def __init__(self, package: _Package):
+    def __init__(self, package: _Package, tidy: bool = True):
         self.package = package
+        self.tidy = tidy
         self.types = {item.href: item.media_type for item in package.manifest.values()}
         self._soups: Dict[str, Optional[BeautifulSoup]] = {}
         self._css: Dict[str, str] = {}  # stylesheet zip name -> its text
@@ -386,10 +387,13 @@ class _Pages:
                 self._soups[name] = None  # too large or damaged: this file is skipped
             if self._soups[name] is not None:
                 _drop_half_title(self._soups[name])
-                self._renamed.update(captions_out_of_headings(self._soups[name]))
+                if self.tidy:
+                    self._renamed.update(captions_out_of_headings(self._soups[name]))
                 css = self._css_of(name, self._soups[name])
                 drop_hidden(self._soups[name], hidden_classes(css))
                 mark_layout(self._soups[name], style_hints(css))
+                if self.tidy:
+                    mark_captions(self._soups[name])
         return self._soups[name]
 
     def _css_of(self, name: str, soup: BeautifulSoup) -> str:
@@ -754,9 +758,10 @@ def _link_chapters(sections: List[EpubSection], pages: "_Pages") -> None:
         section.html = _IDS_ATTR.sub("", _LINK.sub(replace, section.html))
 
 
-def read_epub(path) -> EpubBook:
+def read_epub(path, tidy: bool = True) -> EpubBook:
+    """``tidy=False`` cuts the book as versions before 11 did (books that were on a shelf then keep their chapters)."""
     try:
-        return _read_epub(path)
+        return _read_epub(path, tidy)
     except EpubError:
         raise
     except Exception as exc:  # a damaged file can break the zip or XML readers in many ways
@@ -916,17 +921,19 @@ def _drop_duplicates(sections: List[EpubSection], own) -> Dict[int, int]:
     return removed
 
 
-def _read_epub(path) -> EpubBook:
+def _read_epub(path, tidy: bool) -> EpubBook:
     package = open_epub(path)
     try:
-        pages = _Pages(package)
+        pages = _Pages(package, tidy)
+        entries = _flatten(_contents(package), package, pages)
         sections = _sections_from_entries(
-            package, _with_prefaces(_flatten(_contents(package), package, pages), package, pages), pages) or _sections_from_spine(package, pages)
+            package, _with_prefaces(entries, package, pages) if tidy else entries, pages) or _sections_from_spine(package, pages)
         if not sections:
             raise EpubError(NO_TEXT)
-        part_licence(sections, lambda title, md, html, files: EpubSection(
-            title=title, kind=KIND_BACK, markdown=md, html=html, files=files))
-        mark_title_pages(sections, package.title, package.author)
+        if tidy:
+            part_licence(sections, lambda title, md, html, files: EpubSection(
+                title=title, kind=KIND_BACK, markdown=md, html=html, files=files))
+            mark_title_pages(sections, package.title, package.author)
         guard_sections(sections, [(name, pages.text(name)) for name in package.spine])
         _link_chapters(sections, pages)
         return EpubBook(

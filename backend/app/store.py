@@ -26,6 +26,7 @@ from app.services.pdf_service import STRUCTURE_VERSION
 logger = logging.getLogger("echo.store")
 
 BookEntry = Dict[str, Any]
+SETTLED_EPUB_VERSION = 10  # texts stored since this version are cut the same way by today's reader with tidy=False
 
 
 class BookStore:
@@ -64,6 +65,7 @@ class BookStore:
             "added_at": added_at,
             "structure_version": entry.get("structure_version", STRUCTURE_VERSION),
             "owner_id": entry.get("owner_id"),
+            **({"epub_old_cut": True} if entry.get("epub_old_cut") else {}),
             **({"epub_version": entry.get("epub_version", EPUB_VERSION)} if entry["metadata"].format == "epub" else {}),
         }
 
@@ -202,6 +204,7 @@ class BookStore:
             }
             if entry["metadata"].format == "epub":
                 entry["epub_version"] = rec.get("epub_version", 0)
+                entry["epub_old_cut"] = bool(rec.get("epub_old_cut"))
         except Exception as e:
             logger.warning(f"Could not rebuild book {book_id} from manifest: {e}")
             return None
@@ -243,15 +246,23 @@ class BookStore:
     def _rebuild_epub(self, book_id: str, old: BookEntry) -> BookEntry:
         """Reads an EPUB stored by an older reader again: new texts, and new chapters when they changed."""
         old_meta: BookMetadata = old["metadata"]
+        settled = old["epub_version"] >= SETTLED_EPUB_VERSION
         try:
             meta, chapters, texts = epub_ingest.build_book(old["file_path"], book_id, old_meta.filename)
+            if settled:
+                # Highlights, notes, reading places, summaries and voices belong to a chapter's place in the list:
+                # when the tidier cut would move a chapter, this book keeps the cut it has.
+                as_stored = epub_ingest.build_book(old["file_path"], book_id, old_meta.filename, tidy=False)
+                if old.get("epub_old_cut") or as_stored[2] != texts:
+                    meta, chapters, texts = as_stored
+                    old["epub_old_cut"] = True
         except Exception as e:
             logger.warning(f"Could not re-read EPUB {book_id}; keeping the stored list: {e}")
             return old
         # Per-chapter summaries, spots and casts are keyed by chapter id: they stay only when every chapter's text is
         # unchanged (then the narration scripts carry over too); otherwise the book's caches are cleared.
         before = [self.docling_service.get_cached_markdown(book_id, ch.id) for ch in chapters]
-        if len(chapters) != len(old["chapters"]) or before != texts:
+        if not settled and (len(chapters) != len(old["chapters"]) or before != texts):
             removed = self.docling_service.purge_book(book_id)
             logger.info(f"Re-read EPUB {book_id}: {len(chapters)} sections, new text ({removed} cached files cleared).")
             old["cast_cache"] = {}
@@ -263,7 +274,8 @@ class BookStore:
         # Same ids (numbered by order) either way: titles, kinds, numbers and word counts are always the new reader's.
         old["chapters"] = {ch.id: ch for ch in chapters}
         old_meta.total_pages, old_meta.total_chapters = meta.total_pages, meta.total_chapters
-        epub_ingest.write_texts(self.docling_service, book_id, chapters, texts, epub_path=old["file_path"])
+        if not settled:
+            epub_ingest.write_texts(self.docling_service, book_id, chapters, texts, epub_path=old["file_path"])
         old["epub_version"] = EPUB_VERSION
         old["_needs_save"] = True
         return old

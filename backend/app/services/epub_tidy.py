@@ -58,6 +58,19 @@ def captions_out_of_headings(soup: BeautifulSoup) -> Dict[str, str]:
     return renamed
 
 
+CAPTION_MAX_WORDS = 60
+
+
+def mark_captions(soup: BeautifulSoup) -> None:
+    """A picture's caption is set small and centred, so it never reads as a line of the story."""
+    for caption in soup.find_all(_is_caption):
+        if len(caption.get_text(" ").split()) > CAPTION_MAX_WORDS:
+            continue  # a wrapper that only has "caption" in its name
+        alone = caption.parent if caption.parent.name == "p" and caption.parent.get_text(strip=True) == caption.get_text(strip=True) else caption
+        for tag in [alone, caption, *caption.find_all(["p", "div"])]:
+            tag["data-echo-align"], tag["data-echo-size"] = "center", "sm"
+
+
 def _block_text(block: str) -> str:
     return " ".join(_TAGS.sub(" ", _COMMENTS.sub(" ", block)).replace("#", " ").split())
 
