@@ -14,7 +14,7 @@ AppName={#Name}
 AppVersion={#Version}
 AppVerName={#Name} {#Version}
 AppPublisher=Parami Sewwandi
-AppPublisherURL=https://github.com/Paraseww/Pdf-to-audio-book-converter
+AppPublisherURL=https://github.com/Paraseww/Echo
 VersionInfoVersion={#Version}
 ; For this person only: no administrator password needed.
 PrivilegesRequired=lowest
