@@ -43,8 +43,11 @@
 .tour h1 { font-size: 38px; line-height: 1.15; font-weight: 600; }
 .tour h1.tour-h1-small { font-size: 33px; overflow-wrap: anywhere; }
 .tour-say { margin-top: 14px; font-size: 19px; line-height: 1.55; color: var(--muted); }
-.tour-say span { border-radius: 3px; padding: 1px; transition: background 0.15s, color 0.15s; }
-.tour-say .tour-lit { background: var(--hl-yellow); color: var(--ink); }
+.tour-say span { color: var(--ink); animation: tour-ink 0.55s ease-out both; }
+@keyframes tour-ink { from { color: color-mix(in srgb, var(--muted) 32%, var(--paper)); } }
+/* While a page turns, the new line waits and the one already read keeps its ink. */
+.tour-book[inert] .tour-say span { animation-play-state: paused; }
+.tour-book[inert] .tour-old .tour-say span { animation: none; }
 .tour-small { margin-top: 14px; font-size: 15px; line-height: 1.6; color: var(--muted); }
 .tour-small.tour-close { margin-top: 8px; }
 .tour-small b { color: var(--ink); }

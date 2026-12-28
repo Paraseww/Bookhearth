@@ -17,28 +17,16 @@ const Icon: React.FC<{ d: string }> = ({ d }) => (
 
 const ring = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
 
-const WORD_MS = 330;
-const REST_WORDS = 5;
-
-/** The line under a title, lit word by word like a book that is read aloud. */
-export const Tagline: React.FC<{ text: string; still?: boolean }> = ({ text, still = false }) => {
-  const words = text.split(' ');
-  const [at, setAt] = useState(-1);
-  useEffect(() => {
-    if (still || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = window.setInterval(() => setAt((i) => (i + 1) % (words.length + REST_WORDS)), WORD_MS);
-    return () => window.clearInterval(timer);
-  }, [still, words.length]);
-  return (
-    <p className="tour-say">
-      {words.map((w, i) => (
-        <React.Fragment key={i}>
-          <span className={i === at ? 'tour-lit' : undefined}>{w}</span>{' '}
-        </React.Fragment>
-      ))}
-    </p>
-  );
-};
+/** The line under a title: ink fills it word by word, once, as if it is read aloud (user picked it, 2026-12-28). */
+const Tagline: React.FC<{ text: string }> = ({ text }) => (
+  <p className="tour-say">
+    {text.split(' ').map((w, i) => (
+      <React.Fragment key={i}>
+        <span style={{ animationDelay: `${0.4 + i * 0.33}s` }}>{w}</span>{' '}
+      </React.Fragment>
+    ))}
+  </p>
+);
 
 /** One of the two short voices: where it is, and the button that starts and stops it. */
 function useClip(src: string) {
@@ -292,8 +280,6 @@ interface TourWindow {
   picture: React.FC;
   title: string;
   say: string;
-  /** The page has its own voice: the line under the title stays still. */
-  still?: boolean;
   points: readonly (readonly [icon: string, text: (again: boolean) => React.ReactNode])[];
 }
 
@@ -313,7 +299,6 @@ const WINDOWS: readonly TourWindow[] = [
     picture: ListenPicture,
     title: 'Listen',
     say: 'Press play, and follow along word by word.',
-    still: true,
     points: [
       ['M5 5v14l11-7zM20 6v12', () => <>Click <b>any line</b> to hear it from there. Echo remembers where you stopped.</>],
       [`M12 7v5l3 2${ring(12, 12, 8.5)}`, () => <>Make it <b>faster or slower</b>, or set the <b>sleep timer</b> for bedtime.</>],
@@ -324,7 +309,6 @@ const WINDOWS: readonly TourWindow[] = [
     picture: VoicesPicture,
     title: 'Voices and summaries',
     say: 'Every character gets a voice of their own.',
-    still: true,
     points: [
       [`${ring(9, 8, 3.4)}M3.5 19a5.6 5.6 0 0 1 11 0M16 5.5a3.4 3.4 0 0 1 0 5M17.5 14.5a5.6 5.6 0 0 1 3 4.5`, () => <>An AI finds out <b>who is speaking</b>, and gives each one a voice that fits.</>],
       ['M5 5h14v11l-4 4H5zM8.5 9.5h7M8.5 13h5', () => <>Read or hear a <b>short summary</b> of any chapter.</>],
@@ -368,12 +352,12 @@ interface TourTextProps {
 }
 
 export const TourText: React.FC<TourTextProps> = ({ page, again = false, onBack, onNext, onSkip }) => {
-  const { title, say, still, points } = WINDOWS[page - 1];
+  const { title, say, points } = WINDOWS[page - 1];
   const last = again && page === WINDOWS.length;
   return (
     <>
       <h1>{title}</h1>
-      <Tagline text={say} still={still} />
+      <Tagline text={say} />
       {page === 1 && <p className="tour-small">A short look around, about one minute.</p>}
       {points.length > 0 && (
         <ul className="tour-points">

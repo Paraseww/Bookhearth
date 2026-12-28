@@ -80,7 +80,7 @@ export const Storybook: React.FC<StorybookProps> = ({ page, left, right, foot, c
   }, []);
 
   const half = (side: 'left' | 'right', n: number) => (
-    <section key={`${side}-${n}-${turning}`} className={`tour-half tour-${side}`}>
+    <section key={`${side}-${n}-${turning}`} className={`tour-half tour-${side} ${turning && n === lying ? 'tour-old' : ''}`}>
       <div className="tour-in">
         <div className="tour-content">{(side === 'left' ? left : right)(n)}</div>
       </div>
