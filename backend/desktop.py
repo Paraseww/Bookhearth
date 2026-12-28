@@ -17,8 +17,11 @@ import traceback
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import parse_qs
 
+from window_bar import COLOUR, paint_bar, save_bar, saved_bar
+
 OPEN_PATH = "/echo-window/open"
 SHOW_PATH = "/echo-window/show"
+BAR_PATH = "/echo-window/bar"
 COOKIE = "echo_window"
 KEY_HEADER = "x-echo-window"
 APP_NAME = "Echo.Audiobooks"
@@ -43,8 +46,8 @@ class CannotOpen(Exception):
 class WindowOnly:
     """Lets in only Echo's own window: it opens with a secret key made at each start and keeps it as a cookie."""
 
-    def __init__(self, inner, key, on_show):
-        self.inner, self.key, self.on_show = inner, key, on_show
+    def __init__(self, inner, key, on_show, on_bar=lambda colour: None):
+        self.inner, self.key, self.on_show, self.on_bar = inner, key, on_show, on_bar
 
     def _is_key(self, value):
         return secrets.compare_digest(value.encode(), self.key.encode())
@@ -73,6 +76,14 @@ class WindowOnly:
                     self.on_show()
                     await _answer(send, 204)
                     return
+            elif scope["path"] == BAR_PATH and scope["method"] == "POST" and self._has_cookie(headers):
+                colour = parse_qs(scope["query_string"].decode("latin-1")).get("colour", [""])[0]
+                if COLOUR.fullmatch(colour):
+                    self.on_bar(colour)
+                    await _answer(send, 204)
+                else:
+                    await _answer(send, 400)
+                return
             elif self._has_cookie(headers):
                 await self.inner(scope, receive, _always_checked(scope["path"], send))
                 return
@@ -306,13 +317,24 @@ def run_window(folder):
         if windows and windows[0].native is not None:
             bring_to_front(windows[0])
 
+    def colour_bar(colour):
+        save_bar(folder, colour)
+        if windows and windows[0].native is not None:
+            paint_bar(windows[0], colour)
+
+    def before_show():
+        add_zoom(windows[0].native.webview, folder)
+        colour = saved_bar(folder)
+        if colour:
+            paint_bar(windows[0], colour)
+
     use_own_taskbar_place()
-    server = start_server(WindowOnly(app, key, on_show=show), sock)
+    server = start_server(WindowOnly(app, key, on_show=show, on_bar=colour_bar), sock)
     try:
         save_window_address(folder, server.port, key)
         windows.append(webview.create_window(TITLE, f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
                                              width=1280, height=860, text_select=True, zoomable=True))
-        windows[0].events.before_show += lambda: add_zoom(windows[0].native.webview, folder)
+        windows[0].events.before_show += before_show
         webview.start(private_mode=False, storage_path=os.path.join(folder, "window"), icon=ICON)
     finally:
         server.stop()

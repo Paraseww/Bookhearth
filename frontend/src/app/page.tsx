@@ -89,6 +89,7 @@ import type { ReaderTheme } from '@/lib/theme';
 import { TourAgain, Welcome } from '@/components/Welcome';
 import { useListenedTime } from '@/lib/useListenedTime';
 import { useSleepTimer } from '@/lib/useSleepTimer';
+import { useTitleBar } from '@/lib/useTitleBar';
 import type { NoteItem } from '@/lib/profileBooks';
 import { withFavourite, type Profile } from '@/lib/profile';
 import { useOnline } from '@/lib/useOnline';
@@ -586,6 +587,7 @@ export default function Home() {
     if (newReader) setWelcoming(true);
   }, [newReader]);
   const [tourOpen, setTourOpen] = useState(false);
+  useTitleBar(displaySettings.theme, tourOpen || (configChecked && (isAiReady ? welcoming : profileChecked)));
 
   // "Same as Windows": the colours change with Windows while Echo is open.
   const { sameAsWindows } = displaySettings;
