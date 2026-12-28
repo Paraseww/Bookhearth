@@ -76,7 +76,7 @@
 /* Its words start where the text above starts. */
 .tour-back { margin-left: -14px; border-radius: 5px; padding: 10px 14px; font-size: 15px; color: var(--muted); }
 .tour-back:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
-.tour-skip { padding: 8px; font-size: 14px; color: var(--muted); }
+.tour-skip { padding: 8px; font-size: 15px; color: var(--muted); }
 .tour-skip:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 /* 1: hello */
@@ -198,8 +198,8 @@
 .tour-card dl { flex: 1; min-width: 0; }
 .tour-card dt { font-size: 11px; color: var(--muted); }
 .tour-card dd { margin-bottom: 13px; min-height: 32px; border-bottom: 1px dotted var(--line); font-size: 15px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Handwriting that Windows has; Echo's own font where it does not. */
-.tour-card .tour-hand { min-height: 37px; font: 26px/36px 'Ink Free', 'Segoe Print', 'Literata', cursive; }
+/* The reader's name: the book's font, slanted like a signature. */
+.tour-card .tour-hand { min-height: 37px; font: italic 600 22px/36px 'Literata', Georgia, serif; }
 .tour-card-rows { margin-top: 8px; }
 .tour-card-rows i { display: block; height: 22px; border-bottom: 1px solid var(--hairline); }
 .tour-welcome-stamp { position: absolute; right: 16px; bottom: 12px; width: 122px; height: 122px; color: var(--stamp-books); transform: rotate(-9deg); animation: tour-welcome 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both; }

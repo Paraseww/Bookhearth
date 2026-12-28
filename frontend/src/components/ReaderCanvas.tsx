@@ -909,7 +909,7 @@ export const ReaderCanvas: React.FC<ReaderCanvasProps> = ({
         )}
         <h1 className="mb-4 font-serif text-2xl font-semibold leading-snug sm:text-3xl">{mainTitle}</h1>
         <ChapterOpening key={chapter.id} surprise={lastChapterSurprise} onPlayed={onLastChapterPlayed}>
-          <p className="font-serif text-xs italic text-muted sm:text-[13px]">
+          <p className="font-serif text-xs italic text-muted sm:text-sm">
             {showsPages(book) &&
               `Page ${chapter.start_page}${chapter.end_page !== chapter.start_page ? `–${chapter.end_page}` : ''} · `}
             {estMinutes} min listen
@@ -1399,7 +1399,7 @@ const BookEnd: React.FC<{ ending: NonNullable<ReaderCanvasProps['ending']>; onBa
   <section aria-label="The end of the book" className={`mt-14 text-center ${ending.firstTime ? 'echo-book-end' : ''}`}>
     <div aria-hidden="true" className="mb-6 flex items-center justify-center gap-2">
       <span className="h-px w-10 bg-hairline" />
-      <span className="text-[10px] text-accent">◆</span>
+      <span className="text-xs text-accent">◆</span>
       <span className="h-px w-10 bg-hairline" />
     </div>
     <p className="!indent-0 text-3xl tracking-wide text-ink" style={{ textAlign: 'center' }}>The End</p>

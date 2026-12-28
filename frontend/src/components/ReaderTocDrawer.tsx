@@ -238,7 +238,7 @@ const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; t
         className="block min-w-0 flex-1 rounded-md px-3 py-2.5 text-left outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {label && (
-          <span className={`block text-[10px] uppercase tracking-[0.15em] ${isActive ? 'text-accent' : 'text-muted'}`}>{label}</span>
+          <span className={`block text-xs uppercase tracking-[0.15em] ${isActive ? 'text-accent' : 'text-muted'}`}>{label}</span>
         )}
         <span className="mt-0.5 block text-sm leading-snug text-ink">{name}</span>
         <span className="mt-1.5 flex items-center gap-2">
@@ -247,7 +247,7 @@ const PartRow: React.FC<{ chapter: Chapter; isActive: boolean; share?: number; t
               <span className={`block h-full ${ticked ? 'bg-line' : 'bg-accent'}`} style={{ width: `${Math.round(share * 100)}%` }} />
             </span>
           )}
-          <span className={`shrink-0 text-[11px] text-muted ${share === undefined ? 'italic' : ''}`}>{note}</span>
+          <span className={`shrink-0 text-xs text-muted ${share === undefined ? 'italic' : ''}`}>{note}</span>
         </span>
       </button>
       {/* Read in Echo: a filled tick, nothing to change. Else the reader may mark it (read on paper): an outlined tick. */}

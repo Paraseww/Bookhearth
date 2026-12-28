@@ -122,7 +122,7 @@ export const VoicesPanel: React.FC<VoicesPanelProps> = ({
               >
                 {prepared ? `Preparing with ${aiName}…` : `Prepare this chapter with ${aiName}`}
               </button>
-              <p className="mt-1.5 text-[11px] text-muted">
+              <p className="mt-1.5 text-xs text-muted">
                 A short summary and the character voices. Your {aiName} plan is used only when you ask.
               </p>
             </div>

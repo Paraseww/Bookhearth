@@ -233,7 +233,7 @@ export function useAiSetup({ ai, config, first = null }: AiSetupOptions) {
         >
           <AiLogo id={id} className={`mx-auto mb-2 ${logo}`} />
           <span className="block text-sm font-semibold">{AI_NAMES[id]}</span>
-          <span className="block text-[11px] leading-snug text-muted">{small(id)}</span>
+          <span className="block text-xs leading-snug text-muted">{small(id)}</span>
         </button>
       )),
     /** The chosen AI: how to set it up, or the account. */

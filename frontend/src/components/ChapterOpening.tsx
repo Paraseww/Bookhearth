@@ -75,7 +75,7 @@ export const ChapterOpening: React.FC<ChapterOpeningProps> = ({ surprise, onPlay
         {playing && (
           <p
             role="status"
-            className="echo-last-message absolute inset-x-0 top-0 font-serif text-[15px] italic leading-snug text-accent sm:text-[17px]"
+            className="echo-last-message absolute inset-x-0 top-0 font-serif text-base italic leading-snug text-accent sm:text-lg"
             onAnimationEnd={() => setPlaying(false)}
           >
             The last chapter. You&rsquo;ve come all this way.

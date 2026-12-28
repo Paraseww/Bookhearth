@@ -433,7 +433,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
             aria-valuemax={100}
             aria-valuenow={Math.min(100, Math.max(0, progress.percent))}
             aria-valuetext={`${progress.left}, ${progress.right}`}
-            className="mt-0.5 truncate text-center text-[11px] italic leading-tight text-muted"
+            className="mt-0.5 truncate text-center text-xs italic leading-tight text-muted"
           >
             {progress.book}
           </p>

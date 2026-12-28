@@ -33,7 +33,7 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
 
   if (!isOpen) return null;
 
-  const label = 'mb-2.5 mt-5 block text-[10px] uppercase tracking-[0.18em] text-muted';
+  const label = 'mb-2.5 mt-5 block text-xs uppercase tracking-[0.15em] text-muted';
   // A soft pill switch: the chosen part sits raised on the paper colour.
   const pill = (on: boolean) =>
     `flex-1 rounded-full py-2 text-center text-sm transition-colors outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${
@@ -55,7 +55,7 @@ export const ReaderDisplayModal: React.FC<ReaderDisplayModalProps> = ({
         className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border border-hairline bg-paper p-5 font-sans text-ink sm:p-6"
       >
         <div className="flex items-center justify-between">
-          <span id="display-modal-title" className="font-serif font-semibold text-lg ">
+          <span id="display-modal-title" className="font-serif text-xl font-semibold">
             Text and colours
           </span>
           <button

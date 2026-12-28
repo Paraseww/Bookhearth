@@ -72,6 +72,19 @@ test('the shelf uses one typeface', () => {
   assert.ok(!/\bcover:/.test(config), 'tailwind.config.ts still has a cover font family')
 })
 
+// Two fonts and one short list of sizes (user, 2026-12-28: "consistency"). Only drawings that are scaled have their own.
+test('text sizes come from the one list, and only two fonts are named', () => {
+  const drawn = ['BookCover.tsx', 'StampMark.tsx', 'EchoBookshelf.tsx']
+  const dir = join(SRC, 'components')
+  const odd = readdirSync(dir)
+    .filter((n) => n.endsWith('.tsx') && !drawn.includes(n))
+    .filter((n) => /text-\[[\d.]+(px|rem)\]/.test(readFileSync(join(dir, n), 'utf8')))
+  assert.deepEqual(odd, [])
+  const css = ['globals.css', 'tour.css'].map((n) => readFileSync(join(SRC, 'app', n), 'utf8')).join('\n')
+  const first = [...css.matchAll(/font(?:-family)?:[^;{}]*?'([^']+)'/g)].map((m) => m[1])
+  assert.deepEqual([...new Set(first)].sort(), ['Literata', 'Nunito Sans Variable'])
+})
+
 // A short ledge stretches on hover only when something after the hovered book slides (review, 2026-12-21).
 test('a short ledge stretches only when a later item slides', () => {
   const css = readFileSync(join(SRC, 'app', 'globals.css'), 'utf8')

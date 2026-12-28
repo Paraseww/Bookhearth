@@ -441,7 +441,7 @@ const ProgressRing: React.FC<{ w: number; h: number; bg: string; progress: numbe
 
 /** A shelf note under the ledge ("45% read" or "New"), left-aligned to its book; screen readers hear which book it belongs to (`title` is the display title). */
 export const BookNote: React.FC<{ title?: string; note: string }> = ({ title, note }) => (
-  <p className="text-[11px] italic leading-snug text-muted font-sans text-left">
+  <p className="text-xs italic leading-snug text-muted font-sans text-left">
     {title && <span className="sr-only">{title}: </span>}
     {note}
   </p>

@@ -50,7 +50,7 @@ export const AiBubble: React.FC<{ ai: AiId; hint: AiHint | null; onOpen: () => v
     <button
       type="button"
       onClick={onOpen}
-      className={`relative flex items-center w-max max-w-[17rem] gap-2.5 rounded-xl border bg-paper px-3 py-2 text-left text-[13px] leading-snug text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${hint ? 'border-accent' : 'border-line'}`}
+      className={`relative flex items-center w-max max-w-[17rem] gap-2.5 rounded-xl border bg-paper px-3 py-2 text-left text-sm leading-snug text-ink outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] ${hint ? 'border-accent' : 'border-line'}`}
     >
       <span aria-hidden="true" className={`echo-bubble-tip absolute -top-[6.5px] h-[11px] w-[11px] rotate-45 border-l border-t bg-paper ${hint ? 'border-accent' : 'border-line'}`} />
       <AiLogo id={ai} className="h-[18px] w-[18px] shrink-0" />
