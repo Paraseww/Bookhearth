@@ -9,8 +9,8 @@ const about = { reason: REPORT_REASONS[1], book: 'Alice', chapter: 'Chapter 1', 
 const read = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
 const bodyOf = (link: string) => decodeURIComponent(link.split('&body=')[1]).replace(/\r\n/g, '\n');
 
-test('reports go to Echo’s own address', () => {
-  assert.equal(REPORT_EMAIL, 'echo.audiobooks@outlook.com');
+test('reports go to Booktold’s own address', () => {
+  assert.equal(REPORT_EMAIL, 'booktold@outlook.com');
   assert.ok(mailLink(about, summary).startsWith(`mailto:${REPORT_EMAIL}?subject=`));
 });
 
