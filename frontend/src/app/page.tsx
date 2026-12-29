@@ -56,7 +56,7 @@ import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChap
 import { listenFromDecision, spokenStartMs, type Word } from '@/lib/readalong';
 import {
   ListenStream,
-  voicesWaitLines,
+  voicesWait as voicesWaitNote,
   createMediaSourceMedia,
   stillWaitingForVoices,
   voiceCarriesOn,
@@ -260,6 +260,7 @@ export default function Home() {
   // When the voices should be ready (ms clock time, from the server's estimate), and the seconds left now.
   const [voicesReadyAt, setVoicesReadyAt] = useState<number | null>(null);
   const [voicesLeft, setVoicesLeft] = useState<number | null>(null);
+  const [voicesTotal, setVoicesTotal] = useState<number | null>(null);
   useEffect(() => {
     if (!voicesWait || voicesReadyAt == null) {
       setVoicesLeft(null);
@@ -1292,6 +1293,7 @@ export default function Home() {
       listening.current = { stream, chapterId, startBlock: block, overrides };
       let waitingForVoices = !!res.waiting_for_voices;
       setVoicesReadyAt(res.voices_eta_s != null ? Date.now() + res.voices_eta_s * 1000 : null);
+      setVoicesTotal(res.voices_eta_s ?? null);
       setVoicesWait(waitingForVoices);
       const mine = () => listening.current?.stream === stream;
       let words: Word[] = [];
@@ -1710,7 +1712,7 @@ export default function Home() {
           onOpenVoices={() => setIsVoicesOpen(true)}
           isSynthesizing={isSynthesizing}
           waiting={streamWaiting}
-          notice={voicesWait ? voicesWaitLines(voicesLeft) : null}
+          voices={voicesWait ? voicesWaitNote(voicesLeft, voicesTotal) : null}
           madeSeconds={madeSeconds}
           onBeforeStart={handleBeforeStart}
           onProgress={handleListenProgress}
