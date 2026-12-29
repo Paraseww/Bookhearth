@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Echo — read and listen to your books',
+  title: 'Booktold — read and listen to your books',
   description: 'Upload a PDF or EPUB, read it like a book and listen to it.',
   icons: {
     // The logo (components/EchoLogo.tsx) with fewer lines, for a small place.

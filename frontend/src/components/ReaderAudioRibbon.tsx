@@ -209,8 +209,8 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
     if (typeof window === 'undefined' || !('mediaSession' in navigator) || !chapterTitle) return;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: chapterTitle,
-      artist: mode === 'cinematic' ? 'Echo Character voices' : bookAuthor || 'Echo Narrator',
-      album: bookTitle || 'Echo Audiobook',
+      artist: mode === 'cinematic' ? 'Character voices' : bookAuthor || 'Booktold',
+      album: bookTitle || 'Booktold',
     });
   }, [chapterTitle, bookTitle, bookAuthor, mode]);
 

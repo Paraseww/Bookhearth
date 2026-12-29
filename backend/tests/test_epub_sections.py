@@ -7,7 +7,7 @@ from app.services.chapter_detector import KIND_BACK, KIND_CHAPTER, KIND_FRONT
 from app.services.epub_book import EpubError, epub_markdown, read_epub
 from tests.epub_samples import make_epub
 
-NO_TEXT = "This EPUB has no text Echo can read."
+NO_TEXT = "This EPUB has no text Booktold can read."
 NS = 'xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"'
 
 

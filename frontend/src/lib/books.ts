@@ -30,7 +30,7 @@ export function dropMessage(r: { added: number; failures: string[]; rejected: nu
     parts.push(`${r.added} of ${r.added + r.failures.length} books added.`, ...r.failures.map((f) => (/[.!?]$/.test(f) ? f : `${f}.`)));
   }
   if (r.rejected > 0) {
-    parts.push(`Echo reads PDF and EPUB files, so ${r.rejected === 1 ? '1 file was' : `${r.rejected} files were`} left out.`);
+    parts.push(`Booktold reads PDF and EPUB files, so ${r.rejected === 1 ? '1 file was' : `${r.rejected} files were`} left out.`);
   }
   return parts.length > 0 ? parts.join(' ') : null;
 }

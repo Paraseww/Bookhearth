@@ -83,7 +83,7 @@ def test_drm_epub_rejected_with_message(user_client, tmp_path, started):
     path = build(tmp_path, extra={"META-INF/encryption.xml": enc})
     r = upload(user_client("epub3@example.com"), path, name="d.epub")
     assert r.status_code == 400
-    assert r.json()["detail"] == "This EPUB is copy-protected (DRM), so Echo can't read it."
+    assert r.json()["detail"] == "This EPUB is copy-protected (DRM), so Booktold can't read it."
 
 
 def test_failed_epub_upload_leaves_nothing(user_client, tmp_path, started):
@@ -94,7 +94,7 @@ def test_failed_epub_upload_leaves_nothing(user_client, tmp_path, started):
     r = upload(user_client("epub4@example.com"), bad)
     assert r.status_code == 400 and r.json()["detail"] == "This file is not a readable EPUB."
     r = upload(user_client("epub4@example.com"), build(tmp_path, files={"c.xhtml": page("<p> </p>")}))
-    assert r.status_code == 400 and r.json()["detail"] == "This EPUB has no text Echo can read."
+    assert r.status_code == 400 and r.json()["detail"] == "This EPUB has no text Booktold can read."
     assert set(os.listdir(UPLOAD_DIR)) == before
     assert deps.store._records == records
 
@@ -158,7 +158,7 @@ def test_other_extension_rejected(user_client, tmp_path):
     f = tmp_path / "a.mobi"
     f.write_bytes(b"x")
     r = upload(user_client("epub6@example.com"), f, name="a.mobi")
-    assert r.status_code == 400 and r.json()["detail"] == "Echo reads PDF and EPUB files."
+    assert r.status_code == 400 and r.json()["detail"] == "Booktold reads PDF and EPUB files."
 
 
 def test_same_epub_twice_same_book(user_client, tmp_path, started, cleanup):
@@ -331,7 +331,7 @@ def test_a_book_on_the_shelf_keeps_its_chapters_and_what_was_made_for_them(user_
     from app import deps as d
     from app.services import epub_ingest
     build = epub_ingest.build_book
-    monkeypatch.setattr(epub_ingest, "build_book", lambda *a, **k: build(*a, tidy=False))  # Echo before version 11
+    monkeypatch.setattr(epub_ingest, "build_book", lambda *a, **k: build(*a, tidy=False))  # Booktold before version 11
     r = upload(user_client("epub20@example.com"), _gutenberg(tmp_path)).json()
     bid = r["book"]["book_id"]
     cleanup.append(bid)

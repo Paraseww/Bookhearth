@@ -129,7 +129,7 @@ export const TourAgain: React.FC<{ colours: ColourChoice; onClose: () => void }>
   const back = () => setPage((p) => p - 1);
   const next = () => (page < TOUR_WINDOWS ? setPage(page + 1) : onClose());
   return (
-    <div role="dialog" aria-modal="true" aria-label="The tour of Echo" className="fixed inset-0 z-50 overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="The tour of Booktold" className="fixed inset-0 z-50 overflow-y-auto">
       <Storybook
         page={page}
         colours={colours}

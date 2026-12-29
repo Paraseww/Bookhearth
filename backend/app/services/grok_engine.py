@@ -50,7 +50,7 @@ _NOT_PASSED_ON = ("GROK_", "XAI_", "CURSOR_")
 
 NOT_INSTALLED = "The Grok program is not on this computer."
 NOT_SIGNED_IN = "Grok is not signed in. Open your profile and sign in."
-NEEDS_PAID = "Grok needs a paid plan, SuperGrok or SuperGrok Heavy, to work in Echo."
+NEEDS_PAID = "Grok needs a paid plan, SuperGrok or SuperGrok Heavy, to work in Booktold."
 
 _LIMIT_RE = re.compile(r"usage limit|weekly limit|monthly limit|credit limit|spending cap|out of credits|rate limit|"
                        r"too many requests", re.IGNORECASE)

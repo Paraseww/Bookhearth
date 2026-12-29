@@ -21,7 +21,7 @@ def store():
 
 def test_books_are_kept_outside_the_part_windows_deletes_with_the_app():
     folder = desktop.storage_dir(HOME, "win32", from_store=True)
-    assert Path(folder) == Path("/home/x/Echo Audio Books")
+    assert Path(folder) == Path("/home/x/Booktold")
     assert "AppData" not in folder
 
 
@@ -35,7 +35,7 @@ def test_only_windows_has_store_apps():
 
 
 def _manifest(store, **more):
-    given = {"name": "1Echo.EchoAudioBooks", "publisher": "CN=A & B", "display": "Echo Audio Books", "maker": "Me", **more}
+    given = {"name": "1Echo.EchoAudioBooks", "publisher": "CN=A & B", "display": "Booktold", "maker": "Me", **more}
     return ET.fromstring(store.manifest(version="1.0.0", **given))
 
 
@@ -47,7 +47,7 @@ def test_the_package_carries_the_names_the_store_gave(store):
     made = _manifest(store)
     who = made.find("m:Identity", NS)
     assert (who.get("Name"), who.get("Publisher"), who.get("Version")) == ("1Echo.EchoAudioBooks", "CN=A & B", "1.0.0.0")
-    assert made.find("m:Properties/m:DisplayName", NS).text == "Echo Audio Books"
+    assert made.find("m:Properties/m:DisplayName", NS).text == "Booktold"
     app = made.find("m:Applications/m:Application", NS)
     assert app.get("Executable") == "python\\pythonw.exe"
 

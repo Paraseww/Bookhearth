@@ -308,7 +308,7 @@ class CodexEngine:
         """When the plan can be used again, asked from the program itself (this uses nothing of the plan). Only the
         limits are asked for, never who the person is. None when it does not say."""
         cmd, env = self._start()
-        asks = ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "echo", "title": "Echo", "version": "1"}}},
+        asks = ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "echo", "title": "Booktold", "version": "1"}}},
                 {"method": "initialized"}, {"id": 2, "method": "account/rateLimits/read"})
         try:
             process = subprocess.Popen(cmd + ["app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,

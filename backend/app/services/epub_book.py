@@ -44,8 +44,8 @@ logger = logging.getLogger("echo.epub")
 EPUB_VERSION = 11
 
 NOT_READABLE = "This file is not a readable EPUB."
-DRM_TEXT = "This EPUB is copy-protected (DRM), so Echo can't read it."
-NO_TEXT = "This EPUB has no text Echo can read."
+DRM_TEXT = "This EPUB is copy-protected (DRM), so Booktold can't read it."
+NO_TEXT = "This EPUB has no text Booktold can read."
 
 SPLIT_WORDS = 15000  # a contents-less file longer than this is split at its headings
 # A contents entry whose chapters are nested under it in other files gives way to them when it looks like a title page:

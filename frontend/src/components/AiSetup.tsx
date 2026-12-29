@@ -119,7 +119,7 @@ export function useAiSetup({ ai, config, first = null }: AiSetupOptions) {
           <Step
             n={2}
             title={`Sign in on ${ABOUT[id].page}`}
-            note={waiting ? undefined : 'Your browser opens it. Echo never sees your password.'}
+            note={waiting ? undefined : 'Your browser opens it. Booktold never sees your password.'}
             state={missing ? 'later' : 'now'}
           >
             {!missing && !waiting && (

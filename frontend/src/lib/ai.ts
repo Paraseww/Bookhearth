@@ -36,14 +36,14 @@ export function cardState(s: AiStatus): 'missing' | 'sign-in' | 'free-plan' | 'r
 }
 
 export const FREE_PLAN: Partial<Record<AiId, string>> = {
-  claude_code: 'This Claude account has no paid plan. Claude needs one to work in Echo, such as Pro or Max.',
-  grok: 'This Grok account has no paid plan. Grok needs SuperGrok or SuperGrok Heavy to work in Echo.',
+  claude_code: 'This Claude account has no paid plan. Claude needs one to work in Booktold, such as Pro or Max.',
+  grok: 'This Grok account has no paid plan. Grok needs SuperGrok or SuperGrok Heavy to work in Booktold.',
 };
 
 /** What a reader should know before signing in. */
 export const BEFORE_SIGN_IN: Partial<Record<AiId, string>> = {
   google:
-    'Google may use what Echo sends, also text from your books, to improve its AI, and people at Google may read it. You can turn this off in the settings of Google’s Antigravity app.',
+    'Google may use what Booktold sends, also text from your books, to improve its AI, and people at Google may read it. You can turn this off in the settings of Google’s Antigravity app.',
 };
 
 export const refusedText = (ai: AiId) => `${AI_NAMES[ai]} did not accept your account. Check your plan, or sign in again.`;

@@ -213,7 +213,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
       return;
     }
     if (files.length === 0) {
-      setError('Echo reads PDF and EPUB files.');
+      setError('Booktold reads PDF and EPUB files.');
       return;
     }
     const q = { pending: [...files], total: files.length, rejected };
@@ -468,7 +468,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
 
       <header className="flex items-center justify-between border-b border-hairline pb-4 mb-8">
         <h1 className="font-serif text-xl font-semibold">
-          Echo <em className="font-normal text-muted">audiobooks</em>
+          Booktold
         </h1>
         <div className="flex items-center gap-3">
           <ThemeDots theme={theme} onPick={onPickTheme} />

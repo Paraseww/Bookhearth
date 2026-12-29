@@ -28,7 +28,7 @@ export const AchievementsSection: React.FC<{ profile: Profile; onProfile: (profi
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it opens
   }, []);
 
-  if (!all) return <p className="text-sm text-muted">{problem ? 'Echo could not load your achievements. Try again in a moment.' : 'One moment…'}</p>;
+  if (!all) return <p className="text-sm text-muted">{problem ? 'Booktold could not load your achievements. Try again in a moment.' : 'One moment…'}</p>;
   const next = nextUp(all);
   const byId = new Map(all.map((a) => [a.id, a]));
 
@@ -52,7 +52,7 @@ export const AchievementsSection: React.FC<{ profile: Profile; onProfile: (profi
           <h3 className={`text-sm font-semibold ${g.id === 'books' ? 'mb-1' : 'mb-3'}`}>{g.title}</h3>
           {g.id === 'books' && (
             <p className="mb-3 text-xs leading-relaxed text-muted">
-              A book counts when you reach its end in Echo. Marking chapters as read doesn&rsquo;t finish a book.
+              A book counts when you reach its end in Booktold. Marking chapters as read doesn&rsquo;t finish a book.
             </p>
           )}
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">

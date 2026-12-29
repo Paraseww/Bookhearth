@@ -349,7 +349,7 @@ class WordTypes:
         last = next(p for name, _, p in self._layers(unpack(read("tagger", "model"))) if name == "softmax")
         self._out = last["W"].T, last["b"]
         if len(self._tables) != 6 or len(self._windows) != 4 or len(self._labels) != len(last["b"]):
-            raise ValueError("not the word model Echo knows")
+            raise ValueError("not the word model Booktold knows")
         self._known: Dict[Tuple[str, Optional[str]], Tuple[int, ...]] = {}
 
     @staticmethod
