@@ -1801,6 +1801,7 @@ export default function Home() {
         isOpen={isNotesOpen}
         onClose={() => setIsNotesOpen(false)}
         chapter={activeChapter}
+        bookTitle={activeBook ? displayTitle(activeBook.title) : ''}
         summary={chapterSummary}
         isLoadingSummary={isLoadingSummary}
         onGenerateSummary={handleGenerateSummary}
