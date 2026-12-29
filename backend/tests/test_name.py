@@ -19,3 +19,10 @@ def test_no_message_says_the_old_name():
     left = [(f.name, t) for f in files if f.name != "voices.py" for t in _texts(f) if re.search(r"\bEcho\b", t)]
     # The daily app's books are in this folder: it keeps its name, or they would seem to be gone.
     assert left == [("desktop.py", "Echo")]
+
+
+def test_links_go_to_the_projects_new_address():
+    root = BACKEND.parent
+    files = [root / "README.md", root / "LICENSE.md", root / "PRIVACY.md", *root.glob("docs/*.md"), *root.glob("setup/*.*")]
+    old = re.compile(r"github\.com/Paraseww/(?!Bookhearth\b)")
+    assert [f.name for f in files if old.search(f.read_text(encoding="utf-8"))] == []
