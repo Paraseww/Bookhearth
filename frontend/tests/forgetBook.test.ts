@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { forgetProgress, type Spots } from '../src/lib/reading.ts';
+import { ownWriting } from '../src/lib/highlights.ts';
 import { forgetChapters, readShares, tickedChapters, type ChapterRead } from '../src/lib/tocProgress.ts';
 import { forgetEnding, markEndingSeen, seenEnding } from '../src/lib/bookEnd.ts';
 
@@ -18,6 +19,28 @@ test('the place in the book goes, other books stay', () => {
 test('the reader’s own highlights and notes stay', () => {
   const spots = { a: { here: spot, chapter_notes: [note], highlights: [], cn_removed: [] } } as unknown as Spots;
   assert.deepEqual(forgetProgress(spots, {}, 'a').spots, { a: { chapter_notes: [note] } });
+});
+
+test('the reader may choose to delete highlights and notes too', () => {
+  const spots = { a: { here: spot, chapter_notes: [note] }, b: { chapter_notes: [note] } } as unknown as Spots;
+  assert.deepEqual(forgetProgress(spots, {}, 'a', true).spots, { b: { chapter_notes: [note] } });
+});
+
+test('the question names what would be lost, and is only asked when there is something', () => {
+  const entry = (h: number, n: number) => ({ highlights: Array(h).fill({ id: 'h' }), chapter_notes: Array(n).fill(note) }) as never;
+  assert.equal(ownWriting(entry(3, 2)), '3 highlights and 2 notes');
+  assert.equal(ownWriting(entry(1, 0)), '1 highlight');
+  assert.equal(ownWriting(entry(0, 1)), '1 note');
+  assert.equal(ownWriting({ notes: { c1: { text: 'old kind', at: 1 }, c2: { text: ' ', at: 1 } } } as never), '1 note');
+  assert.equal(ownWriting(entry(0, 0)), null);
+  assert.equal(ownWriting(undefined), null);
+});
+
+test('the remove box offers it switched off, and warns that it is for good', () => {
+  const box = readFileSync(new URL('../src/components/BookCover.tsx', import.meta.url), 'utf8');
+  assert.match(box, /\[withNotes, setWithNotes\] = useState\(false\)/);
+  assert.match(box, /can’t get them back/);
+  assert.match(box, /onConfirm\(withNotes\)/);
 });
 
 test('chapters read and chapters marked by hand are both forgotten', () => {
@@ -38,6 +61,6 @@ test('its ending can be a surprise again', () => {
 
 test('removing a book, and adding one that is not on the shelf, both forget it', () => {
   const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /await deleteBook\(book\.id\);\s*forgetBook\(book\.id\);/);
+  assert.match(page, /await deleteBook\(book\.id\);\s*forgetBook\(book\.id, withNotes\);/);
   assert.match(page, /if \(readingSynced && !libraryBooks\.some\([^\n]*\) forgetBook\(/);
 });

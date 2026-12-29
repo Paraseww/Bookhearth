@@ -360,11 +360,12 @@ export function readAgain<L>(
 
 
 /** A removed book: everything about how far it was read goes, so it starts as a new one when it is added again. The
- * reader's own highlights and notes stay. */
-export function forgetProgress<L>(spots: Spots, last: Record<string, L>, bookId: string): { spots: Spots; lastChapters: Record<string, L> } {
+ * reader's own highlights and notes stay, unless they chose to delete them too (`withNotes`). */
+export function forgetProgress<L>(spots: Spots, last: Record<string, L>, bookId: string, withNotes = false): { spots: Spots; lastChapters: Record<string, L> } {
   const { [bookId]: entry, ...otherSpots } = spots;
   const lastChapters = { ...last };
   delete lastChapters[bookId];
+  if (withNotes) return { spots: otherSpots, lastChapters };
   const own: BookSpots = {};
   if (entry?.highlights?.length) own.highlights = entry.highlights;
   if (entry?.hl_removed?.length) own.hl_removed = entry.hl_removed;

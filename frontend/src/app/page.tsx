@@ -42,6 +42,7 @@ import {
   addChapterNote,
   addHighlight,
   chapterHighlights,
+  ownWriting,
   removeChapterNote,
   removeHighlight,
   updateChapterNote,
@@ -1008,9 +1009,9 @@ export default function Home() {
   };
 
   /** A book removed, or added while it is not on the shelf, starts as a new one (user, 2026-12-29): Echo knows a book by
-   * its file, so its old chapter ticks and place came back with it. Highlights and notes stay. */
-  const forgetBook = (id: string) => {
-    const next = forgetProgress(spotsRef.current, lastChaptersRef.current, id);
+   * its file, so its old chapter ticks and place came back with it. Highlights and notes stay unless the reader chose otherwise. */
+  const forgetBook = (id: string, withNotes = false) => {
+    const next = forgetProgress(spotsRef.current, lastChaptersRef.current, id, withNotes);
     spotsRef.current = next.spots;
     lastChaptersRef.current = next.lastChapters;
     updateSpots(() => next.spots);
@@ -1030,9 +1031,9 @@ export default function Home() {
     }
   };
 
-  const handleDeleteBook = async (book: BookMetadata) => {
+  const handleDeleteBook = async (book: BookMetadata, withNotes: boolean) => {
     await deleteBook(book.id);
-    forgetBook(book.id);
+    forgetBook(book.id, withNotes);
     setLibraryBooks((prev) => prev.filter((b) => b.id !== book.id));
     if (book.id === bookIdRef.current) {
       openBookSeq.current++; // cancel a pending open of this book
@@ -1646,6 +1647,7 @@ export default function Home() {
           onReadAgain={handleReadAgain}
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
+          ownWritingIn={(id) => ownWriting(spots[id])}
           onUploadSuccess={handleUploadSuccess}
           profileButton={profileButton}
           notes={NO_NOTES}

@@ -395,3 +395,12 @@ export function mergeAnnotations(
 export function savesNote(e: { key: string; shiftKey: boolean; isComposing: boolean }): boolean {
   return e.key === 'Enter' && !e.shiftKey && !e.isComposing;
 }
+
+/** The reader's own highlights and notes in a book, in words ("3 highlights and 2 notes"); null when there are none. */
+export function ownWriting(
+  entry: { highlights?: Highlight[]; notes?: Record<string, ChapterNote>; chapter_notes?: ChapterBubble[] } | undefined,
+): string | null {
+  const count = (n: number, word: string) => (n === 0 ? [] : [`${n} ${word}${n === 1 ? '' : 's'}`]);
+  const notes = (entry?.chapter_notes?.length ?? 0) + Object.values(entry?.notes ?? {}).filter((n) => n.text.trim()).length;
+  return [...count(entry?.highlights?.length ?? 0, 'highlight'), ...count(notes, 'note')].join(' and ') || null;
+}
