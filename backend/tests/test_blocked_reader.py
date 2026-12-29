@@ -2,6 +2,7 @@
 a warning each time a PDF is read (user, 2026-12-29)."""
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -40,6 +41,7 @@ import docling.document_converter
 assert pdf_reader_backend() is EchoPdfiumBackend
 print([m for m in sys.modules if m.startswith("docling_parse") and sys.modules[m] is not None])
 """
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=100)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=100,
+                         cwd=Path(__file__).resolve().parents[1])
     assert out.returncode == 0, out.stderr[-800:]
     assert out.stdout.strip().endswith("[]")
