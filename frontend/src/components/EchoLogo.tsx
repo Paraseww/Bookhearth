@@ -2,8 +2,8 @@ import React from 'react';
 
 /** The left page; the notch at the fold is half of the pen's round hole. */
 const PAGE = 'M48.4 23C42 14 32 11 20.5 13C18 40 28 67 48.4 94V53A5.3 5.3 0 0 1 48.4 43Z';
-const ECHO = 'M12 24C8 45 17 69 34 86';
-const FAR_ECHO = 'M4 33C3 47 8 61 17 73';
+const SOUND = 'M12 24C8 45 17 69 34 86';
+const FAR_SOUND = 'M4 33C3 47 8 61 17 73';
 const MIRROR = 'translate(100 0) scale(-1 1)';
 
 const Pages: React.FC = () => (
@@ -32,11 +32,11 @@ export const EchoLogo: React.FC<{ className?: string }> = ({ className }) => {
         </filter>
       </defs>
       <g fill="none" stroke="#D9A04A" strokeWidth="4.6" strokeLinecap="round">
-        <path d={ECHO} />
-        <path d={ECHO} transform={MIRROR} />
+        <path d={SOUND} />
+        <path d={SOUND} transform={MIRROR} />
         <g opacity=".55">
-          <path d={FAR_ECHO} />
-          <path d={FAR_ECHO} transform={MIRROR} />
+          <path d={FAR_SOUND} />
+          <path d={FAR_SOUND} transform={MIRROR} />
         </g>
       </g>
       <g transform="translate(0 1.6)" filter={`url(#${id}soft)`} style={{ fill: 'var(--glass-shade)' }}>

@@ -31,7 +31,7 @@ const WelcomeStamp: React.FC = () => {
         </text>
         <text fontSize="9" letterSpacing="2">
           <textPath href="#tour-stamp-foot" startOffset="50%">
-            ECHO
+            BOOKTOLD
           </textPath>
         </text>
         <text y="-3" fontSize="11">

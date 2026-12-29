@@ -12,7 +12,7 @@ test('no screen says the old name', () => {
   const old = files.flatMap((f) =>
     withoutComments(readFileSync(new URL(f.replaceAll('\\', '/'), src), 'utf8'))
       .split('\n')
-      .filter((line) => /\bEcho\b/.test(line))
+      .filter((line) => /\b(Echo|ECHO)\b/.test(line))
       .map((line) => `${f}: ${line.trim()}`),
   );
   assert.deepEqual(old, []);
