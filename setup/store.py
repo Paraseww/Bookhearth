@@ -11,6 +11,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -80,6 +81,22 @@ def pictures(echo):
     put("Logo44", 44)
     for size in (16, 24, 32, 48, 256):  # the taskbar and the Start menu, without a coloured plate behind
         put(f"Logo44.targetsize-{size}_altform-unplated", size)
+        put(f"Logo44.targetsize-{size}_altform-lightunplated", size)  # the same, when Windows is light
+
+
+def index_icons(echo, makepri, run=subprocess.run):
+    """Windows finds the see-through icons only through resources.pri; without it the icon gets a coloured square."""
+    with tempfile.TemporaryDirectory() as spare:
+        only = Path(spare) / "icons"  # the whole program would be read otherwise
+        shutil.copytree(echo / "store", only / "store")
+        shutil.copyfile(echo / "AppxManifest.xml", only / "AppxManifest.xml")
+        config = Path(spare) / "priconfig.xml"
+        for command in ([makepri, "createconfig", "/cf", config, "/dq", "en-US", "/o"],
+                        [makepri, "new", "/pr", only, "/cf", config, "/mn", only / "AppxManifest.xml",
+                         "/of", echo / "resources.pri", "/o"]):
+            made = run(command, capture_output=True, text=True, errors="replace", check=False)
+            if made.returncode:
+                sys.exit(f"The icons could not be listed:\n{(made.stdout + made.stderr)[-1500:]}")
 
 
 def leave_out(echo):
@@ -101,6 +118,8 @@ def main():
     names = {key: getattr(given, key) for key in TEST}
     (given.echo / "AppxManifest.xml").write_text(manifest(version=echo_version(), **names), encoding="utf-8")
     print(f"Ready for the Store: {names['display']} {echo_version()}", flush=True)
+    if given.makeappx:
+        index_icons(given.echo, given.makeappx.with_name("makepri.exe"))
     if given.makeappx and given.out:
         packing = subprocess.run([given.makeappx, "pack", "/o", "/d", given.echo, "/p", given.out],
                                  capture_output=True, text=True, errors="replace", check=False)

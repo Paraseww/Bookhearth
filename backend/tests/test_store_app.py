@@ -102,3 +102,38 @@ def test_licence_texts_in_a_folder_of_their_own_are_found(tmp_path):
         (screens / name).mkdir(parents=True)
     assert _build().licences(tmp_path / "python", tmp_path / "out", screens) == []
     assert list((tmp_path / "out").rglob("pdfium.txt"))
+
+
+def test_windows_gets_see_through_icons_for_its_dark_and_light_colours(store, tmp_path):
+    from PIL import Image
+
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend" / "echo.ico").write_bytes((ROOT / "backend" / "echo.ico").read_bytes())
+    store.pictures(tmp_path)
+    for look in ("unplated", "lightunplated"):
+        for size in (16, 24, 32, 48, 256):
+            icon = Image.open(tmp_path / "store" / f"Logo44.targetsize-{size}_altform-{look}.png")
+            assert icon.size == (size, size)
+            assert icon.getpixel((0, 0))[3] == 0, "a corner of the icon is not see-through"
+
+
+def test_windows_is_told_where_the_icons_are(store, tmp_path):
+    """Without resources.pri Windows never finds the see-through icons, and puts the plain one on a coloured square."""
+    (tmp_path / "store").mkdir()
+    (tmp_path / "store" / "Logo44.png").write_bytes(b"x")
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / "other.png").write_bytes(b"x")
+    (tmp_path / "AppxManifest.xml").write_text("<x/>")
+    seen = []
+
+    def run(command, **_):
+        seen.append([str(part) for part in command])
+        if "new" in seen[-1]:
+            root = Path(seen[-1][seen[-1].index("/pr") + 1])
+            assert sorted(p.name for p in root.rglob("*.png")) == ["Logo44.png"]  # not the thousands of other files
+            Path(seen[-1][seen[-1].index("/of") + 1]).write_bytes(b"pri")
+        return store.subprocess.CompletedProcess(command, 0, "", "")
+
+    store.index_icons(tmp_path, Path("makepri.exe"), run=run)
+    assert (tmp_path / "resources.pri").read_bytes() == b"pri"
+    assert [line[1] for line in seen] == ["createconfig", "new"]
