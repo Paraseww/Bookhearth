@@ -359,6 +359,21 @@ export function readAgain<L>(
 
 
 
+/** A removed book: everything about how far it was read goes, so it starts as a new one when it is added again. The
+ * reader's own highlights and notes stay. */
+export function forgetProgress<L>(spots: Spots, last: Record<string, L>, bookId: string): { spots: Spots; lastChapters: Record<string, L> } {
+  const { [bookId]: entry, ...otherSpots } = spots;
+  const lastChapters = { ...last };
+  delete lastChapters[bookId];
+  const own: BookSpots = {};
+  if (entry?.highlights?.length) own.highlights = entry.highlights;
+  if (entry?.hl_removed?.length) own.hl_removed = entry.hl_removed;
+  if (entry?.notes && Object.keys(entry.notes).length) own.notes = entry.notes;
+  if (entry?.chapter_notes?.length) own.chapter_notes = entry.chapter_notes;
+  if (entry?.cn_removed?.length) own.cn_removed = entry.cn_removed;
+  return { spots: Object.keys(own).length ? { ...otherSpots, [bookId]: own } : otherSpots, lastChapters };
+}
+
 /** What the shelf's progress ring shows: null for a book never opened, the whole percent where the reader is now, or 'done'. */
 export function ringProgress(
   entry: BookSpots | undefined,
