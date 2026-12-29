@@ -43,7 +43,7 @@ def test_no_leftover_tools_go_out():
 
 
 def test_no_package_that_windows_blocks_and_echo_does_not_need():
-    assert not {"spacy", "thinc", "blis", "preshed", "srsly", "cymem", "murmurhash"} & set(_packages())
+    assert not {"docling-parse", "spacy", "thinc", "blis", "preshed", "srsly", "cymem", "murmurhash"} & set(_packages())
 
 
 def test_pythons_ready_files_stay_usable_after_installing(build):
