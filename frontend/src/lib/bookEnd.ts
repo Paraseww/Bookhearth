@@ -45,6 +45,11 @@ export function markEndingSeen(raw: string | null, bookId: string): string {
   return JSON.stringify(list.includes(bookId) ? list : [...list, bookId]);
 }
 
+/** A removed book: its ending counts as not seen yet. */
+export function forgetEnding(raw: string | null, bookId: string): string {
+  return JSON.stringify(seenList(raw).filter((id) => id !== bookId));
+}
+
 export const LAST_CHAPTER_SEEN_KEY = 'echo_last_chapter_seen_v1';
 
 /**

@@ -118,6 +118,13 @@ export function tickChapters(all: ChapterRead, bookId: string, chapterIds: strin
   return { ...all, [bookId]: mine };
 }
 
+/** A removed book: its chapters are unread again, those marked by hand too. */
+export function forgetChapters(all: ChapterRead, bookId: string): ChapterRead {
+  const rest = { ...all };
+  delete rest[bookId];
+  return rest;
+}
+
 /** The chapters marked by hand and not (yet) read to the end in Echo. */
 export function tickedChapters(all: ChapterRead, bookId: string, chapters: Section[], restart?: number): Set<string> {
   const mine = all[bookId] ?? {};

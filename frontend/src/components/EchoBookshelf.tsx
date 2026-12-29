@@ -31,7 +31,10 @@ interface EchoBookshelfProps {
   wallpaper: Wallpaper;
   books: BookMetadata[];
   onOpenBook: (book: BookMetadata) => void;
-  onDeleteBook: (book: BookMetadata) => Promise<void>;
+  /** `withNotes`: the reader chose to delete their highlights and notes in it too. */
+  onDeleteBook: (book: BookMetadata, withNotes: boolean) => Promise<void>;
+  /** The reader's highlights and notes in a book, in words; null when there are none. */
+  ownWritingIn: (bookId: string) => string | null;
   /** A book was added; `open` is false while several dropped books are added one after another. */
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }, open: boolean) => void;
   /** The reader's avatar and name on the button that opens their profile. */
@@ -115,6 +118,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   books,
   onOpenBook,
   onDeleteBook,
+  ownWritingIn,
   onUploadSuccess,
   profileButton,
   notes,
@@ -154,14 +158,14 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   // A full row spreads out to the ledge's right end; a row that is not full stays packed from the left.
   const { perLedge, fullStep } = ledgeRow(inner, w);
 
-  const confirmDelete = async (book: BookMetadata) => {
+  const confirmDelete = async (book: BookMetadata, withNotes: boolean) => {
     setError(null);
     setDeletingId(book.id);
     // After a removal focus goes to the next book (or the "+" spot); if it fails, back to this book's "⋯".
     const next = books[books.findIndex((b) => b.id === book.id) + 1];
     focusAfter.current = { kind: 'more', id: book.id };
     try {
-      await onDeleteBook(book);
+      await onDeleteBook(book, withNotes);
       focusAfter.current = next ? { kind: 'open', id: next.id } : 'add';
     } catch (err: unknown) {
       setError(err instanceof Error && err.message ? err.message : 'Could not remove this book');
@@ -306,16 +310,18 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
         aria-busy={isUploading}
         aria-label={isUploading ? 'Reading your book' : addWords.label}
         style={{ width: w, height: h }}
-        className="group relative rounded-[2px_3px_3px_2px] border-2 border-dashed border-line text-ink font-serif flex flex-col items-center justify-center gap-2 px-3 text-center cursor-pointer disabled:cursor-wait hover:border-ink hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
+        className="group relative rounded-[2px_3px_3px_2px] border-2 border-dashed border-line disabled:border-transparent text-ink font-serif flex flex-col items-center justify-center gap-2 px-3 text-center cursor-pointer disabled:cursor-wait enabled:hover:border-ink enabled:hover:bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] outline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
       >
         {isUploading ? (
           <>
-            <span className="text-[11px] leading-snug text-muted">
-              Reading your book…{queue ? ` (${queue.at} of ${queue.of})` : ''}
+            <svg aria-hidden="true" className="echo-line-round" width={w} height={h} fill="none">
+              <rect x="1" y="1" width={w - 2} height={h - 2} rx="3" />
+              <rect x="1" y="1" width={w - 2} height={h - 2} rx="3" pathLength={100} />
+            </svg>
+            <span className="font-sans text-sm leading-snug">
+              Reading your book{queue ? ` (${queue.at} of ${queue.of})` : ''}
             </span>
-            <span className="block w-4/5 h-px bg-hairline relative overflow-hidden" aria-hidden="true">
-              <span className="echo-progress-bar absolute inset-y-0 w-1/3 bg-accent" />
-            </span>
+            <span className="font-sans text-xs leading-snug text-muted">Scanned books take longer</span>
           </>
         ) : (
           // A ghost book laid out like a cover: dashed spine line, title top-left, a round + where the progress ring
@@ -384,7 +390,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
               focusAfter.current = { kind: 'more', id: book.id };
               setConfirmId(null);
             }}
-            onConfirm={() => confirmDelete(book)}
+            own={ownWritingIn(book.id)}
+            onConfirm={(withNotes) => confirmDelete(book, withNotes)}
           />
         ),
         note: null,
