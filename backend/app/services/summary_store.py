@@ -48,7 +48,9 @@ def read_summary(path: str) -> Optional[Dict[str, Any]]:
         return None
     if not isinstance(data, dict) or data.get("version") != SUMMARY_VERSION or not data.get("quick_summary"):
         return None
+    made_by = {"provider": str(data["provider"])} if data.get("provider") else {}  # older ones don't say
     return {
+        **made_by,
         "quick_summary": str(data["quick_summary"]),
         "key_takeaways": [str(t) for t in data.get("key_takeaways") or []],
         "discussion_question": str(data.get("discussion_question") or ""),
@@ -61,6 +63,7 @@ def write_summary(path: str, data: Dict[str, Any]) -> None:
         "quick_summary": data.get("quick_summary") or "",
         "key_takeaways": list(data.get("key_takeaways") or []),
         "discussion_question": data.get("discussion_question") or "",
+        "provider": data.get("provider"),
     }
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:

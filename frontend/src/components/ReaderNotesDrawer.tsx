@@ -3,6 +3,7 @@
 import React from 'react';
 import { StudySummary, Chapter } from '@/lib/types';
 import { useEscapeKey } from '@/lib/hooks';
+import { SummaryReport } from './SummaryReport';
 import type { Word } from '@/lib/readalong';
 import { PACE_KEY, parsePace, spokenWords, voiceSeconds, voiceWait } from '@/lib/summaryVoice';
 import { summarySeconds, summaryWait, takesAbout } from '@/lib/summaryWait';
@@ -24,6 +25,7 @@ interface ReaderNotesDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   chapter: Chapter | null;
+  bookTitle: string;
   summary: StudySummary | null;
   isLoadingSummary: boolean;
   onGenerateSummary: () => void;
@@ -223,6 +225,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
   isOpen,
   onClose,
   chapter,
+  bookTitle,
   summary,
   isLoadingSummary,
   onGenerateSummary,
@@ -432,6 +435,7 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
         ) : (
           <div className="text-sm">
             {summary ? (
+              <>
               <div ref={summaryText} {...lineTaps} className="space-y-3 font-serif">
                 <SummaryPlayer words={spokenWords(summary)} firstVoice={!voiceStarted} state={summaryListen} time={summaryTime ?? null} onToggle={onListenSummary} onSeek={onSeekSummary} speed={summarySpeed} onSpeed={onSummarySpeed} />
                 <div className="rounded-lg bg-page p-4">
@@ -455,6 +459,8 @@ export const ReaderNotesDrawer: React.FC<ReaderNotesDrawerProps> = ({
                   </div>
                 )}
               </div>
+              <SummaryReport key={chapter?.id} summary={summary} book={bookTitle} chapter={chapter?.title ?? ''} />
+              </>
             ) : (
               <div className="pt-10 text-center">
                 <SummaryArt />

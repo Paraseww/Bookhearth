@@ -1730,8 +1730,8 @@ export default function Home() {
         <ReaderAudioRibbon
           currentChapter={activeChapter}
           onRateChange={setListenRate}
-          bookTitle={activeBook ? displayTitle(activeBook.title) : 'Echo Book'}
-          bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Echo'}
+          bookTitle={activeBook ? displayTitle(activeBook.title) : 'Bookhearth'}
+          bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Bookhearth'}
           audioUrl={audioUrl}
           isPlaying={isPlaying}
           onPlayPause={handlePlayPause}
@@ -1801,6 +1801,7 @@ export default function Home() {
         isOpen={isNotesOpen}
         onClose={() => setIsNotesOpen(false)}
         chapter={activeChapter}
+        bookTitle={activeBook ? displayTitle(activeBook.title) : ''}
         summary={chapterSummary}
         isLoadingSummary={isLoadingSummary}
         onGenerateSummary={handleGenerateSummary}

@@ -1,4 +1,4 @@
-"""Plans and their limits: a free Claude plan is refused, and a reached limit makes Echo rest and go on by itself."""
+"""Plans and their limits: a free Claude plan is refused, and a reached limit makes Bookhearth rest and go on by itself."""
 import json
 import os
 import sys
@@ -167,7 +167,7 @@ def use(reader, ai):  # noqa: F811
 def test_books_stay_open_when_the_claude_plan_ends(reader, monkeypatch):  # noqa: F811
     with pytest.raises(HTTPException) as new:
         deps.require_ai(reader.user)
-    assert new.value.detail == "Choose your AI to use Echo."
+    assert new.value.detail == "Choose your AI to use Bookhearth."
     use(reader, CLAUDE_CODE)
     monkeypatch.setenv("FAKE_CLAUDE_PLAN", "free")
     reader.gateway.claude_code.overview(force=True)

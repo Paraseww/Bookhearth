@@ -40,3 +40,10 @@ def test_spoken_summary_reads_summary_then_key_points():
                               "discussion_question": "Q?"})
     assert text == "Para one.\n\nPara two.\n\nKey points.\n\nAlpha.\n\nBeta."
     assert ss.spoken_summary({"quick_summary": "Only.", "key_takeaways": []}) == "Only."
+
+
+def test_a_saved_summary_remembers_which_ai_made_it(tmp_path):
+    """A report about a bad answer names the AI that gave it, not the one in use today (2026-12-29)."""
+    path = str(tmp_path / "s.json")
+    ss.write_summary(path, {"quick_summary": "S.", "key_takeaways": [], "provider": "grok"})
+    assert ss.read_summary(path)["provider"] == "grok"

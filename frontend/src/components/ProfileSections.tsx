@@ -89,7 +89,7 @@ export const StorageSection: React.FC<{ onCleared: () => void }> = ({ onCleared 
       setBytes(left);
       setNote(`Freed ${sizeText(Math.max(0, before - left))}.`);
     } catch {
-      setNote('Echo could not do that. Try again.');
+      setNote('Bookhearth could not do that. Try again.');
     }
     setStep('shown');
   };
@@ -107,10 +107,10 @@ export const StorageSection: React.FC<{ onCleared: () => void }> = ({ onCleared 
           </button>
         )}
       </div>
-      <p className="mt-2 text-xs leading-relaxed text-muted">Echo keeps the voices it has made, so you can listen again without waiting.</p>
+      <p className="mt-2 text-xs leading-relaxed text-muted">Bookhearth keeps the voices it has made, so you can listen again without waiting.</p>
       {step !== 'shown' && (
         <div role="group" aria-label="Free up space" className="mt-4 rounded border border-hairline bg-page p-4">
-          <p className="text-sm leading-relaxed">Your books, notes and places stay. Echo makes a voice again when you listen, so it needs a short wait then.</p>
+          <p className="text-sm leading-relaxed">Your books, notes and places stay. Bookhearth makes a voice again when you listen, so it needs a short wait then.</p>
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={clear} disabled={step === 'clearing'} className={PRIMARY}>
               {step === 'clearing' ? 'One moment…' : 'Free up space'}

@@ -47,7 +47,7 @@ export const StampMark: React.FC<{ stamp: Stamp; earned: boolean; className?: st
         </text>
         <text fill="currentColor" textAnchor="middle" className={ringText}>
           <textPath href={`#${id}b`} startOffset="50%">
-            ECHO
+            BOOKHEARTH
           </textPath>
         </text>
         {typeof stamp.mark === 'number' ? (

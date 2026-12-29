@@ -31,11 +31,11 @@ export function clockText(until: number, now: number = Date.now()): string {
 /** What the reader is told while AI work waits for the plan. */
 export function restNote(rest: PlanRest | null | undefined, now: number = Date.now()): string | null {
   if (!rest) return null;
-  if (rest.reason === 'unreachable') return `Echo can’t reach ${rest.ai} right now. Check your internet. You can keep reading and listening.`;
+  if (rest.reason === 'unreachable') return `Bookhearth can’t reach ${rest.ai} right now. Check your internet. You can keep reading and listening.`;
   if (rest.reason === 'account')
-    return `Echo can’t use your ${rest.ai} account right now. Open your profile to check it. You can keep reading and listening.`;
+    return `Bookhearth can’t use your ${rest.ai} account right now. Open your profile to check it. You can keep reading and listening.`;
   const when = rest.known ? `until ${clockText(rest.until, now)}` : 'for now';
-  return `Your ${rest.ai} plan has reached its limit ${when}. You can keep reading and listening. Echo prepares the rest by itself when the plan is ready again.`;
+  return `Your ${rest.ai} plan has reached its limit ${when}. You can keep reading and listening. Bookhearth prepares the rest by itself when the plan is ready again.`;
 }
 
 /** Steps whose work changes the chapter text the reader shows. */

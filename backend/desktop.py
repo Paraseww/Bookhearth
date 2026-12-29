@@ -2,7 +2,8 @@
 
     python desktop.py
 
-Books are kept in ``%LOCALAPPDATA%\\Echo\\storage`` (or ``ECHO_STORAGE_DIR``).
+Books are kept in ``%LOCALAPPDATA%\\Echo\\storage``, for Echo from the Microsoft Store in ``%USERPROFILE%\\Echo Audio Books``
+(or ``ECHO_STORAGE_DIR``).
 """
 import contextlib
 import http.client
@@ -25,16 +26,16 @@ SHOW_PATH = "/echo-window/show"
 BAR_PATH = "/echo-window/bar"
 COOKIE = "echo_window"
 KEY_HEADER = "x-echo-window"
-TITLE = "Echo Audio Books"
+TITLE = "Bookhearth"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo.ico")
 
 COULD_NOT_START = (
-    "Echo could not start. Please try again.\n\n"
+    "Bookhearth could not start. Please try again.\n\n"
     "If this keeps happening, restart your computer. Your books are safe."
 )
-ALREADY_OPEN = "Echo is already open. If you can't see its window, wait a moment and try again."
+ALREADY_OPEN = "Bookhearth is already open. If you can't see its window, wait a moment and try again."
 SEVERAL_READERS = (
-    "Echo found books that belong to more than one reader, so it can't tell which ones are yours.\n\n"
+    "Bookhearth found books that belong to more than one reader, so it can't tell which ones are yours.\n\n"
     "Nothing was changed or deleted."
 )
 
@@ -88,7 +89,7 @@ class WindowOnly:
                 await self.inner(scope, receive, _always_checked(scope["path"], send))
                 return
             await _answer(send, 403, [(b"content-type", b"text/plain; charset=utf-8")],
-                          b"Echo opens in its own window.")
+                          b"Bookhearth opens in its own window.")
         elif self._has_cookie(headers):
             await self.inner(scope, receive, send)
         else:
@@ -248,10 +249,23 @@ def start_server(app, sock):
     return RunningServer(server, thread, port)
 
 
-def storage_dir(environ, platform):
+def is_store_app(platform):
+    """True for Echo from the Microsoft Store (Windows then knows the program by its package's name)."""
+    if platform != "win32":
+        return False
+    import ctypes
+
+    length = ctypes.c_uint32(0)
+    return ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None) != 15700  # no package
+
+
+def storage_dir(environ, platform, from_store=False):
     chosen = environ.get("ECHO_STORAGE_DIR")
     if chosen:
         return chosen
+    if platform == "win32" and from_store:
+        # Windows deletes a Store app's part of AppData with the app: the books must outlive it.
+        return os.path.join(environ["USERPROFILE"], "Bookhearth")
     if platform == "win32":
         return os.path.join(environ["LOCALAPPDATA"], "Echo", "storage")
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage")
@@ -290,6 +304,7 @@ def bring_to_front(window):
 
 def run_window(folder):
     """Starts Echo and returns when its window is closed."""
+    from_store = is_store_app(sys.platform)  # the Store gives Echo its name, icon and place in the taskbar
     taskbar.save_choices(folder, os.environ)
     start_again = taskbar.start_command(sys.executable, os.path.abspath(__file__), folder)
     sock = window_socket(folder)
@@ -317,27 +332,30 @@ def run_window(folder):
             paint_bar(windows[0], colour)
 
     def before_show():
-        taskbar.quietly(taskbar.describe_window, windows[0], TITLE, ICON, start_again)
+        if not from_store:
+            taskbar.quietly(taskbar.describe_window, windows[0], TITLE, ICON, start_again)
         add_zoom(windows[0].native.webview, folder)
         colour = saved_bar(folder)
         if colour:
             paint_bar(windows[0], colour)
 
-    taskbar.use_own_place()
+    if not from_store:
+        taskbar.use_own_place()
     server = start_server(WindowOnly(app, key, on_show=show, on_bar=colour_bar), sock)
     try:
         save_window_address(folder, server.port, key)
         windows.append(webview.create_window(TITLE, f"http://127.0.0.1:{server.port}{OPEN_PATH}?key={key}",
                                              width=1280, height=860, text_select=True, zoomable=True))
         windows[0].events.before_show += before_show
-        windows[0].events.closing += lambda: taskbar.quietly(taskbar.forget_window, windows[0])
+        if not from_store:
+            windows[0].events.closing += lambda: taskbar.quietly(taskbar.forget_window, windows[0])
         webview.start(private_mode=False, storage_path=os.path.join(folder, "window"), icon=ICON)
     finally:
         server.stop()
 
 
 def main():
-    folder = storage_dir(os.environ, sys.platform)
+    folder = storage_dir(os.environ, sys.platform, is_store_app(sys.platform))
     os.makedirs(folder, exist_ok=True)
     lock = BookshelfLock(folder)
     if not lock.acquire():
@@ -363,7 +381,7 @@ def main():
 if __name__ == "__main__":
     taskbar.take_choices(sys.argv[1:], os.environ)
     if sys.stdout is None or sys.stderr is None:  # started without a console
-        _folder = storage_dir(os.environ, sys.platform)
+        _folder = storage_dir(os.environ, sys.platform, is_store_app(sys.platform))
         os.makedirs(_folder, exist_ok=True)
         sys.stdout = sys.stderr = open(os.path.join(_folder, "echo.log"), "a", encoding="utf-8", buffering=1)
     code = main()

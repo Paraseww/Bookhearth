@@ -1,13 +1,13 @@
-# Echo for developers
+# Bookhearth for developers
 
-What Echo does, and how to get it, is in the [README](../README.md).
+What Bookhearth does, and how to get it, is in the [README](../README.md).
 
 ## How it is built
 
 ```
 backend/    Python 3.12
-  desktop.py       opens Echo's window (pywebview) and runs the server behind it, for this window only
-  window_*.py      zoom, the title bar's colour, and Echo's place in the taskbar
+  desktop.py       opens Bookhearth's window (pywebview) and runs the server behind it, for this window only
+  window_*.py      zoom, the title bar's colour, and Bookhearth's place in the taskbar
   app/main.py      the FastAPI server; also serves the screens from frontend/out
   app/routers/     books, listening, reading places, AI tasks, settings
   app/services/    PDF and EPUB reading, voices, listening sessions, the book agent, the four AIs
@@ -26,7 +26,7 @@ You need Python 3.12, Node.js 20 or newer, and several GB of free space (PyTorch
 ```
 scripts/dev.sh setup --cpu-torch     Windows: scripts\dev.ps1 setup -CpuTorch
 scripts/dev.sh build                 Windows: scripts\dev.ps1 build
-python backend/desktop.py            opens Echo's window (Windows, with backend\.venv)
+python backend/desktop.py            opens Bookhearth's window (Windows, with backend\.venv)
 ```
 
 | Task | Linux, macOS, WSL | Windows |
@@ -41,9 +41,9 @@ Frontend tests: `npm test` in `frontend/`. Server settings are listed in `.env.e
 
 ## Security
 
-- Echo's window opens with a secret key made at each start, and its server answers only that window, on `127.0.0.1`.
+- Bookhearth's window opens with a secret key made at each start, and its server answers only that window, on `127.0.0.1`.
 - **The development server has no such key.** It listens on `127.0.0.1` only; never open it to a network.
-- The AI programs come only from the companies' own addresses, in the exact version Echo was tested with, and their
+- The AI programs come only from the companies' own addresses, in the exact version Bookhearth was tested with, and their
   signature is checked before they run.
 
 ## Thanks to

@@ -70,18 +70,18 @@ test('dropMessage names every failure and keeps the count', () => {
   );
 });
 
-test('dropMessage adds the files Echo could not read', () => {
-  assert.equal(dropMessage({ added: 2, failures: [], rejected: 1 }), 'Echo reads PDF and EPUB files, so 1 file was left out.');
+test('dropMessage adds the files Bookhearth could not read', () => {
+  assert.equal(dropMessage({ added: 2, failures: [], rejected: 1 }), 'Bookhearth reads PDF and EPUB files, so 1 file was left out.');
   assert.equal(
     dropMessage({ added: 0, failures: ['A.pdf: Not a PDF.'], rejected: 2 }),
-    '0 of 1 books added. A.pdf: Not a PDF. Echo reads PDF and EPUB files, so 2 files were left out.',
+    '0 of 1 books added. A.pdf: Not a PDF. Bookhearth reads PDF and EPUB files, so 2 files were left out.',
   );
 });
 
 test('dropMessage ends each reason with a full stop', () => {
   assert.equal(
     dropMessage({ added: 1, failures: ['broken.pdf: File is not a PDF'], rejected: 1 }),
-    '1 of 2 books added. broken.pdf: File is not a PDF. Echo reads PDF and EPUB files, so 1 file was left out.',
+    '1 of 2 books added. broken.pdf: File is not a PDF. Bookhearth reads PDF and EPUB files, so 1 file was left out.',
   );
 });
 

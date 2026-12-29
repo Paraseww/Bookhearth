@@ -1,10 +1,10 @@
-"""Echo needs a connected Claude account: every book route answers 409 until then."""
+"""Bookhearth needs a connected Claude account: every book route answers 409 until then."""
 import pytest
 from fastapi.routing import APIRoute
 
 from app.deps import require_ai
 
-DETAIL = "Choose your AI to use Echo."
+DETAIL = "Choose your AI to use Bookhearth."
 
 # (method, path) routes that work without AI.
 EXEMPT = {
