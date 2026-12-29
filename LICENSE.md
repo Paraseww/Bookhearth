@@ -1,4 +1,4 @@
-Required Notice: Copyright (c) 2026 Parami Sewwandi (https://github.com/Paraseww/Echo)
+Required Notice: Copyright (c) 2026 Parami Sewwandi (https://github.com/Paraseww/Bookhearth)
 
 # PolyForm Noncommercial License 1.0.0
 

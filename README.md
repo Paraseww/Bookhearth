@@ -10,7 +10,7 @@
 <p align="center">Drop in a PDF or an EPUB, and Bookhearth reads it to you.</p>
 
 <p align="center">
-  <a href="https://github.com/Paraseww/Echo/releases/latest"><img src="docs/scene-button.webp" height="50" alt="Download for Windows"></a>
+  <a href="https://github.com/Paraseww/Bookhearth/releases/latest"><img src="docs/scene-button.webp" height="50" alt="Download for Windows"></a>
 </p>
 
 <p align="center"><sub>Windows 11 &nbsp;·&nbsp; Free to use &nbsp;·&nbsp; No Bookhearth account</sub></p>
@@ -100,7 +100,7 @@ Pick an animal avatar, and see your books, your listening time and your favourit
 
 ## Get started
 
-1. **[Download Bookhearth](https://github.com/Paraseww/Echo/releases/latest)** and open the setup file.
+1. **[Download Bookhearth](https://github.com/Paraseww/Bookhearth/releases/latest)** and open the setup file.
 2. **Choose your AI** and sign in on its own page. Bookhearth never sees your password.
 3. **Drop in a book** and press play.
 
