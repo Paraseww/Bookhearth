@@ -55,7 +55,7 @@ def test_the_package_carries_the_names_the_store_gave(store):
 
 def test_every_picture_the_package_names_is_made(store, tmp_path):
     (tmp_path / "backend").mkdir()
-    (tmp_path / "backend" / "echo.ico").write_bytes((ROOT / "backend" / "echo.ico").read_bytes())
+    (tmp_path / "backend" / "bookhearth.ico").write_bytes((ROOT / "backend" / "bookhearth.ico").read_bytes())
     store.pictures(tmp_path)
     look = _manifest(store).find("m:Applications/m:Application/u:VisualElements", NS)
     names = [look.get("Square150x150Logo"), look.get("Square44x44Logo"), _manifest(store).find("m:Properties/m:Logo", NS).text]
@@ -108,7 +108,7 @@ def test_windows_gets_see_through_icons_for_its_dark_and_light_colours(store, tm
     from PIL import Image
 
     (tmp_path / "backend").mkdir()
-    (tmp_path / "backend" / "echo.ico").write_bytes((ROOT / "backend" / "echo.ico").read_bytes())
+    (tmp_path / "backend" / "bookhearth.ico").write_bytes((ROOT / "backend" / "bookhearth.ico").read_bytes())
     store.pictures(tmp_path)
     for look in ("unplated", "lightunplated"):
         for size in (16, 24, 32, 48, 256):

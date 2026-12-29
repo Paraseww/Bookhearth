@@ -65,7 +65,7 @@ def manifest(name, publisher, display, maker, version):
 def pictures(echo):
     from PIL import Image
 
-    icon = Image.open(echo / "backend" / "echo.ico")
+    icon = Image.open(echo / "backend" / "bookhearth.ico")
     icon.size = max(icon.info["sizes"])
     icon = icon.convert("RGBA")
     (echo / "store").mkdir(exist_ok=True)

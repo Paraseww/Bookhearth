@@ -8,7 +8,7 @@ const FAR_SOUND = 'M4.5 46C2 58 5 69 11 78';
 const MIRROR = 'translate(100 0) scale(-1 1)';
 
 /** The logo (user picked "Pages that glow", 2026-12-29): an open book whose pages rise like a flame, a small fire at its
- * fold, and the sound on both sides. The window's icon, backend/echo.ico, is the same drawing in warmer pages (no outline), and
+ * fold, and the sound on both sides. The window's icon, backend/bookhearth.ico, is the same drawing in warmer pages (no outline), and
  * with one sound line at the smallest sizes. */
 export const EchoLogo: React.FC<{ className?: string }> = ({ className }) => {
   const id = React.useId();

@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 
-APP_NAME = "Echo.Audiobooks"
+APP_NAME = "Bookhearth.Desktop"
 BOOKS = "--books="
 CHOICES_FILE = "starter.json"
 

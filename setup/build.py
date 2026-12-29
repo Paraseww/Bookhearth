@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGES = ROOT / "setup" / "packages.txt"
-BACKEND_FILES = ("desktop.py", "window_bar.py", "window_taskbar.py", "window_zoom.py", "echo.ico")
+BACKEND_FILES = ("desktop.py", "window_bar.py", "window_taskbar.py", "window_zoom.py", "bookhearth.ico")
 MODELS = ("RapidOcr", "docling-project--docling-layout-heron", "docling-project--docling-models", "espeak-ng", "kokoro")
 
 # Python's own parts and package folders that only developers use.

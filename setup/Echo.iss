@@ -27,8 +27,8 @@ MinVersion=10.0.19045
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile={#Work}\Echo\LICENSE.md
-SetupIconFile={#Work}\Echo\backend\echo.ico
-UninstallDisplayIcon={app}\backend\echo.ico
+SetupIconFile={#Work}\Echo\backend\bookhearth.ico
+UninstallDisplayIcon={app}\backend\bookhearth.ico
 UninstallDisplayName={#Name}
 WizardStyle=modern
 OutputDir={#Work}\..\out
@@ -58,8 +58,8 @@ Source: "{#Work}\Echo\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 Source: "{#Work}\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2
 
 [Icons]
-Name: "{autoprograms}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\backend\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\backend\echo.ico"; AppUserModelID: "Echo.Audiobooks"
-Name: "{autodesktop}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\backend\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\backend\echo.ico"; AppUserModelID: "Echo.Audiobooks"; Tasks: desktopicon
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\backend\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\backend\bookhearth.ico"; AppUserModelID: "Bookhearth.Desktop"
+Name: "{autodesktop}\{#Name}"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\backend\desktop.py"""; WorkingDir: "{app}"; IconFilename: "{app}\backend\bookhearth.ico"; AppUserModelID: "Bookhearth.Desktop"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Getting the part of Windows that shows Echo's screens (needs the internet)..."; Check: NeedsWebView2
