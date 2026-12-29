@@ -31,7 +31,10 @@ interface EchoBookshelfProps {
   wallpaper: Wallpaper;
   books: BookMetadata[];
   onOpenBook: (book: BookMetadata) => void;
-  onDeleteBook: (book: BookMetadata) => Promise<void>;
+  /** `withNotes`: the reader chose to delete their highlights and notes in it too. */
+  onDeleteBook: (book: BookMetadata, withNotes: boolean) => Promise<void>;
+  /** The reader's highlights and notes in a book, in words; null when there are none. */
+  ownWritingIn: (bookId: string) => string | null;
   /** A book was added; `open` is false while several dropped books are added one after another. */
   onUploadSuccess: (data: { metadata: BookMetadata; chapters: Chapter[] }, open: boolean) => void;
   /** The reader's avatar and name on the button that opens their profile. */
@@ -115,6 +118,7 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   books,
   onOpenBook,
   onDeleteBook,
+  ownWritingIn,
   onUploadSuccess,
   profileButton,
   notes,
@@ -154,14 +158,14 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
   // A full row spreads out to the ledge's right end; a row that is not full stays packed from the left.
   const { perLedge, fullStep } = ledgeRow(inner, w);
 
-  const confirmDelete = async (book: BookMetadata) => {
+  const confirmDelete = async (book: BookMetadata, withNotes: boolean) => {
     setError(null);
     setDeletingId(book.id);
     // After a removal focus goes to the next book (or the "+" spot); if it fails, back to this book's "⋯".
     const next = books[books.findIndex((b) => b.id === book.id) + 1];
     focusAfter.current = { kind: 'more', id: book.id };
     try {
-      await onDeleteBook(book);
+      await onDeleteBook(book, withNotes);
       focusAfter.current = next ? { kind: 'open', id: next.id } : 'add';
     } catch (err: unknown) {
       setError(err instanceof Error && err.message ? err.message : 'Could not remove this book');
@@ -386,7 +390,8 @@ export const EchoBookshelf: React.FC<EchoBookshelfProps> = ({
               focusAfter.current = { kind: 'more', id: book.id };
               setConfirmId(null);
             }}
-            onConfirm={() => confirmDelete(book)}
+            own={ownWritingIn(book.id)}
+            onConfirm={(withNotes) => confirmDelete(book, withNotes)}
           />
         ),
         note: null,

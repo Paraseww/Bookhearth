@@ -210,16 +210,22 @@ const AUTHOR_LINE_HEIGHT = 1.2;
 const AUTHOR_MIN_PX = 6;
 const authorOverflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
 
-/** Asks before a book is removed; it lies flat over the book's place (same size, above its neighbours) until answered. */
+/** Asks before a book is removed; it lies flat over the book's place (same size, above its neighbours) until answered.
+ * With highlights or notes in the book, the reader may delete those too (user, 2026-12-29): off at first, since they are
+ * the reader's own and can't be made again. */
 export const RemoveConfirm: React.FC<{
   book: BookMetadata;
   w: number;
   h: number;
   favourite: boolean;
   deleting: boolean;
+  /** The reader's highlights and notes in it, in words; null when there are none. */
+  own: string | null;
   onCancel: () => void;
-  onConfirm: () => void;
-}> = ({ book, w, h, favourite, deleting, onCancel, onConfirm }) => (
+  onConfirm: (withNotes: boolean) => void;
+}> = ({ book, w, h, favourite, deleting, own, onCancel, onConfirm }) => {
+  const [withNotes, setWithNotes] = useState(false);
+  return (
   <div
     role="alertdialog"
     onKeyDown={(e) => {
@@ -230,10 +236,27 @@ export const RemoveConfirm: React.FC<{
     }}
     aria-label={`Remove ${displayTitle(book.title)}?`}
     className="rounded-[2px] border border-hairline bg-paper p-2 flex flex-col items-center justify-center gap-2 text-center font-serif text-ink"
-    style={{ width: w, height: h }}
+    style={{ width: Math.max(w, own ? 148 : 0), minHeight: h }}
   >
     <p className="text-xs font-semibold">Remove this book?</p>
     <p className="text-[10px] text-muted leading-snug">The book file, its chapter text and its audio will be deleted.{favourite && ' It leaves your favourites too.'}</p>
+    {own && (
+      <>
+        <label className="flex cursor-pointer items-start gap-1.5 text-left text-[10px] leading-snug">
+          <input
+            type="checkbox"
+            checked={withNotes}
+            onChange={(e) => setWithNotes(e.target.checked)}
+            disabled={deleting}
+            className="mt-px h-3 w-3 shrink-0 accent-[var(--accent)]"
+          />
+          Also delete my {own}
+        </label>
+        <p role="status" className={`text-[10px] leading-snug ${withNotes ? 'text-ink' : 'text-muted'}`}>
+          {withNotes ? 'You can’t get them back, even if you add it again.' : 'They stay, and come back if you add it again.'}
+        </p>
+      </>
+    )}
     <div className="flex gap-1.5 justify-center">
       <button
         type="button"
@@ -246,7 +269,7 @@ export const RemoveConfirm: React.FC<{
       </button>
       <button
         type="button"
-        onClick={onConfirm}
+        onClick={() => onConfirm(withNotes)}
         disabled={deleting}
         className="px-2 py-1 text-[11px] rounded-sm bg-ink text-paper disabled:opacity-60"
       >
@@ -254,7 +277,8 @@ export const RemoveConfirm: React.FC<{
       </button>
     </div>
   </div>
-);
+  );
+};
 
 const pct = (f: number) => `${f * 100}%`;
 

@@ -18,6 +18,7 @@ import {
 } from '@/lib/shelf';
 import {
   SPOTS_KEY,
+  forgetProgress,
   bookPercent,
   setListenSpot,
   setHereSpot,
@@ -41,6 +42,7 @@ import {
   addChapterNote,
   addHighlight,
   chapterHighlights,
+  ownWriting,
   removeChapterNote,
   removeHighlight,
   updateChapterNote,
@@ -51,8 +53,8 @@ import { playStart, savesReadingSpot, type SpotCandidate } from '@/lib/readingSp
 import { nextSpeed } from '@/lib/speeds';
 import { PACE_KEY, learnPace, parsePace, spokenWords } from '@/lib/summaryVoice';
 import { usableSummary } from '@/lib/summaryResult';
-import { bookEnding, earnedLastChapter, END_SEEN_KEY, LAST_CHAPTER_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
-import { CHAPTER_READ_KEY, parseChapterRead, readShares, recordRead, shareInChapter, tickChapters, tickedChapters, type ChapterRead } from '@/lib/tocProgress';
+import { bookEnding, earnedLastChapter, END_SEEN_KEY, forgetEnding, LAST_CHAPTER_SEEN_KEY, markEndingSeen, seenEnding } from '@/lib/bookEnd';
+import { CHAPTER_READ_KEY, forgetChapters, parseChapterRead, readShares, recordRead, shareInChapter, tickChapters, tickedChapters, type ChapterRead } from '@/lib/tocProgress';
 import { listenFromDecision, spokenStartMs, type Word } from '@/lib/readalong';
 import {
   ListenStream,
@@ -842,6 +844,8 @@ export default function Home() {
   }, []);
 
   const handleUploadSuccess = (data: { metadata: BookMetadata; chapters: Chapter[] }, open = true) => {
+    // Not on the shelf until now: anything still known about it is from before it was removed.
+    if (readingSynced && !libraryBooks.some((b) => b.id === data.metadata.id)) forgetBook(data.metadata.id);
     if (!open) {
       addToLibrary(data.metadata); // several dropped books: each lands on the shelf, the reader stays there
       return;
@@ -1004,8 +1008,32 @@ export default function Home() {
     void handleOpenBook(book, undefined, false, true);
   };
 
-  const handleDeleteBook = async (book: BookMetadata) => {
+  /** A book removed, or added while it is not on the shelf, starts as a new one (user, 2026-12-29): Echo knows a book by
+   * its file, so its old chapter ticks and place came back with it. Highlights and notes stay unless the reader chose otherwise. */
+  const forgetBook = (id: string, withNotes = false) => {
+    const next = forgetProgress(spotsRef.current, lastChaptersRef.current, id, withNotes);
+    spotsRef.current = next.spots;
+    lastChaptersRef.current = next.lastChapters;
+    updateSpots(() => next.spots);
+    setLastChapters(next.lastChapters);
+    delete sentReading.current[id]; // what stays is saved again when the book is back
+    finishedNow.current.delete(id);
+    setChapterRead((prev) => forgetChapters(prev, id));
+    setLastChapterSeen((prev) => forgetEnding(prev, id));
+    try {
+      // From what is saved now: several books can be added in one go.
+      localStorage.setItem(LAST_CHAPTER_KEY, JSON.stringify(next.lastChapters));
+      localStorage.setItem(CHAPTER_READ_KEY, JSON.stringify(forgetChapters(parseChapterRead(localStorage.getItem(CHAPTER_READ_KEY)), id)));
+      localStorage.setItem(LAST_CHAPTER_SEEN_KEY, forgetEnding(localStorage.getItem(LAST_CHAPTER_SEEN_KEY), id));
+      localStorage.setItem(END_SEEN_KEY, forgetEnding(localStorage.getItem(END_SEEN_KEY), id));
+    } catch {
+      // ignore storage failures
+    }
+  };
+
+  const handleDeleteBook = async (book: BookMetadata, withNotes: boolean) => {
     await deleteBook(book.id);
+    forgetBook(book.id, withNotes);
     setLibraryBooks((prev) => prev.filter((b) => b.id !== book.id));
     if (book.id === bookIdRef.current) {
       openBookSeq.current++; // cancel a pending open of this book
@@ -1619,6 +1647,7 @@ export default function Home() {
           onReadAgain={handleReadAgain}
           onOpenBook={handleContinue}
           onDeleteBook={handleDeleteBook}
+          ownWritingIn={(id) => ownWriting(spots[id])}
           onUploadSuccess={handleUploadSuccess}
           profileButton={profileButton}
           notes={NO_NOTES}
