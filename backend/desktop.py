@@ -27,7 +27,7 @@ BAR_PATH = "/echo-window/bar"
 COOKIE = "echo_window"
 KEY_HEADER = "x-echo-window"
 TITLE = "Bookhearth"
-ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo.ico")
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bookhearth.ico")
 
 COULD_NOT_START = (
     "Bookhearth could not start. Please try again.\n\n"

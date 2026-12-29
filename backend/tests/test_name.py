@@ -26,3 +26,14 @@ def test_links_go_to_the_projects_new_address():
     files = [root / "README.md", root / "LICENSE.md", root / "PRIVACY.md", *root.glob("docs/*.md"), *root.glob("setup/*.*")]
     old = re.compile(r"github\.com/Paraseww/(?!Bookhearth\b)")
     assert [f.name for f in files if old.search(f.read_text(encoding="utf-8"))] == []
+
+
+def test_the_taskbar_knows_the_app_by_its_new_name_only():
+    """Windows remembers a picture for an app's id and for an icon file: the old ones kept showing the old logo."""
+    import desktop
+    import window_taskbar
+
+    assert window_taskbar.APP_NAME == "Bookhearth.Desktop"
+    assert Path(desktop.ICON).name == "bookhearth.ico" and Path(desktop.ICON).is_file()
+    setup = (BACKEND.parent / "setup" / "Echo.iss").read_text(encoding="utf-8")
+    assert set(re.findall(r'AppUserModelID: "([^"]+)"', setup)) == {window_taskbar.APP_NAME}
