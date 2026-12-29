@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VOICES_WAIT_TEXT, stillWaitingForVoices } from '../src/lib/listenStream.ts';
+import { stillWaitingForVoices, voicesWait } from '../src/lib/listenStream.ts';
 
 test('the wait note stays until the voice starts, ends, fails or the session is gone', () => {
   assert.equal(stillWaitingForVoices(true, 'starting'), true);
@@ -9,24 +9,27 @@ test('the wait note stays until the voice starts, ends, fails or the session is 
   assert.equal(stillWaitingForVoices(false, 'starting'), false);
 });
 
-test('the wait note says what is happening, in plain words', () => {
-  assert.equal(VOICES_WAIT_TEXT, 'Getting the character voices ready…');
+// One short text and the bar's own line filling (user picked "one gold line", 2026-12-29).
+test('the wait note says how long, in plain words', () => {
+  const when = (left: number) => voicesWait(left, 180).when;
+  assert.equal(when(150), 'ready in about 3 minutes');
+  assert.equal(when(95), 'ready in about 2 minutes');
+  assert.equal(when(70), 'ready in about a minute');
+  assert.equal(when(59), 'ready in about 50 seconds');
+  assert.equal(when(21), 'ready in about 20 seconds');
+  assert.equal(when(12), 'almost ready');
+  assert.equal(when(-5), 'almost ready');
 });
 
-// While waiting, the note takes turns between what is happening and roughly how long is left (user, 2026-12-21).
-import { voicesWaitLines, timeToGo } from '../src/lib/listenStream.ts';
-
-test('time to go in plain words', () => {
-  assert.equal(timeToGo(150), 'About 3 more minutes. Thanks for being patient.');
-  assert.equal(timeToGo(95), 'About 2 more minutes. Thanks for being patient.');
-  assert.equal(timeToGo(70), 'About a minute to go. Thanks for being patient.');
-  assert.equal(timeToGo(44), 'About 40 more seconds…');
-  assert.equal(timeToGo(21), 'About 20 more seconds…');
-  assert.equal(timeToGo(12), 'Almost ready…');
-  assert.equal(timeToGo(-5), 'Almost ready…');
+test('the line fills with the time, but only the voice itself ends it', () => {
+  assert.equal(voicesWait(180, 180).share, 0);
+  assert.equal(voicesWait(90, 180).share, 0.5);
+  assert.equal(voicesWait(0, 180).share, 0.95);
+  assert.equal(voicesWait(-60, 180).share, 0.95);
+  assert.equal(voicesWait(200, 180).share, 0);
 });
 
-test('the lines the note takes turns with', () => {
-  assert.deepEqual(voicesWaitLines(70), [VOICES_WAIT_TEXT, 'About a minute to go. Thanks for being patient.']);
-  assert.deepEqual(voicesWaitLines(null), [VOICES_WAIT_TEXT]);
+test('without an estimate it promises no time and the line only moves', () => {
+  assert.deepEqual(voicesWait(null, null), { when: 'getting ready', share: null });
+  assert.equal(voicesWait(0, 0).share, null);
 });

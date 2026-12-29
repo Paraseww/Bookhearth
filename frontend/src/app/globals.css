@@ -110,6 +110,46 @@ body {
   .echo-progress-bar { animation: none; left: 0; width: 100%; }
 }
 
+/* One gold line says that Echo is working (user, 2026-12-29): round the box of a book being read, and round the play
+   button before the first sound. */
+.echo-line-round {
+  position: absolute;
+  inset: -2px;
+  pointer-events: none;
+}
+.echo-line-round rect {
+  stroke: var(--hairline);
+  stroke-width: 1.5;
+}
+.echo-line-round rect + rect {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 16 84;
+  animation: echo-line-round 4s linear infinite;
+}
+@keyframes echo-line-round { to { stroke-dashoffset: -100; } }
+.echo-line-turn {
+  position: absolute;
+  inset: -7px;
+  pointer-events: none;
+  /* Comes softly and a moment late: a short gap between two parts must not flash. */
+  animation: echo-line-turn 1.8s linear infinite, echo-line-come 0.3s ease-out 0.25s both;
+}
+.echo-line-turn circle {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 25 75;
+}
+@keyframes echo-line-turn { to { transform: rotate(1turn); } }
+@keyframes echo-line-come { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .echo-line-turn { animation: none; }
+  .echo-line-round rect + rect { animation: none; stroke-dasharray: none; }
+  .echo-line-turn circle { stroke-dasharray: none; }
+}
+
 /* Chapter loading: a page read line by line by a soft scan line (ChapterLoading). */
 .echo-loading-page {
   position: relative;
@@ -372,18 +412,6 @@ body {
 .echo-lead::first-line {
   font-variant-caps: all-small-caps;
   letter-spacing: 0.05em;
-}
-
-/* A line of a note taking its turn (ReaderAudioRibbon): fades and rises in. */
-@keyframes echo-turn-in {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: none; }
-}
-.echo-turn {
-  animation: echo-turn-in 0.45s ease-out both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .echo-turn { animation: none; }
 }
 
 /* A bar title too long for its space slides to its end and back while the pointer is on it (user, 2026-12-22):

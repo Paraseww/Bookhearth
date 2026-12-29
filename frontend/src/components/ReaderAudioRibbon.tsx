@@ -25,8 +25,8 @@ interface ReaderAudioRibbonProps {
   isSynthesizing: boolean;
   /** The voice waits for the next part of the chapter to be made. */
   waiting?: boolean;
-  /** A short line above the controls (e.g. the character voices are being made ready); null hides it. */
-  notice?: string | readonly string[] | null;
+  /** The character voices are being made ready: how long still, and how full the line is (null: not known). */
+  voices?: { when: string; share: number | null } | null;
   /** Seconds of the chapter made so far (the bar's length; seeking stops there); null: the audio's own length. */
   /** Tells the page the listening speed, so time-left lines follow it. */
   onRateChange?: (rate: number) => void;
@@ -72,7 +72,7 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   onOpenVoices,
   isSynthesizing,
   waiting = false,
-  notice = null,
+  voices = null,
   madeSeconds = null,
   onRateChange,
   onBeforeStart,
@@ -289,6 +289,9 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
   const ICON_BTN =
     'flex h-9 w-9 items-center justify-center rounded-full text-ink outline-offset-2 hover:bg-page focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-40';
 
+  // The first sound (or the next part) is being made. While the voices get ready, the bar's line says it.
+  const turning = !voices && (isSynthesizing || (isPlaying && waiting));
+
   return (
     <div data-audio-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-hairline bg-paper font-sans text-ink">
       <audio
@@ -317,7 +320,11 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
         }}
       />
 
-      {notice && notice.length > 0 && <TakingTurns lines={typeof notice === 'string' ? [notice] : notice} />}
+      {voices && (
+        <p role="status" className="px-3 pt-2 text-center text-sm text-ink">
+          Character voices <span className="text-muted">· {voices.when}</span>
+        </p>
+      )}
       <div className="mx-auto max-w-4xl px-3 pb-2 pt-2 sm:px-6">
         {/* Row: what is playing | back 15, play, forward 15 | speed and voice. */}
         <div
@@ -350,11 +357,14 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
               aria-busy={isSynthesizing || waiting}
               onClick={onPlayPause}
               disabled={isSynthesizing}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink text-paper outline-offset-2 hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:opacity-50"
+              className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink text-paper outline-offset-2 hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ink)] disabled:cursor-wait"
             >
-              {isSynthesizing || (isPlaying && waiting) ? (
-                <span aria-hidden="true" className="text-sm">…</span>
-              ) : isPlaying ? (
+              {turning && (
+                <svg aria-hidden="true" className="echo-line-turn" viewBox="0 0 58 58" fill="none">
+                  <circle cx="29" cy="29" r="26.5" pathLength={100} />
+                </svg>
+              )}
+              {isPlaying ? (
                 <svg aria-hidden="true" width="14" height="16" viewBox="0 0 14 16" fill="currentColor"><rect x="1" y="1" width="4" height="14" rx="1" /><rect x="9" y="1" width="4" height="14" rx="1" /></svg>
               ) : (
                 <svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="currentColor"><path d="M3 1.5l12 7.5-12 7.5z" /></svg>
@@ -401,11 +411,22 @@ export const ReaderAudioRibbon: React.FC<ReaderAudioRibbonProps> = ({
           <span className="w-11 shrink-0 text-right text-xs tabular-nums text-muted">{audioUrl ? clock(currentTime) : clock(NaN)}</span>
           <div className="relative flex h-4 min-w-0 flex-1 items-center">
             <div aria-hidden="true" className="absolute inset-x-0 h-[2px] rounded" style={{ background: 'var(--hairline)' }} />
-            <div
-              aria-hidden="true"
-              className="absolute left-0 h-[2px] rounded bg-accent"
-              style={{ width: `${shownDuration > 0 ? Math.min(100, (currentTime / shownDuration) * 100) : 0}%` }}
-            />
+            {voices ? (
+              // Until the voices are ready, the line shows the wait.
+              <div aria-hidden="true" className="absolute inset-x-0 h-[2px] overflow-hidden rounded">
+                {voices.share === null ? (
+                  <div className="echo-progress-bar absolute inset-y-0 w-1/3 bg-accent" />
+                ) : (
+                  <div className="h-full bg-accent transition-[width] duration-1000 ease-linear" style={{ width: `${voices.share * 100}%` }} />
+                )}
+              </div>
+            ) : (
+              <div
+                aria-hidden="true"
+                className="absolute left-0 h-[2px] rounded bg-accent"
+                style={{ width: `${shownDuration > 0 ? Math.min(100, (currentTime / shownDuration) * 100) : 0}%` }}
+              />
+            )}
             <input
               type="range"
               min={0}
@@ -495,29 +516,3 @@ const SkipIcon: React.FC<{ forward: boolean }> = ({ forward }) => (
     <text x="10" y="14.5" fontSize="7" textAnchor="middle" fill="currentColor" stroke="none" fontFamily="'Literata', Georgia, serif">15</text>
   </svg>
 );
-
-/** How long each line of the note stays before the next one fades in. */
-const TURN_MS = 3500;
-
-/**
- * A short note above the controls; several lines take turns, fading in one after another ("Getting the character
- * voices ready…" / "About 2 more minutes. Thanks for being patient.", user 2026-12-21).
- */
-const TakingTurns: React.FC<{ lines: readonly string[] }> = ({ lines }) => {
-  const [turn, setTurn] = useState(0);
-  useEffect(() => {
-    if (lines.length < 2) return;
-    const timer = window.setInterval(() => setTurn((t) => t + 1), TURN_MS);
-    return () => window.clearInterval(timer);
-  }, [lines.length]);
-  const line = lines[turn % lines.length];
-  return (
-    // Screen readers get all lines once (and again only when the time phrase changes), not every turn.
-    <p className="mx-auto max-w-4xl px-3 pt-2 text-center text-xs italic text-muted sm:px-6">
-      <span role="status" className="sr-only">{lines.join(' ')}</span>
-      <span key={line} aria-hidden="true" className="echo-turn inline-block">
-        {line}
-      </span>
-    </p>
-  );
-};

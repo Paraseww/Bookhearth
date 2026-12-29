@@ -207,21 +207,17 @@ export class ListenStream {
   }
 }
 
-/** Shown while a session waits for the chapter's character voices (user, 2026-12-19: no character read in the
- * narrator's voice meanwhile). */
-export const VOICES_WAIT_TEXT = 'Getting the character voices ready…';
-
-/** Roughly how long is left, in plain words (seconds from the server's estimate, counted down here). */
-export function timeToGo(seconds: number): string {
-  if (seconds >= 90) return `About ${Math.round(seconds / 60)} more minutes. Thanks for being patient.`;
-  if (seconds >= 60) return 'About a minute to go. Thanks for being patient.';
-  if (seconds >= 20) return `About ${Math.floor(seconds / 10) * 10} more seconds…`;
-  return 'Almost ready…';
-}
-
-/** The lines the waiting note takes turns with: what is happening, then how long is left (when known). */
-export function voicesWaitLines(secondsLeft: number | null): string[] {
-  return secondsLeft == null ? [VOICES_WAIT_TEXT] : [VOICES_WAIT_TEXT, timeToGo(secondsLeft)];
+/** While a session waits for the chapter's character voices (user, 2026-12-19: no character read in the narrator's
+ * voice meanwhile): how long, in plain words, and how full the bar's line is (user, 2026-12-29). `left` and `total`
+ * are seconds, from the server's estimate; null when there is none (then the line only moves). */
+export function voicesWait(left: number | null, total: number | null): { when: string; share: number | null } {
+  if (left == null || !total || total <= 0) return { when: 'getting ready', share: null };
+  // Never quite full: only the voice itself ends the wait.
+  const share = Math.max(0, Math.min(0.95, 1 - left / total));
+  if (left >= 90) return { when: `ready in about ${Math.round(left / 60)} minutes`, share };
+  if (left >= 60) return { when: 'ready in about a minute', share };
+  if (left >= 20) return { when: `ready in about ${Math.floor(left / 10) * 10} seconds`, share };
+  return { when: 'almost ready', share };
 }
 
 /** Whether the wait note stays: until the voice plays, ends, fails or the session is gone. */
