@@ -40,7 +40,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
   </Dependencies>
   <Resources><Resource Language="en-us"/></Resources>
   <Applications>
-    <Application Id="Echo" Executable="python\\pythonw.exe" uap10:RuntimeBehavior="packagedClassicApp"
+    <Application Id="Bookhearth" Executable="python\\pythonw.exe" uap10:RuntimeBehavior="packagedClassicApp"
       uap10:TrustLevel="mediumIL" uap10:Parameters="-m desktop">
       <uap:VisualElements DisplayName={display} Description="Your own books, read aloud to you."
         BackgroundColor="transparent" Square150x150Logo="store\\Logo150.png" Square44x44Logo="store\\Logo44.png"/>

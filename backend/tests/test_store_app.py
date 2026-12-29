@@ -49,6 +49,7 @@ def test_the_package_carries_the_names_the_store_gave(store):
     assert (who.get("Name"), who.get("Publisher"), who.get("Version")) == ("1Echo.EchoAudioBooks", "CN=A & B", "1.0.0.0")
     assert made.find("m:Properties/m:DisplayName", NS).text == "Bookhearth"
     app = made.find("m:Applications/m:Application", NS)
+    assert app.get("Id") == "Bookhearth"  # pinned icons hang on it: never change it after the first release
     assert app.get("Executable") == "python\\pythonw.exe"
 
 
