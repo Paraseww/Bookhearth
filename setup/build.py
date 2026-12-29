@@ -74,9 +74,9 @@ def licences(python, target, screens=ROOT / "frontend" / "node_modules"):
     wanted = re.compile(r"(licen[cs]e|copying|notice|authors)", re.IGNORECASE)
     without = []
     for info in sorted((python / "Lib/site-packages").glob("*.dist-info")):
-        files = [f for f in info.rglob("*") if f.is_file() and wanted.search(f.name)]
+        files = [f for f in info.rglob("*") if f.is_file() and wanted.search(str(f.relative_to(info)))]
         for file in files:
-            place = target / "python-packages" / info.name.removesuffix(".dist-info") / file.name
+            place = target / "python-packages" / info.name.removesuffix(".dist-info") / file.relative_to(info)
             place.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, place)
         if not files:

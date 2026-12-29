@@ -63,7 +63,7 @@ def test_every_picture_the_package_names_is_made(store, tmp_path):
 
 
 def test_files_the_package_can_not_hold_are_left_out(store, tmp_path):
-    bad = [tmp_path / "a/[Content_Types].xml", tmp_path / "backend/models/espeak-ng/espeak-ng-data/voices/!v/f1"]
+    bad = [tmp_path / "docx/templates/default-docx-template/_rels/.rels", tmp_path / "backend/models/espeak-ng/espeak-ng-data/voices/!v/f1"]
     good = tmp_path / "a/keep.xml"
     for file in [*bad, good]:
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -76,10 +76,28 @@ def test_the_version_is_echos(store):
     assert store.echo_version() == json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))["version"]
 
 
-def test_a_package_without_a_licence_text_gets_the_kept_one(tmp_path):
+def _build():
     spec = importlib.util.spec_from_file_location("setup_build", ROOT / "setup" / "build.py")
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
+    return build
+
+
+def test_a_package_without_a_licence_text_gets_the_kept_one(tmp_path):
+    build = _build()
     left = build.kept_licences(["docling-2.157.0", "proxy_tools-0.1.0", "unknown-1.0"], tmp_path)
     assert left == ["unknown-1.0"]
     assert "MIT License" in (tmp_path / "python-packages" / "docling-2.157.0" / "LICENSE.txt").read_text(encoding="utf-8")
+
+
+def test_licence_texts_in_a_folder_of_their_own_are_found(tmp_path):
+    text = tmp_path / "python/Lib/site-packages/pypdfium2-5.dist-info/licenses/BUILD_LICENSES/pdfium.txt"
+    text.parent.mkdir(parents=True)
+    text.write_text("BSD")
+    (tmp_path / "python/LICENSE.txt").write_text("Python")
+    screens = tmp_path / "screens"
+    for name in ("next", "react", "react-dom", "lucide-react", "clsx", "tailwind-merge", "@fontsource/literata",
+                 "@fontsource-variable/nunito-sans"):
+        (screens / name).mkdir(parents=True)
+    assert _build().licences(tmp_path / "python", tmp_path / "out", screens) == []
+    assert list((tmp_path / "out").rglob("pdfium.txt"))

@@ -10,6 +10,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -19,8 +20,8 @@ TEST = {"name": "EchoAudioBooks.Test", "publisher": "CN=EchoTest", "display": "E
 OLDEST_WINDOWS = "10.0.22000.0"
 NEWEST_TRIED = "10.0.26300.0"
 
-# makeappx refuses these names. Echo uses neither: Word templates in parts, and espeak-ng's voice variants.
-NOT_IN_A_PACKAGE = ("[[]Content_Types].xml", "!v")
+# makeappx refuses files in these. Echo uses neither: a Word template in parts, and espeak-ng's voice variants.
+NOT_IN_A_PACKAGE = ("default-docx-template", "!v")
 
 MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -101,8 +102,11 @@ def main():
     (given.echo / "AppxManifest.xml").write_text(manifest(version=echo_version(), **names), encoding="utf-8")
     print(f"Ready for the Store: {names['display']} {echo_version()}", flush=True)
     if given.makeappx and given.out:
-        subprocess.run([given.makeappx, "pack", "/o", "/d", given.echo, "/p", given.out], check=True,
-                       stdout=subprocess.DEVNULL)
+        packing = subprocess.run([given.makeappx, "pack", "/o", "/d", given.echo, "/p", given.out],
+                                 capture_output=True, text=True, errors="replace", check=False)
+        if packing.returncode:
+            sys.exit("Packing stopped:\n" + "\n".join(line for line in packing.stdout.splitlines()
+                                                       if line.strip() and not line.startswith("Processing"))[-1500:])
         print(f"{given.out}: {given.out.stat().st_size / 1e6:.0f} MB")
 
 
