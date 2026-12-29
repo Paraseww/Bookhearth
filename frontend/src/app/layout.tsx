@@ -2,11 +2,11 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Booktold — read and listen to your books',
+  title: 'Bookhearth — read and listen to your books',
   description: 'Upload a PDF or EPUB, read it like a book and listen to it.',
   icons: {
     // The logo (components/EchoLogo.tsx) with fewer lines, for a small place.
-    icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><path id="b" d="M46.5 23C41 14 32 11 22 13C20 40 28 67 46.5 92ZM53.5 23C59 14 68 11 78 13C80 40 72 67 53.5 92Z"/><path id="e" d="M10 24C7 45 15 68 30 86M90 24C93 45 85 68 70 86" fill="none" stroke-linecap="round"/></defs><g stroke="%230E0F11" stroke-linejoin="round"><use href="%23b" stroke-width="7"/><use href="%23e" stroke-width="14"/></g><use href="%23b" fill="%23F1E9DC"/><use href="%23e" stroke="%23D9A04A" stroke-width="8"/></svg>',
+    icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M48.3 94C27 84 19 67 23 50C25.5 39 34 32 33.5 16C43 24 48.3 34 48.3 47ZM51.7 94C73 84 81 67 77 50C74.5 39 66 32 66.5 16C57 24 51.7 34 51.7 47Z" fill="%23FBEBCB" stroke="%238A5A22" stroke-width="3" stroke-linejoin="round"/><path d="M13 38C8 54 13 71 25 84M87 38C92 54 87 71 75 84" fill="none" stroke="%23D9A04A" stroke-width="8" stroke-linecap="round"/><path d="M50 46C52 58 62 63 62 74A12 12 0 0 1 38 74C38 65 47 60 50 46Z" fill="%23DD7A35"/></svg>',
   },
 };
 

@@ -85,7 +85,7 @@ export const ProfileForm: React.FC<ProfileFormProps> = ({ profile, button, onSav
       </fieldset>
       {problem && (
         <p role="alert" className="mt-4 text-sm">
-          Booktold could not save that. Try again.
+          Bookhearth could not save that. Try again.
         </p>
       )}
       <div className="mt-6 flex items-center justify-between gap-3">

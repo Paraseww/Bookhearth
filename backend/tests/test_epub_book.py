@@ -7,7 +7,7 @@ from app.services.epub_book import EpubError, read_epub
 from tests.epub_samples import make_epub
 
 NOT_READABLE = "This file is not a readable EPUB."
-DRM = "This EPUB is copy-protected (DRM), so Booktold can't read it."
+DRM = "This EPUB is copy-protected (DRM), so Bookhearth can't read it."
 PAGE = "<html><body><p>Hello there.</p></body></html>"
 
 
@@ -166,7 +166,7 @@ def test_only_oversized_spine_file_has_no_text(tmp_path, monkeypatch):
     monkeypatch.setattr(epub_book, "MAX_DOC_BYTES", 500)
     with pytest.raises(EpubError) as err:
         read_epub(build(tmp_path, files={"big.xhtml": big}))
-    assert err.value.message == "This EPUB has no text Booktold can read."
+    assert err.value.message == "This EPUB has no text Bookhearth can read."
 
 
 def test_oversized_nav_falls_back_to_spine(tmp_path, monkeypatch):

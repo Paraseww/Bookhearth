@@ -26,16 +26,16 @@ SHOW_PATH = "/echo-window/show"
 BAR_PATH = "/echo-window/bar"
 COOKIE = "echo_window"
 KEY_HEADER = "x-echo-window"
-TITLE = "Booktold"
+TITLE = "Bookhearth"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "echo.ico")
 
 COULD_NOT_START = (
-    "Booktold could not start. Please try again.\n\n"
+    "Bookhearth could not start. Please try again.\n\n"
     "If this keeps happening, restart your computer. Your books are safe."
 )
-ALREADY_OPEN = "Booktold is already open. If you can't see its window, wait a moment and try again."
+ALREADY_OPEN = "Bookhearth is already open. If you can't see its window, wait a moment and try again."
 SEVERAL_READERS = (
-    "Booktold found books that belong to more than one reader, so it can't tell which ones are yours.\n\n"
+    "Bookhearth found books that belong to more than one reader, so it can't tell which ones are yours.\n\n"
     "Nothing was changed or deleted."
 )
 
@@ -89,7 +89,7 @@ class WindowOnly:
                 await self.inner(scope, receive, _always_checked(scope["path"], send))
                 return
             await _answer(send, 403, [(b"content-type", b"text/plain; charset=utf-8")],
-                          b"Booktold opens in its own window.")
+                          b"Bookhearth opens in its own window.")
         elif self._has_cookie(headers):
             await self.inner(scope, receive, send)
         else:
@@ -265,7 +265,7 @@ def storage_dir(environ, platform, from_store=False):
         return chosen
     if platform == "win32" and from_store:
         # Windows deletes a Store app's part of AppData with the app: the books must outlive it.
-        return os.path.join(environ["USERPROFILE"], "Booktold")
+        return os.path.join(environ["USERPROFILE"], "Bookhearth")
     if platform == "win32":
         return os.path.join(environ["LOCALAPPDATA"], "Echo", "storage")
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage")

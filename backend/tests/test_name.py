@@ -1,4 +1,4 @@
-"""The app is called Booktold (user's choice, 2026-12-29). Kokoro's own voice "Echo" keeps its name."""
+"""The app is called Bookhearth (user's choice, 2026-12-29). Kokoro's own voice "Echo" keeps its name."""
 import ast
 import re
 from pathlib import Path

@@ -38,11 +38,11 @@ test('a plan at its limit is told in plain words, with the time when it is known
   assert.equal(restNote(undefined, now), null);
 });
 
-test('Booktold keeps looking while the plan rests', () => {
+test('Bookhearth keeps looking while the plan rests', () => {
   assert.equal(pollDelay({ ...state({ layout: 'done', guide: 'waiting' }), resting: { ai: 'Claude', until: 1, known: true } }), 10000);
 });
 
 test('an account that cannot be used is told, with what to do', () => {
   const note = restNote({ ai: 'Claude', until: 1, known: false, reason: 'account' });
-  assert.equal(note, 'Booktold can’t use your Claude account right now. Open your profile to check it. You can keep reading and listening.');
+  assert.equal(note, 'Bookhearth can’t use your Claude account right now. Open your profile to check it. You can keep reading and listening.');
 });

@@ -1,25 +1,25 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/scene-top-dark.webp">
-    <img src="docs/scene-top-light.webp" width="100%" alt="Booktold. Your own books, read aloud to you. Beside the name, two loose pages from books open in Booktold.">
+    <img src="docs/scene-top-light.webp" width="100%" alt="Bookhearth. Your own books, read aloud to you. Beside the name, two loose pages from books open in Bookhearth.">
   </picture>
 </p>
 
 <h3 align="center">Turn the books you own into audiobooks.</h3>
 
-<p align="center">Drop in a PDF or an EPUB, and Booktold reads it to you.</p>
+<p align="center">Drop in a PDF or an EPUB, and Bookhearth reads it to you.</p>
 
 <p align="center">
   <a href="https://github.com/Paraseww/Echo/releases/latest"><img src="docs/scene-button.webp" height="50" alt="Download for Windows"></a>
 </p>
 
-<p align="center"><sub>Windows 11 &nbsp;·&nbsp; Free to use &nbsp;·&nbsp; No Booktold account</sub></p>
+<p align="center"><sub>Windows 11 &nbsp;·&nbsp; Free to use &nbsp;·&nbsp; No Bookhearth account</sub></p>
 
-## What Booktold does for you
+## What Bookhearth does for you
 
-Booktold finds the chapters, reads them aloud, and marks every word on the page as you listen. Scanned books work too, with their pictures, tables and formulas.
+Bookhearth finds the chapters, reads them aloud, and marks every word on the page as you listen. Scanned books work too, with their pictures, tables and formulas.
 
-| When you… | Booktold… |
+| When you… | Bookhearth… |
 |---|---|
 | press play | reads the chapter aloud and marks each word as it is spoken |
 | click a line | reads on from there |
@@ -42,10 +42,10 @@ Pick a speed from 0.75× to 2×, jump 15 seconds back or forward, and let the sl
   <img src="docs/scene-voices.webp" width="100%" alt="A conversation from Alice in Wonderland. The words of the Caterpillar, Alice and the narrator are marked in three colours, to show that each has its own voice.">
 </p>
 
-Booktold finds out who is speaking and gives each person a voice that fits, so a conversation sounds like one. Prefer a single voice? Turn character voices off, and one narrator reads it all.
+Bookhearth finds out who is speaking and gives each person a voice that fits, so a conversation sounds like one. Prefer a single voice? Turn character voices off, and one narrator reads it all.
 
 <details>
-<summary>How does Booktold know who is speaking?</summary>
+<summary>How does Bookhearth know who is speaking?</summary>
 <br>
 
 The AI you choose reads the chapter, lists its characters, and says who speaks each line. It also picks the voices. The voices themselves are made on your own computer.
@@ -73,7 +73,7 @@ Every book on your shelf shows how far you are. Highlight the sentences you love
   <img src="docs/scene-looks.webp" width="100%" alt="One page of Alice in Wonderland in three parts: Cream, Sepia and Night. Below it, the three colours to choose from.">
 </p>
 
-Read in Cream, Sepia or Night, or let Booktold follow Windows. Choose the typeface, the text size, the line spacing, and a wallpaper for your shelf.
+Read in Cream, Sepia or Night, or let Bookhearth follow Windows. Choose the typeface, the text size, the line spacing, and a wallpaper for your shelf.
 
 ## Your reading life
 
@@ -84,7 +84,7 @@ Read in Cream, Sepia or Night, or let Booktold follow Windows. Choose the typefa
 Pick an animal avatar, and see your books, your listening time and your favourites. The books you finish and the hours you listen earn you stamps, and some stamps bring new avatars.
 
 <details>
-<summary><b>Everything Booktold does, in one list</b></summary>
+<summary><b>Everything Bookhearth does, in one list</b></summary>
 <br>
 
 - **Books:** add them with a click or by dropping them on the shelf. Star your favourites, and remove a book whenever you like.
@@ -95,13 +95,13 @@ Pick an animal avatar, and see your books, your listening time and your favourit
 - **Looks:** Cream, Sepia and Night, or the same as Windows. Choose the text size, line spacing, typeface, and a wallpaper for your shelf.
 - **Your profile:** your name and an animal avatar, the books you are reading, your listening time, and stamps. Some stamps bring new avatars.
 - **Your AI:** choose between four, and change it at any time.
-- **Storage:** the voices Booktold has made are kept, so you can listen again without waiting. Free up the space when you need it.
+- **Storage:** the voices Bookhearth has made are kept, so you can listen again without waiting. Free up the space when you need it.
 </details>
 
 ## Get started
 
-1. **[Download Booktold](https://github.com/Paraseww/Echo/releases/latest)** and open the setup file.
-2. **Choose your AI** and sign in on its own page. Booktold never sees your password.
+1. **[Download Bookhearth](https://github.com/Paraseww/Echo/releases/latest)** and open the setup file.
+2. **Choose your AI** and sign in on its own page. Bookhearth never sees your password.
 3. **Drop in a book** and press play.
 
 You need a PC with **Windows 11**, and your own account with **one** of these AIs:
@@ -128,7 +128,7 @@ The AI company's own rules apply to what it gets. More in the [privacy page](PRI
 
 ## For developers
 
-Want to run Booktold from its code? See the [developer guide](docs/DEVELOPERS.md).
+Want to run Bookhearth from its code? See the [developer guide](docs/DEVELOPERS.md).
 
 ## Built with
 
@@ -141,5 +141,5 @@ Want to run Booktold from its code? See the [developer guide](docs/DEVELOPERS.md
 
 ## Licence
 
-Booktold is free to use, change and share, but **not for commercial purposes**. Its own code is under the
-[PolyForm Noncommercial License 1.0.0](LICENSE.md). The tools, voices and fonts inside Booktold keep their own licences.
+Bookhearth is free to use, change and share, but **not for commercial purposes**. Its own code is under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). The tools, voices and fonts inside Bookhearth keep their own licences.

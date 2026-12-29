@@ -31,7 +31,7 @@ const WelcomeStamp: React.FC = () => {
         </text>
         <text fontSize="9" letterSpacing="2">
           <textPath href="#tour-stamp-foot" startOffset="50%">
-            BOOKTOLD
+            BOOKHEARTH
           </textPath>
         </text>
         <text y="-3" fontSize="11">
@@ -50,7 +50,7 @@ export const ReaderCard: React.FC<{ draft: CardDraft }> = ({ draft }) => (
   <div className="tour-card">
     <div className="tour-card-head">
       <span>
-        Booktold
+        Bookhearth
       </span>
       <small>Reader’s card</small>
     </div>
@@ -102,7 +102,7 @@ export const ReaderCardForm: React.FC<ReaderCardFormProps> = ({ draft, onDraft, 
   if (draft.made) {
     return (
       <div role="status">
-        <h1 className="tour-h1-small">Welcome to Booktold{draft.name && `, ${draft.name}`}!</h1>
+        <h1 className="tour-h1-small">Welcome to Bookhearth{draft.name && `, ${draft.name}`}!</h1>
         <p className="tour-say">We’re glad you’re here.</p>
         <p className="tour-small">One last thing: choose the AI that will prepare your books. Then your shelf is ready for its first book.</p>
         <div className="tour-buttons">
@@ -138,7 +138,7 @@ export const ReaderCardForm: React.FC<ReaderCardFormProps> = ({ draft, onDraft, 
       </fieldset>
       {problem && (
         <p role="alert" className="tour-small">
-          Booktold could not save that. Try again.
+          Bookhearth could not save that. Try again.
         </p>
       )}
       <div className="tour-buttons">

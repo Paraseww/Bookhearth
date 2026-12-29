@@ -1,7 +1,7 @@
 """Turns the folder build.py collected into a package for the Microsoft Store.
 
     python setup\\store.py <work folder>\\Echo --makeappx <makeappx.exe> --out <Echo.msix> --name <identity name>
-        --publisher <CN=...> --display "Booktold" --maker <publisher's shown name>
+        --publisher <CN=...> --display "Bookhearth" --maker <publisher's shown name>
 
 The names are the ones Partner Center shows under "Product identity". Without them a test package is made, which can
 only be registered on a PC with Developer Mode. The Store signs the package itself.
@@ -15,7 +15,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).resolve().parent.parent
-TEST = {"name": "EchoAudioBooks.Test", "publisher": "CN=EchoTest", "display": "Booktold Store test", "maker": "Booktold test"}
+TEST = {"name": "EchoAudioBooks.Test", "publisher": "CN=EchoTest", "display": "Bookhearth Store test", "maker": "Bookhearth test"}
 # Windows 11 only, until Echo was tried on Windows 10 (that would be 10.0.19045.0).
 OLDEST_WINDOWS = "10.0.22000.0"
 NEWEST_TRIED = "10.0.26300.0"

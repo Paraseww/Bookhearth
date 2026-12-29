@@ -38,7 +38,7 @@ export function reportText(about: About, summary: Summary): string {
 /** The email, ready to send; a long summary is shortened to fit. */
 export function mailLink(about: About, summary: Summary): string {
   const link = (body: string) =>
-    `mailto:${REPORT_EMAIL}?subject=${encodeURIComponent('Booktold: a bad AI answer')}&body=${encodeURIComponent(body.replace(/\n/g, '\r\n'))}`;
+    `mailto:${REPORT_EMAIL}?subject=${encodeURIComponent('Bookhearth: a bad AI answer')}&body=${encodeURIComponent(body.replace(/\n/g, '\r\n'))}`;
   const letters = [...reportText(about, summary)]; // whole letters: an emoji is never cut in two
   if (link(letters.join('')).length <= MAX_MAIL_LINK) return link(letters.join(''));
   let fits = 0;

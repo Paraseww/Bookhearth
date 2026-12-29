@@ -32,8 +32,8 @@ SPARE_BYTES = 200_000_000  # left free on the disk
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 FAILED = "The download didn’t finish. Try again."
-NO_INTERNET = "Booktold could not reach the internet. Check your connection and try again."
-WRONG_FILE = "The download could not be confirmed as the real program, so Booktold deleted it. Try again."
+NO_INTERNET = "Bookhearth could not reach the internet. Check your connection and try again."
+WRONG_FILE = "The download could not be confirmed as the real program, so Bookhearth deleted it. Try again."
 NOT_STARTING = "The program was downloaded but does not start on this computer."
 
 
@@ -314,7 +314,7 @@ class AiPrograms:
             if url.scheme != "https" or url.host not in release.hosts:
                 logger.warning(f"The download was sent to another address: {url.host}")
                 raise _Stop(FAILED)
-            headers = {"Accept-Encoding": "identity", "User-Agent": "Booktold"}
+            headers = {"Accept-Encoding": "identity", "User-Agent": "Bookhearth"}
             if run.done:
                 headers["Range"] = f"bytes={run.done}-"
             with client.stream("GET", url, headers=headers) as answer:

@@ -284,14 +284,14 @@ interface TourWindow {
 }
 
 const WINDOWS: readonly TourWindow[] = [
-  { picture: HelloPicture, title: 'Welcome to Booktold', say: 'Your own books, read aloud to you.', points: [] },
+  { picture: HelloPicture, title: 'Welcome to Bookhearth', say: 'Your own books, read aloud to you.', points: [] },
   {
     picture: AddPicture,
     title: 'Add a book',
-    say: 'Drop a book on your shelf, and Booktold does the rest.',
+    say: 'Drop a book on your shelf, and Bookhearth does the rest.',
     points: [
       ['M6 3h8l4 4v14H6zM14 3v4h4', () => <>Any <b>PDF or EPUB</b> you have. Drag it in, or click the{'\u00a0'}<b>+</b>.</>],
-      ['M5 6h14M5 12h14M5 18h9', () => <>Booktold finds the title and the <b>chapters</b> by itself.</>],
+      ['M5 6h14M5 12h14M5 18h9', () => <>Bookhearth finds the title and the <b>chapters</b> by itself.</>],
       ['M4 5h16v14H4zM8 10h8M8 14h5', () => <><b>Scanned books</b> work too. They only need a little longer.</>],
     ],
   },
@@ -300,7 +300,7 @@ const WINDOWS: readonly TourWindow[] = [
     title: 'Listen',
     say: 'Press play, and follow along word by word.',
     points: [
-      ['M5 5v14l11-7zM20 6v12', () => <>Click <b>any line</b> to hear it from there. Booktold remembers where you stopped.</>],
+      ['M5 5v14l11-7zM20 6v12', () => <>Click <b>any line</b> to hear it from there. Bookhearth remembers where you stopped.</>],
       [`M12 7v5l3 2${ring(12, 12, 8.5)}`, () => <>Make it <b>faster or slower</b>, or set the <b>sleep timer</b> for bedtime.</>],
       [`M4 9.5a12 12 0 0 1 16 0M7 13a7.5 7.5 0 0 1 10 0${ring(12, 17, 1)}M4 4l16 16`, () => <>The voice works <b>without internet</b>.</>],
     ],

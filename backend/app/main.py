@@ -32,8 +32,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     lifespan=lifespan,
-    title="Booktold",
-    description="Reads books aloud. This server runs on the reader's own computer, behind Booktold's window.",
+    title="Bookhearth",
+    description="Reads books aloud. This server runs on the reader's own computer, behind Bookhearth's window.",
 )
 
 app.add_middleware(
@@ -51,9 +51,9 @@ for _module in (books, ai, reading):
 
 _FRONTEND_MISSING_HTML = """<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Booktold API</title></head>
+<head><meta charset="utf-8"><title>Bookhearth API</title></head>
 <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem;">
-  <h1>Booktold API is running</h1>
+  <h1>Bookhearth API is running</h1>
   <p>Frontend not built: run <code>npm run build</code> in <code>frontend/</code>
      or use the dev server on <a href="http://localhost:3000">:3000</a>.</p>
   <p>API documentation: <a href="/docs">/docs</a></p>

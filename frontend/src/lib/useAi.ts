@@ -76,7 +76,7 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
   // Fresh status, and a sign-in already waiting, when the screen appears.
   useEffect(() => {
     let live = true;
-    refreshRef.current(true).catch((err) => live && setError(errorText(err, 'Booktold could not check your AI.')));
+    refreshRef.current(true).catch((err) => live && setError(errorText(err, 'Bookhearth could not check your AI.')));
     for (const ai of AI_IDS) {
       API[ai].state().then((s) => live && s.phase === 'waiting' && void follow(ai, s)).catch(() => {});
     }
@@ -139,7 +139,7 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
     signIn,
     busy,
     error,
-    reload: () => run('load', () => refresh(true), 'Booktold could not check your AI.'),
+    reload: () => run('load', () => refresh(true), 'Bookhearth could not check your AI.'),
     startSignIn: (ai: AiId, withCode = false) =>
       run(`sign-in:${ai}`, () => begin(ai, withCode), 'The sign-in could not start.'),
     /** Signs this account out of Echo and starts a new sign-in: another account, or the same one again. */
@@ -156,10 +156,10 @@ export function useAi(onConfigUpdated: (updated: ModelConfigResponse) => void) {
         },
         'The sign-in could not be cancelled.'
       ),
-    use: (ai: AiId) => run(`use:${ai}`, async () => { await API[ai].use(); await refresh(); }, 'Booktold could not use that account.'),
-    signOut: (ai: AiId) => run(`out:${ai}`, async () => { await API[ai].signOut(); await refresh(true); }, 'Booktold could not sign you out.'),
+    use: (ai: AiId) => run(`use:${ai}`, async () => { await API[ai].use(); await refresh(); }, 'Bookhearth could not use that account.'),
+    signOut: (ai: AiId) => run(`out:${ai}`, async () => { await API[ai].signOut(); await refresh(true); }, 'Bookhearth could not sign you out.'),
     setModel: (model: string) =>
-      run('model', async () => onConfigUpdated(await updateModelConfig('claude_code', model)), 'Booktold could not change the model.'),
+      run('model', async () => onConfigUpdated(await updateModelConfig('claude_code', model)), 'Bookhearth could not change the model.'),
   };
 }
 

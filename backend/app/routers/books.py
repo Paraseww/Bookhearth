@@ -121,7 +121,7 @@ async def upload_pdf(file: Annotated[UploadFile, File()], user: User = Depends(c
     """
     name = (file.filename or "").lower()
     if not name.endswith((".pdf", ".epub")):
-        raise HTTPException(status_code=400, detail="Booktold reads PDF and EPUB files.")
+        raise HTTPException(status_code=400, detail="Bookhearth reads PDF and EPUB files.")
     is_book_epub = name.endswith(".epub")
     display_name = display_filename(file.filename)
 

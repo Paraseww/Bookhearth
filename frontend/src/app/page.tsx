@@ -1730,8 +1730,8 @@ export default function Home() {
         <ReaderAudioRibbon
           currentChapter={activeChapter}
           onRateChange={setListenRate}
-          bookTitle={activeBook ? displayTitle(activeBook.title) : 'Booktold'}
-          bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Booktold'}
+          bookTitle={activeBook ? displayTitle(activeBook.title) : 'Bookhearth'}
+          bookAuthor={activeBook?.author && activeBook.author !== 'Unknown' ? activeBook.author : 'Bookhearth'}
           audioUrl={audioUrl}
           isPlaying={isPlaying}
           onPlayPause={handlePlayPause}

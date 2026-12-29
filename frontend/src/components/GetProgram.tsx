@@ -23,7 +23,7 @@ export const GetProgram: React.FC<GetProgramProps> = ({ id, ai, button }) => {
 
   const look = useCallback(() => getAiProgram(id).then(setState), [id]);
   useEffect(() => {
-    look().catch(() => setError('Booktold could not check the download.'));
+    look().catch(() => setError('Bookhearth could not check the download.'));
   }, [look]);
 
   const working = state?.phase === 'downloading' || state?.phase === 'checking';

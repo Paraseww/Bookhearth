@@ -420,7 +420,7 @@ CHATGPT_NOTES: Tuple[Tuple[str, str, str], ...] = (
      'whole answer, also when some lines call them by a role or a family word ("the Director", "her father").'),
 )
 
-CLAUDE_NEEDS_PAID = "Claude needs a paid plan, such as Pro or Max, to work in Booktold."
+CLAUDE_NEEDS_PAID = "Claude needs a paid plan, such as Pro or Max, to work in Bookhearth."
 ACCOUNT_CHECK_S = 60.0  # an account that cannot be used is looked at again this often (it uses nothing)
 REST_UNKNOWN_S = 30 * 60.0  # a reached limit that does not say when it resets: tried again after this long
 CUSTOM_BASE_URL_NEEDS_KEY = "Provide the API key together with a custom base URL"

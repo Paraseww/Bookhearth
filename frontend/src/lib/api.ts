@@ -66,7 +66,7 @@ function extractDetail(body: unknown): string | null {
 }
 
 /** The exact message the backend sends (HTTP 409) when no AI is connected. */
-export const AI_REQUIRED_DETAIL = 'Choose your AI to use Booktold.';
+export const AI_REQUIRED_DETAIL = 'Choose your AI to use Bookhearth.';
 
 export function isAiRequiredError(status: number, detail: string | null): boolean {
   return status === 409 && detail === AI_REQUIRED_DETAIL;
