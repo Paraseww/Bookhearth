@@ -54,6 +54,20 @@ def slim(python):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+def kept_licences(packages, target):
+    """Texts from the projects' own pages, for packages that bring none. Returns the packages still without one."""
+    left = []
+    for package in packages:
+        kept = sorted((ROOT / "setup" / "licences").glob(f"{package.rsplit('-', 1)[0]}*.txt"))
+        for file in kept:
+            place = target / "python-packages" / package / file.name.replace(file.stem.split("-")[0], "LICENSE", 1)
+            place.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, place)
+        if not kept:
+            left.append(package)
+    return left
+
+
 def licences(python, target, screens=ROOT / "frontend" / "node_modules"):
     """The licence texts of everything inside Echo. Returns the packages that bring no text."""
     target.mkdir(parents=True, exist_ok=True)
@@ -77,7 +91,7 @@ def licences(python, target, screens=ROOT / "frontend" / "node_modules"):
     shutil.copyfile(ROOT / "backend/app/services/kokoro/LICENSE-misaki.txt", target / "Kokoro and misaki (Apache 2.0).txt")
     shutil.copyfile(ROOT / "backend/app/services/kokoro/LICENSE-spacy.txt", target / "spaCy (MIT).txt")
     (target / "espeak-ng.txt").write_text(ESPEAK, encoding="utf-8")
-    return without
+    return kept_licences(without, target)
 
 
 def main():

@@ -74,3 +74,12 @@ def test_files_the_package_can_not_hold_are_left_out(store, tmp_path):
 
 def test_the_version_is_echos(store):
     assert store.echo_version() == json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))["version"]
+
+
+def test_a_package_without_a_licence_text_gets_the_kept_one(tmp_path):
+    spec = importlib.util.spec_from_file_location("setup_build", ROOT / "setup" / "build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    left = build.kept_licences(["docling-2.157.0", "proxy_tools-0.1.0", "unknown-1.0"], tmp_path)
+    assert left == ["unknown-1.0"]
+    assert "MIT License" in (tmp_path / "python-packages" / "docling-2.157.0" / "LICENSE.txt").read_text(encoding="utf-8")
