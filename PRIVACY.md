@@ -58,4 +58,4 @@ under [Microsoft's privacy statement](https://privacy.microsoft.com/privacystate
 
 ## Changes and questions
 
-If this page changes, the date at the top changes too. Questions? Write to **booktold@outlook.com**.
+If this page changes, the date at the top changes too. Questions? Write to **bookhearth@outlook.com**.

@@ -10,7 +10,7 @@ const read = (name: string) => readFileSync(new URL(`../src/${name}`, import.met
 const bodyOf = (link: string) => decodeURIComponent(link.split('&body=')[1]).replace(/\r\n/g, '\n');
 
 test('reports go to Bookhearth’s own address', () => {
-  assert.equal(REPORT_EMAIL, 'booktold@outlook.com');
+  assert.equal(REPORT_EMAIL, 'bookhearth@outlook.com');
   assert.ok(mailLink(about, summary).startsWith(`mailto:${REPORT_EMAIL}?subject=`));
 });
 

@@ -2,7 +2,7 @@
  * Reporting a bad AI answer: the reader's own email program opens with the report in it, and they send it themselves
  * (user picked mockup A, 2026-12-29). Echo sends nothing.
  */
-export const REPORT_EMAIL = 'booktold@outlook.com';
+export const REPORT_EMAIL = 'bookhearth@outlook.com';
 export const REPORT_REASONS = ['It’s wrong or made up', 'It’s offensive or harmful', 'Something else'] as const;
 
 /** Windows hands a link of about 2,080 letters to the email program at most. */
