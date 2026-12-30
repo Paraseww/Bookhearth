@@ -81,6 +81,15 @@ def test_the_setup_file_has_echos_version():
     assert f'#define Version "{version}"' in RECIPE
 
 
+def test_the_setup_file_says_bookhearth_and_takes_no_store_files():
+    shown = [line for line in RECIPE.splitlines() if not line.lstrip().startswith((";", "{", "//"))]
+    left = [line for line in shown if re.search(r"\bEcho\b", line.replace("{#Work}\\Echo", "").replace("}\\Echo'", ""))]
+    assert not left
+    assert "OutputBaseFilename=Bookhearth-Setup-{#Version}" in RECIPE
+    for name in ("AppxManifest.xml", "resources.pri", "store"):
+        assert name in re.search(r'Excludes: "([^"]+)"', RECIPE)[1]
+
+
 def test_updates_and_removal_never_touch_the_books_by_themselves():
     for section in ("InstallDelete", "UninstallDelete"):
         body = re.search(rf"\[{section}\](.*?)\n\[", RECIPE, re.S)[1]
