@@ -10,7 +10,7 @@
 <p align="center">Drop in a PDF or an EPUB, and Bookhearth reads it to you.</p>
 
 <p align="center">
-  <a href="https://apps.microsoft.com/detail/9P6MD293877K"><img src="docs/scene-button.webp" height="50" alt="Download for Windows"></a>
+  <a href="https://apps.microsoft.com/detail/9P6MD293877K"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/store-button-dark.svg"><img src="docs/store-button-light.svg" width="250" alt="Download from the Microsoft Store"></picture></a>
 </p>
 
 <p align="center"><sub>Windows 11 &nbsp;·&nbsp; Free to use &nbsp;·&nbsp; No Bookhearth account</sub></p>
